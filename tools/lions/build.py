@@ -18,7 +18,7 @@ NEAR, FAR = 14000, 1500
 
 a = sys.argv[sys.argv.index("--") + 1:]
 name, cell, size, samples = a[0], float(a[1]) if len(a) > 1 else 0.0045, int(a[2]) if len(a) > 2 else 1024, int(a[3]) if len(a) > 3 else 192
-out = Path(a[4]) if len(a) > 4 else Path(__file__).parents[2] / "public" / "lions"
+out = Path(a[4]) if len(a) > 4 else Path(__file__).parents[2] / "baked" / "lions"
 out.mkdir(parents=True, exist_ok=True)
 t0 = time.time()
 sources = max(int(Path(m).stat().st_mtime) for m in (sys.modules["clay"].__file__, sys.modules["lion"].__file__))

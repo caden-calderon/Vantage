@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 blender=${BLENDER:-$(pwd)/../blender-gpu.sh}
-out=${4:-../../public/lions}
+out=${4:-../../baked/lions}
 for lion in ${LIONS:-ball pinned climber roar rider calm pair gazer}; do
   "$blender" -b --factory-startup -P build.py -- "$lion" "${1:-0.0045}" "${2:-2048}" "${3:-48}" "$out" 2>&1 |
     grep --line-buffered -E "^[a-z]+: |^bake|^Waiting|Error|line [0-9]"

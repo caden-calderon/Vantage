@@ -6,7 +6,7 @@ the bay after it and the ledge in one skin with nothing buried; it starts at the
 
     s = sculpt("bay", seed=1)          # pts (n, 3), quads (m, 4), snow (n,): 0 stone, 1 snow
 
-To build what the page draws, public/stone/rail_SEED.glb and .png (rail_SEED_near and _far, origin at the post's foot):
+To build what the page draws, baked/stone/rail_SEED.glb and .png (rail_SEED_near and _far, origin at the post's foot):
     blender -b --factory-startup -P rail.py -- SEED [SIZE] [SAMPLES] [OUT_DIR]
 """
 from __future__ import annotations
@@ -676,4 +676,4 @@ def build(seed: int, size: int, samples: int, out: Path) -> None:
 
 if __name__ == "__main__":
     a = sys.argv[sys.argv.index("--") + 1:]
-    build(int(a[0]), int(a[1]) if len(a) > 1 else 2048, int(a[2]) if len(a) > 2 else 96, Path(a[3]) if len(a) > 3 else Path(__file__).resolve().parents[2] / "public" / "stone")
+    build(int(a[0]), int(a[1]) if len(a) > 1 else 2048, int(a[2]) if len(a) > 2 else 96, Path(a[3]) if len(a) > 3 else Path(__file__).resolve().parents[2] / "baked" / "stone")

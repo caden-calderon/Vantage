@@ -1,4 +1,4 @@
-// Packs the sculpted stone for the page: from public/lions and public/stone into public/carved. Rerun after tools/mid.py.
+// Packs the sculpted stone for the page: from baked/lions and baked/stone into public/carved. Rerun after tools/mid.py.
 // usage: node tools/pack.mjs [NAME ...]      all of them without names; needs ffmpeg with libaom
 // NAME.avif is the baked light. NAME.stone holds its shapes near, mid, far and speck (made here, for stone a few pixels tall,
 // lions only; a thinner railing would let the lamps behind it shine through), with whole numbers for floats, each stored as its step from the last, zipped. src/core/stone.ts reads it.
@@ -115,8 +115,8 @@ function planes(words) {
 }
 
 let before = 0, after = 0;
-for (const kind of ['lions', 'stone']) for (const file of readdirSync(join(root, 'public', kind)).filter((f) => f.endsWith('_mid.glb'))) {
-  const name = basename(file, '_mid.glb'), from = join(root, 'public', kind, name);
+for (const kind of ['lions', 'stone']) for (const file of readdirSync(join(root, 'baked', kind)).filter((f) => f.endsWith('_mid.glb'))) {
+  const name = basename(file, '_mid.glb'), from = join(root, 'baked', kind, name);
   if (only.length && !only.includes(name)) continue;
   if (!existsSync(`${from}.png`)) throw new Error(`${name} has no light`);
   const { near, mid } = read(`${from}_mid.glb`), { far } = read(`${from}.glb`), tiny = kind === 'lions' ? speck(far, SPECK) : null;

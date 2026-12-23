@@ -36,8 +36,8 @@ node scripts/bench.mjs look out/r01 out/a out/b             # A, B and their dif
 ## Stone
 Lions, posts and railings are sculpted by code and their light is baked in, bounces included, so the page only draws it.
 ```sh
-LIONS="ball calm" tools/lions/all.sh                        # sculpt, light, export to public/lions; all eight without LIONS
-tools/blender-gpu.sh -b --factory-startup -P tools/stone/rail.py -- 1 2048 48   # railing bay, variant 1 of 4, to public/stone
+LIONS="ball calm" tools/lions/all.sh                        # sculpt, light, export to baked/lions; all eight without LIONS
+tools/blender-gpu.sh -b --factory-startup -P tools/stone/rail.py -- 1 2048 48   # railing bay, variant 1 of 4, to baked/stone
 ```
 After either, run `tools/blender-gpu.sh -b --factory-startup -P tools/mid.py -- 3600 FILE.glb ...` on the new files: it makes the
 close and middle versions the page dissolves between. Then `node tools/pack.mjs [NAME ...]` packs them for the page, which loads only
