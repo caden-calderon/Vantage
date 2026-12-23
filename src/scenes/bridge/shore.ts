@@ -2,7 +2,7 @@ import { shader } from '../../core/shader';
 import { LAKE_Y, WRAP } from './layout';
 
 /** Metres from the middle of the bridge to the far shore on either side, and how tall the strip is that its lights stand in. */
-export const SHORE_X = 88, SHORE_TALL = 9;
+export const SHORE_X = 116, SHORE_TALL = 9;
 
 /**
  * Lights across the lake: lit rooms under long eaves, a lamp here and there, mostly dark between. y is metres above the ice.

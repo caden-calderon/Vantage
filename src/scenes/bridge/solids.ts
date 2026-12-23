@@ -15,7 +15,7 @@ import { stormLight } from './storm';
 import type { View } from './view';
 
 /** Brightness of the lights across the lake, before the air between takes most of it. */
-const SHINE = 3.4;
+const SHINE = 4.4;
 
 /** Value noise in 0..1. */
 export const grain = shader(`
@@ -210,7 +210,7 @@ fn place(p: vec3f) -> vec2f {
     this.balustrade = new Balustrade(carvings, (light, band, level) => this.solid(kinds[level === 'near' ? 1 : 0][band ? 1 : 0]({
       p: positionWorld, n0: normalWorld, baked: !light ? vertex : level === 'near' ? relief({ fine: texture(light, at).rgb, broad: vertex }) : blend({ at, fine: texture(light, at).rgb, coarse: vertex }), lamp, air, power, ambient,
       pixel: screenCoordinate.xy, eye: cameraPosition, place, band: uniform(new Vector4(...(band ?? [0, 0, 0, 0]))), noise, noiseS: sampler(noise as never), grit, powder, gritS: sampler(grit), sides: spill, sidesS: sampler(spill),
-    }), FrontSide));
+    }), FrontSide, vertex.z.smoothstep(0.35, 0.65).mul(0.5).add(0.38)));
     this.owned.push(this.balustrade, carvings.grit.stone, carvings.grit.snow);
     this.scene.add(this.balustrade.group, this.above);
     this.above.add(this.balustrade.above);
@@ -274,7 +274,7 @@ fn lake(p: vec3f, eye: vec3f, lamp: vec3f, air: vec3f, power: f32, ambient: f32,
   }
 
   /** Colour, and in alpha how much light survives the air from here: it averages correctly at multisampled edges. */
-  private solid(color: Node<'vec3'>, side: Side = DoubleSide, white = 0.6): NodeMaterial {
+  private solid(color: Node<'vec3'>, side: Side = DoubleSide, white: number | Node<'float'> = 0.6): NodeMaterial {
     const m = new NodeMaterial();
     const clear = shader<'float'>(`fn clear(p: vec3f, eye: vec3f) -> f32 { return exp(-0.02 * distance(p, eye)); }`);
     const storm = stormLight({ n: normalWorld, ...this.view.storm.lit, shade: stormShade({ p: positionWorld, n: normalWorld, flash: this.view.storm.flash, ...this.shade.place, pixel: screenCoordinate.xy }) }).mul(white);

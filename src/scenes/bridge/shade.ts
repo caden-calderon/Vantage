@@ -81,11 +81,12 @@ export class Shade {
 export const stormShade = shader<'float'>(`
 fn stormShade(p: vec3f, n: vec3f, flash: vec3f, map: texture_2d<f32>, matrix: mat4x4f, base: vec3f, pixel: vec2f) -> f32 {
   if (flash.b <= 0.0) { return 1.0; }
-  let q = matrix * vec4f(p + n * 0.02, 1.0);
+  let q = matrix * vec4f(p + n * 0.12, 1.0);
   if (max(abs(q.x), abs(q.y)) > 0.98) { return 1.0; }
   let size = vec2f(textureDimensions(map));
   let at = vec2f(q.x * 0.5 + 0.5, 0.5 - q.y * 0.5) * size;
-  let deep = dot(p, base) + ${FAR + 0.04};
+  // What throws the shade is a coarser copy of the stone, a few centimetres off here and there.
+  let deep = dot(p + n * 0.12, base) + ${FAR + 0.05};
   // Metres to texels, each way.
   let scale = 0.5 * size * vec2f(length(vec3f(matrix[0].x, matrix[1].x, matrix[2].x)), length(vec3f(matrix[0].y, matrix[1].y, matrix[2].y)));
   let spin = fract(52.9829189 * fract(dot(pixel, vec2f(0.06711056, 0.00583715)))) * 6.2831853;

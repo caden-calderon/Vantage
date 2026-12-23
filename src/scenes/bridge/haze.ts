@@ -96,7 +96,7 @@ fn compose(uv: vec2f, solid: vec4f, fog: texture_2d<f32>, stage: f32, wave: vec3
   let haze = sum / total;
   let q = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0) * lens;
   let v = normalize(ahead + right * q.x + up * q.y);
-  let veil = snow.z * veils(eye, v, far, lens.y / pixels.y, drift, air * vec3f(1.0, 0.7, 1.0), stage, wave, wake, tile, tileS, cloud, cloudS);
+  let veil = snow.z * veils(eye, v, far, lens.y / pixels.y, drift, air * vec3f(1.0, 0.7, 0.2), stage, wave, wake, tile, tileS, cloud, cloudS);
   let lit = vec2f(haze.x, haze.z) + veil;
   var sum3 = solid.rgb * haze.y + tint(lit.y / max(lit.x, 1e-6), 1.0, inks, inkS) * power * lit.x;
   if (flash.b > 0.0) { sum3 += cloudGlow(v, haze.y, smoothstep(0.045, 0.034, solid.a), flash, toward, cloud, cloudS) + flash * veil.x * 0.5; }
