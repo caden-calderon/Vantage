@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, type Data3DTexture, DoubleSide, InterpolationSamplingMode, InterpolationSamplingType, Mesh, NodeMaterial, type Node, Scene, Vector4 } from 'three/webgpu';
+import { BufferAttribute, BufferGeometry, type Data3DTexture, DoubleSide, InterpolationSamplingMode, InterpolationSamplingType, Mesh, type Node, NodeMaterial, type PerspectiveCamera, Scene, type Vector3, Vector4 } from 'three/webgpu';
 import { attribute, cameraPosition, normalWorld, positionWorld, sampler, screenCoordinate, texture, texture3D, uniform, uv, varying, vec4 } from 'three/tsl';
 import { shader } from '../../core/shader';
 import { Deck } from './deck';
@@ -167,9 +167,10 @@ fn lake(p: vec3f, lamp: vec3f, power: f32, ambient: f32) -> vec3f {
   }
 
   /** Lay the repeating bridge out around the eye. */
-  follow(z: number): void {
+  follow(eye: Vector3, camera: PerspectiveCamera): void {
+    const z = eye.z;
     this.deck.follow(z);
-    this.balustrade.follow(z);
+    this.balustrade.follow(eye, camera);
     const here = Math.round(z / SWELL) * SWELL;
     for (const m of this.swell) m.position.z = here;
   }

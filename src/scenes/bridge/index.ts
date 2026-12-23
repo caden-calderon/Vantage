@@ -108,7 +108,7 @@ export class BridgeScene {
     v.ahead.value.negate();
     v.eye.value.setFromMatrixPosition(c.matrixWorld);
     this.optics.update(time, frame === 0, c, v.gale.value, velocity, visitor);
-    this.solids.follow(v.eye.value.z);
+    this.solids.follow(v.eye.value, c);
     this.prints.follow(this.renderer, v.eye.value.z);
     const t = Math.tan((c.fov * Math.PI) / 360);
     v.lens.value.set(t * c.aspect, t);

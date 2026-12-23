@@ -1,4 +1,4 @@
-import { type BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, LinearMipmapLinearFilter, Matrix4, type Mesh, type NodeMaterial, Texture } from 'three/webgpu';
+import { Box3, type BufferGeometry, Frustum, Group, InstancedMesh, LinearMipmapLinearFilter, Matrix4, type Mesh, type NodeMaterial, type PerspectiveCamera, Texture, Vector3 } from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { BAY, RAIL_X, WRAP, deckHeight } from './layout';
 
@@ -51,8 +51,9 @@ class Row {
     this.sets = carvings.map((c) => {
       const make = (level: Level, m: NodeMaterial) => {
         const mesh = new InstancedMesh(c[level], m, 4 * REACH + 2);
-        mesh.instanceMatrix.setUsage(DynamicDrawUsage);
         mesh.frustumCulled = false;
+        // Close stone first: what stands behind it is then never shaded.
+        mesh.renderOrder = LEVELS.indexOf(level) * 2 - 2;
         group.add(mesh);
         return mesh;
       };
@@ -69,7 +70,13 @@ class Row {
   }
 
   done(): void {
-    for (const s of this.sets) for (const l of LEVELS) { s[l].visible = s[l].count > 0; s[l].instanceMatrix.needsUpdate = true; }
+    for (const s of this.sets) for (const l of LEVELS) {
+      const mesh = s[l], m = mesh.instanceMatrix;
+      if (!(mesh.visible = mesh.count > 0)) continue;
+      m.clearUpdateRanges();
+      m.addUpdateRange(0, mesh.count * 16);
+      m.needsUpdate = true;
+    }
   }
 
   dispose(): void {
@@ -78,25 +85,55 @@ class Row {
   }
 }
 
+/** Bays from the nearest out, so near stone hides far stone before it is shaded. */
+const ORDER = Array.from({ length: 2 * REACH + 1 }, (_, i) => (i % 2 ? -1 : 1) * Math.ceil(i / 2));
+/** How much wider than the picture bays are laid out, so that turning the head rarely needs a new layout. */
+const SPARE = 1.25;
+
 /** The endless balustrade: a post, a lion and a bay of railing every 2.38 m. */
 export class Balustrade {
   readonly group = new Group();
   private lions: Row;
   private rails: Row;
   private at = NaN;
+  /** Which bays are laid out, two sides to each: those in sight, and some to spare. */
+  private laid = new Uint8Array(ORDER.length * 2);
+  private frustum = new Frustum();
+  private wide = new Matrix4();
+  private box = new Box3();
 
   constructor(carvings: Carvings, paint: Paint) {
     this.lions = new Row(carvings.lions, paint, this.group);
     this.rails = new Row(carvings.rails, paint, this.group);
   }
 
-  follow(z: number): void {
-    const here = Math.floor(z / BAY);
-    if (here === this.at) return;
+  /** Whether any of a bay on one side is in the picture. Set `frustum` first. */
+  private sees(b: number, side: number): boolean {
+    const y = deckHeight((b + 0.5) * BAY);
+    this.box.min.set(side * RAIL_X - 0.75, y - 0.7, (b + 0.5) * BAY - 0.6);
+    this.box.max.set(side * RAIL_X + 0.75, y + 2.1, (b + 1.5) * BAY + 0.2);
+    return this.frustum.intersectsBox(this.box);
+  }
+
+  follow(eye: Vector3, camera: PerspectiveCamera): void {
+    const here = Math.floor(eye.z / BAY), look = (spare: number) => {
+      const e = this.wide.copy(camera.projectionMatrix).elements;
+      e[0] /= spare; e[5] /= spare;
+      this.frustum.setFromProjectionMatrix(this.wide.multiply(camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth);
+    };
+    let due = here !== this.at;
+    if (!due) {
+      look(1);
+      for (let i = 0; i < this.laid.length && !due; i++) due = !this.laid[i] && this.sees(here + ORDER[i >> 1], i & 1 ? 1 : -1);
+    }
+    if (!due) return;
     this.at = here;
+    look(SPARE);
     this.lions.start(); this.rails.start();
     const m = new Matrix4();
-    for (let b = here - REACH; b <= here + REACH; b++) for (const side of [-1, 1]) {
+    for (let i = 0; i < this.laid.length; i++) {
+      const b = here + ORDER[i >> 1], side = i & 1 ? 1 : -1;
+      if (!(this.laid[i] = Number(this.sees(b, side)))) continue;
       const at = (b + 0.5) * BAY, n = ((b % COUNT) + COUNT) % COUNT, y = deckHeight(at);
       // The eye is anywhere in its bay; a bay of railing runs from its post to the next.
       const gap = (a: number, e: number) => [Math.max(0, a - (here + 1) * BAY, here * BAY - e), Math.max(e - here * BAY, (here + 1) * BAY - a)] as const;
