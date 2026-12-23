@@ -17,9 +17,18 @@ export interface Mood {
 
 const AMBER: RGB = [1.0, 0.465, 0.064];
 export const MOODS: Mood[] = [
+  // The bridge as it was filmed.
   { name: 'amber', lamp: AMBER, air: AMBER, flake: AMBER, burn: [1, 0.91, 0.62], shade: [1, 1, 1], haze: 1, snowfall: 1, wind: 1, fall: 1 },
-  { name: 'teal', lamp: [0.86, 1.0, 0.62], air: [0.04, 0.6, 0.72], flake: [0.2, 0.72, 0.8], burn: [0.95, 1, 0.88], shade: [0.95, 0.82, 1.05], haze: 1, snowfall: 1.25, wind: 0.75, fall: 0.9 },
-  { name: 'red', lamp: [1.0, 0.2, 0.06], air: [1.0, 0.045, 0.028], flake: [1.0, 0.13, 0.08], burn: [1, 0.74, 0.55], shade: [1, 0.8, 1], haze: 1.25, snowfall: 0.7, wind: 0.35, fall: 0.6 },
+  // The same bridge in a cool grade, as it was filmed too: lamps still pale, the air sea green, and denser snow.
+  { name: 'teal', lamp: [0.8, 0.92, 0.5], air: [0.034, 0.5, 0.6], flake: [0.16, 0.62, 0.68], burn: [0.95, 1, 0.86], shade: [0.9, 0.8, 1.05], haze: 1, snowfall: 1.3, wind: 0.75, fall: 0.9 },
+  // Small warm fires in a deep blue night.
+  { name: 'blue', lamp: [1.0, 0.42, 0.07], air: [0.03, 0.115, 0.34], flake: [0.2, 0.26, 0.46], burn: [1, 0.86, 0.58], shade: [0.75, 0.85, 1], haze: 0.8, snowfall: 0.8, wind: 0.5, fall: 0.75 },
+  // The lamps have all but failed: what is left has hardly any colour.
+  { name: 'dark', lamp: [0.2, 0.2, 0.19], air: [0.075, 0.084, 0.092], flake: [0.2, 0.21, 0.22], burn: [1, 0.98, 0.94], shade: [0.9, 0.95, 1], haze: 1.1, snowfall: 0.6, wind: 0.15, fall: 0.6 },
+  // Thick and nearly still.
+  { name: 'red', lamp: [0.95, 0.075, 0.018], air: [0.4, 0.0085, 0.006], flake: [0.72, 0.04, 0.025], burn: [1, 0.5, 0.26], shade: [1, 0.7, 1], haze: 1.25, snowfall: 0.7, wind: 0.35, fall: 0.6 },
+  // A dawn that has not come yet, on the way back to amber.
+  { name: 'rose', lamp: [1.0, 0.52, 0.27], air: [0.34, 0.155, 0.2], flake: [0.62, 0.36, 0.34], burn: [1, 0.9, 0.78], shade: [0.85, 0.75, 1.1], haze: 0.9, snowfall: 1.1, wind: 1.25, fall: 1 },
 ];
 
 /** Half the length of the stretch over which one mood melts into the next, as a share of a swell. */

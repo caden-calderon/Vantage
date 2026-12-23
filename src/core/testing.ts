@@ -10,9 +10,10 @@ type View = [x: number, z: number, yaw: number, pitch: number];
 export function expose(renderer: WebGPURenderer, scene: BridgeScene, shots: Record<string, View>, adapter: string, look: Look): Record<string, unknown> {
   // ?p.exposure=4 or ?p.air=0.02,0.7,0.1 tries another look without an edit.
   for (const [k, v] of new URLSearchParams(location.search)) {
+    if (k === 'mood') scene.view.moods.stage.value = Number(v);
     if (!k.startsWith('p.')) continue;
     const u = (scene.view as unknown as Record<string, { value: unknown }>)[k.slice(2)], n = v.split(',').map(Number);
-    if (k === 'p.stage') scene.view.moods.stage.value = n[0]; else if (typeof u.value === 'number') u.value = n[0]; else (u.value as Vector3).fromArray(n);
+    if (typeof u.value === 'number') u.value = n[0]; else (u.value as Vector3).fromArray(n);
   }
   const target = new RenderTarget(16, 16, { depthBuffer: false });
   const walker = new Walker(scene.camera, scene.ground, document.createElement('div'));
@@ -45,6 +46,7 @@ export function expose(renderer: WebGPURenderer, scene: BridgeScene, shots: Reco
 
   return {
     ready: true, adapter, inside: () => scene, moves: Object.keys(MOVES),
+    mood: (n: number) => { scene.view.moods.stage.value = n; },
     /** Exposure now: stops from the base, how fast they change, their goal, brightness metered. */
     exposure: () => scene.optics.read(renderer),
     shoot: async (v: string | View, time: number, w: number, h: number, walkFor = 0): Promise<string> => {

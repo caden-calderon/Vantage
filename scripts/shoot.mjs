@@ -1,7 +1,7 @@
 // Draws frames offscreen on the NVIDIA GPU in headless Chrome, all from one page load.
 // usage: node scripts/shoot.mjs OUT_DIR WIDTHxHEIGHT NAME=SECONDS[@VIEW[@WALK_SECONDS]] NAME=time[@VIEW[@MOVE]] NAME=MOVE[@VIEW[@FRAMES]] ...
 // MOVE is side, or a movement from src/core/moves.ts: walk, run, start, stop, turn and so on.
-// VIEW is a name from SHOTS or x,z,yaw,pitch. Page switches go in QUERY, for example QUERY="msaa=1&flakes=50000".
+// VIEW is a name from SHOTS or x,z,yaw,pitch; ~N after it moves the bridge on by N moods, for that job and those after it. Page switches go in QUERY, for example QUERY="msaa=1&flakes=50000".
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -59,8 +59,9 @@ try {
   console.log(`${state.adapter}, built in ${((Date.now() - t0) / 1000).toFixed(1)} s; marks: ${await read("performance.getEntriesByType('mark').map((m) => m.name + ' ' + Math.round(m.startTime)).join(', ')")}`);
   const moves = await read('vantage.moves') ?? ['walk'];
   for (const job of jobs) {
-    const [name, spec] = job.split('='), [kind, where = name, extra = ''] = spec.split('@'), at = where.includes(',') ? `[${where}]` : `'${where}'`;
+    const [name, spec] = job.split('='), [kind, place = name, extra = ''] = spec.split('@'), [where, mood] = place.split('~'), at = where.includes(',') ? `[${where}]` : `'${where}'`;
     const t1 = Date.now();
+    if (mood) await read(`vantage.mood(${mood})`);
     if (kind === 'time') {
       const r = await read(`vantage.time(${at}, ${w}, ${h}, '${extra || 'walk'}').then(JSON.stringify)`);
       const { median, p95 } = JSON.parse(r ?? '{}');
