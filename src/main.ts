@@ -1,7 +1,9 @@
 import { Vector3, WebGPURenderer } from 'three/webgpu';
+import { Sound } from './audio';
 import { Walker } from './core/walker';
 import { BridgeScene, SHOTS, type Quality } from './scenes/bridge';
 import { loadCarvings } from './scenes/bridge/carvings';
+import { BAY, LAMP_X, LAMP_Y } from './scenes/bridge/layout';
 
 declare global { interface Window { vantage?: Record<string, unknown> } }
 
@@ -43,7 +45,8 @@ async function main(): Promise<void> {
 
   document.body.appendChild(renderer.domElement);
   const walker = new Walker(scene.camera, scene.ground, renderer.domElement);
-  walker.onStep = (s) => scene.step(s);
+  const sound = new Sound(renderer.domElement, { bay: BAY, x: LAMP_X, height: LAMP_Y });
+  walker.onStep = (s) => { scene.step(s); sound.step(s); };
   const megapixels = num('px', 1.6);
   const resize = () => {
     const w = innerWidth, h = innerHeight;
@@ -64,6 +67,7 @@ async function main(): Promise<void> {
     clock += dt;
     walker.update(dt);
     scene.render(clock, frame++, document.hidden ? still : walker.velocity);
+    sound.update(walker, scene.view.gale.value.x / scene.view.wind.value.x);
     window.vantage = { frame, adapter: adapter.info.vendor, at: walker.position.toArray() };
   });
 }
