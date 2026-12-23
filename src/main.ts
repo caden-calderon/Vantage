@@ -1,11 +1,12 @@
 import { Vector3, WebGPURenderer } from 'three/webgpu';
+import type { Look } from './core/gaze';
 import { Walker } from './core/walker';
 import { BridgeScene, SHOTS, type Quality } from './scenes/bridge';
 import { loadCarvings } from './scenes/bridge/carvings';
 
 declare global { interface Window { vantage?: Record<string, unknown> } }
 
-/** ?px= megapixels drawn, ?flakes= ?fog= ?steps= ?msaa= quality, ?test hands the page to scripts/shoot.mjs. */
+/** ?px= megapixels drawn, ?flakes= ?fog= ?steps= ?msaa= quality, ?look=eyes|video (V switches), ?test hands the page to scripts/shoot.mjs. */
 const query = new URLSearchParams(location.search);
 const num = (k: string, d: number) => (query.has(k) ? Number(query.get(k)) : d);
 
@@ -35,15 +36,23 @@ async function main(): Promise<void> {
   stage('building');
   const quality: Quality = { flakes: num('flakes', 520000), fogScale: num('fog', 0.5), fogSteps: num('steps', 22), samples: num('msaa', 4) };
   const scene = new BridgeScene(renderer, quality, carvings);
+  let look: Look = query.get('look') === 'video' ? 'video' : 'eyes';
+  scene.look = look;
   if (query.has('test')) {
     const { expose } = await import('./core/testing');
-    window.vantage = expose(renderer, scene, SHOTS, adapter.info.vendor);
+    window.vantage = expose(renderer, scene, SHOTS, adapter.info.vendor, look);
     return;
   }
 
   document.body.appendChild(renderer.domElement);
   const walker = new Walker(scene.camera, scene.ground, renderer.domElement);
   walker.onStep = (s) => scene.step(s);
+  walker.look = look;
+  addEventListener('keydown', (e) => {
+    if (e.code !== 'KeyV' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    look = look === 'eyes' ? 'video' : 'eyes';
+    scene.look = walker.look = look;
+  });
   const megapixels = num('px', 1.6);
   const resize = () => {
     const w = innerWidth, h = innerHeight;
@@ -63,7 +72,7 @@ async function main(): Promise<void> {
     last = now;
     clock += dt;
     walker.update(dt);
-    scene.render(clock, frame++, document.hidden ? still : walker.velocity);
+    scene.render(clock, frame++, document.hidden ? still : walker.velocity, walker);
     window.vantage = { frame, adapter: adapter.info.vendor, at: walker.position.toArray() };
   });
 }

@@ -1,11 +1,13 @@
 import { GPUTimer, RenderTarget, Vector3, type WebGPURenderer } from 'three/webgpu';
 import type { BridgeScene } from '../scenes/bridge';
+import type { Look } from './gaze';
+import { MOVES } from './moves';
 import { Walker } from './walker';
 
 type View = [x: number, z: number, yaw: number, pitch: number];
 
 /** Draws offscreen on request, so frames and timings do not depend on how the browser puts a page on screen. */
-export function expose(renderer: WebGPURenderer, scene: BridgeScene, shots: Record<string, View>, adapter: string): Record<string, unknown> {
+export function expose(renderer: WebGPURenderer, scene: BridgeScene, shots: Record<string, View>, adapter: string, look: Look): Record<string, unknown> {
   // ?p.exposure=4 or ?p.air=0.02,0.7,0.1 tries another look without an edit.
   for (const [k, v] of new URLSearchParams(location.search)) {
     if (!k.startsWith('p.')) continue;
@@ -15,7 +17,9 @@ export function expose(renderer: WebGPURenderer, scene: BridgeScene, shots: Reco
   const target = new RenderTarget(16, 16, { depthBuffer: false });
   const walker = new Walker(scene.camera, scene.ground, document.createElement('div'));
   walker.onStep = (s) => scene.step(s);
+  walker.look = look;
   const still = new Vector3();
+  let from = 0;
   let job: (() => void) | null = null;
   void renderer.setAnimationLoop(() => job?.());
   const frames = (n: number, draw: (i: number) => void) => new Promise<void>((done) => {
@@ -23,7 +27,7 @@ export function expose(renderer: WebGPURenderer, scene: BridgeScene, shots: Reco
     job = () => { draw(i++); if (i >= n) { job = null; done(); } };
   });
   const size = (w: number, h: number) => { renderer.setPixelRatio(1); renderer.setSize(w, h, false); target.setSize(w, h); scene.resize(w / h); };
-  const draw = (time: number, i: number, v: Vector3) => { renderer.setRenderTarget(target); scene.render(time, i, v); renderer.setRenderTarget(null); };
+  const draw = (time: number, i: number, v: Vector3) => { renderer.setRenderTarget(target); scene.render(time, i, v, walker); renderer.setRenderTarget(null); };
   const view = (v: string | View) => { const at = typeof v === 'string' ? shots[v] : v; if (!at) throw new Error(`No view called ${String(v)}`); walker.place(...at); };
 
   /** Read the target back. Rows arrive padded to 256 bytes, except the last. */
@@ -40,32 +44,43 @@ export function expose(renderer: WebGPURenderer, scene: BridgeScene, shots: Reco
   };
 
   return {
-    ready: true, adapter,
+    ready: true, adapter, moves: Object.keys(MOVES),
+    /** Exposure now: stops from the base, how fast they change, their goal, brightness metered. */
+    exposure: () => scene.optics.read(renderer),
     shoot: async (v: string | View, time: number, w: number, h: number, walkFor = 0): Promise<string> => {
       size(w, h); view(v);
       for (let t = 0; t < walkFor; t += 1 / 30) walker.update(1 / 30, true);
       await frames(3, () => draw(time, 0, walkFor ? walker.velocity : still));
       return (await picture(w, h)).toDataURL('image/png');
     },
-    /** One frame of a moving shot at 30 frames a second: 'walk' ahead or 'side' step across the deck. */
-    clip: async (v: string | View, move: 'walk' | 'side', i: number, w: number, h: number): Promise<string> => {
-      if (i === 0) { size(w, h); view(v); }
-      if (move === 'walk') walker.update(1 / 30, true);
-      else {
+    /** One frame of a moving shot at 30 frames a second: a movement from moves.ts, or 'side' step across the deck. The body lives at 60. */
+    clip: async (v: string | View, move: string, i: number, w: number, h: number): Promise<string> => {
+      const m = MOVES[move];
+      if (i === 0) {
+        size(w, h); view(v); from = walker.yaw;
+        if (m) for (let t = -m.warm; t < 0; t += 1 / 60) walker.update(1 / 60, m.intent(0));
+      }
+      if (m) for (let k = 0; k < 2; k++) {
+        const t = (i + k / 2) / 30;
+        walker.yaw = from + (m.turn?.(t) ?? 0);
+        walker.update(1 / 60, m.intent(t));
+      } else {
         const x = -2.6 * Math.cos((i / 120) * Math.PI);
         walker.velocity.set((x - walker.position.x) * 30, 0, 0);
         const speed = walker.velocity.clone();
         walker.place(x, walker.position.z, walker.yaw, walker.pitch);
         walker.velocity.copy(speed);
       }
-      await frames(1, () => draw(20 + i / 30, i, walker.velocity));
+      // Exposure needs a frame or two to know where it starts.
+      await frames(i === 0 ? 3 : 1, () => draw(20 + i / 30, i, walker.velocity));
       return (await picture(w, h)).toDataURL('image/jpeg', 0.92);
     },
-    /** GPU milliseconds a frame while walking ahead from a view. */
-    time: async (v: string | View, w: number, h: number, count = 120): Promise<{ median: number; p95: number }> => {
+    /** GPU milliseconds a frame while walking ahead from a view, or during another movement. */
+    time: async (v: string | View, w: number, h: number, move = 'walk', count = 120): Promise<{ median: number; p95: number }> => {
       size(w, h); view(v);
+      const m = MOVES[move], start = walker.yaw;
       const timer = new GPUTimer(renderer), out: Promise<{ delta: number } | null>[] = [];
-      await frames(count, (i) => { walker.update(1 / 60, true); timer.begin(); draw(20 + i / 60, i, walker.velocity); out.push(timer.end()); });
+      await frames(count, (i) => { walker.yaw = start + (m.turn?.(i / 60) ?? 0); walker.update(1 / 60, m.intent(i / 60)); timer.begin(); draw(20 + i / 60, i, walker.velocity); out.push(timer.end()); });
       const ms = (await Promise.all(out)).slice(20).flatMap((r) => (r ? [r.delta] : [])).sort((a, b) => a - b);
       return { median: ms[Math.floor(ms.length / 2)], p95: ms[Math.floor(ms.length * 0.95)] };
     },

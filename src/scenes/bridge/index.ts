@@ -1,12 +1,15 @@
-import { PerspectiveCamera, RenderPipeline, type Vector3, type WebGPURenderer } from 'three/webgpu';
+import { PerspectiveCamera, RenderPipeline, type TextureNode, type Vector3, type WebGPURenderer } from 'three/webgpu';
 import { pass, rtt, sampler, screenCoordinate, screenUV, texture, texture3D } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import type { Look } from '../../core/gaze';
 import type { Ground, Step } from '../../core/walker';
 import { Footprints } from './footprints';
 import { cloud, clumps, veilTile } from './flurry';
 import { compose, march } from './haze';
 import { HALF_WIDTH, WRAP, deckHeight } from './layout';
 import { develop } from './lens';
+import { Optics, type Visitor } from './optics';
+import { sight } from './sight';
 import { Snowfall } from './snow';
 import type { Carvings } from './carvings';
 import { Solids } from './solids';
@@ -23,10 +26,12 @@ export const SHOTS: Record<string, [number, number, number, number]> = {
 export class BridgeScene {
   readonly camera = new PerspectiveCamera(62, 1, 0.08, 400);
   readonly view = createView();
+  readonly optics = new Optics();
   readonly ground: Ground = {
     height: (_x, z) => deckHeight(z),
     confine: (p: Vector3) => { p.x = Math.max(-HALF_WIDTH + 0.35, Math.min(HALF_WIDTH - 0.35, p.x)); },
     wrap: (p: Vector3) => { if (Math.abs(p.z) > WRAP / 2) p.z -= Math.sign(p.z) * WRAP; },
+    sight,
   };
   private prints = new Footprints();
   private solids: Solids;
@@ -56,12 +61,16 @@ export class BridgeScene {
     this.snow = new Snowfall(q.flakes, { ...v, clear: texture(solids.renderTarget.texture, screenUV).a }, clumpArt, cloudTex);
     const flakePass = pass(this.snow.scene, this.camera, { samples: 0, depthBuffer: false });
 
-    const hdr = rtt(compose({ uv: screenUV, solid: solidTex, fog, flakes: flakePass.getTextureNode(), lamp, power,
+    const hdr = rtt(compose({ uv: screenUV, solid: solidTex.min(6), // now and then one far pixel comes out absurdly bright, and the glow makes a flare of it
+       fog, flakes: flakePass.getTextureNode(), lamp, power,
       eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, pixels: v.pixels, air, drift: v.drift, snow: v.snow, tile, tileS: sampler(tile), ...sky }));
     const halo = bloom(hdr, 1, 0.75, 0);
     halo.setResolutionScale?.(0.5);
 
-    const pipeline = new RenderPipeline(this.renderer, develop({ uv: screenUV, pixel: screenCoordinate.xy, hdr, halo, exposure, frame: v.frame }));
+    const o = this.optics, [b0, b1, b2, b3] = o.breath.clouds, glow = (halo as unknown as { getTextureNode(): TextureNode }).getTextureNode(); // the typings name it wrongly
+    o.watch(glow.value);
+    const pipeline = new RenderPipeline(this.renderer, develop({ uv: screenUV, pixel: screenCoordinate.xy, hdr, smp: sampler(hdr), halo: glow, solid: solidTex, exposure, frame: v.frame, look: o.look, state: o.state,
+      eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, moved: o.moved, right0: o.right, up0: o.up, ahead0: o.ahead, feet: o.feet, lamp, power, air, t: v.time, b0, b1, b2, b3, thickness: o.breath.thickness, ...sky }));
     pipeline.outputColorTransform = false;
     this.disposables.push(solids, flakePass, fog, hdr, halo, pipeline, clumpArt, tileArt, cloudArt);
     return pipeline;
@@ -72,10 +81,17 @@ export class BridgeScene {
     this.camera.updateProjectionMatrix();
   }
 
+  /** A phone sees a narrower slice than two eyes do. */
+  set look(look: Look) {
+    this.optics.set(look);
+    this.camera.fov = look === 'video' ? 54 : 62;
+    this.camera.updateProjectionMatrix();
+  }
+
   step(s: Step): void { this.prints.add(this.renderer, s); }
 
   /** `time` runs on the scene's own clock, so a given moment always draws the same frame. */
-  render(time: number, frame: number, velocity: Vector3): void {
+  render(time: number, frame: number, velocity: Vector3, visitor?: Visitor): void {
     const v = this.view, c = this.camera;
     v.time.value = time % 3600;
     v.frame.value = frame;
@@ -90,15 +106,17 @@ export class BridgeScene {
     c.matrixWorld.extractBasis(v.right.value, v.up.value, v.ahead.value);
     v.ahead.value.negate();
     v.eye.value.setFromMatrixPosition(c.matrixWorld);
+    this.optics.update(time, frame === 0, c, v.gale.value, velocity, visitor);
     this.solids.follow(v.eye.value.z);
     this.prints.follow(this.renderer, v.eye.value.z);
     const t = Math.tan((c.fov * Math.PI) / 360);
     v.lens.value.set(t * c.aspect, t);
     this.renderer.getDrawingBufferSize(v.pixels.value).multiplyScalar(0.5);
     this.pipeline.render();
+    this.optics.expose(this.renderer);
   }
 
   dispose(): void {
-    for (const d of [...this.disposables, this.solids, this.snow, this.prints]) d.dispose();
+    for (const d of [...this.disposables, this.optics, this.solids, this.snow, this.prints]) d.dispose();
   }
 }
