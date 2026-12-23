@@ -2,7 +2,7 @@ import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping } f
 import { shader } from '../../core/shader';
 import { DECK_MAP } from './deckmap';
 import { FIRE_HUE, fireLight } from './fires';
-import { ink, tint } from './moods';
+import { alive, ink, tint } from './moods';
 import { BAY, EDGE_X, EDGE_Y, HALF_WIDTH, LAKE_Y, LAMP_X, LAMP_Y, LIP_X, RAIL_TOP, RISE, SWELL, WRAP } from './layout';
 
 // The lamps are straight strips along the bridge, so the light in the air needs no volume texture:
@@ -96,10 +96,12 @@ export const glowAt = shader<'float'>(`
 fn glowAt(p: vec3f, v: vec3f, air: vec3f, glow: vec4f) -> f32 {
   var sum = glow.w;
   if (glow.x > 0.0) { sum += glow.x * airLight(p, v, air); }
+  // What is left of failing strips lights the snow just over it.
+  if (glow.x < 0.0) { let on = alive(p.z, sign(p.x)); if (on > 0.0) { sum -= glow.x * on * airLight(p, v, air); } }
   if (glow.y != 0.0) { sum += abs(glow.y) * lowSky(v, sign(glow.y)); }
   if (glow.z > 0.0) { sum += glow.z * iceAir(p, v, air.y); }
   return sum;
-}`, [airLight, lowSky, iceAir]);
+}`, [airLight, alive, lowSky, iceAir]);
 
 /** Light landing on a surface: x straight from the strips, y from the glowing air. wrap: how far light bleeds round (snow). */
 export const surfaceLight = shader(`
@@ -176,7 +178,7 @@ fn deckLight(q: vec2f, n: vec3f, rise: vec2f, dx: vec2f, dy: vec2f, map: texture
  * the stone and the air it lights, and fires. As `deckLight`, but in colour. ends: the steepest thing along the bridge; open: how much of the sky is in sight past the snow round here.
  */
 export const otherLight = shader<'vec3'>(`
-fn otherLight(q: vec2f, n: vec3f, rise: vec2f, ends: f32, open: f32, dx: vec2f, dy: vec2f, mood: f32, burning: f32, map: texture_2d<f32>, smp: sampler, fires: texture_2d<f32>, inks: texture_2d<f32>, inkS: sampler) -> vec3f {
+fn otherLight(q: vec2f, n: vec3f, rise: vec2f, ends: f32, open: f32, dx: vec2f, dy: vec2f, mood: f32, awake: f32, burning: f32, map: texture_2d<f32>, smp: sampler, fires: texture_2d<f32>, inks: texture_2d<f32>, inkS: sampler) -> vec3f {
   let east = tint(mood, ${ink('east')}, inks, inkS); let west = tint(mood, ${ink('west')}, inks, inkS);
   let high = tint(mood, ${ink('high')}, inks, inkS); let below = tint(mood, ${ink('below')}, inks, inkS);
   var sum = vec3f(0.0); var sky = 0.0;
@@ -193,6 +195,7 @@ fn otherLight(q: vec2f, n: vec3f, rise: vec2f, ends: f32, open: f32, dx: vec2f, 
     sky += 0.5 * wall / sqrt(wall * wall + 1.0);
   }
   sum += high * sky * open * (0.35 + 0.65 * n.y);
+  sum *= awake;
   if (burning > 0.0) { sum += ${FIRE_HUE} * fireLight(q, n, rise, ends, fires); }
   return sum;
 }`, [past, fireLight, tint]);

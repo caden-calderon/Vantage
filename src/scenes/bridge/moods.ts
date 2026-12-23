@@ -2,7 +2,7 @@ import { ClampToEdgeWrapping, Color, DataTexture, DataUtils, HalfFloatType, Line
 import { sampler, texture, uniform } from 'three/tsl';
 import { shader } from '../../core/shader';
 import type { Lean } from '../../audio/lean';
-import { SWELL } from './layout';
+import { SWELL, WRAP } from './layout';
 
 type RGB = [number, number, number];
 /** The colour of one stretch of the bridge, and the weather that goes with it. Colours are light, not paint: linear, before the film curve. */
@@ -32,6 +32,8 @@ export interface Other {
   away?: RGB;
   /** How strongly the fires along the railing burn. */
   fires?: number;
+  /** 1: the strips are dead but for a stretch here and there. */
+  failing?: number;
 }
 
 const AMBER: RGB = [1.0, 0.465, 0.064];
@@ -48,8 +50,8 @@ export const MOODS: Mood[] = [
     other: { glow: { strips: 0, even: 0.06 }, high: [0.0014, 0.0045, 0.0135], east: [0.003, 0.0028, 0.005], west: [0.003, 0.0028, 0.005], fires: 1 },
     sound: { wind: 0.55, snowfall: 0.9, air: 0.15, hum: 1.1, pitch: 0, buzz: -0.25, key: 5, warmth: 0.8, density: 0.9, tone: -0.1 } },
   // The lamps have all but failed: what is left has hardly any colour.
-  { name: 'dark', lamp: [0.012, 0.012, 0.011], air: [0.075, 0.084, 0.092], flake: [0.2, 0.21, 0.22], burn: [1, 0.98, 0.94], shade: [0.9, 0.95, 1], haze: 1.1, snowfall: 0.6, wind: 0.15, fall: 0.6,
-    other: { glow: { strips: 0.03, even: 0.035, sky: -0.16 }, high: [0.0034, 0.0038, 0.0043], west: [0.03, 0.035, 0.042] },
+  { name: 'dark', lamp: [0.075, 0.072, 0.06], air: [0.075, 0.084, 0.092], flake: [0.2, 0.21, 0.22], burn: [1, 0.98, 0.94], shade: [0.9, 0.95, 1], haze: 1.1, snowfall: 0.6, wind: 0.15, fall: 0.6,
+    other: { glow: { strips: 0.55, even: 0.035, sky: -0.22 }, high: [0.0034, 0.0038, 0.0043], west: [0.038, 0.045, 0.054], failing: 1 },
     sound: { wind: 0.2, snowfall: 0.6, air: -0.45, hum: 0.55, pitch: -7, buzz: -0.8, key: -7, warmth: -0.9, density: 0.4, tone: -0.9 } },
   // Thick and nearly still.
   { name: 'red', lamp: [0, 0, 0], air: [0.4, 0.0085, 0.006], flake: [0.72, 0.04, 0.025], burn: [1, 0.5, 0.26], shade: [1, 0.7, 1], haze: 1.25, snowfall: 0.7, wind: 0.35, fall: 0.6,
@@ -84,10 +86,18 @@ fn tint(mood: f32, row: f32, inks: texture_2d<f32>, inkS: sampler) -> vec3f {
   return textureSampleLevel(inks, inkS, vec2f((mood + 0.5) / ${MOODS.length}.0, (row + 0.5) / ${INKS.length}.0), 0.0).rgb;
 }`);
 
-/** The same with its fourth number: for `lamp`, how much there is besides the lamps. The row `glow` is four shares: strips, low sky, ice, even. */
+/** The same with its fourth number: for `lamp`, how much there is besides the lamps. The row `glow` is four shares: strips (below 0: failing ones), low sky, ice, even. */
 export const ink4 = shader<'vec4'>(`
 fn ink4(mood: f32, row: f32, inks: texture_2d<f32>, inkS: sampler) -> vec4f {
   return textureSampleLevel(inks, inkS, vec2f((mood + 0.5) / ${MOODS.length}.0, (row + 0.5) / ${INKS.length}.0), 0.0);
+}`);
+
+/** How much of a failing strip still burns at a place: a few metres now and then, seldom on both sides at once. side: 1 or -1. */
+export const alive = shader<'float'>(`
+fn alive(z: f32, side: f32) -> f32 {
+  let a = z * ${((2 * Math.PI) / WRAP).toFixed(8)};
+  let s = sin(a * 23.0 + side * 1.9) + sin(a * 37.0 - side * 0.8) + 0.8 * sin(a * 61.0 + side * 2.6);
+  return smoothstep(1.35, 2.35, s);
 }`);
 
 const NONE: RGB = [0, 0, 0];
@@ -95,9 +105,9 @@ const NONE: RGB = [0, 0, 0];
 function rows(m: Mood): Record<(typeof INKS)[number], number[]> {
   const o = m.other, g = o?.glow ?? { strips: 1 };
   return {
-    lamp: [...m.lamp, o ? 1 : 0], air: [...m.air, 1], flake: [...m.flake, 1], spill: [...m.air.map((v) => v * g.strips), 1], faint: [...(o?.faint ?? m.lamp), 1],
+    lamp: [...m.lamp, o ? 1 : 0], air: [...m.air, 1], flake: [...m.flake, 1], spill: [...m.air.map((v) => v * g.strips), 1], faint: [...(o?.faint ?? m.lamp), o?.failing ?? 0],
     east: [...(o?.east ?? NONE), 1], west: [...(o?.west ?? NONE), 1], high: [...(o?.high ?? NONE), 1], below: [...(o?.below ?? NONE), 1], away: [...(o?.away ?? m.air), 1],
-    glow: [g.strips, g.sky ?? 0, g.ice ?? 0, g.even ?? 0],
+    glow: [o?.failing ? -g.strips : g.strips, g.sky ?? 0, g.ice ?? 0, g.even ?? 0],
   };
 }
 

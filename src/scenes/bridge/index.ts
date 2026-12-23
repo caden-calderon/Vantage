@@ -35,7 +35,7 @@ export class BridgeScene {
   readonly strange: Strange;
   readonly ground: Ground = {
     height: (_x, z) => deckHeight(z),
-    confine: (p: Vector3) => { p.x = Math.max(-HALF_WIDTH + 0.35, Math.min(HALF_WIDTH - 0.35, p.x)); },
+    confine: (p: Vector3) => { const room = this.fires.room(p.x, p.z, HALF_WIDTH - 0.35); p.x = Math.max(-room, Math.min(room, p.x)); },
     wrap: (p: Vector3) => { if (Math.abs(p.z) > WRAP / 2) { const by = -Math.sign(p.z) * WRAP; p.z += by; this.view.moods.moved(by); this.view.storm.shift(by); this.bolt.shift(by); this.strange.shift(by); this.solids.shift(by); this.moved = true; } },
     sight,
   };
@@ -128,7 +128,7 @@ export class BridgeScene {
     v.ahead.value.negate();
     v.eye.value.setFromMatrixPosition(c.matrixWorld);
     v.moods.update(real, v.eye.value.z);
-    this.fires.update(now % 3600, v.eye.value, (z) => v.moods.firesAt(z));
+    this.fires.update(now % 3600, v.eye.value, (z) => v.moods.firesAt(z) * this.strange.wakes(z));
     // The first hill stays as it was filmed.
     const m = v.moods.mood, n = MOODS.length, off = m - n * Math.round(m / n);
     v.storm.update(real, Math.abs(off) < 0.5, Math.min(1, 2 * Math.max(...v.moods.air.value.toArray())));

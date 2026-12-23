@@ -105,6 +105,12 @@ export class Strange {
     this.colossus.scale.setScalar(0);
   }
 
+  /** `awake`, for the page. */
+  wakes(z: number): number {
+    const w = this.wake.value, t = Math.max(0, Math.min(1, (Math.abs(z - w.x) - w.y * 0.45) / (w.y * 0.55)));
+    return 1 - w.z * t * t * (3 - 2 * t);
+  }
+
   set(names: string): void { for (const n of names.split(',')) if (n in this.on) this.on[n as Oddity] = true; }
   toggle(i: number): void { const n = ODDITIES[i]; if (n) this.on[n] = !this.on[n]; }
 

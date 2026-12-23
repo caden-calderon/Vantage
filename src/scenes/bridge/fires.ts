@@ -1,5 +1,6 @@
-import { AddEquation, BufferAttribute, BufferGeometry, CustomBlending, DataTexture, DoubleSide, HalfFloatType, DataUtils, InstancedBufferAttribute, InstancedMesh, LatheGeometry, Matrix4, NearestFilter, type Node, NodeMaterial, OneFactor, RedFormat, Vector2, type Vector3 } from 'three/webgpu';
+import { AddEquation, BufferAttribute, BufferGeometry, CustomBlending, DataTexture, DoubleSide, HalfFloatType, DataUtils, InstancedBufferAttribute, InstancedMesh, CylinderGeometry, IcosahedronGeometry, LatheGeometry, Matrix4, NearestFilter, type Node, NodeMaterial, OneFactor, RedFormat, TorusGeometry, Vector2, Vector3 } from 'three/webgpu';
 import { attribute, cameraProjectionMatrix, cameraViewMatrix, positionGeometry, sampler, texture, uniform, varying, vec4 } from 'three/tsl';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { seeded } from '../../core/random';
 import { shader } from '../../core/shader';
 import { postAt } from './bays';
@@ -45,6 +46,54 @@ fn fireLight(q: vec2f, n: vec3f, rise: vec2f, ends: f32, fires: texture_2d<f32>)
   return sum;
 }`, [fireAt]);
 
+/** A fire bowl as a smith would beat one out: three splayed feet, an uneven rim, two rings to carry it by, with coals and split wood in it. `kind`: 0 iron, 1 wood, 2 coals. */
+function brazier(): BufferGeometry {
+  const rand = seeded(7), parts: BufferGeometry[] = [], m = new Matrix4(), up = new Vector3(0, 1, 0);
+  const add = (g: BufferGeometry, kind: number, dent = 0) => {
+    const flat = g, p = flat.getAttribute('position');
+    if (dent) for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x), k = 1 + dent * (Math.sin(a * 3 + y * 30) + 0.7 * Math.sin(a * 7 + 1.3 + y * 50) + 0.4 * Math.sin(a * 13 + y * 90));
+      p.setXYZ(i, x * k, y + dent * 0.12 * Math.sin(a * 5 + 0.6) * Math.min(1, y * 6), z * k);
+    }
+    flat.computeVertexNormals();
+    flat.deleteAttribute('uv');
+    flat.setAttribute('kind', new BufferAttribute(new Float32Array(p.count).fill(kind), 1));
+    parts.push(flat);
+  };
+  // Outside up to the rolled rim, and down inside again.
+  const outline = [[0.004, 0.082], [0.04, 0.084], [0.075, 0.097], [0.1, 0.122], [0.117, 0.158], [0.126, 0.198], [0.133, 0.206], [0.134, 0.214], [0.127, 0.218], [0.119, 0.212], [0.11, 0.178], [0.092, 0.15], [0.004, 0.145]];
+  add(new LatheGeometry(outline.map(([x, y]) => new Vector2(x, y)), 36), 0, 0.018);
+  /** A bar from one place to another, thinner toward its end. */
+  const bar = (from: Vector3, to: Vector3, r0: number, r1: number, sides: number, kind: number) => {
+    const way = to.clone().sub(from), g = new CylinderGeometry(r1, r0, way.length(), sides, 3), turn = m.lookAt(new Vector3(), way, Math.abs(way.y) > 0.99 * way.length() ? new Vector3(1, 0, 0) : up);
+    g.rotateX(-Math.PI / 2).applyMatrix4(turn).translate(...from.clone().addScaledVector(way, 0.5).toArray());
+    return add(g, kind);
+  };
+  for (let i = 0; i < 3; i++) {
+    const a = i * 2.0944 + 0.4, c = Math.cos(a), s = Math.sin(a);
+    bar(new Vector3(c * 0.082, 0.104, s * 0.082), new Vector3(c * 0.112, 0.045, s * 0.112), 0.011, 0.009, 7, 0);
+    bar(new Vector3(c * 0.112, 0.048, s * 0.112), new Vector3(c * 0.106, 0, s * 0.106), 0.009, 0.008, 7, 0);
+    bar(new Vector3(c * 0.103, 0.005, s * 0.103), new Vector3(c * 0.132, 0.004, s * 0.132), 0.011, 0.007, 7, 0);
+  }
+  for (const a of [1.45, 1.45 + Math.PI]) {
+    const ring = new TorusGeometry(0.026, 0.0042, 6, 18);
+    add(ring.rotateY(Math.PI / 2 - a).rotateZ(0.1).translate(Math.cos(a) * 0.136, 0.168, Math.sin(a) * 0.136), 0);
+  }
+  for (let i = 0; i < 19; i++) {
+    const a = i * 2.39996, r = 0.092 * Math.sqrt((i + 0.4) / 19), g = new IcosahedronGeometry(0.017 + 0.01 * rand(), 1), p = g.getAttribute('position');
+    // Its corners stand apart, face by face: the same corner must move the same way in all of them.
+    for (let k = 0; k < p.count; k++) { const q = 1 + 0.22 * Math.sin(p.getX(k) * 300 + i) * Math.sin(p.getY(k) * 260 + i * 2); p.setXYZ(k, p.getX(k) * q, p.getY(k) * q * 0.8, p.getZ(k) * q); }
+    add(g.rotateY(a).translate(Math.cos(a) * r, 0.158 + 0.012 * rand() + 0.02 * (1 - r / 0.092), Math.sin(a) * r), 2);
+  }
+  for (const [a, lean, long] of [[0.3, 0.1, 0.17], [2.5, 0.13, 0.15], [4.5, 0.09, 0.19], [5.4, 0.05, 0.13]]) {
+    const c = Math.cos(a), s = Math.sin(a);
+    bar(new Vector3(c * long, 0.2 + lean * 0.35, s * long), new Vector3(-c * 0.025, 0.178 + lean * 0.5, -s * 0.025), 0.0125, 0.009, 5, 1);
+  }
+  const whole = mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)));
+  for (const g of parts) g.dispose();
+  return whole;
+}
+
 /** Half the width of the square a fire's halo is drawn on, metres. */
 const HALO = 2.4;
 
@@ -57,6 +106,8 @@ export class Fires {
   readonly bowls: InstancedMesh;
   readonly flames: InstancedMesh;
   private data = new Uint16Array(COUNT * 2);
+  /** The same without the flutter, for whoever walks by. */
+  private stands = new Float32Array(COUNT * 2);
   private where: InstancedBufferAttribute;
   private owned: { dispose(): void }[] = [];
 
@@ -64,8 +115,7 @@ export class Fires {
     this.map = new DataTexture(this.data, COUNT, 2, RedFormat, HalfFloatType);
     this.map.minFilter = this.map.magFilter = NearestFilter;
     this.map.needsUpdate = true;
-    const outline = [[0, 0], [0.075, 0], [0.078, 0.012], [0.03, 0.03], [0.022, 0.07], [0.03, 0.095], [0.085, 0.125], [0.118, 0.17], [0.128, 0.212], [0.12, 0.214], [0.106, 0.185], [0.09, 0.172], [0, 0.18]];
-    const bowl = new LatheGeometry(outline.map(([x, y]) => new Vector2(x, y)), 28);
+    const bowl = brazier();
     this.bowls = new InstancedMesh(bowl, undefined as never, MOST);
     this.bowls.frustumCulled = false;
     const quad = new BufferGeometry();
@@ -122,6 +172,7 @@ fn flame(p: vec3f, c: vec3f, fire: vec4f, eye: vec3f, ahead: vec3f, up: vec3f, c
 
   /** `burns`: how strongly fires burn at a place, by its mood. */
   update(t: number, eye: Vector3, burns: (z: number) => number): void {
+    this.stands.fill(0);
     const here = Math.floor(eye.z / BAY), m = new Matrix4(), near: { b: number; side: number; f: number }[] = [];
     this.data.fill(0);
     for (const { b: spot, side } of SPOTS) {
@@ -130,6 +181,7 @@ fn flame(p: vec3f, c: vec3f, fire: vec4f, eye: vec3f, ahead: vec3f, up: vec3f, c
       if (w < 0.02) continue;
       // Each flutters in its own time, and sinks now and then as the wind finds it.
       const o = spot * 7.31 + side, f = w * (0.9 + 0.055 * Math.sin(t * 7.3 + o) + 0.045 * Math.sin(t * 11.9 + o * 2.3) + 0.09 * Math.sin(t * 1.7 + o * 1.3) * Math.sin(t * 0.61 + o));
+      this.stands[spot + (side < 0 ? COUNT : 0)] = Math.min(1, w * 1.6);
       this.data[spot + (side < 0 ? COUNT : 0)] = DataUtils.toHalfFloat(f);
       if (Math.abs(b - here) < REACH) near.push({ b, side, f });
     }
@@ -138,9 +190,9 @@ fn flame(p: vec3f, c: vec3f, fire: vec4f, eye: vec3f, ahead: vec3f, up: vec3f, c
     near.sort((p, q) => Math.abs(p.b - here) - Math.abs(q.b - here));
     near.length = Math.min(near.length, MOST);
     near.forEach(({ b, side, f }, i) => {
-      const z = postAt(b) + BAY / 2, y = deckHeight(z), k = Math.min(1, f * 1.6);
+      const z = postAt(b) + BAY / 2, y = deckHeight(z), k = Math.min(1, f * 1.6), a = b * 2.7 + side;
       this.where.setXYZW(i, side * FIRE_X, y + FIRE_Y, z, f);
-      this.bowls.setMatrixAt(i, m.makeScale(k, k, k).setPosition(side * FIRE_X, y - 0.004, z));
+      this.bowls.setMatrixAt(i, m.makeRotationY(a).scale(new Vector3(k, k, k)).setPosition(side * FIRE_X, y - 0.004, z));
     });
     // Drawn once at no size, so that no shader is left to be built on the way.
     if (!near.length) { this.where.setXYZW(0, 0, -900, 0, 0); this.bowls.setMatrixAt(0, m.makeScale(0, 0, 0)); }
@@ -150,6 +202,15 @@ fn flame(p: vec3f, c: vec3f, fire: vec4f, eye: vec3f, ahead: vec3f, up: vec3f, c
     this.where.needsUpdate = this.bowls.instanceMatrix.needsUpdate = true;
   }
   private ready = false;
+
+  /**
+   * How far from the middle of the deck there is room to walk at a place, on the side of x. Past a bowl the way narrows and widens again
+   * over a step or two each way, so whoever walks along the railing is led round it and never stopped by it.
+   */
+  room(x: number, z: number, most: number): number {
+    const b = Math.round(z / BAY) - 1, off = Math.abs(z - (b + 1) * BAY) / 1.15, k = this.stands[(((b % COUNT) + COUNT) % COUNT) + (x < 0 ? COUNT : 0)];
+    return k && off < 1 ? most + (Math.min(most, FIRE_X - 0.42) - most) * k * (1 - off * off) ** 2 : most;
+  }
 
   dispose(): void { for (const d of this.owned) d.dispose(); }
 }
