@@ -2,7 +2,7 @@ import { noise2 } from '../core/random';
 import { Deck, type Row, type Shelf, clamp, db, release, smooth } from './shelf';
 import type { Listener } from './soundscape';
 
-const LEVEL = db(0);
+const LEVEL = db(-3);
 /** Metres a second of an ordinary walk. */
 const WALK = 1.35;
 
@@ -62,7 +62,7 @@ export class Steps {
   /** A step that is not yours: bare, soft and dull, some way behind. */
   follow(step: { x: number; z: number }, who: Listener): void {
     const dx = step.x - who.x, dz = step.z - who.z, side = (dx * Math.cos(who.yaw) - dz * Math.sin(who.yaw)) / Math.max(1, Math.hypot(dx, dz));
-    this.crunch('deep', this.ctx.currentTime + 0.12 + 0.1 * this.random(), db(-13) * this.spread(0.25), 0.9 * this.spread(0.06), -11, side * 0.6, 0.05, 0.4);
+    this.crunch('deep', this.ctx.currentTime + 0.12 + 0.1 * this.random(), db(-10) * this.spread(0.25), 0.9 * this.spread(0.06), -11, side * 0.6, 0.05, 0.4);
   }
 
   /** Coming to a stop, the feet are drawn together. */
