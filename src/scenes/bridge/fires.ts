@@ -105,6 +105,8 @@ export class Fires {
   /** The bowls stand among the solids; flames and what they light in the air are drawn with the snow. */
   readonly bowls: InstancedMesh;
   readonly flames: InstancedMesh;
+  /** The bowls again, for the bridge overhead. */
+  readonly twins: InstancedMesh;
   private data = new Uint16Array(COUNT * 2);
   /** The same without the flutter, for whoever walks by. */
   private stands = new Float32Array(COUNT * 2);
@@ -117,13 +119,15 @@ export class Fires {
     this.map.needsUpdate = true;
     const bowl = brazier();
     this.bowls = new InstancedMesh(bowl, undefined as never, MOST);
-    this.bowls.frustumCulled = false;
+    this.twins = new InstancedMesh(bowl, undefined as never, 0);
+    this.twins.instanceMatrix = this.bowls.instanceMatrix;
+    this.bowls.frustumCulled = this.twins.frustumCulled = false;
     const quad = new BufferGeometry();
     quad.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0]), 3));
     quad.setIndex([0, 1, 2, 2, 1, 3]);
-    this.where = new InstancedBufferAttribute(new Float32Array(MOST * 4), 4);
+    this.where = new InstancedBufferAttribute(new Float32Array(MOST * 8), 4);
     quad.setAttribute('fire', this.where);
-    this.flames = new InstancedMesh(quad, undefined as never, MOST);
+    this.flames = new InstancedMesh(quad, undefined as never, MOST * 2);
     this.flames.frustumCulled = false;
     this.owned.push(this.map, bowl, quad, this.bowls, this.flames);
   }
@@ -135,7 +139,9 @@ fn quadAt(c: vec3f, fire: vec4f, right: vec3f, up: vec3f) -> vec3f { return fire
     const m = new NodeMaterial();
     m.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(at as never, 1)) as never;
     m.fragmentNode = shader(`
-fn flame(p: vec3f, c: vec3f, fire: vec4f, eye: vec3f, ahead: vec3f, up: vec3f, clear: f32, thick: f32, t: f32, power: f32, flash: vec3f, cloud: texture_3d<f32>, cloudS: sampler) -> vec4f {
+fn flame(p: vec3f, c: vec3f, lit: vec4f, eye: vec3f, ahead: vec3f, up: vec3f, clear: f32, thick: f32, t: f32, power: f32, flash: vec3f, cloud: texture_3d<f32>, cloudS: sampler) -> vec4f {
+  // Below 0 it hangs from the bridge overhead, and burns downward.
+  let fire = vec4f(lit.xyz, abs(lit.w)); let hangs = sign(lit.w);
   let v = normalize(p - eye); let far = -log(max(clear, 0.0001)) / 0.02;
   let to = fire.xyz - eye; let near = dot(to, v); let off = max(length(to - v * near), 0.035);
   let seen = exp(-thick * near);
@@ -146,7 +152,7 @@ fn flame(p: vec3f, c: vec3f, fire: vec4f, eye: vec3f, ahead: vec3f, up: vec3f, c
   let glow = thick * air * edge * edge * seen * smoothstep(0.1, 0.8, dot(to, ahead)) * 0.55;
   var sum = ${FIRE_HUE} * glow;
   // The flame itself: a few tongues that lean and part, hotter toward the coals.
-  let x = c.x * ${HALO.toFixed(2)}; let y = c.y * ${HALO.toFixed(2)} / max(up.y, 0.4) + 0.085;
+  let x = c.x * ${HALO.toFixed(2)}; let y = hangs * c.y * ${HALO.toFixed(2)} / max(up.y, 0.4) + 0.085;
   if (abs(x) < 0.14 && y > -0.03 && y < 0.36 && near < far + 0.06) {
     let own = fire.x * 3.1 + fire.z * 0.77;
     let n = textureSampleLevel(cloud, cloudS, vec3f(x * 1.6 + own, y * 1.1 - t * 0.55, own + t * 0.09), 0.0).x - 0.5;
@@ -161,7 +167,7 @@ fn flame(p: vec3f, c: vec3f, fire: vec4f, eye: vec3f, ahead: vec3f, up: vec3f, c
     sum += (vec3f(1.0, 0.3, 0.035) * body * 3.0 + vec3f(1.0, 0.62, 0.2) * core * 6.0) * seen;
   }
   return vec4f(sum * fire.w * power, 0.0);
-}`)({ p: at, c: varying(positionGeometry), fire: varying(fire), eye: v.eye, ahead: v.ahead, up: v.up, clear: v.clear, thick: v.air.x, t: v.clock, power: v.power, flash: v.storm.flash, cloud, cloudS: sampler(cloud as never) }) as never;
+}`)({ p: at, c: varying(positionGeometry), lit: varying(fire), eye: v.eye, ahead: v.ahead, up: v.up, clear: v.clear, thick: v.air.x, t: v.clock, power: v.power, flash: v.storm.flash, cloud, cloudS: sampler(cloud as never) }) as never;
     m.transparent = true; m.depthTest = m.depthWrite = false; m.side = DoubleSide;
     m.blending = CustomBlending; m.blendEquation = AddEquation; m.blendSrc = m.blendDst = OneFactor;
     this.flames.material = m;
@@ -170,8 +176,8 @@ fn flame(p: vec3f, c: vec3f, fire: vec4f, eye: vec3f, ahead: vec3f, up: vec3f, c
 
   get lit() { return { fires: texture(this.map) }; }
 
-  /** `burns`: how strongly fires burn at a place, by its mood. */
-  update(t: number, eye: Vector3, burns: (z: number) => number): void {
+  /** `burns`: how strongly fires burn at a place, by its mood. `above`: the height of the mirror in which the other bridge hangs, or 0. */
+  update(t: number, eye: Vector3, above: number, burns: (z: number) => number): void {
     this.stands.fill(0);
     const here = Math.floor(eye.z / BAY), m = new Matrix4(), near: { b: number; side: number; f: number }[] = [];
     this.data.fill(0);
@@ -192,11 +198,13 @@ fn flame(p: vec3f, c: vec3f, fire: vec4f, eye: vec3f, ahead: vec3f, up: vec3f, c
     near.forEach(({ b, side, f }, i) => {
       const z = postAt(b) + BAY / 2, y = deckHeight(z), k = Math.min(1, f * 1.6), a = b * 2.7 + side;
       this.where.setXYZW(i, side * FIRE_X, y + FIRE_Y, z, f);
+      if (above) this.where.setXYZW(near.length + i, side * FIRE_X, 2 * above - y - FIRE_Y, z, -f);
       this.bowls.setMatrixAt(i, m.makeRotationY(a).scale(new Vector3(k, k, k)).setPosition(side * FIRE_X, y - 0.004, z));
     });
     // Drawn once at no size, so that no shader is left to be built on the way.
     if (!near.length) { this.where.setXYZW(0, 0, -900, 0, 0); this.bowls.setMatrixAt(0, m.makeScale(0, 0, 0)); }
-    this.bowls.count = this.flames.count = Math.max(1, near.length);
+    this.bowls.count = this.twins.count = Math.max(1, near.length);
+    this.flames.count = this.bowls.count * (above && near.length ? 2 : 1);
     this.bowls.visible = this.flames.visible = near.length > 0 || !this.ready;
     this.ready = true;
     this.where.needsUpdate = this.bowls.instanceMatrix.needsUpdate = true;

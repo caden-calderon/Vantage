@@ -54,7 +54,7 @@ export class BridgeScene {
   constructor(private renderer: WebGPURenderer, quality: Quality, carvings: Carvings) {
     performance.mark('solids');
     this.strange = new Strange(carvings);
-    this.solids = new Solids(this.view, this.prints.texture, carvings, this.cloud, this.strange.wake, this.fires);
+    this.solids = new Solids(this.view, this.prints.texture, carvings, this.cloud, this.strange.wake, this.strange.above, this.fires);
     this.solids.scene.add(this.strange.colossus);
     this.strange.onStep = (s) => { this.step(s); this.onFollowed(s); };
     performance.mark('pipeline');
@@ -128,7 +128,7 @@ export class BridgeScene {
     v.ahead.value.negate();
     v.eye.value.setFromMatrixPosition(c.matrixWorld);
     v.moods.update(real, v.eye.value.z);
-    this.fires.update(now % 3600, v.eye.value, (z) => v.moods.firesAt(z) * this.strange.wakes(z));
+    this.fires.update(now % 3600, v.eye.value, this.strange.above.value, (z) => v.moods.firesAt(z) * this.strange.wakes(z));
     // The first hill stays as it was filmed.
     const m = v.moods.mood, n = MOODS.length, off = m - n * Math.round(m / n);
     v.storm.update(real, Math.abs(off) < 0.5, Math.min(1, 2 * Math.max(...v.moods.air.value.toArray())));

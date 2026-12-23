@@ -3,7 +3,7 @@ import { attribute, cameraPosition, normalGeometry, normalWorld, positionGeometr
 import { shader } from '../../core/shader';
 import { Deck, glint } from './deck';
 import type { PrintMaps } from './footprints';
-import { FIRE_HUE, FIRE_X, FIRE_Y, type Fires, fireAt } from './fires';
+import { FIRE_HUE, FIRE_X, FIRE_Y, type Fires, fireAt, fireLight } from './fires';
 import { BAY, LAKE_Y, LAMP_X, LAMP_Y, SWELL, WRAP, deckHeight } from './layout';
 import { ICE_FADE, ICE_FROM, deckH, deckLight, deckMap, lowSky, otherLight, settled, surfaceLight } from './light';
 import { Balustrade, type Carvings } from './carvings';
@@ -56,7 +56,7 @@ export class Solids {
   private balustrade: Balustrade;
   private owned: { dispose(): void }[] = [];
 
-  constructor(private view: View, prints: PrintMaps, carvings: Carvings, cloud: Data3DTexture, wake: Node<'vec3'>, fires: Fires) {
+  constructor(private view: View, prints: PrintMaps, carvings: Carvings, cloud: Data3DTexture, wake: Node<'vec3'>, above: Node<'float'>, fires: Fires) {
     const v = view, noise = texture3D(cloud);
     this.shade = new Shade(carvings);
     this.owned.push(this.shade);
@@ -84,7 +84,7 @@ fn stone(p: vec3f, n0: vec3f, kind: f32, lamp: vec3f, air: vec3f, power: f32, am
     // `from`: whether the other lights come from the corners, from a picture, or from the picture and then the corners as it gets too fine to read.
     const carved = (melting: boolean, detail: boolean, from: 'corners' | 'picture' | 'both') => shader<'vec3'>(`
 fn carved(p: vec3f, n0: vec3f, baked: vec3f, lamp: vec3f, air: vec3f, power: f32, ambient: f32, pixel: vec2f, eye: vec3f, place: vec2f, band: vec4f, noise: texture_3d<f32>, noiseS: sampler, grit: texture_2d<f32>, powder: texture_2d<f32>, gritS: sampler, sides: texture_2d<f32>, sidesS: sampler,
-  other: vec3f, lion: f32, broad: f32, skies0: vec4f, lows0: vec2f, ${from === 'corners' ? '' : 'at: vec2f, more: texture_2d<f32>, moreS: sampler, '}others: texture_2d<f32>, fires: texture_2d<f32>, burning: f32, inks: texture_2d<f32>, inkS: sampler) -> vec3f {
+  other: vec3f, lion: f32, broad: f32, skies0: vec4f, lows0: vec2f, ${from === 'corners' ? '' : 'at: vec2f, more: texture_2d<f32>, moreS: sampler, '}others: texture_2d<f32>, fires: texture_2d<f32>, burning: f32, above: f32, inks: texture_2d<f32>, inkS: sampler) -> vec3f {
 ${from === 'corners' ? '' : `  let ax = dpdx(at) * vec2f(0.5, 1.0); let ay = dpdy(at) * vec2f(0.5, 1.0);`}
   let dx = dpdx(p.xz); let dy = dpdy(p.xz);
 ${detail ? `
@@ -212,7 +212,9 @@ ${detail ? `
       // Bays run from post to post; a lion stands between two of them.
       let k = floor(q.z * ${(1 / BAY).toFixed(8)} - select(${(0.5 - 0.155 / BAY).toFixed(6)}, 0.0, lion > 0.5)); let along = q.z - (k + 0.5) * ${BAY.toFixed(8)};
       let next = select(mix(fireAt(k - 1.0, side, fires), fireAt(k + 1.0, side, fires), smoothstep(0.9, 1.5, along)), fireAt(k - 1.0, side, fires), lion > 0.5);
-      let o = vec3f(p.x - side * ${FIRE_X.toFixed(3)}, q.y - ${FIRE_Y.toFixed(3)}, along - ${(BAY / 2).toFixed(6)});
+      // On the bridge overhead everything stands on its head.
+      let up = select(q.y, 2.0 * above - p.y - deckH(p.z), above > 0.0 && p.y > above);
+      let o = vec3f(p.x - side * ${FIRE_X.toFixed(3)}, up - ${FIRE_Y.toFixed(3)}, along - ${(BAY / 2).toFixed(6)});
       let o2 = vec3f(o.xy, min(abs(o.z + ${BAY.toFixed(6)}), select(abs(o.z - ${BAY.toFixed(6)}), 99.0, lion > 0.5)));
       let d = max(dot(o, o), 0.02);
       var warm = fireAt(k, side, fires) * e.w / d;
@@ -280,7 +282,7 @@ fn place(p: vec3f) -> vec2f {
       return this.solid(kind({
         p: positionWorld, n0: normalWorld, baked: !light ? vertex : level === 'near' ? relief({ fine: texture(light, at).rgb, broad: vertex }) : blend({ at, fine: texture(light, at).rgb, coarse: vertex }), lamp, air, power, ambient,
         pixel: screenCoordinate.xy, eye: cameraPosition, place, band: uniform(new Vector4(...(band ?? [0, 0, 0, 0]))), noise, noiseS: sampler(noise as never), grit, powder, gritS: sampler(grit), sides: spill, sidesS: sampler(spill),
-        other, lion: uniform(lion ? 1 : 0), broad: vertex.y, ...corners, ...(more && { at, more, moreS: sampler(more) }), others, ...fires.lit, burning, ...moods.paints,
+        other, lion: uniform(lion ? 1 : 0), broad: vertex.y, ...corners, ...(more && { at, more, moreS: sampler(more) }), others, ...fires.lit, burning, above, ...moods.paints,
       }), FrontSide, vertex.z.smoothstep(0.35, 0.65).mul(0.5).add(0.38));
     });
     this.owned.push(this.balustrade, carvings.grit.stone, carvings.grit.snow);
@@ -320,9 +322,15 @@ fn iron(p: vec3f, own: vec3f, kind: f32, n: vec3f, own_n: vec3f, high: vec3f, ai
   return metal * (high * (0.6 + 0.4 * n.y) + air * ambient + warm + ${FIRE_HUE} * burns * power * (1.6 + 1.6 * max(0.0, -n.y))) + ${FIRE_HUE} * burns * power * hot * 0.5;
 }`, [fireAt])({ p: positionWorld, own: positionGeometry, kind: varying(attribute('kind', 'float')), n: normalWorld, own_n: varying(normalGeometry), high: here(INKS.indexOf('high')), air, ambient, power, ...fires.lit, t: v.clock, noise, noiseS: sampler(noise as never) }), DoubleSide, 0.1);
     this.scene.add(fires.bowls);
+    fires.twins.material = fires.bowls.material;
+    this.balustrade.above.add(fires.twins);
     // The other bridge's lamps, and its deck: too far up for more than its shape and shade.
     const strips = new Mesh(this.swell[0].geometry, this.swell[0].material), floor = new Mesh(this.deck.mesh.geometry, this.solid(shader<'vec3'>(`
-fn overhead(p: vec3f, air: vec3f, power: f32, ambient: f32) -> vec3f { return air * ambient * power * mix(0.06, 0.4, smoothstep(3.2, 2.2, abs(p.x))); }`)({ p: positionWorld, air, power, ambient })));
+fn overhead(p: vec3f, air: vec3f, high: vec3f, power: f32, ambient: f32, burning: f32, fires: texture_2d<f32>) -> vec3f {
+  var sum = (air * ambient * 0.4 + high * 0.3) * mix(0.15, 1.0, smoothstep(3.2, 2.2, abs(p.x)));
+  if (burning > 0.0) { sum += ${FIRE_HUE} * fireLight(p.xz, vec3f(0.0, 1.0, 0.0), vec2f(0.0), 0.0, fires) * 0.8; }
+  return sum * power;
+}`.replace('${FIRE_HUE}', FIRE_HUE), [fireLight])({ p: positionWorld, air, high: varying(here(INKS.indexOf('high'))), power, ambient, burning, ...fires.lit })));
     strips.frustumCulled = floor.frustumCulled = false;
     this.over.add(strips, floor);
     this.over.scale.y = -1;

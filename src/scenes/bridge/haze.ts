@@ -1,7 +1,7 @@
 import { WRAP } from './layout';
 import { shader } from '../../core/shader';
 import { TILE } from './flurry';
-import { airLight, glowAt, lowSky } from './light';
+import { glowAt, lowSky } from './light';
 import { ink, ink4, moodAt, tint } from './moods';
 import { awake } from './strange';
 import { cloudGlow } from './storm';
@@ -29,15 +29,16 @@ fn march(uv: vec2f, pixel: vec2f, clear: f32, eye: vec3f, right: vec3f, up: vec3
     let d = far * u * u;
     let p = eye + v * d;
     let a = 1.0 - exp(-air.x * curtains(p, drift, d, cloud, cloudS) * 2.0 * far * u / f32(N));
-    let here = moodAt(p.z, stage, wave);
-    var bright = glowAt(p, v, air, ink4(here, ${ink('glow')}, inks, inkS));
-    if (above > 0.0) { bright += airLight(vec3f(p.x, 2.0 * above - p.y, p.z), v * vec3f(1.0, -1.0, 1.0), air); }
+    let here = moodAt(p.z, stage, wave); let mix4 = ink4(here, ${ink('glow')}, inks, inkS);
+    var bright = glowAt(p, v, air, mix4);
+    // The other bridge brings its own strips and ice, but there is one sky.
+    if (above > 0.0) { bright += glowAt(vec3f(p.x, 2.0 * above - p.y, p.z), v * vec3f(1.0, -1.0, 1.0), air, mix4 * vec4f(1.0, 0.0, 1.0, 0.0)); }
     let lit = seen * a * bright * awake(p.z, wake);
     glow += lit; mood += lit * here;
     seen *= 1.0 - a;
   }
   return vec4f(glow, seen, far, mood);
-}`, [airLight, awake, curtains, glowAt, ink4, moodAt]);
+}`, [awake, curtains, glowAt, ink4, moodAt]);
 
 /**
  * Snow too far and too dense for single flakes: sheets of it hung across the ray at fixed places in the wind, along
