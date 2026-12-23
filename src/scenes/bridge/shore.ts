@@ -25,7 +25,7 @@ fn shoreLight(y: f32, z: f32, side: f32, soft: vec2f) -> vec3f {
       let wide = 1.0 - smoothstep(half - soft.x, half + soft.x, abs(at));
       let post = 1.0 - smoothstep(0.42 - 0.12 - soft.x, 0.42 + soft.x, u);
       let row = smoothstep(base - 0.1 - soft.y, base + 0.1 + soft.y, y) * (1.0 - smoothstep(base + tall - 0.1 - soft.y, base + tall + 0.1 + soft.y, y)) * min(1.0, tall / (tall * 0.6 + soft.y));
-      let warm = mix(vec3f(1.0, 0.5, 0.13), vec3f(1.0, 0.72, 0.36), h.w);
+      let warm = mix(vec3f(1.0, 0.4, 0.06), vec3f(1.0, 0.56, 0.17), h.w);
       sum += warm * wide * mix(post, 0.6, min(1.0, soft.x * 1.4)) * row * mix(0.15, 1.0, which * which) * (0.12 + 0.88 * h.z * h.z);
       // What the snow between spreads about it.
       let halo = vec2f(max(0.0, abs(at) - half * 0.6) / 4.2, (y - base - 0.4) / 2.6);
@@ -34,7 +34,7 @@ fn shoreLight(y: f32, z: f32, side: f32, soft: vec2f) -> vec3f {
     // A lamp on a post by the water.
     if (h.w > 0.5) {
       let o = vec2f((c - k - 0.15 - 0.7 * h.z) * CELL, y - 2.6 - h.x) / (vec2f(0.16, 0.16) + soft);
-      sum += mix(vec3f(1.0, 0.62, 0.24), vec3f(0.8, 0.95, 1.0), step(0.86, h.y)) * pow(max(0.0, 1.0 - dot(o, o) * 0.2), 5.0) * 3.0 / (1.0 + 5.0 * soft.x + 3.0 * soft.y);
+      sum += vec3f(1.0, 0.5, 0.12) * pow(max(0.0, 1.0 - dot(o, o) * 0.2), 5.0) * 3.0 / (1.0 + 5.0 * soft.x + 3.0 * soft.y);
     }
   }
   // Nothing finer than the drawing can hold: such crumbs come out black.

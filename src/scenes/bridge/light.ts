@@ -1,5 +1,7 @@
+import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping } from 'three/webgpu';
 import { shader } from '../../core/shader';
-import { EDGE_X, EDGE_Y, HALF_WIDTH, LAMP_X, LAMP_Y, RAIL_TOP, RISE, SWELL } from './layout';
+import { DECK_MAP } from './deckmap';
+import { BAY, EDGE_X, EDGE_Y, HALF_WIDTH, LAMP_X, LAMP_Y, RAIL_TOP, RISE, SWELL, WRAP } from './layout';
 
 // The lamps are straight strips along the bridge, so the light in the air needs no volume texture:
 // in a frame that follows the deck, the field is the same at every z, and a strip's light at a
@@ -7,6 +9,8 @@ import { EDGE_X, EDGE_Y, HALF_WIDTH, LAMP_X, LAMP_Y, RAIL_TOP, RISE, SWELL } fro
 // The dark shaft is not drawn anywhere: it is the air the handrails keep these strips from lighting.
 const el = Math.hypot(EDGE_X - LAMP_X, EDGE_Y - LAMP_Y);
 const f = (n: number) => n.toFixed(6);
+/** A wave that comes out whole over WRAP. */
+const wave = (n: number) => f((2 * Math.PI * n) / WRAP);
 
 export const deckH = shader(`
 fn deckH(z: f32) -> f32 {
@@ -77,19 +81,53 @@ fn surfaceLight(p: vec3f, n: vec3f, wrap: f32) -> vec2f {
   return vec2f(direct, (0.12 + 0.2 * max(0.0, n.y) + 0.62 * sideways + ends) * shade);
 }`, [deckH, pastRail, strength]);
 
+/** The picture tools/deck/light.py makes: what one side of the bridge throws on the snow. It wraps along the bay. */
+export function deckMap(): DataTexture {
+  const { w, h, data } = DECK_MAP, t = new DataTexture(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)), w, h);
+  t.wrapT = RepeatWrapping;
+  t.magFilter = LinearFilter; t.minFilter = LinearMipmapLinearFilter;
+  t.generateMipmaps = true; t.anisotropy = 8;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** How far a ledge as steep as `rise` (height over distance) leaves one side's light: what comes in level, and what comes down. */
+const past = shader<'vec2'>(`
+fn past(rise: f32) -> vec2f {
+  let c = 1.0 / sqrt(1.0 + rise * rise);
+  return vec2f(1.0 - rise * c, c);
+}`);
+
 /**
- * Light on the deck's snow from the glowing air. It arrives from both sides about 40 degrees up, and along the bridge,
- * never from overhead (measured by integrating airLight over the sky at the deck). open: how much of the glow toward
- * +x, -x and along z gets past the snow around this point.
+ * Light on the deck's snow: x from the lamps, by way of the stone they burn on, and y from the glowing air, against `ambient`.
+ * Each side of the bridge is a light of its own, as a vector, so snow that leans toward it brightens and snow that leans away goes dark.
+ * rise: the steepest thing standing between this spot and +x, and -x (height over distance). dx, dy: how q changes from pixel to pixel.
  */
-export const deckLight = shader(`
-fn deckLight(x: f32, n: vec3f, open: vec3f) -> f32 {
-  let wrap = 0.2;
-  let side = x / ${f(HALF_WIDTH)};
-  let r = max(0.0, (dot(n, vec3f(0.77, 0.64, 0.0)) + wrap) / (1.0 + wrap)) * (1.0 + 0.21 * side);
-  let l = max(0.0, (dot(n, vec3f(-0.77, 0.64, 0.0)) + wrap) / (1.0 + wrap)) * (1.0 - 0.21 * side);
-  let ends = max(0.0, dot(n, vec3f(0.0, 0.5, 0.86)) + wrap) + max(0.0, dot(n, vec3f(0.0, 0.5, -0.86)) + wrap);
-  // A little more of the sky is lit near the sides; right at the railing's foot the stone takes it away again.
-  let wall = (1.0 + 0.14 * side * side) * (1.0 - 0.35 * exp(-max(${f(HALF_WIDTH - 0.06)} - abs(x), 0.0) / 0.05));
-  return (0.04 + 0.5 * (r * open.x + l * open.y) + 0.12 * ends * open.z) * wall;
+export const deckLight = shader<'vec2'>(`
+fn deckLight(q: vec2f, n: vec3f, rise: vec2f, dx: vec2f, dy: vec2f, map: texture_2d<f32>, smp: sampler) -> vec2f {
+  var sum = vec2f(0.0);
+  for (var i = 0; i < 2; i++) {
+    let s = 1.0 - 2.0 * f32(i);
+    let u = sqrt(clamp(${f(DECK_MAP.foot)} - q.x * s, 0.0, ${f(DECK_MAP.across)}) * ${f(1 / DECK_MAP.across)});
+    let k = -s * ${f(0.5 / DECK_MAP.across)} / max(u, 0.06);
+    let m = textureSampleGrad(map, smp, vec2f(u, q.y * ${f(1 / BAY)} - 0.5), vec2f(dx.x * k, dx.y * ${f(1 / BAY)}), vec2f(dy.x * k, dy.y * ${f(1 / BAY)}));
+    // The snow's own slope is a ledge too.
+    let ledge = max(select(rise.y, rise.x, i == 0), -n.x * s / max(n.y, 0.05));
+    let air = m.r * m.r * ${f(DECK_MAP.air / 0.026)}; let lamp = m.b * m.b * ${f(DECK_MAP.lamp * 0.65)};
+    let level = vec2f(m.a, m.g) / max(vec2f(1.0) - vec2f(m.a, m.g), vec2f(0.05));
+    let open = past(max(ledge, 0.0));
+    sum.y += air * max(0.0, level.y * open.x * n.x * s + open.y * n.y);
+    // Lit stone is a narrow light, low over the snow: a ledge throws a soft shadow.
+    let height = 1.0 / max(level.x, 0.2);
+    sum.x += lamp * max(0.0, level.x * n.x * s + n.y) * (1.0 - smoothstep(0.35 * height, 1.5 * height, ledge));
+  }
+  return sum;
+}`, [past]);
+
+/** 1 where snow lies on the deck, 0 where the strip along the railing's foot is swept and wet. rough: unevenness of the edge in metres. */
+export const settled = shader<'float'>(`
+fn settled(q: vec2f, rough: f32) -> f32 {
+  let z = q.y + sign(q.x) * 37.0;
+  let wide = 0.16 + 0.03 * sin(z * ${wave(173)}) + 0.03 * sin(z * ${wave(419)} + 1.3) + 0.015 * sin(z * ${wave(1187)} + 0.4);
+  return smoothstep(0.0, 0.2, ${f(DECK_MAP.foot)} - abs(q.x) - wide - rough);
 }`);

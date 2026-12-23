@@ -4,7 +4,7 @@ import { shader } from '../../core/shader';
 import { Deck } from './deck';
 import type { PrintMaps } from './footprints';
 import { LAKE_Y, LAMP_X, LAMP_Y, SWELL, deckHeight } from './layout';
-import { deckH, deckLight, surfaceLight } from './light';
+import { deckH, deckLight, deckMap, settled, surfaceLight } from './light';
 import { Balustrade, type Carvings } from './carvings';
 import { moodAt, tint } from './moods';
 import { Shade, stormShade } from './shade';
@@ -65,7 +65,7 @@ fn stone(p: vec3f, n0: vec3f, kind: f32, lamp: vec3f, air: vec3f, power: f32, am
 }`, [grain, surfaceLight])({ p: positionWorld, n0: normalWorld, kind: varying(attribute('kind', 'float')), lamp, air, power, ambient }));
     // Carvings arrive with their light baked in: red from the lamps, green from the bright air, blue is snow. See tools/lions/bake.py.
     const carved = (melting: boolean) => shader<'vec3'>(`
-fn carved(p: vec3f, n0: vec3f, baked: vec3f, lamp: vec3f, air: vec3f, power: f32, ambient: f32, pixel: vec2f, eye: vec3f, band: vec4f, noise: texture_3d<f32>, noiseS: sampler) -> vec3f {
+fn carved(p: vec3f, n0: vec3f, baked: vec3f, lamp: vec3f, air: vec3f, power: f32, ambient: f32, pixel: vec2f, eye: vec3f, band: vec4f, noise: texture_3d<f32>, noiseS: sampler, sides: texture_2d<f32>, sidesS: sampler) -> vec3f {
 ${melting ? `
   // Where two levels of detail meet, each draws the pixels the other leaves out, more and more of them over a few metres.
   let away = abs(p.z - eye.z);
@@ -91,13 +91,18 @@ ${melting ? `
   marble = mix(marble, marble * vec3f(1.12, 0.86, 0.6), 0.5 * smoothstep(0.72, 0.95, cloudy));
   let albedo = mix(marble, vec3f(0.9, 0.89, 0.87) * (0.96 + 0.1 * fine), snow);
   // The glow's own shading is gentle: deepen it so the carving reads, and let snow pass on the light it takes in.
-  let glow = light.y * pow(light.y / 0.3 + 0.02, 0.9) * mix(1.0, 1.9 + 1.3 * clamp(n0.y, 0.0, 1.0), snow);
+  let glow = light.y * pow(light.y / 0.3 + 0.02, 0.9) * mix(0.5, 1.9 + 1.3 * clamp(n0.y, 0.0, 1.0), snow);
   let stone = albedo * (lamp * light.x * power * 3.2 + air * glow * ambient * 2.5);
-  // The drift along the railing's foot is the deck's own snow: it takes the deck's light where the two meet.
-  let deck = vec3f(0.88, 0.87, 0.85) * (0.94 + 0.12 * worn) * air * ambient * power * deckLight(p.x, normalize(n0), vec3f(1.0));
-  let meet = snow * smoothstep(3.27, 3.12, abs(p.x)) * smoothstep(0.3, 0.12, p.y - deckH(p.z));
-  return mix(stone, deck, meet);
-}`, [deckLight, deckH]);
+  // The drift along the railing's foot belongs to the deck: it takes the deck's light, and is as bare as the strip beside it.
+  let deckE = deckLight(p.xz, normalize(n0), vec2f(0.0), dpdx(p.xz), dpdy(p.xz), sides, sidesS);
+  let ground = mix(vec3f(0.2, 0.19, 0.175), vec3f(0.88, 0.87, 0.85), smoothstep(0.0, 0.5, settled(p.xz, 0.0))) * (0.45 + 0.8 * worn);
+  let deck = ground * (lamp * deckE.x + air * ambient * deckE.y) * power;
+  let meet = smoothstep(3.3, 3.26, abs(p.x)) * smoothstep(0.128, 0.105, p.y - deckH(p.z));
+  // Snow on the low step behind it lies in the same shade, not in the open like the snow on the handrail.
+  let low = snow * smoothstep(3.37, 3.32, abs(p.x)) * smoothstep(0.24, 0.18, p.y - deckH(p.z));
+  let shelf = vec3f(0.84, 0.83, 0.81) * (0.9 + 0.2 * worn) * (lamp * deckE.x + air * ambient * deckE.y) * power;
+  return mix(mix(stone, shelf, low), deck, meet);
+}`, [deckLight, deckH, settled]);
     // Read where the stone really is at an edge, not at the pixel's middle, which may lie over some other patch of the texture.
     const at = varying(uv(), 'vCarvedUv').setInterpolation(InterpolationSamplingType.PERSPECTIVE, InterpolationSamplingMode.CENTROID);
     const vertex = varying(attribute('_light', 'vec3'), 'vCarvedLight').setInterpolation(InterpolationSamplingType.PERSPECTIVE, InterpolationSamplingMode.CENTROID);
@@ -112,10 +117,12 @@ fn relief(fine: vec3f, broad: vec3f) -> vec3f {
   let lift = clamp(fine.g / max(broad.g, 0.03), 0.7, 1.35);
   return vec3f(fine.r, fine.g * pow(lift, 1.5), fine.b);
 }`);
+    const map = deckMap(), spill = texture(map);
+    this.owned.push(map);
     const kinds = [carved(false), carved(true)];
     this.balustrade = new Balustrade(carvings, (light, band, level) => this.solid(kinds[band ? 1 : 0]({
       p: positionWorld, n0: normalWorld, baked: !light ? vertex : level === 'near' ? relief({ fine: texture(light, at).rgb, broad: vertex }) : blend({ at, fine: texture(light, at).rgb, coarse: vertex }), lamp, air, power, ambient,
-      pixel: screenCoordinate.xy, eye: cameraPosition, band: uniform(new Vector4(...(band ?? [0, 0, 0, 0]))), noise, noiseS: sampler(noise as never),
+      pixel: screenCoordinate.xy, eye: cameraPosition, band: uniform(new Vector4(...(band ?? [0, 0, 0, 0]))), noise, noiseS: sampler(noise as never), sides: spill, sidesS: sampler(spill),
     }), FrontSide));
     this.owned.push(this.balustrade);
     this.scene.add(this.balustrade.group, this.above);
