@@ -10,6 +10,19 @@ pnpm play    # opens on the NVIDIA GPU
 Click to look around, WASD or arrows to walk, Shift for a brisker pace, M for music, Esc to let go of the mouse. Best with headphones.
 V changes between two ways of seeing: your own eyes, or a phone's video. `?look=video` starts with the second.
 
+The light changes as you walk: every hill has its own (amber, teal, small fires in blue, near dark, red, a dawn that has not come), and they melt into
+each other in the hollows between. C sends the next one running down the bridge. L sets off lightning inside the clouds; `?storm=1` lets it come by itself.
+
+Odd things, all off until asked for, on the number keys or as `?strange=hush,above`:
+
+| Key | Name | What it does |
+|---|---|---|
+| 1 | `hush` | Stand still, and the snow stops in the air until you walk |
+| 2 | `company` | Someone walks behind you. Look round: only their prints |
+| 3 | `colossus` | Something sits out on the lake. Only lightning shows it (press L) |
+| 4 | `wake` | The lamps burn only where you are |
+| 5 | `above` | Another bridge comes down out of the dark, upside down |
+
 Use `pnpm play` on a laptop with two graphics chips. An ordinary `nvidia-offload` Chrome window loses the GPU here;
 [scripts/play.sh](scripts/play.sh) says why. Address switches: `?px=1.2` (megapixels drawn), `?flakes=`, `?steps=`, `?fog=`, `?msaa=`.
 
@@ -25,7 +38,7 @@ node scripts/listen.mjs                                     # the sound, as WAVs
 node scripts/motion.mjs out/eyes.json eyes                  # head, gaze and roll over time as numbers, no drawing
 python scripts/plot-motion.py out/eyes.json out/eyes.png    # plots them and checks comfort
 ```
-Page switches such as `look=video` reach the tools through `QUERY=`.
+Page switches such as `look=video` reach the tools through `QUERY=`; so does `mood=2`, and `hero~2` is the opening view two moods on. `STRIKE=5,0` starts a clip with a flash of lightning.
 
 To compare two builds in one browser, in turns (cost of every pass, or pictures and how far apart they are):
 ```sh

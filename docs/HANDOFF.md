@@ -19,6 +19,11 @@ README.md says how to run, check, sculpt, bake and listen. Research, measurement
 | Flakes, sifted on the GPU | `snow.ts`, `flurry.ts` |
 | Deck, prints, loose snow | `deck.ts`, `footprints.ts`, `boots.ts`, `snowfield.ts` |
 | Stone: baked light, marble, levels of detail | `solids.ts`, `carvings.ts`, `src/core/stone.ts` |
+| Colour by place: `moodAt(z)` says which mood, `tint` its colours; `C` | `moods.ts` |
+| Lightning, its light and thunder's delay; the shade it throws | `storm.ts`, `shade.ts` |
+| Odd ideas behind switches | `strange.ts` |
+| Lights across the lake | `shore.ts` |
+| Which carving stands in which bay | `bays.ts` |
 | Eyes and video looks, breath, exposure | `lens.ts`, `optics.ts`, `breath.ts` |
 | Body | `src/core/gait.ts`, `gaze.ts`, `walker.ts` |
 | Sound | `src/audio/` |
