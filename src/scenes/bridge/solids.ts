@@ -96,9 +96,9 @@ ${detail ? `
   }
   slope = (g1.rgb * 2.0 - 1.0) + 0.7 * (g2.brg * 2.0 - 1.0);
   // The mason's chisel, slantwise over the flat faces: the same grain drawn out long.
-  if (held.b < 0.5 && q.y < 1.04 && lod < 3.5) {
+  if (held.b < 0.5 && q.y < 1.04 && abs(n.x) > 0.8 && lod < 3.5) {
     let c = textureSampleLevel(grit, gritS, vec3f(q.z + q.y, (q.y - q.z) * 0.3, q.x) * ${COARSE.toFixed(1)}, max(0.0, lod - ${Math.log2(BLOCKS / COARSE).toFixed(3)})).rgb * 2.0 - 1.0;
-    slope += 0.45 * smoothstep(0.4, 0.65, worn) * vec3f(c.z, c.x, c.x);
+    slope += 0.45 * smoothstep(0.4, 0.65, worn) * smoothstep(0.8, 0.97, abs(n.x)) * vec3f(c.z, c.x, c.x);
   }
   tall = (g1.a - 0.5) + select(0.45, 1.0, held.b > 0.5) * (g2.a - 0.5);
   // Where snow gives out it breaks along its own grain, not in a blur.
@@ -120,8 +120,8 @@ ${detail ? `
   let m = n;`}
   // Rime: it settles on whatever looks up, in patches, and thickly where the wind drove it.
   let patches = smoothstep(0.38, 0.72, 0.5 * worn + 0.5 * cloudy + 0.25 * fine + 0.7 * (place - 0.5));
-  let rime = (1.0 - snow) * clamp(smoothstep(0.1, 0.75, m.y + 0.9 * tall) * (0.35 + 0.65 * patches) + (0.12 + 0.6 * patches) * smoothstep(0.0, 0.06, tall + 0.06 * fine), 0.0, 1.0);
-  let albedo = mix(mix(marble, vec3f(0.80, 0.80, 0.79), 0.75 * rime), vec3f(0.9, 0.89, 0.87) * (0.96 + 0.1 * fine), snow);
+  let rime = (1.0 - snow) * clamp(smoothstep(0.1, 0.75, m.y + 0.9 * tall) * (0.35 + 0.65 * patches) + (0.15 + 0.85 * patches) * smoothstep(0.005, 0.045, tall + 0.08 * fine), 0.0, 1.0);
+  let albedo = mix(mix(marble, vec3f(0.86, 0.86, 0.85), 0.85 * rime), vec3f(0.9, 0.89, 0.87) * (0.96 + 0.1 * fine), snow);
   // The glow's own shading is gentle: deepen it so the carving reads, and let snow pass on the light it takes in.
   let glow = light.y * pow(light.y / 0.3 + 0.02, 0.9) * mix(1.0, 1.9 + 1.3 * clamp(n.y, 0.0, 1.0), snow);
   var turned = vec2f(1.0);
