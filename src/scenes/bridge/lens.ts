@@ -5,10 +5,11 @@ import { mist } from './breath';
 const tone = shader<'vec3'>(`
 fn tone(light: vec3f, burn: vec3f, shade: vec3f) -> vec3f {
   let m = max(max(light.r, light.g), max(light.b, 1e-5));
-  let e = pow(m, 1.65);
-  let up = e / (e + 0.236);
-  // The toe: what is nearly black goes black.
-  let y = up * up / (up + 0.005);
+  let e = pow(m, 1.42);
+  let mid = e / (e + 0.4);
+  // A toe that lets shade go black and leaves lit snow alone, and a shoulder steep enough for lamps to burn.
+  let low = mid * mix(0.5, 1.0, smoothstep(0.0, 0.1, mid));
+  let y = low + 0.5 * low * (1.0 - low) * smoothstep(0.55, 0.9, low);
   let x = mix(light / m * y * mix(shade, vec3f(1.0), smoothstep(0.0, 0.25, y)), burn * y, 0.95 * y * y * y * y);
   return pow(clamp(x, vec3f(0.0), vec3f(1.0)), vec3f(1.0 / 2.2));
 }`);

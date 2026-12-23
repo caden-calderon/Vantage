@@ -86,7 +86,10 @@ ${melting ? `
   let ground = mix(vec3f(0.2, 0.19, 0.175), vec3f(0.88, 0.87, 0.85), smoothstep(0.0, 0.5, settled(p.xz, 0.0))) * (0.45 + 0.8 * worn);
   let deck = ground * (lamp * deckE.x + air * ambient * deckE.y) * power;
   let meet = smoothstep(3.3, 3.26, abs(p.x)) * smoothstep(0.128, 0.105, p.y - deckH(p.z));
-  return mix(stone, deck, meet);
+  // Snow on the low step behind it lies in the same shade, not in the open like the snow on the handrail.
+  let step_ = snow * smoothstep(3.37, 3.32, abs(p.x)) * smoothstep(0.24, 0.18, p.y - deckH(p.z));
+  let shelf = vec3f(0.84, 0.83, 0.81) * (0.9 + 0.2 * worn) * (lamp * deckE.x + air * ambient * deckE.y) * power;
+  return mix(mix(stone, shelf, step_), deck, meet);
 }`, [deckLight, deckH, settled]);
     // Read where the stone really is at an edge, not at the pixel's middle, which may lie over some other patch of the texture.
     const at = varying(uv(), 'vCarvedUv').setInterpolation(InterpolationSamplingType.PERSPECTIVE, InterpolationSamplingMode.CENTROID);
