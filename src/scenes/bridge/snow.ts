@@ -104,7 +104,7 @@ fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec
   let sparkle = smoothstep(1.6, 4.5, d);
   let glint = 0.28 + mix(0.35, 1.5, sparkle) * r4 * r4 * r4 + 2.2 * pow(max(0.0, sin(t * (4.0 + 9.0 * r1) + turn.x)), 10.0) * r3 * sparkle;
   let mood = moodAt(at.z, stage, wave);
-  let light = glowAt(at, to / d, air * vec3f(1.0, 0.75, 0.14), ink4(mood, ${INKS.indexOf('glow')}.0, inks, inkS), ink4(mood, ${INKS.indexOf('air')}.0, inks, inkS).a * 0.6) * glint * awake(at.z, wake);
+  let light = glowAt(at, to / d, air * vec3f(1.0, 0.75, 0.14), ink4(mood, ${INKS.indexOf('glow')}.0, inks, inkS) * vec4f(1.0, 1.0, 1.0, 0.6)) * glint * awake(at.z, wake);
   // Close to a fire it is that which lights them.
   var warm = 0.0;
   if (burning > 0.0) {

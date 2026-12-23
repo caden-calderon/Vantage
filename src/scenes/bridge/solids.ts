@@ -190,7 +190,9 @@ ${from === 'corners' ? `    let skies = clamp(skies0, vec4f(0.0), vec4f(1.0)); l
 ${from === 'picture' ? `    let skies = vec4f(left, right.x); let lows = right.yz;` : `
     let a = length(ax * vec2f(2.0, 1.0)) * 896.0; let b = length(ay * vec2f(2.0, 1.0)) * 896.0; let coarse = smoothstep(1.5, 4.0, max(min(a, b), max(a, b) / 8.0));
     let skies = mix(vec4f(left, right.x), clamp(skies0, vec4f(0.0), vec4f(1.0)), coarse); let lows = mix(right.yz, clamp(lows0, vec2f(0.0), vec2f(1.0)), coarse);`}`}
-    let e = skies * skies * ${MOST.sky}; let e2 = lows * lows * ${MOST.low};
+    var e = skies * skies * ${MOST.sky}; let e2 = lows * lows * ${MOST.low};
+    // Wide light finds its way everywhere, and off the pale deck back up: as with the glow, deepen it so that shapes read.
+    e = vec4f(e.xyz * min(pow(e.xyz * 1.5 + 0.02, vec3f(mix(0.85, 0.45, snow))), vec3f(1.3)), e.w);
     // Where light comes from decides what the grain does with it.
     var lean = vec4f(1.0); var hollow = 1.0;
 ${detail ? `
@@ -229,7 +231,10 @@ ${detail ? `
   let deckE = deckLight(p.xz, m, vec2f(0.0), dx, dy, sides, sidesS);
   let ground = mix(vec3f(0.2, 0.19, 0.175), vec3f(0.88, 0.87, 0.85), smoothstep(0.0, 0.5, settled(p.xz, 0.0))) * (0.45 + 0.8 * worn);
   var falls = (lamp * deckE.x + air * ambient * deckE.y) * power;
-  if (other.y > 0.0) { falls += otherLight(p.xz, m, vec2f(0.0), 0.0, 1.0, dx, dy, other.x, burning, others, sidesS, fires, inks, inkS) * power * other.z; }
+  if (other.y > 0.0) {
+    falls = (tint(other.x, ${ink('faint')}, inks, inkS) * other.z * deckE.x + air * ambient * deckE.y) * power;
+    falls += otherLight(p.xz, m, vec2f(0.0), 0.0, 1.0, dx, dy, other.x, burning, others, sidesS, fires, inks, inkS) * power * other.z;
+  }
   return mix(mix(stone, vec3f(0.84, 0.83, 0.81) * (0.9 + 0.2 * worn) * falls, low), ground * falls, meet);
 }`, [deckLight, otherLight, deckH, fireAt, settled, skyward, glint, tint]);
     // Read where the stone really is at an edge, not at the pixel's middle, which may lie over some other patch of the texture.
@@ -324,14 +329,14 @@ fn lake(p: vec3f, eye: vec3f, lamp: vec3f, air: vec3f, power: f32, ambient: f32,
   let ripple = vec2f(textureSampleLevel(noise, noiseS, p * 0.2, 0.0).x, textureSampleLevel(noise, noiseS, p * 0.5 + 0.4, 0.0).x) - 0.5;
   // Lit from under the ice: it shows where nothing lies on it, brightest by the bridge, and along the cracks.
   var from_ = vec3f(0.0);
-  if (glow.w > 0.0) {
+  if (glow.z > 0.0) {
     let crack = 1.0 - smoothstep(0.0, 0.05, abs(textureSampleLevel(noise, noiseS, p * 0.11 + 0.2, 0.0).x - 0.5));
     from_ = below * power * exp(-max(0.0, abs(p.x) - ${ICE_FROM.toFixed(2)}) / ${ICE_FADE.toFixed(1)}) * (0.75 + 0.9 * crack) * mix(1.0, 0.3, rafts) * (0.75 + ripple.x + ripple.y);
   }
   // A low sky lies in smooth ice as it does above it.
-  if (glow.y + glow.z > 0.0) {
+  if (glow.y != 0.0) {
     let v = normalize(p - eye); let back = vec3f(v.x + ripple.x * 0.12, -v.y, v.z + ripple.y * 0.12);
-    from_ += hue * power * (glow.y * lowSky(back, 1.0) + glow.z * lowSky(back, -1.0)) * mix(0.03 + 0.97 * pow(1.0 - clamp(-v.y, 0.0, 1.0), 5.0), 0.3, rafts);
+    from_ += hue * power * abs(glow.y) * lowSky(back, sign(glow.y)) * mix(0.03 + 0.97 * pow(1.0 - clamp(-v.y, 0.0, 1.0), 5.0), 0.3, rafts);
   }
   return from_ + albedo * (lamp * through * power * 0.5 + air * ambient * 0.8 * exp(-out * 0.03)) + shoreMirror(p, eye, ripple) * (1.0 - 0.85 * rafts) * SHINE;
 }`.replace('SHINE', SHINE.toFixed(1)), [shoreMirror, lowSky])({ below: here(INKS.indexOf('below')), hue: here(INKS.indexOf('air')), glow: ink4({ mood, row: INKS.indexOf('glow'), ...moods.paints }), p: positionWorld, eye: cameraPosition, lamp: here(0), air: here(INKS.indexOf('spill')), power, ambient, noise, noiseS: sampler(noise as never) }), DoubleSide, 0.3)));

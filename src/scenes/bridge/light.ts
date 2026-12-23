@@ -57,10 +57,10 @@ fn airLight(p: vec3f, v: vec3f, air: vec3f) -> f32 {
 }`, [deckH, pastRail, strength]);
 
 /** Where the ice that shines begins and about where its light gives out, from the middle of the bridge; how it fades between. ICE and SHORE in tools/lights.py. */
-export const ICE_FROM = 5.4, ICE_FADE = 9, ICE_TO = ICE_FROM + 1.4 * ICE_FADE;
+export const ICE_FROM = 5.4, ICE_FADE = 9, ICE_TO = ICE_FROM + 1.1 * ICE_FADE;
 
 /**
- * The air over ice that shines: seen from anywhere it is a wide strip too, and gives light by the angle it fills.
+ * The air over ice that shines: seen from anywhere it is a wide strip too, and gives light by the angle it fills, less of it the higher it has had to come.
  * The ledge and the handrails cut into that angle, so over the deck stands a tent of dark air, and past the railings the light climbs.
  */
 const iceAir = shader<'float'>(`
@@ -79,25 +79,25 @@ fn iceAir(p: vec3f, v: vec3f, k: f32) -> f32 {
     let toward = 1.0 - k * (sin(mid) * s * v.x - cos(mid) * v.y);
     sum += (b - a) * (1.0 - k * k) / (toward * toward) * smoothstep(${f(ICE_TO)}, ${f(ICE_FROM + 0.35 * (ICE_TO - ICE_FROM))}, near);
   }
-  return sum;
+  return sum * exp(-0.07 * h);
 }`, [deckH]);
 
 /** A low sky as the haze shows it, toward +x (s = 1) or -x: far off, so it is the same from everywhere, and the falling snow spreads it wide. */
 export const lowSky = shader<'float'>(`
 fn lowSky(v: vec3f, s: f32) -> f32 {
   let round_ = 0.5 + 0.5 * v.x * s / max(length(v.xz), 0.05);
-  let up = max(v.y, 0.0);
+  // Against the ground there is no sky behind the snow to shine through it.
+  let up = max(v.y, -1.3 * v.y);
   return round_ * round_ * (0.62 * exp(-up * 5.5) * round_ * round_ + 0.38 * exp(-up * 1.7)) + 0.06;
 }`);
 
-/** All the light in the air of a place, whatever its mood is lit by. glow: shares of the strips, a low sky east and west, the ice; even: what comes from all round. */
+/** All the light in the air of a place, whatever its mood is lit by. glow: shares of the strips, a low sky to one side or the other, the ice, and what comes evenly from all round. */
 export const glowAt = shader<'float'>(`
-fn glowAt(p: vec3f, v: vec3f, air: vec3f, glow: vec4f, even: f32) -> f32 {
-  var sum = even;
+fn glowAt(p: vec3f, v: vec3f, air: vec3f, glow: vec4f) -> f32 {
+  var sum = glow.w;
   if (glow.x > 0.0) { sum += glow.x * airLight(p, v, air); }
-  if (glow.y > 0.0) { sum += glow.y * lowSky(v, 1.0); }
-  if (glow.z > 0.0) { sum += glow.z * lowSky(v, -1.0); }
-  if (glow.w > 0.0) { sum += glow.w * iceAir(p, v, air.y); }
+  if (glow.y != 0.0) { sum += abs(glow.y) * lowSky(v, sign(glow.y)); }
+  if (glow.z > 0.0) { sum += glow.z * iceAir(p, v, air.y); }
   return sum;
 }`, [airLight, lowSky, iceAir]);
 

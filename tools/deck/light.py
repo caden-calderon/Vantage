@@ -162,7 +162,7 @@ def low_sky(v: np.ndarray) -> np.ndarray:
 def ice_air(p: np.ndarray, v: np.ndarray) -> np.ndarray:
     """`iceAir` in light.ts on level ground two metres and a half up a swell."""
     k, y, h, total = AIR[1], p[..., 1], np.maximum(p[..., 1] + 2.5 - ICE[2], 0.05), 0.0
-    to = ICE[0] + 1.4 * ICE[1]
+    to = ICE[0] + 1.1 * ICE[1]
     for s in (-1, 1):
         x = p[..., 0] * s
         near = np.full_like(x, ICE[0])
@@ -173,7 +173,7 @@ def ice_air(p: np.ndarray, v: np.ndarray) -> np.ndarray:
         toward = 1 - k * (np.sin(mid) * s * v[..., 0] - np.cos(mid) * v[..., 1])
         t = np.clip((near - to) / (ICE[0] + 0.35 * (to - ICE[0]) - to), 0, 1)
         total = total + np.where(near < to, (b - a) * (1 - k * k) / toward ** 2 * t * t * (3 - 2 * t), 0)
-    return total
+    return total * np.exp(-0.07 * h)
 
 
 SKY = (40, 96, 128)         # places across the deck, heights, headings

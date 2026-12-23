@@ -30,7 +30,7 @@ fn march(uv: vec2f, pixel: vec2f, clear: f32, eye: vec3f, right: vec3f, up: vec3
     let p = eye + v * d;
     let a = 1.0 - exp(-air.x * curtains(p, drift, d, cloud, cloudS) * 2.0 * far * u / f32(N));
     let here = moodAt(p.z, stage, wave);
-    var bright = glowAt(p, v, air, ink4(here, ${ink('glow')}, inks, inkS), ink4(here, ${ink('air')}, inks, inkS).a);
+    var bright = glowAt(p, v, air, ink4(here, ${ink('glow')}, inks, inkS));
     if (above > 0.0) { bright += airLight(vec3f(p.x, 2.0 * above - p.y, p.z), v * vec3f(1.0, -1.0, 1.0), air); }
     let lit = seen * a * bright * awake(p.z, wake);
     glow += lit; mood += lit * here;
@@ -70,7 +70,7 @@ fn veils(eye: vec3f, v: vec3f, far: f32, pixel: f32, drift: vec3f, air: vec3f, s
       if (s < 0.012) { continue; } // mostly gaps between flakes
       let window = smoothstep(8.0, 16.0, d) * (1.0 - smoothstep(38.0, 62.0, d));
       let here = moodAt(p.z, stage, wave);
-      sum += vec2f(1.0, here) * share / max(speed, 0.35) * window * s * curtains(p, drift, d, cloud, cloudS) * glowAt(p, v, air, ink4(here, ${ink('glow')}, inks, inkS), ink4(here, ${ink('air')}, inks, inkS).a) * awake(p.z, wake) * exp(-air.x * d);
+      sum += vec2f(1.0, here) * share / max(speed, 0.35) * window * s * curtains(p, drift, d, cloud, cloudS) * glowAt(p, v, air, ink4(here, ${ink('glow')}, inks, inkS)) * awake(p.z, wake) * exp(-air.x * d);
     }
   }
   return sum;
@@ -103,10 +103,9 @@ fn compose(uv: vec2f, solid: vec4f, fog: texture_2d<f32>, stage: f32, wave: vec3
   let here = lit.y / max(lit.x, 1e-6);
   var hue = tint(here, ${ink('air')}, inks, inkS);
   // A low sky is another colour away from where it is brightest.
-  let sides = ink4(here, ${ink('glow')}, inks, inkS).yz;
-  if (sides.x + sides.y > 0.0) {
-    let low = (sides.x * lowSky(v, 1.0) + sides.y * lowSky(v, -1.0)) / (sides.x + sides.y);
-    hue = mix(tint(here, ${ink('away')}, inks, inkS), hue, smoothstep(0.08, 0.6, low));
+  let side = ink4(here, ${ink('glow')}, inks, inkS).y;
+  if (side != 0.0) {
+    hue = mix(tint(here, ${ink('away')}, inks, inkS), hue, smoothstep(0.08, 0.6, lowSky(v, sign(side))));
   }
   var sum3 = solid.rgb * haze.y + hue * power * lit.x;
   if (flash.b > 0.0) { sum3 += cloudGlow(v, haze.y, smoothstep(0.045, 0.034, solid.a), flash, toward, cloud, cloudS) + flash * veil.x * 0.5; }

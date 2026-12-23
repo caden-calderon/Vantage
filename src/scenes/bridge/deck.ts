@@ -194,7 +194,8 @@ fn snowDeck(p: vec3f, eye: vec3f, sharp: texture_2d<f32>, smp: sampler, wide: te
     sum += albedo * stormLight(normal, flash, toward, shade * (1.0 - smoothstep(0.5, 1.6, rim * flat / toward.y))) * mix(1.0, open, 0.6);
   }
   return sum;
-}`, [deckLight, otherLight, settled, stormLight, printAt, glint])({ ...v.storm.lit, shade: stormShade({ p: positionWorld, n: normalWorld, flash: v.storm.flash, ...shade.place, pixel: screenCoordinate.xy }), p: positionWorld, eye: cameraPosition, sharp, smp: sampler(sharp), wide, fine, broad, tile: sampler(fine), sides, sidesS: sampler(sides), lamp: varying(tint({ mood, row: 0, ...moods.paints }).mul(lamps)), glow: varying(tint({ mood, row: INKS.indexOf('spill'), ...moods.paints }).mul(lamps)), power, ambient,
+}`, [deckLight, otherLight, settled, stormLight, printAt, glint])({ ...v.storm.lit, shade: stormShade({ p: positionWorld, n: normalWorld, flash: v.storm.flash, ...shade.place, pixel: screenCoordinate.xy }), p: positionWorld, eye: cameraPosition, sharp, smp: sampler(sharp), wide, fine, broad, tile: sampler(fine), sides, sidesS: sampler(sides), // The lamps reach the deck only by way of the stone they burn on.
+      lamp: varying(tint({ mood, row: INKS.indexOf('faint'), ...moods.paints }).mul(lamps)), glow: varying(tint({ mood, row: INKS.indexOf('spill'), ...moods.paints }).mul(lamps)), power, ambient,
       mood: varying(mood), more: varying(ink4({ mood, row: 0, ...moods.paints }).a), burning: fires.burning, others, ...fires.lit, ...moods.paints });
     const clear = shader<'float'>(`fn clear(p: vec3f, eye: vec3f) -> f32 { return exp(-0.02 * distance(p, eye)); }`);
     const material = new NodeMaterial();

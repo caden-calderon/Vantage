@@ -9,7 +9,7 @@ import type { View } from './view';
 /** Small fires in iron bowls at the railing's foot, midway between two posts: how far out, and how high the flame's middle is. The stone's light from them is baked for this place: FIRE in tools/lights.py. */
 export const FIRE_X = 3.06, FIRE_Y = 0.27;
 /** What one of them throws on a white surface a metre off. */
-const HUE = [1, 0.4, 0.075].map((v) => v * 0.55);
+const HUE = [1, 0.36, 0.06].map((v) => v * 0.24);
 export const FIRE_HUE = `vec3f(${HUE.map((v) => v.toFixed(4)).join(', ')})`;
 
 const COUNT = Math.round(WRAP / BAY), REACH = 40, MOST = 40;
@@ -108,7 +108,7 @@ fn flame(p: vec3f, c: vec3f, fire: vec4f, eye: vec3f, ahead: vec3f, up: vec3f, c
     let d = abs(x - lean + n2 * 0.03) / max(wide, 0.001);
     let body = (1.0 - smoothstep(0.45, 1.05, d)) * smoothstep(1.0, 0.8, h) * step(-0.02, y);
     let core = (1.0 - smoothstep(0.0, 0.75, d)) * (1.0 - smoothstep(0.1, 0.75, h));
-    sum += (vec3f(1.0, 0.3, 0.035) * body * 2.6 + vec3f(1.0, 0.62, 0.2) * core * 5.0) * seen;
+    sum += (vec3f(1.0, 0.3, 0.035) * body * 3.0 + vec3f(1.0, 0.62, 0.2) * core * 6.0) * seen;
   }
   return vec4f(sum * fire.w * power, 0.0);
 }`)({ p: at, c: varying(positionGeometry), fire: varying(fire), eye: v.eye, ahead: v.ahead, up: v.up, clear: v.clear, thick: v.air.x, t: v.clock, power: v.power, flash: v.storm.flash, cloud, cloudS: sampler(cloud as never) }) as never;

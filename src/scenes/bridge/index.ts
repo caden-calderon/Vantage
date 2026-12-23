@@ -89,7 +89,7 @@ export class BridgeScene {
     const glow = new Glow(drawn, deviceOf(this.renderer)), o = this.optics, [b0, b1, b2, b3] = o.breath.clouds;
     o.watch(glow.texture);
     const pipeline = new RenderPipeline(this.renderer, develop({ uv: screenUV, pixel: screenCoordinate.xy, hdr, smp: sampler(hdr), halo: glow.out, solid: solidTex, exposure, frame: v.frame, look: o.look, state: o.state,
-      eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, moved: o.moved, right0: o.right, up0: o.up, ahead0: o.ahead, feet: o.feet, glowing: moods.air, lit: moods.glow, even: moods.even, burn: moods.burn, shade: moods.shade, power, air, t: v.clock, b0, b1, b2, b3, thickness: o.breath.thickness, ...sky }));
+      eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, moved: o.moved, right0: o.right, up0: o.up, ahead0: o.ahead, feet: o.feet, glowing: moods.air, lit: moods.glow, burn: moods.burn, shade: moods.shade, power, air, t: v.clock, b0, b1, b2, b3, thickness: o.breath.thickness, ...sky }));
     pipeline.outputColorTransform = false;
     this.disposables.push(solids, fog, behind, sheet, drawn, glow, pipeline, clumpArt, tileArt, cloudArt);
     return pipeline;
