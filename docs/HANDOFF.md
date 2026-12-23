@@ -47,7 +47,7 @@ Baked stone stores two lights apart: red is the lamps, green the glowing air, bl
 - Colour is a place, not a time: `moodAt(z)`. Moods meet in the hollows, so from each crest the next colour lies below. Rays carry one mean mood, not colours.
 - The bare wet strip along the railing is not from the light bake (that dims the snow there by 15% only): the clips show it, so it is swept.
 - Flakes get little of the light that has bounced about in the air, or they would sparkle in the shaft, which is clean in the clips.
-- Lightning comes by itself every few minutes, never on the amber hill: 8% close (58 to 150 m), 19% middle (170 to 420), the rest far. 2.5 s between strikes. Each measures
+- Lightning comes by itself every few minutes, never on the amber hill: 15% close (58 to 150 m), 19% middle (170 to 420), the rest far. 2.5 s between strikes. Each measures
   as one general flash (WCAG), restrikes and all, over a quarter of the picture; keep it so. With reduced motion it is one slow dim swell, and never close by itself.
 - What shows of a channel is decided by the haze already marched for the picture: the light that is left over the way to it. Its brightness is held down close by, for the eye's sake.
 - It never strikes within 58 m of the walker or 36 m of the bridge's middle; past 116 m from it the foot is hidden behind the far shore.
