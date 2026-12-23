@@ -35,9 +35,14 @@ export const SCENARIOS: Record<string, Scenario> = {
   spent: { at: [0, 40, 0, 0], seconds: 40, only: 'near', keys: [[0.3, W], [0.3, RUN], [18, `-${W}`], [18, `-${RUN}`]] },
   // Over the hush, as it is heard: near, middling and far.
   thunder: { at: [0, 40, 0, 0], seconds: 100, only: 'world', thunder: [[4, 800, 0.8, 1], [36, 2500, -1.2, 1], [68, 5000, 2.5, 1]] },
+  // Each alone over the hush, then over a walk, to be judged against the steps; and over a walk with music.
+  ...Object.fromEntries([80, 300, 1000, 3500].flatMap((d) => [
+    [`strike-${d}`, { at: [0, 40, 0, 0], seconds: 22, only: 'world', thunder: [[1, d, 0.8, 1]] }],
+    [`walkstrike-${d}`, { at: [0, 40, 0, 0], seconds: 22, keys: [[0.4, W]], thunder: [[4, d, 0.8, 1]] }],
+  ] as [string, Scenario][])),
   bell: { at: [0, 40, 0, 0], seconds: 30, only: 'world', bells: [[2, 1.2, 0]] },
   // The strongest there is, over running, with music.
-  storm: { at: [0, 40, 0, 0], seconds: 30, keys: [[0, 'KeyM'], [0.5, W], [0.5, RUN]], thunder: [[3, 800, 0.8, 1.5], [6, 800, -0.5, 1.5]] },
+  storm: { at: [0, 40, 0, 0], seconds: 30, keys: [[0, 'KeyM'], [0.5, W], [0.5, RUN]], thunder: [[3, 60, 0.8, 1.5], [6, 60, -0.5, 1.5]] },
   ...Object.fromEntries(Object.entries(PLACES).flatMap(([name, lean]) => [
     [`air-${name}`, { at: [0, 40, 0, 0], seconds: 24, only: 'world', lean: [[0, lean]] }],
     [`hum-${name}`, { at: [2.9, 40, -Math.PI / 2, -0.7], seconds: 10, only: 'world', lean: [[0, { ...lean, wind: 0, snowfall: 0 }]] }],

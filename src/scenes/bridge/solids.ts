@@ -277,7 +277,7 @@ fn lake(p: vec3f, eye: vec3f, lamp: vec3f, air: vec3f, power: f32, ambient: f32,
   private solid(color: Node<'vec3'>, side: Side = DoubleSide, white: number | Node<'float'> = 0.6): NodeMaterial {
     const m = new NodeMaterial();
     const clear = shader<'float'>(`fn clear(p: vec3f, eye: vec3f) -> f32 { return exp(-0.02 * distance(p, eye)); }`);
-    const storm = stormLight({ n: normalWorld, ...this.view.storm.lit, shade: stormShade({ p: positionWorld, n: normalWorld, flash: this.view.storm.flash, ...this.shade.place, pixel: screenCoordinate.xy }) }).mul(white);
+    const storm = stormLight({ p: positionWorld, n: normalWorld, ...this.view.storm.lit, shade: stormShade({ p: positionWorld, n: normalWorld, ...this.view.storm.lit, ...this.shade.place, pixel: screenCoordinate.xy }) }).mul(white);
     m.fragmentNode = vec4(color.add(storm) as never, clear({ p: positionWorld, eye: cameraPosition }));
     m.side = side;
     this.owned.push(m);
@@ -305,8 +305,8 @@ fn lake(p: vec3f, eye: vec3f, lamp: vec3f, air: vec3f, power: f32, ambient: f32,
     return g;
   }
 
-  /** The shade lightning is about to throw. */
-  gather(renderer: WebGPURenderer, eye: Vector3, toward: Vector3): void { this.shade.draw(renderer, eye, toward, (b, side) => this.balustrade.turned(b, side)); }
+  /** The shade lightning is about to throw, from where its light comes. */
+  gather(renderer: WebGPURenderer, eye: Vector3, source: Vector4): void { this.shade.draw(renderer, eye, source, (b, side) => this.balustrade.turned(b, side)); }
 
   set heedful(on: boolean) { this.balustrade.heedful = on; }
   shift(z: number): void { this.balustrade.shift(z); }

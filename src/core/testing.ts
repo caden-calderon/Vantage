@@ -20,7 +20,7 @@ export function expose(renderer: WebGPURenderer, scene: BridgeScene, shots: Reco
   walker.onStep = (s) => scene.step(s);
   walker.look = look;
   const still = new Vector3();
-  let from = 0;
+  let from = 0, strike: (() => void) | null = null;
   let job: (() => void) | null = null;
   void renderer.setAnimationLoop(() => job?.());
   const frames = (n: number, draw: (i: number) => void) => new Promise<void>((done) => {
@@ -46,7 +46,8 @@ export function expose(renderer: WebGPURenderer, scene: BridgeScene, shots: Reco
 
   return {
     ready: true, adapter, inside: () => scene, moves: Object.keys(MOVES),
-    strike: (seed: number, facing?: number) => { scene.view.storm.strike(seed, facing); },
+    /** Lightning at the start of the next clip, from where that stands: metres off, or as it comes. */
+    strike: (seed: number, facing?: number, distance?: number) => { strike = () => scene.view.storm.strike(seed, facing, distance); },
     nextMood: () => { scene.view.moods.next(walker.position.z); },
     mood: (n: number) => { scene.view.moods.stage.value = n; },
     /** Exposure now: stops from the base, how fast they change, their goal, brightness metered. */
@@ -76,6 +77,7 @@ export function expose(renderer: WebGPURenderer, scene: BridgeScene, shots: Reco
         walker.velocity.copy(speed);
       }
       // Exposure needs a frame or two to know where it starts.
+      if (i === 0 && strike) { await frames(2, () => draw(20, 0, walker.velocity)); strike(); strike = null; }
       await frames(i === 0 ? 3 : 1, () => draw(20 + i / 30, i, walker.velocity));
       return (await picture(w, h)).toDataURL('image/jpeg', 0.92);
     },

@@ -27,6 +27,7 @@ GAP = 0.08
 FREESOUND = {
     "559459": 2679905, "613849": 9250976, "419708": 2247456, "773740": 13973196, "500556": 10752666,
     "181252": 499617, "719961": 2247456, "512741": 2587400, "717845": 97550, "717890": 97550, "448391": 2294740, "850705": 9616576,
+    "437243": 213249, "2689": 2211, "840628": 16682330, "567945": 97550, "585151": 97550, "717909": 97550,
 }
 VCSL = "https://raw.githubusercontent.com/sgossner/VCSL/master/Chordophones/Zithers/"
 # The key is the pitch each string was really tuned to, as a MIDI note.
@@ -129,6 +130,22 @@ def rolls(spans: list[tuple[str, float, float]]) -> list[np.ndarray]:
     return out
 
 
+def claps(spans: list[tuple[str, float, float]], channels: int, tail: float) -> list[np.ndarray]:
+    """Close thunder from the instant it breaks: `start` lies a little before that. The bang keeps its edge, and what the room or the rain adds later is dulled away."""
+    out = []
+    for name, start, length in spans:
+        x = passband(load(name, start, length + 1, channels), 24, "high")
+        e = np.sqrt(uniform_filter1d(np.mean(x**2, axis=1), SR // 200))
+        a = max(0, int(np.argmax(e > e.max() * 0.12)) - SR // 250)
+        x = x[a : a + int(length * SR)]
+        # The recorder's own hiss, once the treble of the thunder is gone.
+        t = np.arange(len(x))[:, None] / SR
+        dull = passband(x, 1800, "low", 1)
+        x = fade(x + (dull - x) * np.clip((t - 1.5) / 3, 0, 1), 0.002, tail)
+        out.append(x * 0.8 / np.abs(x).max())
+    return out
+
+
 def loop(name: str, start: float, length: float, high: float, target: float) -> np.ndarray:
     """A stretch whose end runs into its beginning. GAP seconds of either side are kept so the seam is clear of the codec."""
     over = 3.0
@@ -192,6 +209,10 @@ def main() -> None:
                                 + pieces("512741", [(1.2, 2.56), (3.56, 4.9), (5.92, 7.18), (8.32, 9.5), (10.64, 11.6)], 170, 0.03, 0.5, -26), 80,
                                 [{"in": i < 5} for i in range(10)]),
         "thunder": lambda: write("thunder", rolls([("717845", 43.2, 64), ("717845", 75.5, 93), ("717845", 147, 167), ("717890", 1.6, 21), ("717890", 129, 147), ("717890", 149.5, 171)]), 40),
+        # Within a few hundred metres: the tearing crack and the bang. In stereo, as it was all round whoever stood there.
+        "crack": lambda: write("crack", claps([("437243", 20.7, 9), ("2689", 0.45, 9), ("840628", 0.5, 8)], 2, 4), 128),
+        # From half a kilometre or so: blunter, in several blows.
+        "clap": lambda: write("clap", claps([("567945", 1.6, 13), ("585151", 3.2, 15), ("717909", 3.6, 13)], 1, 5), 64),
         "hush": lambda: write("hush", [loop("719961", 60, 31, 120, -33)], 160),
         "breeze": lambda: write("breeze", [loop("181252", 34, 27, 70, -31)], 144),
         "zither": lambda: write("zither", [note(f"Dan Tranh/Normal/{n}_f_1.wav", 6.4, 60, -24) for n in TRANH.values()], 96, midi(TRANH)),

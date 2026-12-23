@@ -5,8 +5,9 @@ import { Storm } from './storm';
 
 /** What every part of the scene is drawn from: where the eye is, the time, and the look. */
 export function createView() {
+  const eye = uniform(new Vector3());
   return {
-    eye: uniform(new Vector3()), right: uniform(new Vector3()), up: uniform(new Vector3()), ahead: uniform(new Vector3()),
+    eye, right: uniform(new Vector3()), up: uniform(new Vector3()), ahead: uniform(new Vector3()),
     /** Tangents of half the field of view, across and up. */
     lens: uniform(new Vector2()),
     /** Half the drawing size in pixels. */
@@ -21,7 +22,7 @@ export function createView() {
     air: uniform(new Vector3(0.024, 0.7, 0.14)),
     /** Colours, by place. */
     moods: new Moods(),
-    storm: new Storm(),
+    storm: new Storm(eye.value),
     power: uniform(1.0), ambient: uniform(0.026), exposure: uniform(5.6),
     /** Mean wind, and what it is blowing right now with its gusts, metres a second. */
     wind: uniform(new Vector3(-1.05, -1.2, 0.85)), gale: uniform(new Vector3()),

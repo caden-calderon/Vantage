@@ -2,7 +2,7 @@ import {
   AddEquation, BufferAttribute, BufferGeometry, type ComputeNode, CustomBlending, DoubleSide, IndirectStorageBufferAttribute, Matrix4, Mesh, NodeMaterial,
   type Node, OneFactor, OneMinusSrcAlphaFactor, type PerspectiveCamera, Scene, StorageBufferAttribute, type Texture, type WebGPURenderer,
 } from 'three/webgpu';
-import { Fn, If, atomicAdd, instanceIndex, sampler, storage, texture, uint, uniform, varyingProperty, vertexIndex } from 'three/tsl';
+import { Fn, If, atomicAdd, instanceIndex, sampler, screenUV, storage, texture, uint, uniform, varyingProperty, vertexIndex } from 'three/tsl';
 import { shader } from '../../core/shader';
 import { HALF_WIDTH, RAIL_TOP } from './layout';
 import { airLight, deckH } from './light';
@@ -146,7 +146,7 @@ fn place(corner: u32, mid: vec4f, lit: vec4f, form: vec4f, screen: vec2f) -> mat
     })() as never;
     const art = texture(clumps);
     m.fragmentNode = shader(`
-fn drawFlake(lit: vec4f, shape: vec4f, soft: f32, lamp: vec3f, power: f32, clear: f32, snow: vec4f, flash: vec3f, art: texture_2d<f32>, artS: sampler) -> vec4f {
+fn drawFlake(lit: vec4f, shape: vec4f, soft: f32, lamp: vec3f, power: f32, clear: f32, snow: vec4f, flash: vec3f, toward: vec3f, uv: vec2f, right: vec3f, up: vec3f, ahead: vec3f, lens: vec2f, art: texture_2d<f32>, artS: sampler) -> vec4f {
   let behind = -log(max(clear, 0.0001)) / 0.02;
   if (lit.z > behind + 0.05) { return vec4f(0.0); }
   let half = shape.z; let r = lit.w;
@@ -180,8 +180,15 @@ fn drawFlake(lit: vec4f, shape: vec4f, soft: f32, lamp: vec3f, power: f32, clear
   }
   a = clamp(a * lit.y * snow.w, 0.0, 1.0);
   let bright = snow.x * lit.x / (1.0 + 0.3 * lit.x);
-  return vec4f((lamp * power * bright + flash * 1.6) * a, a * snow.y);
-}`)({ lit, shape, soft, lamp: ink, power: v.power, clear: v.clear, snow: v.snow, flash: v.storm.flash, art, artS: sampler(art) }) as never;
+  var struck = vec3f(0.0);
+  if (flash.b > 0.0) {
+    // Snow sends most light on nearly the way it came: flakes between here and the lightning blaze, those across from it only show.
+    let q = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0) * lens;
+    let near = dot(normalize(ahead + right * q.x + up * q.y), toward) - 1.0;
+    struck = flash * (0.75 + 2.2 * exp(near * 4.0));
+  }
+  return vec4f((lamp * power * bright + struck) * a, a * snow.y);
+}`)({ lit, shape, soft, lamp: ink, power: v.power, clear: v.clear, snow: v.snow, flash: v.storm.flash, toward: v.storm.toward, uv: screenUV, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, art, artS: sampler(art) }) as never;
     m.transparent = true;
     m.depthTest = false;
     m.depthWrite = false;
