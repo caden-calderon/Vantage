@@ -12,12 +12,15 @@ export const postAt = (b: number) => (b + 0.5) * BAY;
 
 /** How many bays of railing there are to choose from, and which one stands where: never the same as either of the two before it, or as the one across. */
 export const RAIL_KINDS = 6;
+/** Bays whose snow leans toward the deck, counted from 0: `CAPS` in tools/stone/rail.py. */
+const DECKWARD = [0, 1, 4];
 const RAIL_ORDER = (() => {
   const rand = seeded(17), rows = [new Uint8Array(COUNT), new Uint8Array(COUNT)];
   for (let n = 0; n < COUNT; n++) rows.forEach((row, s) => {
     // The last ones also have to suit the first.
     const taken = [1, 2].flatMap((k) => [row[round(n - k)], ...(n + k >= COUNT ? [row[round(n + k)]] : [])]).concat(s ? rows[0][n] : []);
-    const free = Array.from({ length: RAIL_KINDS }, (_, i) => i).filter((i) => !taken.includes(i));
+    // The wind blows from +x: where the snow leans the way it should on this side, a bay is three times as likely.
+    const free = Array.from({ length: RAIL_KINDS }, (_, i) => i).filter((i) => !taken.includes(i)).flatMap((i) => (DECKWARD.includes(i) === (s === 0) ? [i, i, i] : [i]));
     row[n] = free[Math.floor(rand() * free.length)] ?? (row[round(n - 1)] + 1) % RAIL_KINDS;
   });
   return rows;

@@ -179,7 +179,7 @@ def leaf(y: Array, w: Array) -> tuple[Array, Array]:
     fan = np.arctan2(w, 0.985 - y)                                                        # veins run down from behind the rail
     inner = step(-0.017, -0.024, s) * step(0.092, 0.07, q)
     h += -0.0048 * inner * np.exp(-(((np.abs(((fan / 0.17) + 0.5) % 1 - 0.5)) / 0.16) ** 2)) * step(0.93, 0.89, y)
-    return s, h
+    return s, 1.6 * h                                                                     # cut deep: weather takes a third of it
 
 
 def rail_section(x: Array, y: Array) -> Array:
@@ -401,17 +401,18 @@ def snow(x: Array, y: Array, z: Array, part: str, seed: int) -> Array:
 
 @dataclass
 class Cap:
-    """How the snow lies on one handrail: depth over the crown, how much that varies, and what has happened to it since it fell."""
-    deep: float
-    vary: float
-    bites: int                          # pieces broken off its edges
-    gaps: tuple[tuple[float, float], ...] = ()       # knocked or wiped away right across: middle and length, metres from the bay's middle
-    slid: tuple[float, float] | None = None          # a stretch whose deck side has gone, from and to
-    slumps: int = 1                     # tongues that have crept down over the edge
+    """How the snow lies on one handrail, and what has happened to it since it fell. Places are metres along the bay from its middle."""
+    deep: float                                      # over the crown
+    lean: float                                      # which way the wind has driven it, and how far: below 0 toward the deck
+    swept: tuple[tuple[float, float], ...] = ()      # where a hand went across: middle and width
+    bites: tuple[tuple[float, float, float], ...] = ()          # fallen out of an edge: place, side and size
+    slid: tuple[float, float] | None = None          # a stretch whose deck side has let go, from and to
+    slumps: int = 1                                  # tongues that have crept down over the edge
 
 
-CAPS = {1: Cap(0.070, 0.020, 3), 2: Cap(0.056, 0.018, 3, gaps=((0.16, 0.27),), slumps=2), 3: Cap(0.032, 0.018, 5, gaps=((-0.52, 0.12), (0.63, 0.20))),
-        4: Cap(0.078, 0.022, 3, gaps=((-0.70, 0.10),), slumps=3), 5: Cap(0.062, 0.018, 2, slid=(-0.10, 0.62)), 6: Cap(0.044, 0.024, 4, gaps=((-0.18, 0.46),), slumps=0)}
+# Two have come through whole. The bridge stands them so that most lean with the wind on either side: see bays.ts.
+CAPS = {1: Cap(0.066, -0.9, slumps=2), 2: Cap(0.058, -0.6, swept=((0.19, 0.13),)), 3: Cap(0.042, 0.8, bites=((-0.36, -1, 1.0), (0.55, 1, 0.8)), slumps=0),
+        4: Cap(0.074, 0.7, slumps=1), 5: Cap(0.060, -1.0, slid=(0.02, 0.44)), 6: Cap(0.050, 0.6, swept=((-0.28, 0.24),), bites=((0.47, -1, 0.75),), slumps=1)}
 
 
 def crown(u: Array) -> Array:
@@ -421,45 +422,55 @@ def crown(u: Array) -> Array:
 
 
 def _loaf(u: Array, y: Array, z: Array, along: Callable[[float, int], Array], g: Callable[[float, int], Array], seed: int) -> Array:
-    """Snow on the handrail stands like a loaf: round on top, steep at the sides, its lower edge clear of the stone. It breaks like cake, not cloth. z is from the bay's middle."""
+    """Snow on the handrail stands like a loaf the wind has pushed at: a crest that wanders, full on one side and scoured on the other, its
+    lower edge clear of the stone. Where some has gone the walls have crumbled: nothing about it is straight. z is from the bay's middle."""
     c, rng = CAPS.get(seed, CAPS[1]), np.random.default_rng(seed + 60)
-    w = np.abs(z)
-    rough = 0.016 * g(0.085, 25) + 0.0065 * g(0.040, 19) + 0.0028 * g(0.019, 20)                     # a broken face
-    deep = c.deep + 1.2 * c.vary * along(0.55, 4) + 0.5 * c.vary * along(0.19, 5) + 0.0035 * grain(u, np.float32(0.37), z, 0.11, seed * 17 + 321) + 0.012 * np.exp(-np.maximum(SLAB - w, 0) / 0.04)
-    half, base = 0.117 + 0.009 * along(0.37, 6) + 0.005 * along(0.11, 7) + 0.003 * along(0.045, 26), 0.943 + 0.006 * along(0.16, 9) + 0.004 * along(0.06, 27) + 0.030 * np.clip(g(0.075, 28) + 0.4 * g(0.03, 29) - 0.25, 0, 0.6)
+    # Slow swells of a centimetre or three. The wind blows toward +z: a short drift behind the first post, a longer hollow scoured before the next.
+    deep = c.deep + 0.024 * along(0.46, 4) + 0.015 * along(0.25, 5) + 0.004 * grain(u, np.float32(0.37), z, 0.11, seed * 17 + 321)
+    deep = deep * (1 - 0.60 * np.exp(-np.maximum(SLAB + z, 0) / 0.07) - 0.62 * np.exp(-np.maximum(SLAB - z, 0) / 0.21)) + 0.010 * np.exp(-(((z + SLAB - 0.17) / 0.09) ** 2))
+    deep = np.clip(deep, 0.012, 0.112)
+    half, base = 0.116 + 0.009 * along(0.37, 6) + 0.005 * along(0.11, 7) + 0.003 * along(0.045, 26), 0.943 + 0.006 * along(0.16, 9) + 0.004 * along(0.06, 27) + 0.030 * np.clip(g(0.075, 28) + 0.4 * g(0.03, 29) - 0.25, 0, 0.6)
     # The two edges have worn back each in its own way.
     half = half + 0.011 * grain(np.where(u < 0, np.float32(0.21), np.float32(0.83)), np.float32(0.61), z, 0.19, seed * 17 + 330)
     for _ in range(c.slumps):
-        at, wide, side = rng.uniform(-0.8, 0.8), rng.uniform(0.04, 0.10), rng.choice((-1, -1, 1))
-        bulge = np.exp(-(((z - at) / wide) ** 2)) * (u * side > 0)
-        half, base = half + 0.013 * bulge, base - 0.024 * bulge
-    lean = 0.003 + 0.005 * along(0.6, 8)
-    high = 1.0 + np.maximum(deep, 0.012) - base
-    rho = ((np.abs(u - lean) / half) ** 2.5 + (np.maximum(y - base, 0) / high) ** 2.5) ** (1 / 2.5)
-    d = (rho - 1) * np.minimum(high, half) * 0.9 + 0.0012 * g(0.03, 22)
-    d = smax(d, base + 0.35 * rough - y, 0.004)
-    d = np.maximum(d, w - SLAB - 0.012)
+        at, wide, side = rng.uniform(-0.75, 0.75), rng.uniform(0.05, 0.12), rng.choice((-1, -1, 1))
+        bulge = np.exp(-(((z - at + 0.03 * g(0.12, 33)) / wide) ** 2)) * step(-0.02, 0.05, u * side)
+        half, base = half + 0.013 * bulge, base - 0.026 * bulge
+    blown = c.lean * np.clip(0.75 + 0.8 * along(0.52, 8), 0.1, 1.4)
+    high = (1.0 + deep - base) * (1 + 0.20 * blown * np.clip(u / 0.12, -1, 1))
+    up = np.clip((y - base) / high, 0, 1)
+    v = u - 0.034 * blown * up                                                # the crest is carried over, the foot stays on the stone
+    lee = step(-0.02, 0.02, u * np.sign(c.lean))
+    power = 2.05 + 0.5 * lee
+    rho = ((np.abs(v) / (half + 0.006 * lee)) ** power + (np.maximum(y - base, 0) / high) ** power) ** (1 / power)
+    d = (rho - 1) * np.minimum(high, half) * 0.85 + 0.0014 * g(0.03, 22)
+    d = smax(d, base + 0.003 * g(0.04, 19) - y, 0.005)
+    d = np.maximum(d, np.abs(z) - SLAB - 0.012)
     stone = rail_section(u, y)
-    # Broken away in blocks with faces of their own. A little always stays frozen to the stone, in patches.
-    left = np.clip(0.001 + 0.010 * g(0.07, 23) + 0.005 * g(0.025, 31), -0.01, 0.014)
-    gone, spots = np.float32(1), []
-    for i in range(c.bites):
-        at, long, side = rng.uniform(-0.85, 0.85), rng.uniform(0.04, 0.17), rng.choice((-1, -1, -1, 1))
-        face = rng.uniform(0.045, 0.095) - side * u - rng.uniform(-0.1, 0.7) * (y - 1.0) + rng.uniform(-0.35, 0.35) * (z - at)
-        gone = np.minimum(gone, np.maximum(face, np.abs(z - at + rng.uniform(-0.7, 0.7) * u) - long / 2 - 0.25 * (y - 1.0)))
-        spots += [(at + rng.normal() * long * 0.5, side * rng.uniform(0.06, 0.115)) for _ in range(5)]
-    for at, long in c.gaps:
-        gone = np.minimum(gone, np.abs(z - at + rng.uniform(-0.9, 0.9) * u + rough) - long / 2 - rng.uniform(0.5, 1.6) * (y - 1.0))
-        spots += [(at + rng.uniform(-0.5, 0.5) * long, rng.uniform(-0.11, 0.11)) for _ in range(int(8 + 40 * long))]
+    if not (c.swept or c.bites or c.slid):
+        return d
+    # Every break is pushed out of shape by noise from hand's width to crumb, and its rim has slumped.
+    warp = 0.030 * g(0.150, 25) + 0.017 * g(0.070, 34) + 0.008 * g(0.032, 35) + 0.0035 * g(0.016, 20)
+    left = np.clip(0.0025 + 0.009 * g(0.075, 23) + 0.005 * g(0.025, 31), -0.01, 0.014)          # a skin frozen to the stone, in patches
+    gone, spots = np.full(np.broadcast_shapes(u.shape, y.shape, z.shape), 1, np.float32), []
+    for at, long in c.swept:
+        # Wider at the top, where more has fallen in, and toward the deck, where the hand came from.
+        gone = smin(gone, np.abs(z - at + 0.25 * u + 0.030 * g(0.09, 37)) - long / 2 - 1.3 * (y - 0.965) - 0.8 * np.maximum(y - 1.02, 0) + 0.45 * u + 0.022 * g(0.055, 38), 0.03)
+        spots += [(at + rng.normal() * long * 0.45, rng.uniform(-0.10, 0.11)) for _ in range(int(7 + 50 * long))]
+    for at, side, big in c.bites:
+        q = np.sqrt(((u - side * 0.135) / 0.075) ** 2 + ((y - 1.0) / 0.085) ** 2 + ((z - at) / 0.085) ** 2)
+        gone = smin(gone, (q - big) * 0.075, 0.02)
+        spots += [(at + rng.normal() * 0.06, side * rng.uniform(0.07, 0.115)) for _ in range(7)]
     if c.slid:
         a, b = c.slid
-        gone = np.minimum(gone, np.maximum(0.018 + 0.012 * along(0.23, 24) + u + 0.35 * (y - 1.0), np.maximum(a - z + 0.6 * u, z - b + 0.4 * u)))
-        spots += [(rng.uniform(a, b), rng.uniform(-0.115, -0.02)) for _ in range(22)]
-    d = smax(d, -np.maximum(gone + rough, left - stone), 0.003)
+        ends = np.maximum(a - z, z - b)
+        gone = smin(gone, smax(0.030 + u + 0.55 * (y - 1.0) + 0.020 * along(0.23, 24), ends, 0.08), 0.02)
+        spots += [(rng.uniform(a, b), rng.uniform(-0.115, -0.03)) for _ in range(16)]
+    d = smax(d, -np.maximum(gone + warp, left - stone), 0.026 if c.swept else 0.016)
     # Crumbs where it broke.
-    for at, v in spots:
-        r = 0.006 + 0.011 * rng.uniform() ** 2.5
-        d = np.minimum(d, np.sqrt((u - v) ** 2 + ((y - crown(np.float32(v)) - 0.35 * r) * 1.15) ** 2 + (z - at) ** 2) - r + 0.4 * rough)
+    for at, w in spots:
+        r = 0.006 + 0.010 * rng.uniform() ** 2.5
+        d = np.minimum(d, np.sqrt((u - w) ** 2 + ((y - crown(np.float32(w)) - 0.35 * r) * 1.15) ** 2 + (z - at) ** 2) - r + 0.006 * g(0.022, 36))
     return d
 
 
@@ -486,6 +497,7 @@ def _dust(pts: Array, quads: Array, flag: Array, seed: int) -> Array:
     # How likely, not where: the page breaks it up by the grain of the snow.
     cover = step(0.30, 0.95, up) * np.clip(0.60 + 0.35 * g(0.13, 1) + 0.25 * g(0.045, 2), 0, 1)
     warm = np.where(x > 3.61, step(0.035, 0.07, np.abs(x - LAMP_X)), 1.0)             # none on the lamp or just beside it
+    warm = np.where((y > 1.0) & (np.abs(z) < 0.17) & (np.abs(x - RAIL_X) < 0.17), 0.0, warm)      # nor on the post's rim: the lion's seat keeps it off
     return np.maximum(flag, (0.62 * cover * warm).astype(np.float32))
 
 

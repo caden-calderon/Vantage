@@ -250,22 +250,42 @@ def _spread(ob: bpy.types.Object, share: Callable[[np.ndarray], np.ndarray]) -> 
 
 
 def unwrap(ob: bpy.types.Object, size: int, share: Callable[[np.ndarray], np.ndarray] | None = None) -> None:
+    """Lays the surface out flat. Where snow rounds everything off, both faces and the top can hang together in one piece too big to pack:
+    a texture that comes out half empty is cut at gentler folds and laid out again."""
     bpy.ops.object.select_all(action="DESELECT")
     ob.select_set(True)
     bpy.context.view_layer.objects.active = ob
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.smart_project(angle_limit=math.radians(80), island_margin=0, area_weight=0.6)
-    bpy.ops.uv.select_all(action="SELECT")
-    bpy.ops.uv.average_islands_scale()
-    if share:
-        bpy.ops.object.mode_set(mode="OBJECT")
-        _spread(ob, share)
+    for fold in (80, 68, 56, 45):
         bpy.ops.object.mode_set(mode="EDIT")
         bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.smart_project(angle_limit=math.radians(fold), island_margin=0, area_weight=0.6)
         bpy.ops.uv.select_all(action="SELECT")
-    bpy.ops.uv.pack_islands(margin=3.0 / size, rotate=True)
-    bpy.ops.object.mode_set(mode="OBJECT")
+        bpy.ops.uv.average_islands_scale()
+        if share:
+            bpy.ops.object.mode_set(mode="OBJECT")
+            _spread(ob, share)
+            bpy.ops.object.mode_set(mode="EDIT")
+            bpy.ops.mesh.select_all(action="SELECT")
+            bpy.ops.uv.select_all(action="SELECT")
+        bpy.ops.uv.pack_islands(margin=3.0 / size, rotate=True)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        full = _filled(ob)
+        print(f"texture {full:.0%} full, cut at folds of {fold} degrees", flush=True)
+        if full > 0.5:
+            return
+    raise RuntimeError("the light texture cannot be packed")
+
+
+def _filled(ob: bpy.types.Object) -> float:
+    """How much of the texture the surface covers."""
+    me = ob.data
+    me.calc_loop_triangles()
+    tri, uv = np.empty(len(me.loop_triangles) * 3, np.int32), np.empty(len(me.loops) * 2, np.float32)
+    me.loop_triangles.foreach_get("loops", tri)
+    me.uv_layers.active.data.foreach_get("uv", uv)
+    c = uv.reshape(-1, 2)[tri.reshape(-1, 3)]
+    e, f = c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]
+    return float(np.abs(e[:, 0] * f[:, 1] - e[:, 1] * f[:, 0]).sum() / 2)
 
 
 def use_gpu() -> str:
