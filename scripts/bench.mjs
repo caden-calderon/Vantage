@@ -1,6 +1,7 @@
 // Two builds of the page side by side in one headless Chrome on the NVIDIA GPU: what they cost, and how far their pictures differ.
 // usage: node scripts/bench.mjs time OUT_DIR A_DIR B_DIR [VIEW ...]     GPU time by pass, CPU, garbage and memory, in turns A B A B
 //        node scripts/bench.mjs parts OUT_DIR DIR VIEW 'NAME::SCRIPT::UNDO' ...   what each part costs: with and without it, in turns
+//        node scripts/bench.mjs play OUT_DIR A_DIR B_DIR           the page as a visitor gets it: download, load, then walking and turning for 12 s
 //        node scripts/bench.mjs look OUT_DIR A_DIR B_DIR [NAME=SECONDS[@VIEW[@WALK_SECONDS]] | NAME=MOVE@VIEW@FRAMES ...]
 // A_DIR and B_DIR are built pages (pnpm vite build --outDir DIR). Page switches: QA and QB, for example QB="flakes=100000".
 // JA and JB: a line of script run in either page first, with `scene` at hand, for example JB="scene.solids.deck.mesh.visible = false".
@@ -37,7 +38,7 @@ const serve = (dir) => new Promise((done) => {
 
 /** Runs in the page before anything else: times every pass, and counts what is made and uploaded. */
 const probe = () => {
-  const P = (window.__probe = { on: false, passes: [], frames: [], uploads: 0, submits: 0, drawn: 0, textures: 0, buffers: 0, pipelines: 0, big: [] });
+  const P = (window.__probe = { on: false, passes: [], frames: [], uploads: 0, submits: 0, drawn: 0, textures: 0, buffers: 0, pipelines: 0, big: [], frames0: [], cpu0: [] });
   let device = null, sets = [], used = 0;
   const PER = 4096, bytes = { rgba16float: 8, rgba8unorm: 4, 'rgba8unorm-srgb': 4, bgra8unorm: 4, r8unorm: 1, rg8unorm: 2, depth24plus: 4, 'depth24plus-stencil8': 4, depth32float: 4, rg11b10ufloat: 4, rgb10a2unorm: 4, r16float: 2, rg16float: 4, rgba32float: 16, r32float: 4, 'bc7-rgba-unorm': 1, 'bc5-rg-unorm': 1, 'bc4-r-unorm': 0.5, 'bc1-rgba-unorm': 0.5 };
   const names = new WeakMap(), wrap = (proto, name, f) => { const old = proto[name]; proto[name] = function (...a) { return f.call(this, old, a); }; };
@@ -74,12 +75,21 @@ const probe = () => {
     const d = a[0] ?? {}, undo = timed(d, d.label || 'compute');
     try { return old.call(this, d); } finally { undo(); }
   });
+  // Headless Chrome cannot put frames of one card on screen with the other, so a page that would is given a plain texture instead.
+  const sized = new WeakMap();
+  wrap(GPUCanvasContext.prototype, 'configure', function (old, a) { sized.set(this, { cfg: a[0] }); return old.apply(this, a); });
+  wrap(GPUCanvasContext.prototype, 'getCurrentTexture', function () {
+    const s = sized.get(this), { width, height } = this.canvas;
+    if (s.texture?.width !== width || s.texture.height !== height) { s.texture?.destroy(); s.texture = s.cfg.device.createTexture({ label: 'screen', size: [width, height], format: s.cfg.format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC }); }
+    return s.texture;
+  });
   // The page's own work each frame, without the wait for the GPU.
   const raf = window.requestAnimationFrame.bind(window);
   window.requestAnimationFrame = (f) => raf((t) => {
     const passes = P.passes.length, heap = performance.memory?.usedJSHeapSize ?? 0, t0 = performance.now();
     f(t);
     const cpu = performance.now() - t0;
+    if (window.vantage?.frame) { P.frames0.push(t0); P.cpu0.push(cpu); }
     if (P.on && P.passes.length > passes) P.frames.push({ cpu, heap: (performance.memory?.usedJSHeapSize ?? 0) - heap });
   });
   P.start = () => { P.passes = []; P.frames = []; P.uploads = 0; P.submits = 0; used = 0; P.on = true; };
@@ -105,35 +115,36 @@ const profile = mkdtempSync(join(tmpdir(), 'vantage-')), port = 9800 + Math.floo
 const chrome = spawn('nvidia-offload', ['google-chrome-stable', '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--enable-precise-memory-info',
   '--enable-gpu', '--enable-features=Vulkan', '--use-angle=vulkan', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling',
   // Frame after frame without a pause: with time to spare the card slows its clock, and light work then looks as dear as heavy work.
-  ...(process.env.PACED ? [] : ['--disable-gpu-vsync', '--disable-frame-rate-limit']), `--window-size=${w},${h}`, 'about:blank'], { stdio: 'ignore', detached: true });
+  ...(process.env.PACED || mode === 'play' ? [] : ['--disable-gpu-vsync', '--disable-frame-rate-limit']), `--window-size=${w},${h}`, 'about:blank'], { stdio: 'ignore', detached: true });
 const close = () => { try { process.kill(-chrome.pid); } catch {} };
 process.on('exit', close);
 for (const e of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(e, () => process.exit(1));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function open(url, query) {
+async function open(url, query, playing = false) {
   let target;
   for (let i = 0; i < 60 && !target; i++) { await sleep(200); target = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' }).then((r) => r.json()).catch(() => undefined); }
   if (!target) throw new Error('Chrome did not start');
   const ws = new WebSocket(target.webSocketDebuggerUrl), waiting = new Map(), log = [];
-  let id = 0;
+  let id = 0, loaded = 0;
   await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
   ws.onmessage = (m) => {
     const d = JSON.parse(m.data);
     if (d.id) { waiting.get(d.id)?.(d); waiting.delete(d.id); }
     if (d.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(d.params.type)) log.push(d.params.args.map((a) => a.value ?? a.description).join(' '));
+    if (d.method === 'Network.loadingFinished') loaded += d.params.encodedDataLength;
     if (d.method === 'Runtime.exceptionThrown') log.push(d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text);
   };
   const send = (method, params = {}) => new Promise((r) => { waiting.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
   const read = async (e) => { const r = (await send('Runtime.evaluate', { expression: e, returnByValue: true, awaitPromise: true })).result; if (r?.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r?.result?.value; };
-  await Promise.all([send('Runtime.enable'), send('Page.enable')]);
+  await Promise.all([send('Runtime.enable'), send('Page.enable'), send('Network.enable')]);
   await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${probe})()` });
-  await send('Page.navigate', { url: `${url}?test&${query ?? ''}` });
+  await send('Page.navigate', { url: `${url}?${playing ? '' : 'test&'}${query ?? ''}` });
   const t0 = Date.now(); let state = {};
-  while (Date.now() - t0 < 30000 && !state.ready && !state.error) { await sleep(50); state = JSON.parse((await read('JSON.stringify(window.vantage ?? {})')) ?? '{}'); }
-  if (!state.ready) throw new Error(`Not ready: ${JSON.stringify(state)} ${log.join(' | ').slice(0, 2500)}`);
-  return { read, send, log, front: () => send('Page.bringToFront'), marks: await read("performance.getEntriesByType('mark').map((m) => m.name + ' ' + Math.round(m.startTime)).join(', ') + ', ready ' + Math.round(performance.now())") };
+  while (Date.now() - t0 < 30000 && !state.ready && !state.frame && !state.error) { await sleep(50); state = JSON.parse((await read('JSON.stringify(window.vantage ?? {})')) ?? '{}'); }
+  if (!state.ready && !state.frame) throw new Error(`Not ready: ${JSON.stringify(state)} ${log.join(' | ').slice(0, 2500)}`);
+  return { read, send, log, loaded: () => loaded, shut: () => send('Page.close'), front: () => send('Page.bringToFront'), marks: await read("performance.getEntriesByType('mark').map((m) => m.name + ' ' + Math.round(m.startTime)).join(', ') + ', ready ' + Math.round(performance.now())") };
 }
 
 // A hot laptop halves its clock from one minute to the next, so times are also given as they would be at one fixed clock.
@@ -149,6 +160,30 @@ const steps = (n) => `...(vantage.moves ? ['${process.env.MOVE ?? 'walk'}', ${n}
 const where = (v) => (v.includes(',') ? `[${v}]` : `'${v}'`);
 let failed = false;
 try {
+  if (mode === 'play') {
+    const seen = [[], []];
+    for (let r = 0; r < rounds; r++) for (const i of r % 2 ? [1, 0] : [0, 1]) {
+      const p = await open(sites[i].url, [process.env.QA, process.env.QB][i], true);
+      const first = await p.read('__probe.frames0[0]');
+      await sleep(500);
+      const at = await p.read('performance.now()'), key = (type, code) => p.send('Input.dispatchKeyEvent', { type, code, key: code, windowsVirtualKeyCode: code.charCodeAt(3) });
+      await key('keyDown', 'KeyW'); await sleep(8000);
+      // Look round once, as with the mouse.
+      await p.read(`(async () => { Object.defineProperty(document, 'pointerLockElement', { get: () => document.querySelector('canvas'), configurable: true }); for (let i = 0; i < 180; i++) { await new Promise((r) => requestAnimationFrame(r)); document.dispatchEvent(new MouseEvent('mousemove', { movementX: 19 })); } })()`);
+      await key('keyUp', 'KeyW');
+      const f = await p.read('__probe.frames0'), c = await p.read('__probe.cpu0'), walk = f.map((t, k) => [t - f[k - 1], c[k], t]).filter((x) => x[2] > at + 100);
+      const early = f.map((t, k) => [t - f[k - 1], c[k], t]).filter((x) => x[2] <= at + 100).slice(1);
+      seen[i].push({ first, mb: p.loaded() / 1e6, marks: p.marks, start: Math.max(...c.slice(0, 3)), early: Math.max(...early.map((x) => x[0])), late: walk.filter((x) => x[0] > 25).length, worst: Math.max(...walk.map((x) => x[0])), cpu: pick(walk.map((x) => x[1]), 0.5), cpu99: pick(walk.map((x) => x[1]), 0.99), most: Math.max(...walk.map((x) => x[1])), n: walk.length });
+      if (p.log.length) console.log(`! ${['A', 'B'][i]}: ${p.log[0].slice(0, 500)}`);
+      await p.shut();
+    }
+    seen.forEach((s, i) => { console.log(`${'AB'[i]} ${[dirA, dirB][i]}`); for (const x of s) console.log(`   ${x.mb.toFixed(1)} MB, first frame begun at ${x.first.toFixed(0)} ms and took ${x.start.toFixed(0)} ms, longest wait in the first half second ${x.early.toFixed(0)} ms | walking: ${x.n} frames, ${x.late} later than 25 ms, worst ${x.worst.toFixed(0)}; page work ${x.cpu.toFixed(2)} ms median, ${x.cpu99.toFixed(2)} p99, ${x.most.toFixed(1)} most | ${x.marks}`); });
+    close();
+    for (const x of sites) x.server.close();
+    await sleep(300);
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+    process.exit(0);
+  }
   const pages = [await open(sites[0].url, process.env.QA), ...(mode === 'parts' ? [] : [await open(sites[1].url, process.env.QB)])], letters = ['A', 'B'];
   for (const [i, script] of [process.env.JA, process.env.JB].entries()) if (script) await pages[i].read(`{ const scene = vantage.inside(); ${script}; } 1`);
   pages.forEach((p, i) => console.log(`${letters[i]} ${[dirA, dirB][i]} ${[process.env.QA, process.env.QB][i] ?? ''}: ${p.marks}`));

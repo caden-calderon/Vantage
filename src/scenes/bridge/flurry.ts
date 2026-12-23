@@ -77,12 +77,16 @@ export function veilTile(fallAcross: number, fallAlong: number, count = 7000): D
 export function cloud(): Data3DTexture {
   const n = 64, sum = new Float32Array(n ** 3), rand = seeded(37);
   for (const [cells, weight] of [[4, 1], [8, 0.55], [16, 0.3], [32, 0.16]]) {
-    const grid = Float32Array.from({ length: cells ** 3 }, rand), step = cells / n, g = (x: number, y: number, z: number) => grid[((z % cells) * cells + (y % cells)) * cells + (x % cells)];
-    const ease = (t: number) => t * t * (3 - 2 * t), mix = (a: number, b: number, t: number) => a + (b - a) * t;
-    for (let z = 0, i = 0; z < n; z++) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++, i++) {
-      const X = Math.floor(x * step), Y = Math.floor(y * step), Z = Math.floor(z * step), a = ease(x * step - X), b = ease(y * step - Y), c = ease(z * step - Z);
-      const face = (k: number) => mix(mix(g(X, Y, k), g(X + 1, Y, k), a), mix(g(X, Y + 1, k), g(X + 1, Y + 1, k), a), b);
-      sum[i] += weight * mix(face(Z), face(Z + 1), c);
+    const grid = Float32Array.from({ length: cells ** 3 }, rand), step = cells / n, mix = (a: number, b: number, t: number) => a + (b - a) * t;
+    // Every axis meets the grid the same way, so where each texel falls in it is worked out once.
+    const at = Int32Array.from({ length: n }, (_, i) => Math.floor(i * step)), next = at.map((k) => (k + 1) % cells);
+    const ease = Float64Array.from({ length: n }, (_, i) => { const t = i * step - at[i]; return t * t * (3 - 2 * t); });
+    for (let z = 0, i = 0; z < n; z++) for (let y = 0; y < n; y++) {
+      const z0 = at[z] * cells, z1 = next[z] * cells, a = (z0 + at[y]) * cells, b = (z0 + next[y]) * cells, c = (z1 + at[y]) * cells, d = (z1 + next[y]) * cells;
+      for (let x = 0; x < n; x++, i++) {
+        const p = at[x], q = next[x], u = ease[x], v = ease[y];
+        sum[i] += weight * mix(mix(mix(grid[a + p], grid[a + q], u), mix(grid[b + p], grid[b + q], u), v), mix(mix(grid[c + p], grid[c + q], u), mix(grid[d + p], grid[d + q], u), v), ease[z]);
+      }
     }
   }
   const sorted = Float32Array.from(sum).sort(), lo = sorted[Math.floor(sum.length * 0.02)], hi = sorted[Math.floor(sum.length * 0.98)];

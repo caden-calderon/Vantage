@@ -41,6 +41,8 @@ export async function loadCarvings(device: Promise<GPUDevice>): Promise<Carvings
   return { lions, rails };
 }
 
+const NOWHERE = new Matrix4().makeScale(0, 0, 0);
+
 /** `band` is null for stone that is all there: a material that never leaves out a pixel lets the GPU skip whatever is hidden behind it. */
 export type Paint = (light: Texture | null, band: Band | null, level: Level) => NodeMaterial;
 
@@ -50,6 +52,7 @@ interface Cast { which: number; side: number; band: Band; whole: InstancedMesh; 
 /** One kind of carving at every post, both sides, laid out again as the walker passes each bay. */
 class Row {
   private casts: Cast[] = [];
+  private shown = false;
 
   constructor(private carvings: Carving[], paint: Paint, group: Group) {
     const shared = new Map<string, NodeMaterial>();
@@ -94,12 +97,15 @@ class Row {
 
   done(): void {
     for (const c of this.casts) for (const mesh of [c.whole, c.melting]) {
+      // The first time everything is drawn, if only at no size, so that no shader is left to be built during the walk.
+      if (!this.shown && !mesh.count) mesh.setMatrixAt(mesh.count++, NOWHERE);
       if (!(mesh.visible = mesh.count > 0)) continue;
       const m = mesh.instanceMatrix;
       m.clearUpdateRanges();
       m.addUpdateRange(0, mesh.count * 16);
       m.needsUpdate = true;
     }
+    this.shown = true;
   }
 
   dispose(): void {
