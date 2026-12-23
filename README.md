@@ -30,6 +30,8 @@ tools/blender-gpu.sh -b --factory-startup -P tools/stone/rail.py -- 1 2048 48   
 After either, run `tools/blender-gpu.sh -b --factory-startup -P tools/mid.py -- 3600 FILE.glb ...` on the new files: it makes the
 close and middle versions the page dissolves between.
 - Shapes: `tools/lions/lion.py` and `tools/stone/rail.py`, on the distance-field clay in `tools/lions/clay.py`. Light: `tools/lions/bake.py`.
+- `tools/blender-gpu.sh` runs one Blender at a time over every copy of the repo, on 4 threads at the lowest priority; others wait their turn.
+  `BLENDER_THREADS=8` lifts the threads for one run.
 - `tools/blender-gpu.sh` needs the official Blender unpacked in `out/blender-cuda/`; nixpkgs' build cannot use the NVIDIA card.
   Any Blender works through `BLENDER=... tools/lions/all.sh`, several times slower.
 
