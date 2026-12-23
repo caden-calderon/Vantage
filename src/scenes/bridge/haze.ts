@@ -13,7 +13,7 @@ const SHEET = 6;
 
 /** Light gathered along each ray: glow, how clear the air is, the distance it was marched to, and which mood most of the glow has, times the glow. */
 export const march = (steps: number) => shader(`
-fn march(uv: vec2f, pixel: vec2f, clear: f32, eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, lens: vec2f, air: vec3f, drift: vec3f, frame: f32, stage: f32, wave: vec3f, wake: vec3f, cloud: texture_3d<f32>, cloudS: sampler) -> vec4f {
+fn march(uv: vec2f, pixel: vec2f, clear: f32, eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, lens: vec2f, air: vec3f, drift: vec3f, frame: f32, stage: f32, wave: vec3f, wake: vec3f, above: f32, cloud: texture_3d<f32>, cloudS: sampler) -> vec4f {
   let q = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0) * lens;
   let v = normalize(ahead + right * q.x + up * q.y);
   let far = min(${REACH.toFixed(1)}, -log(max(clear, 0.0001)) / 0.02);
@@ -29,7 +29,9 @@ fn march(uv: vec2f, pixel: vec2f, clear: f32, eye: vec3f, right: vec3f, up: vec3
     let d = far * u * u;
     let p = eye + v * d;
     let a = 1.0 - exp(-air.x * curtains(p, drift, d, cloud, cloudS) * 2.0 * far * u / f32(N));
-    let lit = seen * a * airLight(p, v, air) * awake(p.z, wake);
+    var bright = airLight(p, v, air);
+    if (above > 0.0) { bright += airLight(vec3f(p.x, 2.0 * above - p.y, p.z), v * vec3f(1.0, -1.0, 1.0), air); }
+    let lit = seen * a * bright * awake(p.z, wake);
     glow += lit; mood += lit * moodAt(p.z, stage, wave);
     seen *= 1.0 - a;
   }

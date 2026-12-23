@@ -39,7 +39,7 @@ export class Storm {
 
   /** `seed` repeats a certain one. `toward` is where the eye looks, radians: by hand it comes somewhere in view. */
   strike(seed?: number, facing?: number): void {
-    if (this.age < 2.5) return;
+    if (this.age < 2.5 && seed === undefined) return;
     if (seed !== undefined) this.rand = seeded(seed);
     const r = this.rand, distance = 900 + 3200 * r() ** 1.4, near = 1 - (distance - 900) / 3200;
     // Over the lake to either side, seldom straight along the bridge: from there it throws the railing's shade across the deck.
@@ -89,21 +89,22 @@ export class Storm {
 export const cloudGlow = shader<'vec3'>(`
 fn cloudGlow(v: vec3f, seen: f32, open: f32, flash: vec3f, toward: vec3f, cloud: texture_3d<f32>, cloudS: sampler) -> vec3f {
   let near = dot(v, toward) - 1.0;
-  let wide = 0.05 + 0.4 * exp(near * 2.6);
-  // The cloud's underside, some hundred metres up, thick and thin.
-  let up = max(v.y, 0.0) + 0.16;
-  let at = vec3f(v.x / up, v.z / up, 0.0) * 0.055 + toward * 0.37;
-  let puffs = textureSampleLevel(cloud, cloudS, at, 0.0).x * 0.65 + textureSampleLevel(cloud, cloudS, at * 2.7 + 0.3, 0.0).x * 0.35;
-  let body = wide * mix(0.35, 1.6, smoothstep(0.25, 0.75, puffs)) + 0.8 * exp(near * 9.0) * smoothstep(0.15, 0.8, puffs);
+  let wide = 0.03 + 0.4 * exp(near * 2.6);
+  // The cloud's underside, some hundred metres up, in billows: light finds its way through the thin places.
+  let up = max(v.y, 0.0) + 0.2;
+  let at = vec3f(v.x / up, v.z / up, 0.0) * 0.07 + toward * 0.37;
+  let puffs = textureSampleLevel(cloud, cloudS, at, 0.0).x * 0.55 + textureSampleLevel(cloud, cloudS, at * 2.3 + 0.3, 0.0).x * 0.3 + textureSampleLevel(cloud, cloudS, at * 5.9 + 0.6, 0.0).x * 0.15;
+  let thin = smoothstep(0.34, 0.68, puffs);
+  let body = wide * mix(0.2, 1.7, thin) + 1.5 * exp(near * 8.0) * thin * thin;
   // Flakes pass most light straight on, so the bright side of the sky comes through snow that hides everything else.
   let through = pow(seen, 0.3) * open;
-  let inside = (1.0 - seen) * (0.06 + 0.2 * exp(near * 2.2) + 0.4 * exp(near * 7.0));
-  return flash * (body * through * smoothstep(-0.12, 0.1, v.y) * 1.7 + inside);
+  let inside = (1.0 - seen) * (0.025 + 0.12 * exp(near * 2.2) + 0.3 * exp(near * 7.0));
+  return flash * (body * through * smoothstep(-0.12, 0.1, v.y) * 2.0 + inside);
 }`);
 
 /** What it throws on a surface: from its own side, and from the whole lit sky. */
 export const stormLight = shader<'vec3'>(`
 fn stormLight(n: vec3f, flash: vec3f, toward: vec3f, shade: f32) -> vec3f {
   if (flash.b <= 0.0) { return vec3f(0.0); }
-  return flash * (max(0.0, dot(n, toward)) * 1.5 * shade + 0.07 + 0.05 * n.y);
+  return flash * (max(0.0, dot(n, toward)) * 1.35 * shade + 0.05 + 0.05 * n.y);
 }`);

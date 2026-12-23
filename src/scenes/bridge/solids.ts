@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, CustomBlending, type Data3DTexture, DoubleSide, FrontSide, InterpolationSamplingMode, InterpolationSamplingType, Mesh, type Node, NodeMaterial, OneFactor, type PerspectiveCamera, Scene, type Side, type Vector3, Vector4 } from 'three/webgpu';
+import { BufferAttribute, BufferGeometry, CustomBlending, type Data3DTexture, DoubleSide, FrontSide, Group, InterpolationSamplingMode, InterpolationSamplingType, Mesh, type Node, NodeMaterial, OneFactor, type PerspectiveCamera, Scene, type Side, type Vector3, Vector4 } from 'three/webgpu';
 import { attribute, cameraPosition, normalWorld, positionWorld, sampler, screenCoordinate, texture, texture3D, uniform, uv, varying, vec2, vec4 } from 'three/tsl';
 import { shader } from '../../core/shader';
 import { Deck } from './deck';
@@ -35,6 +35,10 @@ export class Solids {
   readonly scene = new Scene();
   private swell: Mesh[] = [];
   readonly shade: Shade;
+  /** Height of the mirror in which the other bridge hangs, overhead. 0: there is none. */
+  mirror = 0;
+  private above = new Group();
+  private over = new Group();
   private deck: Deck;
   private balustrade: Balustrade;
   private owned: { dispose(): void }[] = [];
@@ -114,10 +118,17 @@ fn relief(fine: vec3f, broad: vec3f) -> vec3f {
       pixel: screenCoordinate.xy, eye: cameraPosition, band: uniform(new Vector4(...(band ?? [0, 0, 0, 0]))), noise, noiseS: sampler(noise as never),
     }), FrontSide));
     this.owned.push(this.balustrade);
-    this.scene.add(this.balustrade.group);
+    this.scene.add(this.balustrade.group, this.above);
+    this.above.add(this.balustrade.above);
     this.swell.push(this.add(this.lampStrips(), this.solid(shader<'vec3'>(`fn glow(lamp: vec3f, power: f32) -> vec3f { return lamp * power * 26.0; }`)({ lamp, power }))));
 
     this.deck = new Deck(v, prints, this.shade, wake);
+    // The other bridge's lamps, and its deck: too far up for more than its shape and shade.
+    const strips = new Mesh(this.swell[0].geometry, this.swell[0].material), floor = new Mesh(this.deck.mesh.geometry, this.solid(shader<'vec3'>(`
+fn overhead(p: vec3f, air: vec3f, power: f32, ambient: f32) -> vec3f { return vec3f(0.5) * air * ambient * power * deckLight(p.x, vec3f(0.0, 1.0, 0.0), vec3f(1.0)); }`, [deckLight])({ p: positionWorld, air, power, ambient })));
+    this.over.add(strips, floor);
+    this.over.scale.y = -1;
+    this.above.add(this.over);
     this.owned.push(this.deck);
     this.scene.add(this.deck.mesh);
 
@@ -203,9 +214,12 @@ fn lake(p: vec3f, eye: vec3f, lamp: vec3f, air: vec3f, power: f32, ambient: f32,
   follow(eye: Vector3, camera: PerspectiveCamera): void {
     const z = eye.z;
     this.deck.follow(z);
+    this.balustrade.above.visible = this.above.visible = this.mirror > 0;
+    this.balustrade.above.position.y = this.over.position.y = 2 * this.mirror;
     this.balustrade.follow(eye, camera);
     const here = Math.round(z / SWELL) * SWELL;
     for (const m of this.swell) m.position.z = here;
+    this.over.position.z = here;
   }
 
   dispose(): void { for (const d of this.owned) d.dispose(); }

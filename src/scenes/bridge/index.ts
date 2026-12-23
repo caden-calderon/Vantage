@@ -62,7 +62,7 @@ export class BridgeScene {
     const clumpArt = clumps(), tileArt = veilTile(v.wind.value.x / v.wind.value.y, v.wind.value.z / v.wind.value.y), cloudArt = this.cloud;
     const cloudTex = texture3D(cloudArt), tile = texture(tileArt);
     const sky = { cloud: cloudTex, cloudS: sampler(cloudTex as never) };
-    const fog = rtt(march(q.fogSteps)({ uv: screenUV, pixel: screenCoordinate.xy, clear: solidTex.a, eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, air, drift: v.drift, frame: v.frame, ...moods.place, wake, ...sky }), null, null, { depthBuffer: false });
+    const fog = rtt(march(q.fogSteps)({ uv: screenUV, pixel: screenCoordinate.xy, clear: solidTex.a, eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, air, drift: v.drift, frame: v.frame, ...moods.place, wake, above: this.strange.above, ...sky }), null, null, { depthBuffer: false });
     fog.setResolutionScale(q.fogScale);
 
     this.snow = new Snowfall(q.flakes, { ...v, wake, flow: this.strange.flow, clear: texture(solids.renderTarget.texture, screenUV).a }, clumpArt, cloudTex);
@@ -133,6 +133,7 @@ export class BridgeScene {
     c.matrixWorld.extractBasis(v.right.value, v.up.value, v.ahead.value);
     v.ahead.value.negate();
     this.optics.update(now, frame === 0, c, v.gale.value, velocity, visitor);
+    this.solids.mirror = this.strange.above.value;
     this.solids.follow(v.eye.value, c);
     // Also before the first frame, so that no shader is left to be built when the first flash comes.
     if (v.storm.gathering) { v.storm.gathering = false; this.solids.shade.draw(this.renderer, v.eye.value, v.storm.base); this.strange.rise(v.eye.value, v.storm.base); }

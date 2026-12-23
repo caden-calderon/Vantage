@@ -1,12 +1,12 @@
 import { DoubleSide, Mesh, NodeMaterial, Vector3 } from 'three/webgpu';
-import { uniform, vec4 } from 'three/tsl';
+import { positionWorld, smoothstep, uniform, vec4 } from 'three/tsl';
 import type { Step } from '../../core/walker';
 import { shader } from '../../core/shader';
 import type { Carvings } from './carvings';
 import { HALF_WIDTH, LAKE_Y } from './layout';
 
 /** Things that are not as they should be. All are off until asked for: the number keys, or ?strange=hush,company */
-export const ODDITIES = ['hush', 'company', 'colossus', 'wake'] as const;
+export const ODDITIES = ['hush', 'company', 'colossus', 'wake', 'above'] as const;
 export type Oddity = (typeof ODDITIES)[number];
 
 /** Whose steps fall behind yours: how far back they keep, how close they let you come before they stand, and the length of one. */
@@ -59,6 +59,9 @@ class Company {
   shift(z: number): void { for (const p of this.path) p.z += z; }
 }
 
+/** Where the mirror overhead comes to rest, and where nothing of it can be seen yet. */
+const LOW = 9.5, HIGH = 60;
+
 /** How much of a lamp's light there is at a place. wake: where the light is, how far it reaches, how much of the rest is gone. */
 export const awake = shader<'float'>(`
 fn awake(z: f32, wake: vec3f) -> f32 {
@@ -66,12 +69,14 @@ fn awake(z: f32, wake: vec3f) -> f32 {
 }`);
 
 export class Strange {
-  readonly on: Record<Oddity, boolean> = { hush: false, company: false, colossus: false, wake: false };
+  readonly on: Record<Oddity, boolean> = { hush: false, company: false, colossus: false, wake: false, above: false };
   /** How fast the snow's time runs. */
   readonly flow = uniform(1);
   /** Seconds the snow's clock is behind. */
   behind = 0;
   readonly wake = uniform(new Vector3(0, 19, 0));
+  /** Another bridge hangs overhead, this one upside down, as if in a mirror at this height; 0 when there is none. It comes down out of the dark, and goes back up. */
+  readonly above = uniform(0);
   /** Something out on the ice, a hundred metres tall. It has no light of its own and the haze hides it: only a lit cloud behind it shows its shape. */
   readonly colossus: Mesh;
   onStep: (s: Step) => void = () => {};
@@ -83,12 +88,13 @@ export class Strange {
   private askew = 0.9;
 
   constructor(carvings: Carvings) {
-    const lion = carvings.lions[1] ?? carvings.lions[0], shape = lion.shapes.mid ?? lion.shapes.near!;
+    const lion = carvings.lions[1] ?? carvings.lions[0], shape = lion.shapes.near ?? lion.shapes.mid!;
     shape.computeBoundingBox();
     this.tall = shape.boundingBox!.max.y - shape.boundingBox!.min.y;
     const m = new NodeMaterial();
-    // Alpha is how much light the air lets through from there: little enough to be lost, just more than open sky.
-    m.fragmentNode = vec4(0, 0, 0, 0.055);
+    // Alpha is how much light the air lets through from there: little enough to be lost, just more than open sky where
+    // it blots out the cloud. Toward the ice there is more snow in the way, and less of it to see.
+    m.fragmentNode = vec4(0, 0, 0, smoothstep(LAKE_Y, LAKE_Y + 60, positionWorld.y).mul(0.0075).add(0.0365));
     m.side = DoubleSide;
     this.colossus = new Mesh(shape, m);
     this.colossus.frustumCulled = false;
@@ -119,6 +125,9 @@ export class Strange {
     w.z += ((this.on.wake ? 0.985 : 0) - w.z) * (1 - Math.exp(-dt * 0.8));
     if (w.z < 0.001) { w.z = 0; w.x = eye.z; } else w.x += (eye.z - w.x) * (1 - Math.exp(-dt * 0.9));
 
+    const h = this.above;
+    if (this.on.above) h.value = h.value ? h.value + (LOW - h.value) * (1 - Math.exp(-dt * 0.13)) : this.shown ? HIGH : LOW;
+    else if (h.value && (h.value += dt * (1.5 + (h.value - LOW) * 0.5)) > HIGH) h.value = 0;
     if (this.on.company) { const s = this.company.update(dt, eye, ahead, speed); if (s) this.onStep(s); } else this.company.clear();
     // The first frame draws it at no size, so that its shader is ready.
     this.colossus.visible = !this.shown || (this.on.colossus && lit);

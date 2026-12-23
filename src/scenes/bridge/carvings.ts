@@ -47,14 +47,14 @@ const NOWHERE = new Matrix4().makeScale(0, 0, 0);
 export type Paint = (light: Texture | null, band: Band | null, level: Level) => NodeMaterial;
 
 /** One version of one carving on one side of the bridge: those all there, and those dissolving. */
-interface Cast { which: number; side: number; band: Band; whole: InstancedMesh; melting: InstancedMesh }
+interface Cast { which: number; side: number; band: Band; whole: InstancedMesh; melting: InstancedMesh; twins: InstancedMesh[] }
 
 /** One kind of carving at every post, both sides, laid out again as the walker passes each bay. */
 class Row {
   private casts: Cast[] = [];
   private shown = false;
 
-  constructor(private carvings: Carving[], paint: Paint, group: Group) {
+  constructor(private carvings: Carving[], paint: Paint, group: Group, above: Group) {
     const shared = new Map<string, NodeMaterial>();
     carvings.forEach((c, which) => LEVELS.forEach((level, i) => {
       const shape = c.shapes[level];
@@ -79,7 +79,18 @@ class Row {
           group.add(mesh);
           return mesh;
         };
-        this.casts.push({ which, side, band, whole: make(all), melting: make(some) });
+        const whole = make(all), melting = make(some);
+        // The same stone again for the bridge overhead: it hangs in a group turned upside down, and stands in the same places.
+        const twins = [whole, melting].map((one) => {
+          const twin = new InstancedMesh(shape, one.material, 0);
+          twin.instanceMatrix = one.instanceMatrix;
+          twin.frustumCulled = false;
+          twin.scale.x = side;
+          twin.renderOrder = one.renderOrder + 1;
+          above.add(twin);
+          return twin;
+        });
+        this.casts.push({ which, side, band, whole, melting, twins });
       }
     }));
   }
@@ -106,6 +117,7 @@ class Row {
       m.needsUpdate = true;
     }
     this.shown = true;
+    for (const c of this.casts) c.twins.forEach((t, i) => { const one = i ? c.melting : c.whole; t.count = one.count; t.visible = one.visible; });
   }
 
   dispose(): void {
@@ -122,6 +134,8 @@ const SPARE = 1.25;
 /** The endless balustrade: a post, a lion and a bay of railing every 2.38 m. */
 export class Balustrade {
   readonly group = new Group();
+  /** The other bridge's stone. */
+  readonly above = new Group();
   private lions: Row;
   private rails: Row;
   private at = NaN;
@@ -132,8 +146,10 @@ export class Balustrade {
   private box = new Box3();
 
   constructor(carvings: Carvings, paint: Paint) {
-    this.lions = new Row(carvings.lions, paint, this.group);
-    this.rails = new Row(carvings.rails, paint, this.group);
+    this.lions = new Row(carvings.lions, paint, this.group, this.above);
+    this.rails = new Row(carvings.rails, paint, this.group, this.above);
+    this.above.scale.y = -1;
+
   }
 
   /** Whether any of a bay on one side is in the picture. Set `frustum` first. */
@@ -141,6 +157,9 @@ export class Balustrade {
     const y = deckHeight((b + 0.5) * BAY);
     this.box.min.set(side * RAIL_X - 0.75, y - 0.7, (b + 0.5) * BAY - 0.6);
     this.box.max.set(side * RAIL_X + 0.75, y + 2.1, (b + 1.5) * BAY + 0.2);
+    if (this.frustum.intersectsBox(this.box)) return true;
+    if (!this.above.visible) return false;
+    [this.box.min.y, this.box.max.y] = [this.above.position.y - this.box.max.y, this.above.position.y - this.box.min.y];
     return this.frustum.intersectsBox(this.box);
   }
 

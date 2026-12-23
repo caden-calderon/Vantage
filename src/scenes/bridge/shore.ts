@@ -38,6 +38,16 @@ fn shoreLight(y: f32, z: f32, side: f32, soft: vec2f) -> vec3f {
     }
   }
   // Nothing finer than the drawing can hold: such crumbs come out black.
+  // Bare trees along the water stand in front of some of it.
+  let t = z / 3.75 + side * 0.4; let k1 = floor(t);
+  for (var j = -1; j <= 1; j++) {
+    let id = k1 + f32(j); let same = id - 160.0 * floor(id / 160.0) + select(0.0, 170.0, side > 0.0);
+    let h = fract(sin(vec3f(same * 17.31, same * 51.77, same * 83.11)) * 43758.5453);
+    let across = (t - id - h.x) * 3.75;
+    let crown = vec2f(across, y - 3.2 - 1.6 * h.y) / (vec2f(1.0 + 1.1 * h.z, 1.5) + soft);
+    let trunk = exp(-pow(across / (0.13 + soft.x), 2.0)) * step(y, 4.0) * 0.13 / (0.13 + soft.x * 0.5);
+    sum *= 1.0 - 0.75 * max(trunk, exp(-dot(crown, crown) * 1.2)) * step(0.35, h.z);
+  }
   return max(sum - 0.002, vec3f(0.0));
 }`);
 

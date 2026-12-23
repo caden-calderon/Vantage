@@ -89,11 +89,21 @@ fn stormShade(p: vec3f, n: vec3f, flash: vec3f, map: texture_2d<f32>, matrix: ma
   // Metres to texels, each way.
   let scale = 0.5 * size * vec2f(length(vec3f(matrix[0].x, matrix[1].x, matrix[2].x)), length(vec3f(matrix[0].y, matrix[1].y, matrix[2].y)));
   let spin = fract(52.9829189 * fract(dot(pixel, vec2f(0.06711056, 0.00583715)))) * 6.2831853;
-  var lit = 0.0;
-  for (var i = 0; i < 12; i++) {
-    let a = f32(i) * 2.39996 + spin; let r = sqrt((f32(i) + 0.5) / 12.0) * 0.085;
+  // First how far off whatever is in the way stands: the farther, the softer its edge.
+  var gap = 0.0; var met = 0.0;
+  for (var i = 0; i < 7; i++) {
+    let a = f32(i) * 2.39996 + spin; let r = sqrt((f32(i) + 0.5) / 7.0) * 0.3;
     let s = textureLoad(map, vec2i(clamp(at + vec2f(cos(a), sin(a)) * r * scale, vec2f(0.0), size - 1.0)), 0).x;
-    lit += select(1.0, 0.0, s > deep);
+    if (s > deep) { gap += s - deep; met += 1.0; }
   }
-  return lit / 12.0;
+  if (met < 0.5) { return 1.0; }
+  let wide = clamp(gap / met * 0.065, 0.03, 0.2);
+  var lit = 0.0;
+  for (var i = 0; i < 16; i++) {
+    let a = f32(i) * 2.39996 + spin; let r = sqrt((f32(i) + 0.5) / 16.0) * wide;
+    let s = textureLoad(map, vec2i(clamp(at + vec2f(cos(a), sin(a)) * r * scale, vec2f(0.0), size - 1.0)), 0).x;
+    // On what faces away, the edge of the stone itself must not stripe it.
+    lit += select(1.0, 0.0, s > deep + r * 0.3);
+  }
+  return lit / 16.0;
 }`);
