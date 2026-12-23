@@ -8,7 +8,7 @@ import { BAY, LAKE_Y, LAMP_X, LAMP_Y, SWELL, WRAP, deckHeight } from './layout';
 import { ICE_FADE, ICE_FROM, deckH, deckLight, deckMap, lowSky, otherLight, settled, surfaceLight } from './light';
 import { Balustrade, type Carvings } from './carvings';
 import { CLOSE, COARSE, TEXELS } from './grit';
-import { INKS, alive, ink, ink4, moodAt, tint } from './moods';
+import { INKS, burnt, ink, ink4, moodAt, tint } from './moods';
 import { Shade, stormShade } from './shade';
 import { SHORE_TALL, SHORE_X, shoreLight, shoreMirror } from './shore';
 import { awake } from './strange';
@@ -65,8 +65,6 @@ export class Solids {
     const mood = moodAt({ z: positionWorld.z, ...moods.place }), here = (row: number) => tint({ mood, row, ...moods.paints }).mul(awake({ z: positionWorld.z, wake }));
     // Worked out on corners, of which there are very many: two looks at the moods' picture say it all. Failing strips burn only in places.
     const wakes = awake({ z: positionWorld.z, wake }), first = ink4({ mood, row: 0, ...moods.paints }).toVar(), second = ink4({ mood, row: INKS.indexOf('spill'), ...moods.paints }).toVar();
-    const burnt = shader<'vec3'>(`
-fn burnt(lamp: vec3f, failing: f32, z: f32, side: f32) -> vec3f { if (failing <= 0.0) { return lamp; } return lamp * mix(1.0, alive(z, side), failing); }`, [alive]);
     const lamp = varying(burnt({ lamp: first.rgb, failing: second.a, z: positionWorld.z, side: positionWorld.x.sign() }).mul(wakes)), air = varying(second.rgb.mul(wakes));
     // Which mood it is, whether anything but the lamps lights it, and how much of its light is awake; and whether the strips' light changes on its way.
     const other = varying(vec4(mood, first.a, wakes, second.a)), burning = fires.burning;
@@ -187,15 +185,20 @@ ${detail ? `
     shine *= close;
   }` : ''}
   var burns = lamp;
-  if (other.w != 0.0) { burns = mix(tint(other.x, ${ink('faint')}, inks, inkS) * other.z, lamp, smoothstep(0.008, 0.11, light.x)); }
+  if (other.w < 0.0) { burns = mix(tint(other.x, ${ink('faint')}, inks, inkS) * other.z, lamp, smoothstep(0.008, 0.11, light.x)); }
   var stone = albedo * (burns * light.x * turned.x * power * 3.2 + air * glow * turned.y * ambient * 2.5) + shine;
   if (other.y > 0.0) {
     // What else there is to see by on this hill, each light from its own place.
 ${from === 'corners' ? `    let skies = clamp(skies0, vec4f(0.0), vec4f(1.0)); let lows = clamp(lows0, vec2f(0.0), vec2f(1.0));` : `
+${from === 'picture' ? `
     let left = textureSampleGrad(more, moreS, at * vec2f(0.5, 1.0), ax, ay).rgb; let right = textureSampleGrad(more, moreS, at * vec2f(0.5, 1.0) + vec2f(0.5, 0.0), ax, ay).rgb;
-${from === 'picture' ? `    let skies = vec4f(left, right.x); let lows = right.yz;` : `
+    let skies = vec4f(left, right.x); let lows = right.yz;` : `
     let a = length(ax * vec2f(2.0, 1.0)) * 896.0; let b = length(ay * vec2f(2.0, 1.0)) * 896.0; let coarse = smoothstep(1.5, 4.0, max(min(a, b), max(a, b) / 8.0));
-    let skies = mix(vec4f(left, right.x), clamp(skies0, vec4f(0.0), vec4f(1.0)), coarse); let lows = mix(right.yz, clamp(lows0, vec2f(0.0), vec2f(1.0)), coarse);`}`}
+    var skies = clamp(skies0, vec4f(0.0), vec4f(1.0)); var lows = clamp(lows0, vec2f(0.0), vec2f(1.0));
+    if (coarse < 1.0) {
+      let left = textureSampleGrad(more, moreS, at * vec2f(0.5, 1.0), ax, ay).rgb; let right = textureSampleGrad(more, moreS, at * vec2f(0.5, 1.0) + vec2f(0.5, 0.0), ax, ay).rgb;
+      skies = mix(vec4f(left, right.x), skies, coarse); lows = mix(right.yz, lows, coarse);
+    }`}`}
     var e = skies * skies * ${MOST.sky}; let e2 = lows * lows * ${MOST.low};
     // Wide light finds its way everywhere, and off the pale deck back up: as with the glow, deepen it so that shapes read.
     e = vec4f(e.xyz * min(pow(e.xyz * 1.5 + 0.02, vec3f(mix(0.85, 0.45, snow))), vec3f(1.3)), e.w);
@@ -248,7 +251,7 @@ ${detail ? `
   let ground = mix(vec3f(0.2, 0.19, 0.175), vec3f(0.88, 0.87, 0.85), smoothstep(0.0, 0.5, settled(p.xz, 0.0))) * (0.45 + 0.8 * worn);
   var falls = (lamp * deckE.x + air * ambient * deckE.y) * power;
   var rest = vec3f(0.0); var dusted = 1.0;
-  if (other.w != 0.0) { falls = (tint(other.x, ${ink('faint')}, inks, inkS) * other.z * deckE.x + air * ambient * deckE.y) * power; }
+  if (other.w < 0.0) { falls = (tint(other.x, ${ink('faint')}, inks, inkS) * other.z * deckE.x + air * ambient * deckE.y) * power; }
   if (other.y > 0.0) {
     rest = otherLight(p.xz, m, vec2f(0.0), 0.0, 1.0, dx, dy, other.x, other.z, burning, others, sidesS, fires, inks, inkS) * power;
     // The step is blown half bare, and lies close under the panel: light from the side would make a straight white line of it.

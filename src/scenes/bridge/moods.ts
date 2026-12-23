@@ -50,7 +50,7 @@ export const MOODS: Mood[] = [
     other: { glow: { strips: 0, even: 0.06 }, high: [0.0014, 0.0045, 0.0135], east: [0.003, 0.0028, 0.005], west: [0.003, 0.0028, 0.005], fires: 1 },
     sound: { wind: 0.55, snowfall: 0.9, air: 0.15, hum: 1.1, pitch: 0, buzz: -0.25, key: 5, warmth: 0.8, density: 0.9, tone: -0.1 } },
   // The lamps have all but failed: what is left has hardly any colour.
-  { name: 'dark', lamp: [0.075, 0.072, 0.06], air: [0.075, 0.084, 0.092], flake: [0.2, 0.21, 0.22], burn: [1, 0.98, 0.94], shade: [0.9, 0.95, 1], haze: 1.1, snowfall: 0.6, wind: 0.15, fall: 0.6,
+  { name: 'dark', lamp: [0.15, 0.142, 0.115], air: [0.075, 0.084, 0.092], flake: [0.2, 0.21, 0.22], burn: [1, 0.98, 0.94], shade: [0.9, 0.95, 1], haze: 1.1, snowfall: 0.6, wind: 0.15, fall: 0.6,
     other: { glow: { strips: 0.55, even: 0.035, sky: -0.22 }, high: [0.0034, 0.0038, 0.0043], west: [0.038, 0.045, 0.054], failing: 1 },
     sound: { wind: 0.2, snowfall: 0.6, air: -0.45, hum: 0.55, pitch: -7, buzz: -0.8, key: -7, warmth: -0.9, density: 0.4, tone: -0.9 } },
   // Thick and nearly still.
@@ -97,8 +97,12 @@ export const alive = shader<'float'>(`
 fn alive(z: f32, side: f32) -> f32 {
   let a = z * ${((2 * Math.PI) / WRAP).toFixed(8)};
   let s = sin(a * 23.0 + side * 1.9) + sin(a * 37.0 - side * 0.8) + 0.8 * sin(a * 61.0 + side * 2.6);
-  return smoothstep(1.35, 2.35, s);
+  return smoothstep(0.75, 1.7, s);
 }`);
+
+/** The strips' light at a place. failing: as `spill` has it. */
+export const burnt = shader<'vec3'>(`
+fn burnt(lamp: vec3f, failing: f32, z: f32, side: f32) -> vec3f { if (failing <= 0.0) { return lamp; } return lamp * mix(1.0, alive(z, side), failing); }`, [alive]);
 
 const NONE: RGB = [0, 0, 0];
 /** A mood's rows of the picture `tint` reads. */
