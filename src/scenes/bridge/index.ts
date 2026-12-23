@@ -1,7 +1,7 @@
-import { BufferGeometry, Float32BufferAttribute, Mesh, NodeMaterial, PerspectiveCamera, RenderPipeline, type TextureNode, type Vector3, type WebGPURenderer } from 'three/webgpu';
+import { BufferGeometry, Float32BufferAttribute, Mesh, NodeMaterial, PerspectiveCamera, RenderPipeline, type Vector3, type WebGPURenderer } from 'three/webgpu';
 import { pass, positionGeometry, rtt, sampler, screenCoordinate, screenUV, texture, texture3D, vec4 } from 'three/tsl';
-import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import type { Look } from '../../core/gaze';
+import { Glow, deviceOf } from '../../core/glow';
 import type { Ground, Step } from '../../core/walker';
 import { Footprints } from './footprints';
 import { cloud, clumps, veilTile } from './flurry';
@@ -71,15 +71,12 @@ export class BridgeScene {
     backdrop.frustumCulled = false;
     this.snow.scene.add(backdrop);
     const drawn = pass(this.snow.scene, this.camera, { samples: 0, depthBuffer: false }), hdr = drawn.getTextureNode();
-    const halo = bloom(hdr, 1, 0.75, 0);
-    halo.setResolutionScale?.(0.5);
-
-    const o = this.optics, [b0, b1, b2, b3] = o.breath.clouds, glow = (halo as unknown as { getTextureNode(): TextureNode }).getTextureNode(); // the typings name it wrongly
-    o.watch(glow.value);
-    const pipeline = new RenderPipeline(this.renderer, develop({ uv: screenUV, pixel: screenCoordinate.xy, hdr, smp: sampler(hdr), halo: glow, solid: solidTex, exposure, frame: v.frame, look: o.look, state: o.state,
+    const glow = new Glow(drawn, deviceOf(this.renderer)), o = this.optics, [b0, b1, b2, b3] = o.breath.clouds;
+    o.watch(glow.texture);
+    const pipeline = new RenderPipeline(this.renderer, develop({ uv: screenUV, pixel: screenCoordinate.xy, hdr, smp: sampler(hdr), halo: glow.out, solid: solidTex, exposure, frame: v.frame, look: o.look, state: o.state,
       eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, moved: o.moved, right0: o.right, up0: o.up, ahead0: o.ahead, feet: o.feet, lamp, power, air, t: v.time, b0, b1, b2, b3, thickness: o.breath.thickness, ...sky }));
     pipeline.outputColorTransform = false;
-    this.disposables.push(solids, fog, behind, sheet, drawn, halo, pipeline, clumpArt, tileArt, cloudArt);
+    this.disposables.push(solids, fog, behind, sheet, drawn, glow, pipeline, clumpArt, tileArt, cloudArt);
     return pipeline;
   }
 

@@ -1,6 +1,7 @@
 import { Vector3, WebGPURenderer } from 'three/webgpu';
 import { Sound } from './audio';
 import type { Look } from './core/gaze';
+import { deviceOf } from './core/glow';
 import { Walker } from './core/walker';
 import { BridgeScene, SHOTS, type Quality } from './scenes/bridge';
 import { loadCarvings } from './scenes/bridge/carvings';
@@ -33,7 +34,7 @@ async function main(): Promise<void> {
     console.error('GPU connection lost:', info.message);
     fail('The connection to the graphics card was lost. Reload to come back. On a laptop with two graphics chips, open it with "pnpm play".');
   };
-  const device = renderer.init().then(() => (renderer.backend as unknown as { device: GPUDevice }).device);
+  const device = renderer.init().then(() => deviceOf(renderer));
   const carvings = await loadCarvings(device);
   renderer.setClearColor(0x000000, 0);
   stage('building');
