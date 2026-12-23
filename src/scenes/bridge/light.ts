@@ -32,6 +32,8 @@ export const airLight = shader(`
 fn airLight(p: vec3f, v: vec3f, air: vec3f) -> f32 {
   let y = p.y - deckH(p.z);
   let k = air.y;
+  // The strip is taken from four ways along it, in two pairs that differ only in sign: 1/(a+b)^2 + 1/(a-b)^2 = 2(a^2+b^2)/(a^2-b^2)^2.
+  let e = k * v.z * vec2f(0.383, 0.924); let e2 = e * e;
   var direct = 0.0;
   var many = 0.0;
   for (var i = 0; i < 2; i++) {
@@ -39,10 +41,9 @@ fn airLight(p: vec3f, v: vec3f, air: vec3f) -> f32 {
     let d = vec2f(p.x * s - ${f(LAMP_X)}, y - ${f(LAMP_Y)});
     let r = max(length(d), 0.18);
     let n = d / r;
-    let across = -(n.x * s * v.x + n.y * v.y);
-    let c = vec4f(0.924, 0.924, 0.383, 0.383) * across + vec4f(0.383, -0.383, 0.924, -0.924) * -v.z;
-    let q = 1.0 - k * c;
-    let phase = dot((1.0 - k * k) / (q * q), vec4f(0.25));
+    let a = 1.0 + k * (n.x * s * v.x + n.y * v.y) * vec2f(0.924, 0.383); let a2 = a * a;
+    let gap = a2 - e2;
+    let phase = dot((a2 + e2) / (gap * gap), vec2f(0.5 * (1.0 - k * k)));
     direct += pastRail(n, 0.035) * strength(n) * phase / (r * (1.0 + air.x * 0.65 * r));
     many += 1.0 / ((r + 5.0) * (1.0 + 0.028 * r));
   }

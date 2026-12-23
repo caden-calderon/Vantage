@@ -17,7 +17,8 @@ fn march(uv: vec2f, pixel: vec2f, clear: f32, eye: vec3f, right: vec3f, up: vec3
   let jitter = fract(52.9829189 * fract(dot(pixel + 5.588238 * (frame % 8.0), vec2f(0.06711056, 0.00583715))));
   var seen = 1.0;
   var glow = 0.0;
-  const N = ${steps};
+  // A short way needs fewer steps to be as well covered as a long one.
+  let N = clamp(i32(ceil(${steps.toFixed(1)} * pow(far / ${REACH.toFixed(1)}, 0.4))), 5, ${steps});
   for (var i = 0; i < N; i++) {
     let u = (f32(i) + jitter) / f32(N);
     let d = far * u * u;
