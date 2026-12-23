@@ -6,7 +6,7 @@ import type { PrintMaps } from './footprints';
 import { LAKE_Y, LAMP_X, LAMP_Y, SWELL, WRAP, deckHeight } from './layout';
 import { deckH, deckLight, surfaceLight } from './light';
 import { Balustrade, type Carvings } from './carvings';
-import { BLOCKS, COARSE } from './grit';
+import { CLOSE, COARSE, TEXELS } from './grit';
 import { moodAt, tint } from './moods';
 import type { View } from './view';
 
@@ -61,7 +61,7 @@ fn stone(p: vec3f, n0: vec3f, kind: f32, lamp: vec3f, air: vec3f, power: f32, am
 }`, [grain, surfaceLight])({ p: positionWorld, n0: normalWorld, kind: varying(attribute('kind', 'float')), lamp, air, power, ambient }));
     // Carvings arrive with their light baked in: red from the lamps, green from the bright air, blue is snow. See tools/lions/bake.py.
     const carved = (melting: boolean, detail: boolean) => shader<'vec3'>(`
-fn carved(p: vec3f, n0: vec3f, baked: vec3f, lamp: vec3f, air: vec3f, power: f32, ambient: f32, pixel: vec2f, eye: vec3f, place: vec2f, band: vec4f, noise: texture_3d<f32>, noiseS: sampler, grit: texture_3d<f32>, powder: texture_3d<f32>, gritS: sampler) -> vec3f {
+fn carved(p: vec3f, n0: vec3f, baked: vec3f, lamp: vec3f, air: vec3f, power: f32, ambient: f32, pixel: vec2f, eye: vec3f, place: vec2f, band: vec4f, noise: texture_3d<f32>, noiseS: sampler, grit: texture_2d<f32>, powder: texture_2d<f32>, gritS: sampler) -> vec3f {
 ${detail ? `
   let wide = vec2f(length(dpdx(p)), length(dpdy(p)));` : ''}
 ${melting ? `
@@ -77,29 +77,30 @@ ${melting ? `
   let q = vec3f(p.x, p.y - deckH(p.z), p.z);
   let side = sign(p.x);
 ${detail ? `
-  // Grain finer than the baked light, cut from solid blocks: a close one, and the same turned and larger. Finer than a pixel it evens out to nothing.
-  // The blocks repeat every hand's breadth: bent a little by slow waves, no two copies line up.
-  let bent = q + (place.xyx - 0.5) * 0.2;
+  // Grain finer than the baked light, laid on whichever way the surface mostly faces: a close tile, and the same turned and larger. Finer than a pixel it evens out to nothing.
   let px = max(min(wide.x, wide.y), 0.4 * max(wide.x, wide.y));
-  let lod = log2(max(px, 1e-5) * ${(BLOCKS * 128).toFixed(1)});
+  let lod = log2(max(px, 1e-5) * ${(CLOSE * TEXELS).toFixed(1)});
   let edge = smoothstep(0.02, 0.2, held.b) * (1.0 - smoothstep(0.75, 0.98, held.b));
   let close = 1.0 - smoothstep(3.0, 4.2, lod);
   var slope = vec3f(0.0); var tall = 0.0;
   if (close > 0.0) {
-    let one = bent * ${BLOCKS.toFixed(1)}; let two = bent.yzx * ${COARSE.toFixed(1)} + 0.31; let lod2 = max(0.0, lod - ${Math.log2(BLOCKS / COARSE).toFixed(3)});
+    let far = abs(n); let top = far.y > max(far.x, far.z); let end = !top && far.z > far.x;
+    let on = select(select(q.zy, q.xy, end), q.zx, top);
+    let lod2 = max(0.0, lod - ${Math.log2(CLOSE / COARSE).toFixed(3)});
+    var g: vec2f;
     if (held.b > 0.5) {
-      let g1 = textureSampleLevel(powder, gritS, one, lod); let g2 = textureSampleLevel(powder, gritS, two, lod2);
-      slope = (g1.rgb * 2.0 - 1.0) + 0.7 * (g2.brg * 2.0 - 1.0);
-      tall = g1.a + g2.a - 1.0;
+      let g1 = textureSampleLevel(powder, gritS, on * ${CLOSE.toFixed(2)}, lod).rgb - 0.5; let g2 = textureSampleLevel(powder, gritS, on.yx * ${COARSE.toFixed(1)} + 0.31, lod2).rgb - 0.5;
+      g = 2.0 * g1.xy + 1.4 * g2.yx;
+      tall = g1.z + g2.z;
     } else {
       // On the flat faces the larger one is drawn out slantwise: the mason's chisel.
-      let flat = q.y < 1.04 && abs(n.x) > 0.93;
-      let g1 = textureSampleLevel(grit, gritS, one, lod);
-      let g2 = textureSampleLevel(grit, gritS, select(two, vec3f(q.z + q.y, (q.y - q.z) * 0.3, q.x) * ${COARSE.toFixed(1)}, flat), lod2);
-      let c = g2.rgb * 2.0 - 1.0;
-      slope = (g1.rgb * 2.0 - 1.0) + 0.7 * select(c.zxy, vec3f(c.z, c.x, c.x), flat);
-      tall = (g1.a - 0.5) + 0.45 * (g2.a - 0.5);
+      let flat = q.y < 1.04 && far.x > 0.93;
+      let g1 = textureSampleLevel(grit, gritS, on * ${CLOSE.toFixed(2)}, lod).rgb - 0.5;
+      let g2 = textureSampleLevel(grit, gritS, select(on.yx, vec2f(on.x + on.y, (on.y - on.x) * 0.3), flat) * ${COARSE.toFixed(1)} + 0.31, lod2).rgb - 0.5;
+      g = 2.0 * g1.xy + 1.4 * select(g2.yx, g2.xx, flat);
+      tall = g1.z + 0.45 * g2.z;
     }
+    slope = select(select(vec3f(0.0, g.y, g.x), vec3f(g.x, g.y, 0.0), end), vec3f(g.y, 0.0, g.x), top);
     slope *= close; tall *= close;
   }
   // Where snow gives out it breaks along its own grain, not in a blur.
@@ -184,10 +185,10 @@ fn place(p: vec3f) -> vec2f {
   return 0.5 + 0.25 * vec2f(sin(z * 173.0 + s + p.y * 2.3) + sin(z * 317.0 + 2.0 * s), sin(z * 211.0 - s + 1.7) + sin(z * 397.0 + 2.6 * s - p.y * 3.1));
 }`)({ p: positionWorld }));
     const kinds = [false, true].map((detail) => [carved(false, detail), carved(true, detail)]);
-    const grit = texture3D(carvings.grit.stone as never), powder = texture3D(carvings.grit.snow as never);
+    const grit = texture(carvings.grit.stone), powder = texture(carvings.grit.snow);
     this.balustrade = new Balustrade(carvings, (light, band, level) => this.solid(kinds[level === 'near' ? 1 : 0][band ? 1 : 0]({
       p: positionWorld, n0: normalWorld, baked: !light ? vertex : level === 'near' ? relief({ fine: texture(light, at).rgb, broad: vertex }) : blend({ at, fine: texture(light, at).rgb, coarse: vertex }), lamp, air, power, ambient,
-      pixel: screenCoordinate.xy, eye: cameraPosition, place, band: uniform(new Vector4(...(band ?? [0, 0, 0, 0]))), noise, noiseS: sampler(noise as never), grit, powder, gritS: sampler(grit as never),
+      pixel: screenCoordinate.xy, eye: cameraPosition, place, band: uniform(new Vector4(...(band ?? [0, 0, 0, 0]))), noise, noiseS: sampler(noise as never), grit, powder, gritS: sampler(grit),
     }), FrontSide));
     this.owned.push(this.balustrade, carvings.grit.stone, carvings.grit.snow);
     this.scene.add(this.balustrade.group);
