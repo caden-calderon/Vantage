@@ -34,6 +34,7 @@ scripts/sheet.sh out/r01 reference.png                      # standard views on 
 node scripts/shoot.mjs out/r01 1680x945 walk=time@hero      # GPU time a frame while walking
 node scripts/shoot.mjs out/r01 1280x720 clip=walk@hero@150  # frames of a moving shot: walk, run, start, stop, halt, turn, look, trip
 scripts/flashes.sh out/r01/clip                              # looks for one-frame flashes in such a shot
+node scripts/smoke.mjs                                       # the page as a visitor gets it: every key pressed while walking, errors and late frames
 node scripts/listen.mjs                                     # the sound, as WAVs and spectrograms in out/audio; needs no server
 node scripts/motion.mjs out/eyes.json eyes                  # head, gaze and roll over time as numbers, no drawing
 python scripts/plot-motion.py out/eyes.json out/eyes.png    # plots them and checks comfort
