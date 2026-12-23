@@ -187,7 +187,7 @@ ${detail ? `
     shine *= close;
   }` : ''}
   var burns = lamp;
-  if (other.w != 0.0) { burns = mix(tint(other.x, ${ink('faint')}, inks, inkS) * other.z, lamp, smoothstep(0.03, 0.6, light.x)); }
+  if (other.w != 0.0) { burns = mix(tint(other.x, ${ink('faint')}, inks, inkS) * other.z, lamp, smoothstep(0.008, 0.11, light.x)); }
   var stone = albedo * (burns * light.x * turned.x * power * 3.2 + air * glow * turned.y * ambient * 2.5) + shine;
   if (other.y > 0.0) {
     // What else there is to see by on this hill, each light from its own place.
