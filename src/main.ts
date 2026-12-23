@@ -9,7 +9,7 @@ import { BAY, LAMP_X, LAMP_Y } from './scenes/bridge/layout';
 
 declare global { interface Window { vantage?: Record<string, unknown> } }
 
-/** ?px= megapixels drawn, ?flakes= ?fog= ?steps= ?msaa= quality, ?look=eyes|video (V switches), ?test hands the page to scripts/shoot.mjs. */
+/** ?px= megapixels drawn, ?flakes= ?fog= ?steps= ?msaa= quality, ?look=eyes|video (V switches), ?strange=hush,above odd things, ?storm=0 no lightning, ?mood= which hill to start on, ?test hands the page to scripts/shoot.mjs. */
 const query = new URLSearchParams(location.search);
 const num = (k: string, d: number) => (query.has(k) ? Number(query.get(k)) : d);
 
@@ -43,7 +43,8 @@ async function main(): Promise<void> {
   let look: Look = query.get('look') === 'video' ? 'video' : 'eyes';
   scene.look = look;
   scene.strange.set(query.get('strange') ?? '');
-  scene.view.storm.on = query.get('storm') === '1';
+  scene.view.moods.stage.value = num('mood', 0);
+  scene.view.storm.on = query.get('storm') !== '0' && !query.has('test');
   if (query.has('test')) {
     const { expose } = await import('./core/testing');
     window.vantage = expose(renderer, scene, SHOTS, adapter.info.vendor, look);

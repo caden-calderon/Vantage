@@ -14,6 +14,7 @@ import { sight } from './sight';
 import { Snowfall } from './snow';
 import type { Carvings } from './carvings';
 import { Solids } from './solids';
+import { MOODS } from './moods';
 import { Strange } from './strange';
 import { createView } from './view';
 
@@ -117,7 +118,9 @@ export class BridgeScene {
     v.ahead.value.negate();
     v.eye.value.setFromMatrixPosition(c.matrixWorld);
     v.moods.update(real, v.eye.value.z);
-    v.storm.update(real);
+    // The first hill stays as it was filmed.
+    const m = v.moods.mood, n = MOODS.length, off = m - n * Math.round(m / n);
+    v.storm.update(real, Math.abs(off) < 0.5);
     this.strange.update(real, this.camera.position, v.ahead.value, Math.hypot(velocity.x, velocity.z), v.storm.flash.value.b > 0, v.moods.mood);
     v.clock.value = now % 3600;
     const time = now - this.strange.behind, dt = time - this.blown.time, flow = this.strange.flow.value;

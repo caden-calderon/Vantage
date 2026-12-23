@@ -11,7 +11,7 @@ const BRIGHT = 0.24;
 /** Metres a second through cold air. */
 const SOUND = 325;
 /** Seconds from one flash of lightning to the next, when they come by themselves. */
-const APART: [number, number] = [70, 200];
+const APART: [number, number] = [90, 260];
 
 /**
  * Lightning inside the snow clouds: nothing is seen but the cloud lit from within, and what that lights. Never more than three
@@ -32,7 +32,7 @@ export class Storm {
   private strokes: Stroke[] = [];
   private age = 99;
   private heard: { left: number; distance: number; bearing: number; power: number }[] = [];
-  private wait = 40;
+  private wait = 45;
   private rand = seeded(Math.floor(Math.random() * 1e9));
 
   constructor(private gentle = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches) {}
@@ -61,8 +61,9 @@ export class Storm {
     this.gathering = true;
   }
 
-  update(dt: number): void {
-    if (this.on && (this.wait -= dt) < 0) { this.wait = APART[0] + (APART[1] - APART[0]) * this.rand(); this.strike(); }
+  /** `calm`: no weather for it here. */
+  update(dt: number, calm = false): void {
+    if (this.on && !calm && (this.wait -= dt) < 0) { this.wait = APART[0] + (APART[1] - APART[0]) * this.rand(); this.strike(); }
     for (const h of this.heard) if ((h.left -= dt) <= 0) this.onThunder(h.distance, h.bearing, h.power);
     this.heard = this.heard.filter((h) => h.left > 0);
     if (this.age > 6) return;

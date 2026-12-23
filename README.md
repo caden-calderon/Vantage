@@ -11,7 +11,7 @@ Click to look around, WASD or arrows to walk, Shift for a brisker pace, M for mu
 V changes between two ways of seeing: your own eyes, or a phone's video. `?look=video` starts with the second.
 
 The light changes as you walk: every hill has its own (amber, teal, small fires in blue, near dark, red, a dawn that has not come), and they melt into
-each other in the hollows between. C sends the next one running down the bridge. L sets off lightning inside the clouds; `?storm=1` lets it come by itself.
+each other in the hollows between. C sends the next one running down the bridge. Lightning comes inside the clouds now and then, though never on the amber hill; L sets one off, `?storm=0` keeps it away.
 
 Odd things, all off until asked for, on the number keys or as `?strange=hush,above`:
 
