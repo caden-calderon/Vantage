@@ -83,6 +83,8 @@ ${melting ? `
   // No two stretches of the bridge have weathered, or caught the wind, alike.
   let place = textureSampleLevel(noise, noiseS, vec3f(side * 0.31, q.y * 0.12, q.z * 0.19), 0.0).r;
 ${detail ? `
+  // The blocks repeat every hand's breadth: bent a little by slower noise, no two copies line up.
+  let bent = q + vec3f(cloudy, place, cloudy + place) * 0.11;
   // Grain finer than the baked light, cut from solid blocks: a close one, and the same turned and larger. Finer than a pixel it evens out to nothing.
   let px = max(min(wide.x, wide.y), 0.4 * max(wide.x, wide.y));
   let lod = log2(max(px, 1e-5) * ${(BLOCKS * 128).toFixed(1)});
@@ -90,9 +92,9 @@ ${detail ? `
   var slope = vec3f(0.0); var tall = 0.0;
   var g1 = vec4f(0.5); var g2 = vec4f(0.5);
   if (held.b > 0.5) {
-    g1 = textureSampleLevel(powder, gritS, q * ${BLOCKS.toFixed(1)}, lod); g2 = textureSampleLevel(powder, gritS, q.yzx * ${COARSE.toFixed(1)} + 0.31, lod - ${Math.log2(BLOCKS / COARSE).toFixed(3)});
+    g1 = textureSampleLevel(powder, gritS, bent * ${BLOCKS.toFixed(1)}, lod); g2 = textureSampleLevel(powder, gritS, bent.yzx * ${COARSE.toFixed(1)} + 0.31, lod - ${Math.log2(BLOCKS / COARSE).toFixed(3)});
   } else {
-    g1 = textureSampleLevel(grit, gritS, q * ${BLOCKS.toFixed(1)}, lod); g2 = textureSampleLevel(grit, gritS, q.yzx * ${COARSE.toFixed(1)} + 0.31, lod - ${Math.log2(BLOCKS / COARSE).toFixed(3)});
+    g1 = textureSampleLevel(grit, gritS, bent * ${BLOCKS.toFixed(1)}, lod); g2 = textureSampleLevel(grit, gritS, bent.yzx * ${COARSE.toFixed(1)} + 0.31, lod - ${Math.log2(BLOCKS / COARSE).toFixed(3)});
   }
   slope = (g1.rgb * 2.0 - 1.0) + 0.7 * (g2.brg * 2.0 - 1.0);
   // The mason's chisel, slantwise over the flat faces: the same grain drawn out long.
