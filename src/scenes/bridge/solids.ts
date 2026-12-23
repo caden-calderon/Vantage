@@ -6,6 +6,7 @@ import type { PrintMaps } from './footprints';
 import { LAKE_Y, LAMP_X, LAMP_Y, SWELL, deckHeight } from './layout';
 import { deckH, deckLight, surfaceLight } from './light';
 import { Balustrade, type Carvings } from './carvings';
+import { BLOCKS, COARSE } from './grit';
 import { moodAt, tint } from './moods';
 import type { View } from './view';
 
@@ -21,6 +22,13 @@ fn grain(p: vec3f) -> f32 {
     s += h * q.x * q.y * q.z;
   }
   return s;
+}`);
+
+/** How much of the glowing air a surface looks at: it lies to both sides, low, brightest over the near lamps, with the dark shaft overhead. */
+const skyward = shader(`
+fn skyward(n: vec3f, side: f32) -> f32 {
+  let sides = max(vec2f(dot(n, vec3f(0.84 * side, 0.54, 0.0)), dot(n, vec3f(-0.84 * side, 0.54, 0.0))) + 0.08, vec2f(0.0));
+  return 0.05 + dot(sides, vec2f(0.75, 0.4)) + 0.1 * abs(n.z);
 }`);
 
 /** Stone, deck, ice: everything the snow falls on. */
@@ -52,8 +60,10 @@ fn stone(p: vec3f, n0: vec3f, kind: f32, lamp: vec3f, air: vec3f, power: f32, am
   return albedo * (lamp * e.x * power * 1.0 + air * e.y * ambient * 0.8);
 }`, [grain, surfaceLight])({ p: positionWorld, n0: normalWorld, kind: varying(attribute('kind', 'float')), lamp, air, power, ambient }));
     // Carvings arrive with their light baked in: red from the lamps, green from the bright air, blue is snow. See tools/lions/bake.py.
-    const carved = (melting: boolean) => shader<'vec3'>(`
-fn carved(p: vec3f, n0: vec3f, baked: vec3f, lamp: vec3f, air: vec3f, power: f32, ambient: f32, pixel: vec2f, eye: vec3f, band: vec4f, noise: texture_3d<f32>, noiseS: sampler) -> vec3f {
+    const carved = (melting: boolean, detail: boolean) => shader<'vec3'>(`
+fn carved(p: vec3f, n0: vec3f, baked: vec3f, lamp: vec3f, air: vec3f, power: f32, ambient: f32, pixel: vec2f, eye: vec3f, band: vec4f, noise: texture_3d<f32>, noiseS: sampler, grit: texture_3d<f32>, powder: texture_3d<f32>, gritS: sampler) -> vec3f {
+${detail ? `
+  let wide = vec2f(length(dpdx(p)), length(dpdy(p)));` : ''}
 ${melting ? `
   // Where two levels of detail meet, each draws the pixels the other leaves out, more and more of them over a few metres.
   let away = abs(p.z - eye.z);
@@ -63,29 +73,74 @@ ${melting ? `
   // Kept in range: a value run wild on one pixel at an edge blooms into a flash across the frame.
   let held = clamp(baked, vec3f(0.0), vec3f(1.0));
   let light = held.rg * held.rg * vec2f(4.0, 1.6);
-  let snow = smoothstep(0.25, 0.7, held.b);
-  // Old white marble: cloudy, with grey veins, rust where iron bled, dark runs below ledges and grime in the hollows.
+  let n = normalize(n0);
   let q = vec3f(p.x, p.y - deckH(p.z), p.z);
   let cloudy = textureSampleLevel(noise, noiseS, q * 0.65, 0.0).r;
   let worn = textureSampleLevel(noise, noiseS, q * 3.35 + 0.37, 0.0).r;
   let streak = textureSampleLevel(noise, noiseS, q * vec3f(2.1, 0.16, 2.1) + 0.71, 0.0).r;
   let fine = textureSampleLevel(noise, noiseS, q * 13.35, 0.0).r - 0.5;
+  let side = sign(p.x);
+${detail ? `
+  // Grain finer than the baked light, cut from solid blocks: a close one, and the same turned and larger. Finer than a pixel it evens out to nothing.
+  let px = max(min(wide.x, wide.y), 0.4 * max(wide.x, wide.y));
+  let lod = log2(max(px, 1e-5) * ${(BLOCKS * 128).toFixed(1)});
+  let edge = smoothstep(0.02, 0.2, held.b) * (1.0 - smoothstep(0.75, 0.98, held.b));
+  var slope = vec3f(0.0); var tall = 0.0;
+  var g1 = vec4f(0.5); var g2 = vec4f(0.5);
+  if (held.b > 0.5) {
+    g1 = textureSampleLevel(powder, gritS, q * ${BLOCKS.toFixed(1)}, lod); g2 = textureSampleLevel(powder, gritS, q.yzx * ${COARSE.toFixed(1)} + 0.31, lod - ${Math.log2(BLOCKS / COARSE).toFixed(3)});
+  } else {
+    g1 = textureSampleLevel(grit, gritS, q * ${BLOCKS.toFixed(1)}, lod); g2 = textureSampleLevel(grit, gritS, q.yzx * ${COARSE.toFixed(1)} + 0.31, lod - ${Math.log2(BLOCKS / COARSE).toFixed(3)});
+  }
+  slope = (g1.rgb * 2.0 - 1.0) + 0.7 * (g2.brg * 2.0 - 1.0);
+  tall = (g1.a - 0.5) + (g2.a - 0.5);
+  // Where snow gives out it breaks along its own grain, not in a blur.
+  let snow = smoothstep(0.42, 0.58, held.b + edge * tall * 1.3);` : `
+  let tall = 0.0;
+  let snow = smoothstep(0.25, 0.7, held.b);`}
+  // Old white marble: cloudy, with grey veins, rust where iron bled, dark runs below ledges and grime in the hollows.
   let vein = pow(max(0.0, 1.0 - abs(2.0 * textureSampleLevel(noise, noiseS, q * vec3f(0.7, 1.1, 0.4) + 0.09 * worn, 0.0).r - 1.0)), 12.0) * smoothstep(0.35, 0.65, cloudy);
-  let run = smoothstep(0.52, 0.85, streak) * (1.0 - smoothstep(0.2, 0.75, abs(n0.y)));
+  let run = smoothstep(0.52, 0.85, streak) * (1.0 - smoothstep(0.2, 0.75, abs(n.y)));
   let grime = smoothstep(0.32, 0.06, held.g * held.g * 1.6);
   var marble = vec3f(0.62, 0.59, 0.54) * (0.62 + 0.36 * cloudy + 0.26 * worn + 0.16 * fine);
   marble = mix(marble, marble * vec3f(0.6, 0.63, 0.68), 0.75 * vein);
   marble = mix(marble, marble * vec3f(0.6, 0.55, 0.48), 0.6 * run + 0.4 * grime);
   marble = mix(marble, marble * vec3f(1.12, 0.86, 0.6), 0.5 * smoothstep(0.72, 0.95, cloudy));
-  let albedo = mix(marble, vec3f(0.9, 0.89, 0.87) * (0.96 + 0.1 * fine), snow);
+  // Dirt sits in the pores.
+  marble *= clamp(1.0 + 2.2 * min(tall, 0.0) + 0.5 * max(tall, 0.0), 0.35, 1.2);
+${detail ? `
+  let m = normalize(n - (slope - n * dot(n, slope)) * mix(0.75, 0.6, snow));` : `
+  let m = n;`}
+  // Rime: it settles on whatever looks up, in patches, and thickly where the wind drove it.
+  let patches = smoothstep(0.38, 0.72, 0.5 * worn + 0.5 * cloudy + 0.25 * fine);
+  let rime = (1.0 - snow) * clamp(smoothstep(0.1, 0.75, m.y + 0.9 * tall) * (0.35 + 0.65 * patches) + 0.3 * patches * smoothstep(-0.02, 0.09, tall + 0.2 * fine), 0.0, 1.0);
+  let albedo = mix(mix(marble, vec3f(0.80, 0.80, 0.79), 0.75 * rime), vec3f(0.9, 0.89, 0.87) * (0.96 + 0.1 * fine), snow);
   // The glow's own shading is gentle: deepen it so the carving reads, and let snow pass on the light it takes in.
-  let glow = light.y * pow(light.y / 0.3 + 0.02, 0.9) * mix(1.0, 1.9 + 1.3 * clamp(n0.y, 0.0, 1.0), snow);
-  let stone = albedo * (lamp * light.x * power * 3.2 + air * glow * ambient * 2.5);
+  let glow = light.y * pow(light.y / 0.3 + 0.02, 0.9) * mix(1.0, 1.9 + 1.3 * clamp(n.y, 0.0, 1.0), snow);
+  var turned = vec2f(1.0);
+  var shine = vec3f(0.0);
+${detail ? `
+  // Baked light has no direction left in it, but the scene has: what the grain turns toward the light gains, what it turns away loses.
+  let hollow = clamp(1.0 + mix(1.6, 1.1, snow) * tall, 0.45, 1.3);
+  let down = normalize(vec2f(side * ${LAMP_X.toFixed(3)} - p.x, ${LAMP_Y.toFixed(3)} - q.y));
+  // Out of the strip's sight, its light comes back off snow and stone, from outside and above.
+  let from_ = normalize(mix(vec3f(side * 0.6, 0.7, 0.0), vec3f(down, 0.0), smoothstep(-0.15, 0.2, dot(n.xy, down))));
+  let soft = mix(0.25, 0.45, snow);
+  turned = clamp(vec2f((max(dot(m, from_), 0.0) + soft) / (max(dot(n, from_), 0.0) + soft), skyward(m, side) / skyward(n, side)), vec2f(0.3), vec2f(2.2)) * hollow;
+  // A little gloss: the bright air to either side mirrored in worn stone and thin ice, and the strip itself where it is in sight.
+  let v = normalize(p - eye);
+  let back = reflect(v, m);
+  let slick = mix(mix(0.5, 1.0, smoothstep(0.35, 0.75, worn)) * (1.0 - 0.7 * rime), 0.25, snow);
+  let graze = 0.035 + 0.5 * pow(1.0 - clamp(-dot(v, m), 0.0, 1.0), 5.0);
+  let bright = smoothstep(0.05, 0.85, abs(back.x)) * smoothstep(-0.3, 0.2, back.y) * (1.0 - 0.8 * smoothstep(0.6, 1.0, back.y)) + 0.15;
+  let hot = pow(max(dot(normalize(back.xy + 1e-4), down), 0.0), 24.0) * light.x;
+  shine = slick * graze * (air * bright * min(light.y / 0.3, 1.3) * ambient * 5.0 + lamp * hot * power * 3.0) * hollow;` : ''}
+  let stone = albedo * (lamp * light.x * turned.x * power * 3.2 + air * glow * turned.y * ambient * 2.5) + shine;
   // The drift along the railing's foot is the deck's own snow: it takes the deck's light where the two meet.
-  let deck = vec3f(0.88, 0.87, 0.85) * (0.94 + 0.12 * worn) * air * ambient * power * deckLight(p.x, normalize(n0), vec3f(1.0));
+  let deck = vec3f(0.88, 0.87, 0.85) * (0.94 + 0.12 * worn) * air * ambient * power * deckLight(p.x, m, vec3f(1.0));
   let meet = snow * smoothstep(3.27, 3.12, abs(p.x)) * smoothstep(0.3, 0.12, p.y - deckH(p.z));
   return mix(stone, deck, meet);
-}`, [deckLight, deckH]);
+}`, [deckLight, deckH, skyward]);
     // Read where the stone really is at an edge, not at the pixel's middle, which may lie over some other patch of the texture.
     const at = varying(uv(), 'vCarvedUv').setInterpolation(InterpolationSamplingType.PERSPECTIVE, InterpolationSamplingMode.CENTROID);
     const vertex = varying(attribute('_light', 'vec3'), 'vCarvedLight').setInterpolation(InterpolationSamplingType.PERSPECTIVE, InterpolationSamplingMode.CENTROID);
@@ -100,12 +155,13 @@ fn relief(fine: vec3f, broad: vec3f) -> vec3f {
   let lift = clamp(fine.g / max(broad.g, 0.03), 0.7, 1.35);
   return vec3f(fine.r, fine.g * pow(lift, 1.5), fine.b);
 }`);
-    const kinds = [carved(false), carved(true)];
-    this.balustrade = new Balustrade(carvings, (light, band, level) => this.solid(kinds[band ? 1 : 0]({
+    const kinds = [false, true].map((detail) => [carved(false, detail), carved(true, detail)]);
+    const grit = texture3D(carvings.grit.stone as never), powder = texture3D(carvings.grit.snow as never);
+    this.balustrade = new Balustrade(carvings, (light, band, level) => this.solid(kinds[light ? 1 : 0][band ? 1 : 0]({
       p: positionWorld, n0: normalWorld, baked: !light ? vertex : level === 'near' ? relief({ fine: texture(light, at).rgb, broad: vertex }) : blend({ at, fine: texture(light, at).rgb, coarse: vertex }), lamp, air, power, ambient,
-      pixel: screenCoordinate.xy, eye: cameraPosition, band: uniform(new Vector4(...(band ?? [0, 0, 0, 0]))), noise, noiseS: sampler(noise as never),
+      pixel: screenCoordinate.xy, eye: cameraPosition, band: uniform(new Vector4(...(band ?? [0, 0, 0, 0]))), noise, noiseS: sampler(noise as never), grit, powder, gritS: sampler(grit as never),
     }), FrontSide));
-    this.owned.push(this.balustrade);
+    this.owned.push(this.balustrade, carvings.grit.stone, carvings.grit.snow);
     this.scene.add(this.balustrade.group);
     this.swell.push(this.add(this.lampStrips(), this.solid(shader<'vec3'>(`fn glow(lamp: vec3f, power: f32) -> vec3f { return lamp * power * 26.0; }`)({ lamp, power }))));
 
