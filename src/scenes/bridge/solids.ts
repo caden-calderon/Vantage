@@ -236,7 +236,7 @@ ${detail ? `
     // Seen along its surface, frosted stone passes on what glows behind it: an edge of light
     // round a lion that stands against a low sky or the ice. The railing would only show it on every ridge of its snow.
     if (lion > 0.5) {
-      let sight = normalize(p - eye); let rim = pow(1.0 - clamp(-dot(n, sight), 0.0, 1.0), 5.0) * smoothstep(-0.1, 0.55, sight.x * side) * smoothstep(0.04, 0.4, e.x);
+      let sight = normalize(p - eye); let rim = pow(1.0 - clamp(-dot(n, sight), 0.0, 1.0), 5.0) * smoothstep(-0.1, 0.55, sight.x * side) * smoothstep(0.04, 0.4, e.x) * smoothstep(1.2, 1.27, q.y);
       stone += rim * (tint(other.x, ${ink('below')}, inks, inkS) * smoothstep(2.4, 0.8, q.y) * 0.11 + select(west, east, side > 0.0) * 0.5) * power * other.z;
     }
   }
