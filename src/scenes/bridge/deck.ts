@@ -115,8 +115,8 @@ fn snowDeck(p: vec3f, eye: vec3f, sharp: texture_2d<f32>, smp: sampler, wide: te
   let r3 = printAt(q + vec2f(0.027, -0.007) * reach, soft.y, far, sharp, smp, wide).x; let l3 = printAt(q - vec2f(0.027, -0.007) * reach, soft.y, far, sharp, smp, wide).x;
   let r4 = printAt(q + vec2f(0.058, 0.016) * reach, soft.z, far, sharp, smp, wide).x; let l4 = printAt(q - vec2f(0.058, 0.016) * reach, soft.z, far, sharp, smp, wide).x;
   let f2 = printAt(q + vec2f(-0.005, 0.03) * reach, soft.y, far, sharp, smp, wide).x; let b2 = printAt(q - vec2f(-0.005, 0.03) * reach, soft.y, far, sharp, smp, wide).x;
-  let away_ = vec3f(0.0124, 0.028, 0.06) * reach;
-  let rise = max(vec2f(0.0), max(max((vec2f(r2, l2) - h) / away_.x, (vec2f(r3, l3) - h) / away_.y), (vec2f(r4, l4) - h) / away_.z));
+  let spans = vec3f(0.0124, 0.028, 0.06) * reach;
+  let rise = max(vec2f(0.0), max(max((vec2f(r2, l2) - h) / spans.x, (vec2f(r3, l3) - h) / spans.y), (vec2f(r4, l4) - h) / spans.z));
   let ends = max(0.0, max(f2, b2) - h) / (0.03 * reach);
 
   // Loose snow: two turned layers of each scale, so no tile shows. Trodden snow keeps less of it.
@@ -158,7 +158,7 @@ fn snowDeck(p: vec3f, eye: vec3f, sharp: texture_2d<f32>, smp: sampler, wide: te
   let open = (0.35 * (c.x + c.y) + 0.3 * c.z);
   let fill = 1.0 / (1.0 - 0.4 * (1.0 - open));
   // Small hollows between grains and lumps hold a little shade too.
-  let nook = clamp(1.0 + (g1.b - 0.5) * 0.35 + (g2.b - 0.5) * 0.25 + lump * 5.0, 0.75, 1.15);
+  let nook = clamp(1.0 + (g1.b - 0.5) * 0.5 + (g2.b - 0.5) * 0.3 + lump * 5.0, 0.75, 1.15);
   let lit = (lamp * light.x + glow * ambient * light.y * mix(1.0, c.z, 0.5)) * fill * nook;
   // Thin edges let the glow behind them through.
   let edge = clamp((h - 0.25 * (r2 + l2 + f2 + b2)) / 0.012, 0.0, 1.0) * (1.0 - far);

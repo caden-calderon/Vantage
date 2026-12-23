@@ -128,6 +128,6 @@ fn deckLight(q: vec2f, n: vec3f, rise: vec2f, dx: vec2f, dy: vec2f, map: texture
 export const settled = shader<'float'>(`
 fn settled(q: vec2f, rough: f32) -> f32 {
   let z = q.y + sign(q.x) * 37.0;
-  let wide = 0.17 + 0.03 * sin(z * ${wave(173)}) + 0.03 * sin(z * ${wave(419)} + 1.3) + 0.015 * sin(z * ${wave(1187)} + 0.4);
+  let wide = 0.135 + 0.03 * sin(z * ${wave(173)}) + 0.03 * sin(z * ${wave(419)} + 1.3) + 0.015 * sin(z * ${wave(1187)} + 0.4);
   return smoothstep(0.0, 0.2, ${f(DECK_MAP.foot)} - abs(q.x) - wide - rough);
 }`);
