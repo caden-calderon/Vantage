@@ -10,7 +10,9 @@ fn tone(light: vec3f, burn: vec3f, shade: vec3f) -> vec3f {
   // A toe that lets shade go black and leaves lit snow alone, and a shoulder steep enough for lamps to burn.
   let low = mid * mix(0.5, 1.0, smoothstep(0.0, 0.1, mid));
   let y = low + 0.5 * low * (1.0 - low) * smoothstep(0.55, 0.9, low);
-  let x = mix(light / m * y * mix(shade, vec3f(1.0), smoothstep(0.0, 0.25, y)), burn * y, 0.95 * y * y * y * y);
+  // What is white hot and leans to blue is lightning: that burns out to white in any mood.
+  let hot = mix(burn, vec3f(1.0), smoothstep(0.95, 1.1, light.b / max(light.r, 1e-5)) * smoothstep(0.9, 1.0, light.b / m));
+  let x = mix(light / m * y * mix(shade, vec3f(1.0), smoothstep(0.0, 0.25, y)), hot * y, 0.95 * y * y * y * y);
   return pow(clamp(x, vec3f(0.0), vec3f(1.0)), vec3f(1.0 / 2.2));
 }`);
 
