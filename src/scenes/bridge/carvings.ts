@@ -1,7 +1,7 @@
 import { Box3, type BufferGeometry, ExternalTexture, Frustum, Group, InstancedMesh, LinearMipmapLinearFilter, Matrix4, type NodeMaterial, type PerspectiveCamera, type Texture, type Vector3 } from 'three/webgpu';
 import { Squeezer } from '../../core/squeeze';
 import { loadStone } from '../../core/stone';
-import { lionOf, postAt, railOf, standLion, standRail } from './bays';
+import { RAIL_KINDS, lionOf, postAt, railOf, standLion, standRail } from './bays';
 import { type Grit, makeGrit } from './grit';
 import { BAY, RAIL_X, deckHeight } from './layout';
 
@@ -10,7 +10,7 @@ interface Carving { shapes: Partial<Record<Level, BufferGeometry>>; light: Textu
 export interface Carvings { lions: Carving[]; rails: Carving[]; grit: Grit }
 
 const LIONS = ['ball', 'pinned', 'climber', 'roar', 'rider', 'calm', 'pair', 'gazer'];
-const RAILS = ['rail_1', 'rail_2', 'rail_3', 'rail_4'];
+const RAILS = Array.from({ length: RAIL_KINDS }, (_, i) => `rail_${i + 1}`);
 /** Bays drawn either way. */
 const REACH = 62;
 /** Where each version dissolves in and out, in metres along the bridge from the eye: [in from, in by, out from, out by]. */
