@@ -113,6 +113,7 @@ export class BridgeScene {
     const t = Math.tan((c.fov * Math.PI) / 360);
     v.lens.value.set(t * c.aspect, t);
     this.renderer.getDrawingBufferSize(v.pixels.value).multiplyScalar(0.5);
+    this.snow.update(this.renderer, c);
     this.pipeline.render();
     this.optics.expose(this.renderer);
   }

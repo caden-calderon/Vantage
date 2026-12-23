@@ -103,7 +103,9 @@ const probe = () => {
 const sites = await Promise.all([serve(dirA), serve(dirB)]);
 const profile = mkdtempSync(join(tmpdir(), 'vantage-')), port = 9800 + Math.floor(Math.random() * 100);
 const chrome = spawn('nvidia-offload', ['google-chrome-stable', '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--enable-precise-memory-info',
-  '--enable-gpu', '--enable-features=Vulkan', '--use-angle=vulkan', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', `--window-size=${w},${h}`, 'about:blank'], { stdio: 'ignore', detached: true });
+  '--enable-gpu', '--enable-features=Vulkan', '--use-angle=vulkan', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling',
+  // Frame after frame without a pause: with time to spare the card slows its clock, and light work then looks as dear as heavy work.
+  ...(process.env.PACED ? [] : ['--disable-gpu-vsync', '--disable-frame-rate-limit']), `--window-size=${w},${h}`, 'about:blank'], { stdio: 'ignore', detached: true });
 const close = () => { try { process.kill(-chrome.pid); } catch {} };
 process.on('exit', close);
 for (const e of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(e, () => process.exit(1));
@@ -134,6 +136,13 @@ async function open(url, query) {
   return { read, send, log, front: () => send('Page.bringToFront'), marks: await read("performance.getEntriesByType('mark').map((m) => m.name + ' ' + Math.round(m.startTime)).join(', ') + ', ready ' + Math.round(performance.now())") };
 }
 
+// A hot laptop halves its clock from one minute to the next, so times are also given as they would be at one fixed clock.
+const CLOCK = 1650, clocks = [];
+const watch = spawn('nvidia-smi', ['--query-gpu=clocks.gr', '--format=csv,noheader,nounits', '-lms', '100'], { stdio: ['ignore', 'pipe', 'ignore'] });
+watch.stdout.on('data', (d) => { for (const x of d.toString().split('\n')) if (Number(x)) clocks.push([Date.now(), Number(x)]); });
+process.on('exit', () => watch.kill());
+const clockSince = (t) => { const c = clocks.filter((x) => x[0] >= t).map((x) => x[1]); return c.length ? c.reduce((a, b) => a + b, 0) / c.length : CLOCK; };
+
 const sorted = (a) => [...a].sort((x, y) => x - y), pick = (a, q) => sorted(a)[Math.min(a.length - 1, Math.floor(a.length * q))] ?? 0;
 const where = (v) => (v.includes(',') ? `[${v}]` : `'${v}'`);
 let failed = false;
@@ -147,9 +156,10 @@ try {
       await p.read(`{ const scene = vantage.inside(); ${script}; } 1`);
       await p.read(`vantage.time(${where(view)}, ${w}, ${h}, 12).then(() => 1)`);
       await p.read('__probe.start()');
+      const began = Date.now() + 100;
       await p.read(`vantage.time(${where(view)}, ${w}, ${h}, ${count}).then(() => 1)`);
-      const got = await p.read('__probe.stop()'), by = new Map();
-      for (const [f, name, a, b] of got.passes) if (f >= 5) (by.get(name) ?? by.set(name, []).get(name)).push(b - a);
+      const scale = clockSince(began) / CLOCK, got = await p.read('__probe.stop()'), by = new Map();
+      for (const [f, name, a, b] of got.passes) if (f >= 5) (by.get(name) ?? by.set(name, []).get(name)).push((b - a) * scale);
       return { by: new Map([...by].map(([n, v]) => [n, pick(v, 0.5)])), cpu: pick(got.frames.map((f) => f.cpu), 0.5) };
     };
     await run('0');
@@ -165,30 +175,32 @@ try {
   } else if (mode === 'time') {
     const all = {};
     for (const view of jobs.length ? jobs : ['hero']) {
-      const seen = pages.map(() => ({ total: [], cpu: [], heap: [], passes: new Map(), last: null }));
+      const seen = pages.map(() => ({ total: [], fixed: [], clock: [], cpu: [], heap: [], passes: new Map(), last: null }));
       for (let r = 0; r < rounds; r++) for (const i of r % 2 ? [1, 0] : [0, 1]) {
         const p = pages[i], s = seen[i];
         await p.front();
         if (r === 0) await p.read(`vantage.time(${where(view)}, ${w}, ${h}, 40).then(() => 1)`);
         await p.read('__probe.start()');
+        const began = Date.now() + 150;
         await p.read(`vantage.time(${where(view)}, ${w}, ${h}, ${count}).then(() => 1)`);
-        const got = (s.last = await p.read('__probe.stop()')), frames = new Map();
+        const clock = clockSince(began), got = (s.last = await p.read('__probe.stop()')), frames = new Map();
+        s.clock.push(clock);
         for (const [f, name, a, b] of got.passes) {
           if (f < 20) continue;
           const o = frames.get(f) ?? { a: Infinity, b: -Infinity, by: new Map() };
           o.a = Math.min(o.a, a); o.b = Math.max(o.b, b); o.by.set(name, (o.by.get(name) ?? 0) + b - a); frames.set(f, o);
         }
-        for (const o of frames.values()) { s.total.push(o.b - o.a); for (const [n, ms] of o.by) (s.passes.get(n) ?? s.passes.set(n, []).get(n)).push(ms); }
+        for (const o of frames.values()) { s.total.push(o.b - o.a); s.fixed.push(((o.b - o.a) * clock) / CLOCK); for (const [n, ms] of o.by) (s.passes.get(n) ?? s.passes.set(n, []).get(n)).push((ms * clock) / CLOCK); }
         got.frames.slice(20).forEach((f) => { s.cpu.push(f.cpu); if (f.heap > 0) s.heap.push(f.heap); });
       }
       const gpu = execFileSync('nvidia-smi', ['--query-gpu=clocks.gr,temperature.gpu,utilization.gpu', '--format=csv,noheader']).toString().trim();
       console.log(`\n${view} at ${w}x${h}, ${rounds} rounds (${gpu})`);
       seen.forEach((s, i) => {
         const l = s.last, frames = l.frames.length;
-        console.log(`${letters[i]} GPU ${pick(s.total, 0.5).toFixed(2)} ms median, ${pick(s.total, 0.95).toFixed(2)} p95, ${pick(s.total, 1).toFixed(2)} max | CPU ${pick(s.cpu, 0.5).toFixed(2)} median, ${pick(s.cpu, 0.95).toFixed(2)} p95 | garbage ${(s.heap.reduce((a, b) => a + b, 0) / s.cpu.length / 1024).toFixed(0)} KB, upload ${(l.uploads / frames / 1024).toFixed(1)} KB, ${(l.submits / frames).toFixed(1)} submits a frame | textures ${(l.textures / 2 ** 20).toFixed(0)} MB, buffers ${(l.buffers / 2 ** 20).toFixed(0)} MB, ${l.pipelines} pipelines`);
+        console.log(`${letters[i]} GPU at ${CLOCK} MHz ${pick(s.fixed, 0.5).toFixed(2)} ms median, ${pick(s.fixed, 0.95).toFixed(2)} p95, ${pick(s.fixed, 1).toFixed(2)} max (as run ${pick(s.total, 0.5).toFixed(2)}, ${s.clock.map((c) => c.toFixed(0)).join(' ')} MHz) | CPU ${pick(s.cpu, 0.5).toFixed(2)} median, ${pick(s.cpu, 0.95).toFixed(2)} p95 | garbage ${(s.heap.reduce((a, b) => a + b, 0) / s.cpu.length / 1024).toFixed(0)} KB, upload ${(l.uploads / frames / 1024).toFixed(1)} KB, ${(l.submits / frames).toFixed(1)} submits a frame | textures ${(l.textures / 2 ** 20).toFixed(0)} MB, buffers ${(l.buffers / 2 ** 20).toFixed(0)} MB, ${l.pipelines} pipelines`);
         const rows = [...s.passes].map(([n, v]) => [n, v.reduce((a, b) => a + b, 0) / s.total.length, pick(v, 0.5)]).sort((a, b) => b[1] - a[1]);
         console.log(rows.filter((x) => x[1] > 0.015).map((x) => `    ${x[1].toFixed(2)} ${x[0]}`).join('\n'));
-        (all[view] ??= {})[letters[i]] = { median: pick(s.total, 0.5), p95: pick(s.total, 0.95), max: pick(s.total, 1), cpu: pick(s.cpu, 0.5), passes: Object.fromEntries(rows.map((x) => [x[0], x[1]])) };
+        (all[view] ??= {})[letters[i]] = { median: pick(s.fixed, 0.5), p95: pick(s.fixed, 0.95), max: pick(s.fixed, 1), asRun: pick(s.total, 0.5), clock: s.clock, cpu: pick(s.cpu, 0.5), passes: Object.fromEntries(rows.map((x) => [x[0], x[1]])) };
       });
     }
     if (process.env.BIG) for (const p of pages) console.log(await p.read('__probe.big.sort((a, b) => b[1] - a[1]).slice(0, 40).map((b) => (b[1] / 2 ** 20).toFixed(1) + " " + b[0]).join("\\n") + "\\nuploads\\n" + Object.entries(__probe.by ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 12).map((x) => x.join(" ")).join("\\n")'));

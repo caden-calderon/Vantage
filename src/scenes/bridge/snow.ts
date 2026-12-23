@@ -1,8 +1,8 @@
 import {
-  AddEquation, BufferAttribute, CustomBlending, DoubleSide, InstancedBufferGeometry, Mesh, NodeMaterial,
-  type Node, OneFactor, OneMinusSrcAlphaFactor, Scene, type Texture,
+  AddEquation, BufferAttribute, BufferGeometry, type ComputeNode, CustomBlending, DoubleSide, IndirectStorageBufferAttribute, Matrix4, Mesh, NodeMaterial,
+  type Node, OneFactor, OneMinusSrcAlphaFactor, type PerspectiveCamera, Scene, StorageBufferAttribute, type Texture, type WebGPURenderer,
 } from 'three/webgpu';
-import { Fn, cameraProjectionMatrix, cameraViewMatrix, instanceIndex, positionGeometry, sampler, texture, varyingProperty } from 'three/tsl';
+import { Fn, If, atomicAdd, instanceIndex, sampler, storage, texture, uint, uniform, varyingProperty, vertexIndex } from 'three/tsl';
 import { shader } from '../../core/shader';
 import { HALF_WIDTH, RAIL_TOP } from './layout';
 import { airLight, deckH } from './light';
@@ -19,33 +19,35 @@ const DEPTHS = [
   { box: 15, reach: 9.7, size: [0.0036, 0.014], share: 0.46 },
   { box: 6.25, reach: 4.05, size: [0.0022, 0.012], share: 0.08 },
 ];
-const BUNDLE = 64;
+/** Room for this share of the flakes. About one in ten is in the picture; a very wide window shows more. */
+const SEEN = 0.3;
 const list = (f: (d: (typeof DEPTHS)[number]) => number) => `array<f32, 3>(${DEPTHS.map((d) => f(d).toFixed(4)).join(', ')})`;
 
 /** Falling snow: a pure function of time, so any moment can be drawn again. `scene` is drawn in its own pass, over the solids. */
 export class Snowfall {
   readonly scene = new Scene();
   private owned: { dispose(): void }[] = [];
+  private seen = uniform(new Matrix4());
+  private sift: ComputeNode;
+  /** What to draw of each depth, as the GPU reads it: corners, copies, first corner, first flake, 0. */
+  private orders: IndirectStorageBufferAttribute;
 
   constructor(count: number, v: View & { clear: Node<'float'> }, clumps: Texture, cloud: Node) {
-    // Drawn in bundles, and each flake's random numbers come from its index: far quicker than four corners per instance.
-    const g = new InstancedBufferGeometry(), corners = new Float32Array(BUNDLE * 12), index = new Uint16Array(BUNDLE * 6);
-    for (let i = 0; i < BUNDLE; i++) {
-      corners.set([-1, -1, i, 1, -1, i, -1, 1, i, 1, 1, i], i * 12);
-      index.set([0, 1, 2, 2, 1, 3].map((k) => i * 4 + k), i * 6);
-    }
-    g.setAttribute('position', new BufferAttribute(corners, 3));
-    g.setIndex(new BufferAttribute(index, 1));
-    g.instanceCount = Math.ceil(count / BUNDLE);
     const ends = DEPTHS.map((_, i) => Math.round(count * DEPTHS.slice(0, i + 1).reduce((sum, d) => sum + d.share, 0)));
+    // Most flakes are out of sight. Each is worked out once, before drawing, and only those in the picture are kept, a list for each depth.
+    const starts = ends.map((_, i) => Math.round((i ? ends[i - 1] : 0) * SEEN)), room = Math.round(count * SEEN);
+    const kept = new StorageBufferAttribute(room * 3, 4);
+    this.orders = new IndirectStorageBufferAttribute(new Uint32Array(starts.flatMap((s) => [0, 1, 0, s * 4, 0])), 1);
+    const g = new BufferGeometry(), most = Math.max(...starts.map((s, i) => (starts[i + 1] ?? room) - s)), index = new Uint32Array(most * 6);
+    for (let i = 0; i < most; i++) index.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 2, i * 4 + 1, i * 4 + 3], i * 6);
+    g.setIndex(new BufferAttribute(index, 1));
+    g.setIndirect(this.orders, starts.map((_, i) => i * 20));
 
     // Each flake has a fixed home in the moving air, repeated every box. The box hangs in front of the eye, where it is
     // seen, and flakes fade by their distance alone, so walking and turning never make one appear.
     const flake = shader<'mat4'>(`
-fn flake(bundle: u32, corner: vec3f, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec3f, t: f32, air: vec3f, view: mat4x4f, proj: mat4x4f, screen: vec2f, cloud: texture_3d<f32>, cloudS: sampler) -> mat4x4f {
-  let nothing = mat4x4f(vec4f(0.0, 0.0, 2.0, 1.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
-  let id = bundle * ${BUNDLE}u + u32(corner.z + 0.5);
-  if (id >= ${count}u) { return nothing; }
+fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec3f, t: f32, air: vec3f, seen: mat4x4f, tall: f32, screen: vec2f, cloud: texture_3d<f32>, cloudS: sampler) -> mat4x4f {
+  let nothing = mat4x4f(vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
   let layer = select(select(0, 1, id >= ${ends[0]}u), 2, id >= ${ends[1]}u);
   var h = vec4u(id, id ^ 0x9e3779b9u, id + 0x7f4a7c15u, id * 3u) * 1664525u + 1013904223u;
   h += h.yzxy * h.wxyz; h ^= h >> vec4u(16u); h += h.yzxy * h.wxyz;
@@ -65,14 +67,14 @@ fn flake(bundle: u32, corner: vec3f, eye: vec3f, ahead: vec3f, drift: vec3f, gal
   let home = seed.xyz * box + drift * pace;
   let base = centre + (fract((home - centre) / box + 0.5) - 0.5) * box;
   let shutter = 0.0125 * mix(0.4, 1.0, smoothstep(0.4, 5.0, length(base - eye)));
-  let rough = proj * view * vec4f(base, 1.0);
+  let rough = seen * vec4f(base, 1.0);
   if (rough.w < -0.8 || abs(rough.x) > rough.w + 2.4 || abs(rough.y) > rough.w + 2.8) { return nothing; }
   let at = base + swirl(base, t) + sway * sin(t * beat + turn);
   let moved = gale * pace * shutter;
   let was = base - moved + swirl(base - moved, t - shutter) + sway * sin((t - shutter) * beat + turn);
-  let a = proj * view * vec4f(at, 1.0);
+  let a = seen * vec4f(at, 1.0);
   // Where it was when the shutter opened, as seen from where the eye was then.
-  let b = proj * view * vec4f(was + walk * shutter, 1.0);
+  let b = seen * vec4f(was + walk * shutter, 1.0);
   let to = at - eye; let d = length(to);
   if (a.w < 0.16 || b.w < 0.1 || d > reach || abs(a.x) > a.w * 1.15 + 0.1 || abs(a.y) > a.w * 1.15 + 0.1) { return nothing; }
 
@@ -85,7 +87,7 @@ fn flake(bundle: u32, corner: vec3f, eye: vec3f, ahead: vec3f, drift: vec3f, gal
   there *= 1.0 - shelter * smoothstep(0.25, 0.35, r3);
   if (there < 0.004) { return nothing; }
 
-  let scale = proj[1][1] * screen.y;
+  let scale = screen.y / tall;
   let real = 0.5 * across * scale / a.w;
   let blur = 0.006 * max(0.0, 1.0 / d - 0.5) * scale;
   let r = max(real * 1.2, 1.15) + blur;
@@ -93,7 +95,6 @@ fn flake(bundle: u32, corner: vec3f, eye: vec3f, ahead: vec3f, drift: vec3f, gal
   let travel = pa - pb; let long = length(travel);
   let dir = select(vec2f(0.0, 1.0), travel / max(long, 1e-4), long > 1e-3);
   let half = 0.5 * long / r;
-  let p = 0.5 * (pa + pb) + dir * corner.y * r * (1.0 + half) + vec2f(-dir.y, dir.x) * corner.x * r;
 
   // Facets catch the lamps now and then as it tumbles.
   // Only far enough off to be a sparkle: up close the same thing is a flash in the face.
@@ -104,16 +105,37 @@ fn flake(bundle: u32, corner: vec3f, eye: vec3f, ahead: vec3f, drift: vec3f, gal
   // Near the lens a flake is a soft ghost, there for a frame or two.
   let ghost = mix(0.5, 1.0, smoothstep(0.5, 2.2, d));
   let cover = min(1.0, 1.7 * pow(real / r, 1.5)) * there * ghost * exp(-air.x * d);
-  return mat4x4f(vec4f(p / screen, 0.0, 1.0), vec4f(light, cover, d, r), vec4f(corner.x, corner.y * (1.0 + half), half, seed.y), vec4f(blur / r, 0.0, 0.0, 0.0));
+  return mat4x4f(vec4f(0.5 * (pa + pb), dir), vec4f(light, cover, d, r), vec4f(half, seed.y, blur / r, 0.0), vec4f(f32(layer) + 1.0, 0.0, 0.0, 0.0));
 }`, [airLight, curtains, deckH, swirl]);
 
+    const orders = storage(this.orders, 'uint').toAtomic(), list3 = storage(kept, 'vec4');
+    this.sift = Fn(() => {
+      const f = flake({
+        id: instanceIndex, eye: v.eye, ahead: v.ahead, drift: v.drift, gale: v.gale, walk: v.walk, t: v.time, air: v.air,
+        seen: this.seen, tall: v.lens.y, screen: v.pixels, cloud, cloudS: sampler(cloud as never),
+      }).toVar() as unknown as { element(i: number): Node<'vec4'> };
+      starts.forEach((start, i) => If(f.element(3).x.equal(i + 1), () => {
+        const slot = atomicAdd(orders.element(uint(i * 5)), uint(6)).div(6).toVar() as unknown as Node<'uint'>;
+        If(slot.lessThan(uint((starts[i + 1] ?? room) - start)), () => {
+          const at = slot.add(uint(start)).mul(3);
+          for (let k = 0; k < 3; k++) list3.element(at.add(uint(k))).assign(f.element(k));
+        }).Else(() => { atomicAdd(orders.element(uint(i * 5)), uint(0xfffffffa)); });
+      }));
+    })().compute(count).setName('Snow in sight');
+
+    // Two triangles a flake, stretched the way it moved.
+    const place = shader<'mat4'>(`
+fn place(corner: u32, mid: vec4f, lit: vec4f, form: vec4f, screen: vec2f) -> mat4x4f {
+  let c = vec2f(f32(corner & 1u), f32((corner >> 1u) & 1u)) * 2.0 - 1.0;
+  let p = mid.xy + mid.zw * c.y * lit.w * (1.0 + form.x) + vec2f(-mid.w, mid.z) * c.x * lit.w;
+  return mat4x4f(vec4f(p / screen, 0.0, 1.0), lit, vec4f(c.x, c.y * (1.0 + form.x), form.xy), vec4f(form.z, 0.0, 0.0, 0.0));
+}`);
+    const flakes = storage(kept, 'vec4').toReadOnly();
     const lit = varyingProperty('vec4', 'vFlakeLit'), shape = varyingProperty('vec4', 'vFlakeShape'), soft = varyingProperty('float', 'vFlakeSoft');
     const m = new NodeMaterial();
     m.vertexNode = Fn(() => {
-      const f = flake({
-        bundle: instanceIndex, corner: positionGeometry, eye: v.eye, ahead: v.ahead, drift: v.drift, gale: v.gale, walk: v.walk, t: v.time, air: v.air,
-        view: cameraViewMatrix, proj: cameraProjectionMatrix, screen: v.pixels, cloud, cloudS: sampler(cloud as never),
-      }).toVar() as unknown as { element(i: number): Node<'vec4'> };
+      const at = vertexIndex.div(4).mul(3).toVar();
+      const f = place({ corner: vertexIndex, mid: flakes.element(at), lit: flakes.element(at.add(1)), form: flakes.element(at.add(2)), screen: v.pixels }).toVar() as unknown as { element(i: number): Node<'vec4'> };
       lit.assign(f.element(1));
       shape.assign(f.element(2));
       soft.assign(f.element(3).x);
@@ -168,7 +190,15 @@ fn drawFlake(lit: vec4f, shape: vec4f, soft: f32, lamp: vec3f, power: f32, clear
     const mesh = new Mesh(g, m);
     mesh.frustumCulled = false;
     this.scene.add(mesh);
-    this.owned = [g, m];
+    this.owned = [g, m, this.sift, kept, this.orders];
+  }
+
+  /** Find the flakes in the picture. Run before drawing `scene`. */
+  update(renderer: WebGPURenderer, camera: PerspectiveCamera): void {
+    this.seen.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    // Sends the empty orders again.
+    this.orders.needsUpdate = true;
+    renderer.compute(this.sift);
   }
 
   dispose(): void { for (const d of this.owned) d.dispose(); }
