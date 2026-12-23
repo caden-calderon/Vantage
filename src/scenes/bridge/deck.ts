@@ -1,9 +1,10 @@
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, NodeMaterial } from 'three/webgpu';
-import { cameraPosition, positionWorld, sampler, texture, vec4 } from 'three/tsl';
+import { cameraPosition, positionWorld, sampler, texture, varying, vec4 } from 'three/tsl';
 import { shader } from '../../core/shader';
 import { LOWEST, NEAR_LENGTH, type PrintMaps, RANGE } from './footprints';
 import { HALF_WIDTH, RISE, SWELL, WRAP, deckHeight } from './layout';
 import { deckLight } from './light';
+import { moodAt, tint } from './moods';
 import { GRAIN, LUMPS, LUMPS_TALL, snowfield } from './snowfield';
 import type { View } from './view';
 
@@ -54,7 +55,7 @@ export class Deck {
   private owned: { dispose(): void }[] = [];
 
   constructor(v: View, prints: PrintMaps) {
-    const { lamp, power, ambient } = v;
+    const { moods, power, ambient } = v;
     // Three swells long, moved along a swell at a time; finer across where the snow banks up.
     const across = [...Array.from({ length: 17 }, (_, i) => (i / 16) * 2.7), 2.8, 2.88, 2.96, 3.04, 3.1, 3.16, 3.22, HALF_WIDTH + 0.02];
     const xs = [...across.slice(1).reverse().map((x) => -x), ...across], NX = xs.length - 1, NZ = 900;
@@ -73,7 +74,7 @@ export class Deck {
     const { grain, lumps } = snowfield();
     const sharp = texture(prints.near), wide = texture(prints.far), fine = texture(grain), broad = texture(lumps);
     const color = shader<'vec3'>(`
-fn snowDeck(p: vec3f, eye: vec3f, sharp: texture_2d<f32>, smp: sampler, wide: texture_2d<f32>, fine: texture_2d<f32>, broad: texture_2d<f32>, tile: sampler, lamp: vec3f, power: f32, ambient: f32) -> vec3f {
+fn snowDeck(p: vec3f, eye: vec3f, sharp: texture_2d<f32>, smp: sampler, wide: texture_2d<f32>, fine: texture_2d<f32>, broad: texture_2d<f32>, tile: sampler, glow: vec3f, power: f32, ambient: f32) -> vec3f {
   let dx = dpdx(p.xz); let dy = dpdy(p.xz);
   let away = distance(p, eye);
   let v = (p - eye) / away;
@@ -162,8 +163,8 @@ fn snowDeck(p: vec3f, eye: vec3f, sharp: texture_2d<f32>, smp: sampler, wide: te
   var albedo = mix(vec3f(0.89, 0.88, 0.86), vec3f(0.44, 0.44, 0.43), grey);
   albedo = mix(albedo, vec3f(0.2, 0.19, 0.175) * (0.8 + 0.5 * g2.b), bare * 0.85);
   let sparkle = select(0.0, glint(q, v, px), away < 7.0) * (1.0 - smoothstep(4.0, 7.0, away)) * (1.0 - 0.7 * pressed);
-  return lamp * ambient * power * (albedo * e * (1.0 + 0.22 * edge) + 3.5 * sparkle * open.x * open.y);
-}`, [deckLight, printAt, glint])({ p: positionWorld, eye: cameraPosition, sharp, smp: sampler(sharp), wide, fine, broad, tile: sampler(fine), lamp, power, ambient });
+  return glow * ambient * power * (albedo * e * (1.0 + 0.22 * edge) + 3.5 * sparkle * open.x * open.y);
+}`, [deckLight, printAt, glint])({ p: positionWorld, eye: cameraPosition, sharp, smp: sampler(sharp), wide, fine, broad, tile: sampler(fine), glow: varying(tint({ mood: moodAt({ z: positionWorld.z, ...moods.place }), row: 1, ...moods.paints })), power, ambient });
     const clear = shader<'float'>(`fn clear(p: vec3f, eye: vec3f) -> f32 { return exp(-0.02 * distance(p, eye)); }`);
     const material = new NodeMaterial();
     material.fragmentNode = vec4(color as never, clear({ p: positionWorld, eye: cameraPosition }));

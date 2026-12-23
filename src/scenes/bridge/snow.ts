@@ -6,6 +6,7 @@ import { Fn, If, atomicAdd, instanceIndex, sampler, storage, texture, uint, unif
 import { shader } from '../../core/shader';
 import { HALF_WIDTH, RAIL_TOP } from './layout';
 import { airLight, deckH } from './light';
+import { moodAt, tint } from './moods';
 import type { View } from './view';
 import { curtains, swirl } from './weather';
 
@@ -46,7 +47,7 @@ export class Snowfall {
     // Each flake has a fixed home in the moving air, repeated every box. The box hangs in front of the eye, where it is
     // seen, and flakes fade by their distance alone, so walking and turning never make one appear.
     const flake = shader<'mat4'>(`
-fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec3f, t: f32, air: vec3f, seen: mat4x4f, tall: f32, screen: vec2f, cloud: texture_3d<f32>, cloudS: sampler) -> mat4x4f {
+fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec3f, t: f32, air: vec3f, seen: mat4x4f, tall: f32, screen: vec2f, stage: f32, wave: vec3f, amount: f32, cloud: texture_3d<f32>, cloudS: sampler) -> mat4x4f {
   let nothing = mat4x4f(vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
   let layer = select(select(0, 1, id >= ${ends[0]}u), 2, id >= ${ends[1]}u);
   var h = vec4u(id, id ^ 0x9e3779b9u, id + 0x7f4a7c15u, id * 3u) * 1664525u + 1013904223u;
@@ -80,7 +81,7 @@ fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec
 
   let rel = abs(base - centre) / box;
   var there = (1.0 - smoothstep(0.7, 1.0, d / reach)) * (1.0 - smoothstep(0.42, 0.5, max(rel.x, max(rel.y, rel.z)))) * smoothstep(0.25, 0.9, d);
-  there *= smoothstep(-0.12, 0.12, curtains(base, drift, d, cloud, cloudS) * 0.8 - fract(seed.w * 7.31));
+  there *= smoothstep(-0.12, 0.12, curtains(base, drift, d, cloud, cloudS) * 0.8 * amount - fract(seed.w * 7.31));
   // Sheltered air behind each railing: only some of the snow gets there.
   let y = at.y - deckH(at.z);
   let shelter = exp(-max(0.0, ${HALF_WIDTH.toFixed(2)} - abs(at.x)) * 0.9) * step(abs(at.x), ${HALF_WIDTH.toFixed(2)}) * (1.0 - smoothstep(${(RAIL_TOP * 0.6).toFixed(2)}, ${(RAIL_TOP * 1.5).toFixed(2)}, y));
@@ -105,14 +106,14 @@ fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec
   // Near the lens a flake is a soft ghost, there for a frame or two.
   let ghost = mix(0.5, 1.0, smoothstep(0.5, 2.2, d));
   let cover = min(1.0, 1.7 * pow(real / r, 1.5)) * there * ghost * exp(-air.x * d);
-  return mat4x4f(vec4f(0.5 * (pa + pb), dir), vec4f(light, cover, d, r), vec4f(half, seed.y, blur / r, 0.0), vec4f(f32(layer) + 1.0, 0.0, 0.0, 0.0));
-}`, [airLight, curtains, deckH, swirl]);
+  return mat4x4f(vec4f(0.5 * (pa + pb), dir), vec4f(light, cover, d, r), vec4f(half, seed.y, blur / r, moodAt(at.z, stage, wave)), vec4f(f32(layer) + 1.0, 0.0, 0.0, 0.0));
+}`, [airLight, curtains, deckH, moodAt, swirl]);
 
     const orders = storage(this.orders, 'uint').toAtomic(), list3 = storage(kept, 'vec4');
     this.sift = Fn(() => {
       const f = flake({
         id: instanceIndex, eye: v.eye, ahead: v.ahead, drift: v.drift, gale: v.gale, walk: v.walk, t: v.time, air: v.air,
-        seen: this.seen, tall: v.lens.y, screen: v.pixels, cloud, cloudS: sampler(cloud as never),
+        seen: this.seen, tall: v.lens.y, screen: v.pixels, ...v.moods.place, amount: v.snowfall, cloud, cloudS: sampler(cloud as never),
       }).toVar() as unknown as { element(i: number): Node<'vec4'> };
       starts.forEach((start, i) => If(f.element(3).x.equal(i + 1), () => {
         const slot = atomicAdd(orders.element(uint(i * 5)), uint(6)).div(6).toVar() as unknown as Node<'uint'>;
@@ -128,10 +129,10 @@ fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec
 fn place(corner: u32, mid: vec4f, lit: vec4f, form: vec4f, screen: vec2f) -> mat4x4f {
   let c = vec2f(f32(corner & 1u), f32((corner >> 1u) & 1u)) * 2.0 - 1.0;
   let p = mid.xy + mid.zw * c.y * lit.w * (1.0 + form.x) + vec2f(-mid.w, mid.z) * c.x * lit.w;
-  return mat4x4f(vec4f(p / screen, 0.0, 1.0), lit, vec4f(c.x, c.y * (1.0 + form.x), form.xy), vec4f(form.z, 0.0, 0.0, 0.0));
+  return mat4x4f(vec4f(p / screen, 0.0, 1.0), lit, vec4f(c.x, c.y * (1.0 + form.x), form.xy), vec4f(form.z, form.w, 0.0, 0.0));
 }`);
     const flakes = storage(kept, 'vec4').toReadOnly();
-    const lit = varyingProperty('vec4', 'vFlakeLit'), shape = varyingProperty('vec4', 'vFlakeShape'), soft = varyingProperty('float', 'vFlakeSoft');
+    const lit = varyingProperty('vec4', 'vFlakeLit'), shape = varyingProperty('vec4', 'vFlakeShape'), soft = varyingProperty('float', 'vFlakeSoft'), ink = varyingProperty('vec3', 'vFlakeInk');
     const m = new NodeMaterial();
     m.vertexNode = Fn(() => {
       const at = vertexIndex.div(4).mul(3).toVar();
@@ -139,6 +140,7 @@ fn place(corner: u32, mid: vec4f, lit: vec4f, form: vec4f, screen: vec2f) -> mat
       lit.assign(f.element(1));
       shape.assign(f.element(2));
       soft.assign(f.element(3).x);
+      ink.assign(tint({ mood: f.element(3).y, row: 2, ...v.moods.paints }));
       return f.element(0);
     })() as never;
     const art = texture(clumps);
@@ -178,7 +180,7 @@ fn drawFlake(lit: vec4f, shape: vec4f, soft: f32, lamp: vec3f, power: f32, clear
   a = clamp(a * lit.y * snow.w, 0.0, 1.0);
   let bright = snow.x * lit.x / (1.0 + 0.3 * lit.x);
   return vec4f(lamp * power * bright * a, a * snow.y);
-}`)({ lit, shape, soft, lamp: v.lamp, power: v.power, clear: v.clear, snow: v.snow, art, artS: sampler(art) }) as never;
+}`)({ lit, shape, soft, lamp: ink, power: v.power, clear: v.clear, snow: v.snow, art, artS: sampler(art) }) as never;
     m.transparent = true;
     m.depthTest = false;
     m.depthWrite = false;

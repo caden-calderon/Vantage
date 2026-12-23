@@ -3,11 +3,11 @@ import { mist } from './breath';
 
 /** One curve for the strongest channel, so amber stays amber through the haze; only the lamps burn out to cream. */
 const tone = shader<'vec3'>(`
-fn tone(light: vec3f) -> vec3f {
+fn tone(light: vec3f, burn: vec3f, shade: vec3f) -> vec3f {
   let m = max(max(light.r, light.g), max(light.b, 1e-5));
   let e = pow(m, 1.42);
   let y = e / (e + 0.4);
-  let x = mix(light / m * y, vec3f(1.0, 0.91, 0.62) * y, 0.95 * y * y * y * y);
+  let x = mix(light / m * y * mix(shade, vec3f(1.0), smoothstep(0.0, 0.25, y)), burn * y, 0.95 * y * y * y * y);
   return pow(clamp(x, vec3f(0.0), vec3f(1.0)), vec3f(1.0 / 2.2));
 }`);
 
@@ -23,7 +23,7 @@ fn hash(p: vec2f, frame: f32) -> f32 {
  */
 export const develop = shader(`
 fn develop(uv: vec2f, pixel: vec2f, hdr: texture_2d<f32>, smp: sampler, halo: texture_2d<f32>, solid: texture_2d<f32>, exposure: f32, frame: f32, look: f32, state: texture_2d<f32>,
-  eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, lens: vec2f, moved: vec3f, right0: vec3f, up0: vec3f, ahead0: vec3f, feet: vec3f, lamp: vec3f, power: f32, air: vec3f, t: f32,
+  eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, lens: vec2f, moved: vec3f, right0: vec3f, up0: vec3f, ahead0: vec3f, feet: vec3f, glowing: vec3f, burn: vec3f, shade: vec3f, power: f32, air: vec3f, t: f32,
   b0: vec4f, b1: vec4f, b2: vec4f, b3: vec4f, thickness: vec4f, cloud: texture_3d<f32>, cloudS: sampler) -> vec4f {
   let size = vec2f(textureDimensions(hdr));
   let video = look > 0.5;
@@ -83,15 +83,15 @@ fn develop(uv: vec2f, pixel: vec2f, hdr: texture_2d<f32>, smp: sampler, halo: te
     x *= 1.0 - 0.34 * exp(-dot(g.xz, g.xz) * 2.6) * (1.0 - smoothstep(0.1, 0.5, abs(g.y)));
   }
   let fog = mist(v, eye, air, b0, b1, b2, b3, thickness * select(1.0, 0.3, video), t, cloud, cloudS);
-  x = x * (1.0 - fog.y) + lamp * power * fog.x;
+  x = x * (1.0 - fog.y) + glowing * power * fog.x;
 
   let glow = textureSampleLevel(halo, smp, at, 0.0).rgb * 0.3;
   x = mix(x, glow, select(0.13, 0.19, video)) * gain * (1.0 - 0.4 * dot(c, c));
   if (video) {
-    x = tone(x);
+    x = tone(x, burn, shade);
     // A small sensor: blacks sink, and the brightest parts are simply gone.
     x = (x - 0.028) * 1.075;
-    x += vec3f(1.0, 0.9, 0.72) * 0.35 * smoothstep(0.82, 0.98, x.r);
+    x += (burn + (1.0 - burn) * 0.25) * 0.35 * smoothstep(0.82, 0.98, max(x.r, max(x.g, x.b)));
     let l = dot(x, vec3f(0.2126, 0.7152, 0.0722));
     // What noise is left is blotchy, and slower than the frames.
     let n = hash(floor(pixel / 2.0), floor(frame / 2.0)) + hash(floor(pixel / 3.0) + 71.0, floor(frame / 2.0)) - 1.0;
@@ -100,6 +100,6 @@ fn develop(uv: vec2f, pixel: vec2f, hdr: texture_2d<f32>, smp: sampler, halo: te
   }
   // Brow, hood and cheeks: never quite seen, only darker there.
   let rim = c * vec2f(1.0, 1.1) - vec2f(0.0, 0.04);
-  x = tone(x * (1.0 - 0.3 * smoothstep(0.3, 0.95, dot(rim, rim) * 2.0)));
+  x = tone(x * (1.0 - 0.3 * smoothstep(0.3, 0.95, dot(rim, rim) * 2.0)), burn, shade);
   return vec4f(x + (hash(pixel, frame) + hash(pixel + 37.0, frame) - 1.0) * 0.008, 1.0);
 }`, [tone, hash, mist]);

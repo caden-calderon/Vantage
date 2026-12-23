@@ -12,7 +12,7 @@ export function expose(renderer: WebGPURenderer, scene: BridgeScene, shots: Reco
   for (const [k, v] of new URLSearchParams(location.search)) {
     if (!k.startsWith('p.')) continue;
     const u = (scene.view as unknown as Record<string, { value: unknown }>)[k.slice(2)], n = v.split(',').map(Number);
-    if (typeof u.value === 'number') u.value = n[0]; else (u.value as Vector3).fromArray(n);
+    if (k === 'p.stage') scene.view.moods.stage.value = n[0]; else if (typeof u.value === 'number') u.value = n[0]; else (u.value as Vector3).fromArray(n);
   }
   const target = new RenderTarget(16, 16, { depthBuffer: false });
   const walker = new Walker(scene.camera, scene.ground, document.createElement('div'));

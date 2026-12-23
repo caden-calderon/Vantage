@@ -6,6 +6,7 @@ import type { PrintMaps } from './footprints';
 import { LAKE_Y, LAMP_X, LAMP_Y, SWELL, deckHeight } from './layout';
 import { deckH, deckLight, surfaceLight } from './light';
 import { Balustrade, type Carvings } from './carvings';
+import { moodAt, tint } from './moods';
 import type { View } from './view';
 
 /** Value noise in 0..1. */
@@ -32,9 +33,13 @@ export class Solids {
 
   constructor(v: View, prints: PrintMaps, carvings: Carvings, cloud: Data3DTexture) {
     const noise = texture3D(cloud);
-    const { lamp, power, ambient } = v;
+    const { moods, power, ambient } = v;
+    // The lamps' colour, and the glowing air's, where a point stands.
+    const mood = moodAt({ z: positionWorld.z, ...moods.place }), lamp = varying(tint({ mood, row: 0, ...moods.paints })), air = varying(tint({ mood, row: 1, ...moods.paints }));
+    // The lake is four corners, too few to carry them.
+    const here = (row: number) => tint({ mood, row, ...moods.paints });
     const stone = this.solid(shader<'vec3'>(`
-fn stone(p: vec3f, n0: vec3f, kind: f32, lamp: vec3f, power: f32, ambient: f32) -> vec3f {
+fn stone(p: vec3f, n0: vec3f, kind: f32, lamp: vec3f, air: vec3f, power: f32, ambient: f32) -> vec3f {
   if (kind > 1.5) { return lamp * power * 26.0; }
   let snow = clamp(kind, 0.0, 1.0);
   let near = grain(p * 90.0) - 0.5;
@@ -44,11 +49,11 @@ fn stone(p: vec3f, n0: vec3f, kind: f32, lamp: vec3f, power: f32, ambient: f32) 
   // Weathered marble: greyer in the hollows, streaked by run-off.
   let marble = vec3f(0.6, 0.57, 0.52) * (0.62 + 0.55 * worn + 0.12 * near);
   let albedo = mix(marble, vec3f(0.9, 0.89, 0.87) * (0.96 + 0.08 * near), snow);
-  return albedo * lamp * (e.x * power * 1.0 + e.y * ambient * 0.8);
-}`, [grain, surfaceLight])({ p: positionWorld, n0: normalWorld, kind: varying(attribute('kind', 'float')), lamp, power, ambient }));
+  return albedo * (lamp * e.x * power * 1.0 + air * e.y * ambient * 0.8);
+}`, [grain, surfaceLight])({ p: positionWorld, n0: normalWorld, kind: varying(attribute('kind', 'float')), lamp, air, power, ambient }));
     // Carvings arrive with their light baked in: red from the lamps, green from the bright air, blue is snow. See tools/lions/bake.py.
     const carved = (melting: boolean) => shader<'vec3'>(`
-fn carved(p: vec3f, n0: vec3f, baked: vec3f, lamp: vec3f, power: f32, ambient: f32, pixel: vec2f, eye: vec3f, band: vec4f, noise: texture_3d<f32>, noiseS: sampler) -> vec3f {
+fn carved(p: vec3f, n0: vec3f, baked: vec3f, lamp: vec3f, air: vec3f, power: f32, ambient: f32, pixel: vec2f, eye: vec3f, band: vec4f, noise: texture_3d<f32>, noiseS: sampler) -> vec3f {
 ${melting ? `
   // Where two levels of detail meet, each draws the pixels the other leaves out, more and more of them over a few metres.
   let away = abs(p.z - eye.z);
@@ -75,9 +80,9 @@ ${melting ? `
   let albedo = mix(marble, vec3f(0.9, 0.89, 0.87) * (0.96 + 0.1 * fine), snow);
   // The glow's own shading is gentle: deepen it so the carving reads, and let snow pass on the light it takes in.
   let glow = light.y * pow(light.y / 0.3 + 0.02, 0.9) * mix(1.0, 1.9 + 1.3 * clamp(n0.y, 0.0, 1.0), snow);
-  let stone = albedo * lamp * (light.x * power * 3.2 + glow * ambient * 2.5);
+  let stone = albedo * (lamp * light.x * power * 3.2 + air * glow * ambient * 2.5);
   // The drift along the railing's foot is the deck's own snow: it takes the deck's light where the two meet.
-  let deck = vec3f(0.88, 0.87, 0.85) * (0.94 + 0.12 * worn) * lamp * ambient * power * deckLight(p.x, normalize(n0), vec3f(1.0));
+  let deck = vec3f(0.88, 0.87, 0.85) * (0.94 + 0.12 * worn) * air * ambient * power * deckLight(p.x, normalize(n0), vec3f(1.0));
   let meet = snow * smoothstep(3.27, 3.12, abs(p.x)) * smoothstep(0.3, 0.12, p.y - deckH(p.z));
   return mix(stone, deck, meet);
 }`, [deckLight, deckH]);
@@ -97,7 +102,7 @@ fn relief(fine: vec3f, broad: vec3f) -> vec3f {
 }`);
     const kinds = [carved(false), carved(true)];
     this.balustrade = new Balustrade(carvings, (light, band, level) => this.solid(kinds[band ? 1 : 0]({
-      p: positionWorld, n0: normalWorld, baked: !light ? vertex : level === 'near' ? relief({ fine: texture(light, at).rgb, broad: vertex }) : blend({ at, fine: texture(light, at).rgb, coarse: vertex }), lamp, power, ambient,
+      p: positionWorld, n0: normalWorld, baked: !light ? vertex : level === 'near' ? relief({ fine: texture(light, at).rgb, broad: vertex }) : blend({ at, fine: texture(light, at).rgb, coarse: vertex }), lamp, air, power, ambient,
       pixel: screenCoordinate.xy, eye: cameraPosition, band: uniform(new Vector4(...(band ?? [0, 0, 0, 0]))), noise, noiseS: sampler(noise as never),
     }), FrontSide));
     this.owned.push(this.balustrade);
@@ -126,15 +131,15 @@ fn relief(fine: vec3f, broad: vec3f) -> vec3f {
     ice.setIndex([0, 2, 1, 1, 2, 3]);
     this.owned.push(sides, ice);
     this.swell.push(this.add(sides, stone), this.add(ice, this.solid(shader<'vec3'>(`
-fn lake(p: vec3f, lamp: vec3f, power: f32, ambient: f32) -> vec3f {
+fn lake(p: vec3f, lamp: vec3f, air: vec3f, power: f32, ambient: f32) -> vec3f {
   let out = max(0.0, abs(p.x) - 5.2);
   let arch = 0.5 + 0.5 * cos(p.z * ${((2 * Math.PI * 17) / SWELL).toFixed(6)});
   let through = pow(arch, 1.0 + 3.0 * exp(-out * 0.2)) * exp(-out * 0.16);
   // Black water with a skin of new ice: only thin rafts of it have caught any snow.
   let rafts = smoothstep(0.52, 0.72, grain(p * 0.35) * 0.65 + grain(p * 1.7) * 0.35);
   let albedo = mix(vec3f(0.025), vec3f(0.3), rafts * 0.8);
-  return albedo * lamp * (through * power * 0.5 + ambient * 0.8 * exp(-out * 0.03));
-}`, [grain])({ p: positionWorld, lamp, power, ambient }))));
+  return albedo * (lamp * through * power * 0.5 + air * ambient * 0.8 * exp(-out * 0.03));
+}`, [grain])({ p: positionWorld, lamp: here(0), air: here(1), power, ambient }))));
   }
 
   /** Colour, and in alpha how much light survives the air from here: it averages correctly at multisampled edges. */

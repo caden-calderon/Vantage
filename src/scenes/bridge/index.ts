@@ -30,9 +30,10 @@ export class BridgeScene {
   readonly ground: Ground = {
     height: (_x, z) => deckHeight(z),
     confine: (p: Vector3) => { p.x = Math.max(-HALF_WIDTH + 0.35, Math.min(HALF_WIDTH - 0.35, p.x)); },
-    wrap: (p: Vector3) => { if (Math.abs(p.z) > WRAP / 2) p.z -= Math.sign(p.z) * WRAP; },
+    wrap: (p: Vector3) => { if (Math.abs(p.z) > WRAP / 2) { const by = -Math.sign(p.z) * WRAP; p.z += by; this.view.moods.moved(by); } },
     sight,
   };
+  private blown = { time: -1, gust: 0 };
   private prints = new Footprints();
   private cloud = cloud();
   private solids: Solids;
@@ -49,14 +50,14 @@ export class BridgeScene {
   }
 
   private buildPipeline(q: Quality): RenderPipeline {
-    const v = this.view, { air, lamp, power, exposure } = v;
+    const v = this.view, { air, moods, power, exposure } = v;
     const solids = pass(this.solids.scene, this.camera, { samples: q.samples, storeMultisampledColorBuffer: false, storeMultisampledDepthBuffer: false });
     const solidTex = solids.getTextureNode();
 
     const clumpArt = clumps(), tileArt = veilTile(v.wind.value.x / v.wind.value.y, v.wind.value.z / v.wind.value.y), cloudArt = this.cloud;
     const cloudTex = texture3D(cloudArt), tile = texture(tileArt);
     const sky = { cloud: cloudTex, cloudS: sampler(cloudTex as never) };
-    const fog = rtt(march(q.fogSteps)({ uv: screenUV, pixel: screenCoordinate.xy, clear: solidTex.a, eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, air, drift: v.drift, frame: v.frame, ...sky }), null, null, { depthBuffer: false });
+    const fog = rtt(march(q.fogSteps)({ uv: screenUV, pixel: screenCoordinate.xy, clear: solidTex.a, eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, air, drift: v.drift, frame: v.frame, ...moods.place, ...sky }), null, null, { depthBuffer: false });
     fog.setResolutionScale(q.fogScale);
 
     this.snow = new Snowfall(q.flakes, { ...v, clear: texture(solids.renderTarget.texture, screenUV).a }, clumpArt, cloudTex);
@@ -64,7 +65,7 @@ export class BridgeScene {
     const behind = new NodeMaterial();
     behind.vertexNode = vec4(positionGeometry.xy, 0, 1);
     behind.fragmentNode = compose({ uv: screenUV, solid: solidTex.sample(screenUV).min(6), // now and then one far pixel comes out absurdly bright, and the glow makes a flare of it
-      fog, lamp, power,
+      fog, ...moods.place, ...moods.paints, power,
       eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, pixels: v.pixels, air, drift: v.drift, snow: v.snow, tile, tileS: sampler(tile), ...sky });
     behind.depthTest = behind.depthWrite = false;
     const sheet = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)), backdrop = new Mesh(sheet, behind);
@@ -74,7 +75,7 @@ export class BridgeScene {
     const glow = new Glow(drawn, deviceOf(this.renderer)), o = this.optics, [b0, b1, b2, b3] = o.breath.clouds;
     o.watch(glow.texture);
     const pipeline = new RenderPipeline(this.renderer, develop({ uv: screenUV, pixel: screenCoordinate.xy, hdr, smp: sampler(hdr), halo: glow.out, solid: solidTex, exposure, frame: v.frame, look: o.look, state: o.state,
-      eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, moved: o.moved, right0: o.right, up0: o.up, ahead0: o.ahead, feet: o.feet, lamp, power, air, t: v.time, b0, b1, b2, b3, thickness: o.breath.thickness, ...sky }));
+      eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, moved: o.moved, right0: o.right, up0: o.up, ahead0: o.ahead, feet: o.feet, glowing: moods.air, burn: moods.burn, shade: moods.shade, power, air, t: v.time, b0, b1, b2, b3, thickness: o.breath.thickness, ...sky }));
     pipeline.outputColorTransform = false;
     this.disposables.push(solids, fog, behind, sheet, drawn, glow, pipeline, clumpArt, tileArt, cloudArt);
     return pipeline;
@@ -99,17 +100,26 @@ export class BridgeScene {
     const v = this.view, c = this.camera;
     v.time.value = time % 3600;
     v.frame.value = frame;
-    // Gusts are part of the distance blown, never a changing speed times the clock.
+    // Gusts are part of the distance blown, never a changing speed times the clock; a mood's own wind is added up as it blows.
     const gust = time + 0.9 * Math.sin(time * 0.37) + 0.4 * Math.sin(time * 0.91 + 1);
     const w = v.wind.value;
     const gale = 1 + 0.9 * 0.37 * Math.cos(time * 0.37) + 0.4 * 0.91 * Math.cos(time * 0.91 + 1);
-    v.drift.value.set(w.x * gust, w.y * time, w.z * gust);
-    v.gale.value.set(w.x * gale, w.y, w.z * gale);
-    v.walk.value.copy(velocity);
+    const dt = time - this.blown.time;
     c.updateMatrixWorld();
+    v.eye.value.setFromMatrixPosition(c.matrixWorld);
+    v.moods.update(dt > 0 && dt < 0.5 ? dt : 0, v.eye.value.z);
+    const { haze, snowfall, wind, fall } = v.moods.now;
+    if (dt > 0 && dt < 0.5) {
+      const blow = (gust - this.blown.gust) * wind;
+      v.drift.value.x += w.x * blow; v.drift.value.y += w.y * dt * fall; v.drift.value.z += w.z * blow;
+    } else if (dt) v.drift.value.set(w.x * gust, w.y * time, w.z * gust);
+    this.blown = { time, gust };
+    v.gale.value.set(w.x * gale * wind, w.y * fall, w.z * gale * wind);
+    v.air.value.x = v.thick.value * haze;
+    v.snowfall.value = snowfall;
+    v.walk.value.copy(velocity);
     c.matrixWorld.extractBasis(v.right.value, v.up.value, v.ahead.value);
     v.ahead.value.negate();
-    v.eye.value.setFromMatrixPosition(c.matrixWorld);
     this.optics.update(time, frame === 0, c, v.gale.value, velocity, visitor);
     this.solids.follow(v.eye.value, c);
     this.prints.follow(this.renderer, v.eye.value.z);
@@ -121,6 +131,6 @@ export class BridgeScene {
   }
 
   dispose(): void {
-    for (const d of [...this.disposables, this.optics, this.solids, this.snow, this.prints]) d.dispose();
+    for (const d of [...this.disposables, this.view.moods, this.optics, this.solids, this.snow, this.prints]) d.dispose();
   }
 }

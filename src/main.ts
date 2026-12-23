@@ -54,7 +54,9 @@ async function main(): Promise<void> {
   walker.onStep = (s) => { scene.step(s); sound.step(s); };
   walker.look = look;
   addEventListener('keydown', (e) => {
-    if (e.code !== 'KeyV' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === 'KeyC') scene.view.moods.next(walker.position.z);
+    if (e.code !== 'KeyV') return;
     look = look === 'eyes' ? 'video' : 'eyes';
     scene.look = walker.look = look;
   });
