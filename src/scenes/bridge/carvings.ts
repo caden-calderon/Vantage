@@ -20,9 +20,6 @@ const BANDS: Record<'near' | 'mid' | 'far' | 'speck', Band> = { near: [-2, -1, 5
 type Level = keyof typeof BANDS;
 const LEVELS = Object.keys(BANDS) as Level[];
 
-/** PROTOTYPE: only these have their other lights baked, so they stand in for all. */
-const READY = ['ball', 'calm', 'rail_1'];
-
 async function load(name: string, squeezer: Promise<Squeezer>): Promise<Carving> {
   const base = `${import.meta.env.BASE_URL}carved/${name}`;
   const picture = (file: string) => fetch(`${file}.avif`).then((r) => { if (!r.ok) throw new Error(`${file}: ${r.status}`); return r.blob(); })
@@ -42,7 +39,7 @@ async function load(name: string, squeezer: Promise<Squeezer>): Promise<Carving>
 /** `device` may still be on its way: the files are fetched meanwhile. */
 export async function loadCarvings(device: Promise<GPUDevice>): Promise<Carvings> {
   const squeezer = device.then((d) => new Squeezer(d)), all = (names: string[]) => Promise.all(names.map((n) => load(n, squeezer)));
-  const [lions, rails, grit] = await Promise.all([all(LIONS.filter((n) => READY.includes(n))), all(RAILS.filter((n) => READY.includes(n))), device.then(makeGrit)]);
+  const [lions, rails, grit] = await Promise.all([all(LIONS), all(RAILS), device.then(makeGrit)]);
   return { lions, rails, grit };
 }
 

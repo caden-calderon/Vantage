@@ -1,6 +1,6 @@
 // Packs the sculpted stone for the page: from baked/lions and baked/stone into public/carved. Rerun after tools/mid.py.
 // usage: node tools/pack.mjs [NAME ...]      all of them without names; needs ffmpeg with libaom
-// NAME.avif is the baked light. NAME.stone holds its shapes near, mid, far and speck (for stone a few pixels tall, lions only; a thinner
+// NAME.avif is the baked light, NAME_more.avif a railing's from the other hills (tools/lights.py); lions have those on their corners. NAME.stone holds its shapes near, mid, far and speck (for stone a few pixels tall, lions only; a thinner
 // railing would let the lamps behind it shine through), with whole numbers for floats, each stored as its step from the last, zipped.
 // The specks and the railings' far are made here. src/core/stone.ts reads it.
 import { execFileSync } from 'node:child_process';
@@ -170,8 +170,9 @@ for (const kind of ['lions', 'stone']) for (const file of readdirSync(join(root,
   const name = basename(file, '_mid.glb'), from = join(root, 'baked', kind, name);
   if (only.length && !only.includes(name)) continue;
   if (!existsSync(`${from}.png`)) throw new Error(`${name} has no light`);
-  const { near, mid } = read(`${from}_mid.glb`), wide = read(`${from}.glb`).far, lion = kind === 'lions', lit = existsSync(`${from}_more.bin`);
-  if (lit) more(`${from}_more.bin`, [near, mid, wide]);
+  const { near, mid } = read(`${from}_mid.glb`), wide = read(`${from}.glb`).far, lion = kind === 'lions';
+  if (!existsSync(`${from}_more.bin`)) throw new Error(`${name} lacks the other hills' lights: run tools/lights.py`);
+  more(`${from}_more.bin`, [near, mid, wide]);
   // Close railings have a picture of them instead.
   if (!lion) { delete near._sky; delete near._low; }
   // Blender thins by shape alone, which at this size tears a railing's ends and paints its panels with snow: its distant version is cut from the middle one instead.
