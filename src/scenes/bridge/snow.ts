@@ -189,12 +189,14 @@ fn drawFlake(lit: vec4f, shape: vec4f, soft: f32, lamp: vec3f, power: f32, clear
     m.side = DoubleSide;
     const mesh = new Mesh(g, m);
     mesh.frustumCulled = false;
+    // Sifted only now, with the solids already on their way: done first, the GPU would finish at once and wait for them.
+    mesh.onBeforeRender = (renderer, _scene, camera) => this.update(renderer as unknown as WebGPURenderer, camera as PerspectiveCamera);
     this.scene.add(mesh);
     this.owned = [g, m, this.sift, kept, this.orders];
   }
 
-  /** Find the flakes in the picture. Run before drawing `scene`. */
-  update(renderer: WebGPURenderer, camera: PerspectiveCamera): void {
+  /** Find the flakes in the picture. */
+  private update(renderer: WebGPURenderer, camera: PerspectiveCamera): void {
     this.seen.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     // Sends the empty orders again.
     this.orders.needsUpdate = true;
