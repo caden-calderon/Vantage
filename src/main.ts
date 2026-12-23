@@ -33,7 +33,8 @@ async function main(): Promise<void> {
     console.error('GPU connection lost:', info.message);
     fail('The connection to the graphics card was lost. Reload to come back. On a laptop with two graphics chips, open it with "pnpm play".');
   };
-  const [carvings] = await Promise.all([loadCarvings(), renderer.init()]);
+  const device = renderer.init().then(() => (renderer.backend as unknown as { device: GPUDevice }).device);
+  const carvings = await loadCarvings(device);
   renderer.setClearColor(0x000000, 0);
   stage('building');
   const quality: Quality = { flakes: num('flakes', 520000), fogScale: num('fog', 0.5), fogSteps: num('steps', 22), samples: num('msaa', 4) };

@@ -1,9 +1,10 @@
-import { Box3, type BufferGeometry, Frustum, Group, InstancedMesh, LinearMipmapLinearFilter, Matrix4, type Mesh, type NodeMaterial, type PerspectiveCamera, Texture, Vector3 } from 'three/webgpu';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { Box3, type BufferGeometry, ExternalTexture, Frustum, Group, InstancedMesh, LinearMipmapLinearFilter, Matrix4, type NodeMaterial, type PerspectiveCamera, type Texture, type Vector3 } from 'three/webgpu';
+import { Squeezer } from '../../core/squeeze';
+import { loadStone } from '../../core/stone';
 import { BAY, RAIL_X, WRAP, deckHeight } from './layout';
 
-/** Sculpted stone from tools/, with its light baked in: close and middle versions drawn with a texture, a distant one coloured by vertex. */
-interface Carving { near: BufferGeometry; mid: BufferGeometry; far: BufferGeometry; light: Texture }
+/** Sculpted stone from tools/, with its light baked in: close and middle versions drawn with a texture, distant ones coloured by vertex. */
+interface Carving { shapes: Partial<Record<Level, BufferGeometry>>; light: Texture }
 export interface Carvings { lions: Carving[]; rails: Carving[] }
 
 const LIONS = ['ball', 'pinned', 'climber', 'roar', 'rider', 'calm', 'pair', 'gazer'];
@@ -12,72 +13,89 @@ const RAILS = ['rail_1', 'rail_2', 'rail_3', 'rail_4'];
 const REACH = 62;
 /** Where each version dissolves in and out, in metres along the bridge from the eye: [in from, in by, out from, out by]. */
 export type Band = [number, number, number, number];
-const BANDS: Record<'near' | 'mid' | 'far', Band> = { near: [-2, -1, 6, 9], mid: [6, 9, 27, 36], far: [27, 36, 900, 901] };
+const BANDS: Record<'near' | 'mid' | 'far' | 'speck', Band> = { near: [-2, -1, 6, 9], mid: [6, 9, 27, 36], far: [27, 36, 46, 58], speck: [46, 58, 900, 901] };
 type Level = keyof typeof BANDS;
 const LEVELS = Object.keys(BANDS) as Level[];
 const COUNT = Math.round(WRAP / BAY);
 
-async function load(folder: string, name: string): Promise<Carving> {
-  const base = `${import.meta.env.BASE_URL}${folder}/${name}`;
-  const [gltf, between, image] = await Promise.all([
-    new GLTFLoader().loadAsync(`${base}.glb`),
-    new GLTFLoader().loadAsync(`${base}_mid.glb`),
-    fetch(`${base}.png`).then((r) => { if (!r.ok) throw new Error(`${name}: ${r.status}`); return r.blob(); })
+async function load(name: string, squeezer: Promise<Squeezer>): Promise<Carving> {
+  const base = `${import.meta.env.BASE_URL}carved/${name}`;
+  const [shapes, image, press] = await Promise.all([
+    loadStone(`${base}.stone`),
+    fetch(`${base}.avif`).then((r) => { if (!r.ok) throw new Error(`${name}: ${r.status}`); return r.blob(); })
       .then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })),
+    squeezer,
   ]);
-  const part = (end: string, from = gltf) => { const m = from.scene.getObjectByName(name + end) as Mesh; return m.geometry.clone().translate(m.position.x, 0, 0); };
-  const light = new Texture(image);
-  light.flipY = false;                    // the exporter already turned the coordinates
-  light.generateMipmaps = true;
+  const squeezed = press.squeeze(image), light = new ExternalTexture(squeezed);
+  image.close();
+  light.addEventListener('dispose', () => squeezed.destroy());
   light.minFilter = LinearMipmapLinearFilter;
   light.anisotropy = 8;
-  light.needsUpdate = true;
-  return { near: part('_near', between), mid: part('_mid', between), far: part('_far'), light };
+  return { shapes, light };
 }
 
-export async function loadCarvings(): Promise<Carvings> {
-  const [lions, rails] = await Promise.all([Promise.all(LIONS.map((n) => load('lions', n))), Promise.all(RAILS.map((n) => load('stone', n)))]);
+/** `device` may still be on its way: the files are fetched meanwhile. */
+export async function loadCarvings(device: Promise<GPUDevice>): Promise<Carvings> {
+  const squeezer = device.then((d) => new Squeezer(d)), all = (names: string[]) => Promise.all(names.map((n) => load(n, squeezer)));
+  const [lions, rails] = await Promise.all([all(LIONS), all(RAILS)]);
   return { lions, rails };
 }
 
-export type Paint = (light: Texture | null, band: Band, level: Level) => NodeMaterial;
+/** `band` is null for stone that is all there: a material that never leaves out a pixel lets the GPU skip whatever is hidden behind it. */
+export type Paint = (light: Texture | null, band: Band | null, level: Level) => NodeMaterial;
+
+/** One version of one carving on one side of the bridge: those all there, and those dissolving. */
+interface Cast { which: number; side: number; band: Band; whole: InstancedMesh; melting: InstancedMesh }
 
 /** One kind of carving at every post, both sides, laid out again as the walker passes each bay. */
 class Row {
-  /** Two of each kind: as carved for one side, mirrored for the other, so the GPU knows which way every face looks and skips those turned away. */
-  private sets: Record<Level, InstancedMesh>[];
+  private casts: Cast[] = [];
 
   constructor(private carvings: Carving[], paint: Paint, group: Group) {
-    const far = paint(null, BANDS.far, 'far');
-    this.sets = carvings.flatMap((c) => {
-      const near = paint(c.light, BANDS.near, 'near'), mid = paint(c.light, BANDS.mid, 'mid');
-      return [1, -1].map((side) => {
-        const make = (level: Level, m: NodeMaterial) => {
-          const mesh = new InstancedMesh(c[level], m, 4 * REACH + 2);
+    const shared = new Map<string, NodeMaterial>();
+    carvings.forEach((c, which) => LEVELS.forEach((level, i) => {
+      const shape = c.shapes[level];
+      if (!shape) return;
+      // The last version there is goes on into the distance.
+      const last = !LEVELS.slice(i + 1).some((l) => c.shapes[l]), band: Band = last ? [BANDS[level][0], BANDS[level][1], 900, 901] : BANDS[level];
+      const light = level === 'near' || level === 'mid' ? c.light : null;
+      const material = (b: Band | null) => {
+        const key = `${level} ${b}`, m = (!light && shared.get(key)) || paint(light, b, level);
+        if (!light) shared.set(key, m);
+        return m;
+      };
+      const all = material(null), some = material(band);
+      // Mirrored for the left side, so the GPU knows which way every face looks and skips those turned away.
+      for (const side of [1, -1]) {
+        const make = (m: NodeMaterial) => {
+          const mesh = new InstancedMesh(shape, m, 4 * REACH + 2);
           mesh.frustumCulled = false;
           mesh.scale.x = side;
           // Close stone first: what stands behind it is then never shaded.
-          mesh.renderOrder = LEVELS.indexOf(level) * 2 - 2;
+          mesh.renderOrder = i * 2 - 2;
           group.add(mesh);
           return mesh;
         };
-        return { near: make('near', near), mid: make('mid', mid), far: make('far', far) };
-      });
-    });
+        this.casts.push({ which, side, band, whole: make(all), melting: make(some) });
+      }
+    }));
   }
 
-  start(): void { for (const s of this.sets) for (const l of LEVELS) s[l].count = 0; }
+  start(): void { for (const c of this.casts) c.whole.count = c.melting.count = 0; }
 
   /** `m` places it as if the bridge had only its right side. `from` and `to`: how near and how far any of it can be until the next layout. Two versions overlap where they dissolve. */
   put(which: number, side: number, from: number, to: number, m: Matrix4): void {
-    const s = this.sets[(which % this.carvings.length) * 2 + (side > 0 ? 0 : 1)];
-    for (const l of LEVELS) if (to > BANDS[l][0] && from < BANDS[l][3]) s[l].setMatrixAt(s[l].count++, m);
+    for (const c of this.casts) {
+      if (c.which !== which % this.carvings.length || c.side !== side || to <= c.band[0] || from >= c.band[3]) continue;
+      const mesh = from >= c.band[1] && to <= c.band[2] ? c.whole : c.melting;
+      mesh.setMatrixAt(mesh.count++, m);
+    }
   }
 
   done(): void {
-    for (const s of this.sets) for (const l of LEVELS) {
-      const mesh = s[l], m = mesh.instanceMatrix;
+    for (const c of this.casts) for (const mesh of [c.whole, c.melting]) {
       if (!(mesh.visible = mesh.count > 0)) continue;
+      const m = mesh.instanceMatrix;
       m.clearUpdateRanges();
       m.addUpdateRange(0, mesh.count * 16);
       m.needsUpdate = true;
@@ -85,8 +103,8 @@ class Row {
   }
 
   dispose(): void {
-    for (const c of this.carvings) { for (const l of LEVELS) c[l].dispose(); c.light.dispose(); }
-    for (const s of this.sets) for (const l of LEVELS) s[l].dispose();
+    for (const c of this.carvings) { for (const g of Object.values(c.shapes)) g.dispose(); c.light.dispose(); }
+    for (const c of this.casts) { c.whole.dispose(); c.melting.dispose(); }
   }
 }
 

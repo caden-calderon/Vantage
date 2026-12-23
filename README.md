@@ -26,6 +26,13 @@ python scripts/plot-motion.py out/eyes.json out/eyes.png    # plots them and che
 ```
 Page switches such as `look=video` reach the tools through `QUERY=`.
 
+To compare two builds in one browser, in turns (cost of every pass, or pictures and how far apart they are):
+```sh
+pnpm vite build --outDir out/a                              # before a change, and out/b after it
+node scripts/bench.mjs time out/r01 out/a out/b hero rail
+node scripts/bench.mjs look out/r01 out/a out/b             # A, B and their difference, eight times brighter
+```
+
 ## Stone
 Lions, posts and railings are sculpted by code and their light is baked in, bounces included, so the page only draws it.
 ```sh
@@ -33,7 +40,8 @@ LIONS="ball calm" tools/lions/all.sh                        # sculpt, light, exp
 tools/blender-gpu.sh -b --factory-startup -P tools/stone/rail.py -- 1 2048 48   # railing bay, variant 1 of 4, to public/stone
 ```
 After either, run `tools/blender-gpu.sh -b --factory-startup -P tools/mid.py -- 3600 FILE.glb ...` on the new files: it makes the
-close and middle versions the page dissolves between.
+close and middle versions the page dissolves between. Then `node tools/pack.mjs [NAME ...]` packs them for the page, which loads only
+`public/carved` (10 MB; the sculpted originals are 62).
 - Shapes: `tools/lions/lion.py` and `tools/stone/rail.py`, on the distance-field clay in `tools/lions/clay.py`. Light: `tools/lions/bake.py`.
 - `tools/blender-gpu.sh` runs one Blender at a time over every copy of the repo, on 4 threads at the lowest priority; others wait their turn.
   `BLENDER_THREADS=8` lifts the threads for one run.

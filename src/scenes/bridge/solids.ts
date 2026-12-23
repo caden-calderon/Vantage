@@ -47,13 +47,14 @@ fn stone(p: vec3f, n0: vec3f, kind: f32, lamp: vec3f, power: f32, ambient: f32) 
   return albedo * lamp * (e.x * power * 1.0 + e.y * ambient * 0.8);
 }`, [grain, surfaceLight])({ p: positionWorld, n0: normalWorld, kind: varying(attribute('kind', 'float')), lamp, power, ambient }));
     // Carvings arrive with their light baked in: red from the lamps, green from the bright air, blue is snow. See tools/lions/bake.py.
-    const carved = shader<'vec3'>(`
+    const carved = (melting: boolean) => shader<'vec3'>(`
 fn carved(p: vec3f, n0: vec3f, baked: vec3f, lamp: vec3f, power: f32, ambient: f32, pixel: vec2f, eye: vec3f, band: vec4f, noise: texture_3d<f32>, noiseS: sampler) -> vec3f {
+${melting ? `
   // Where two levels of detail meet, each draws the pixels the other leaves out, more and more of them over a few metres.
   let away = abs(p.z - eye.z);
   let pick = fract(52.9829189 * fract(dot(floor(pixel), vec2f(0.06711056, 0.00583715))));
   // A hair of overlap: a pixel both leave out is a hole with a lamp behind it.
-  if (pick >= smoothstep(band.x, band.y, away + 0.08) || pick < smoothstep(band.z, band.w, away)) { discard; }
+  if (pick >= smoothstep(band.x, band.y, away + 0.08) || pick < smoothstep(band.z, band.w, away)) { discard; }` : ''}
   // Kept in range: a value run wild on one pixel at an edge blooms into a flash across the frame.
   let held = clamp(baked, vec3f(0.0), vec3f(1.0));
   let light = held.rg * held.rg * vec2f(4.0, 1.6);
@@ -94,9 +95,10 @@ fn relief(fine: vec3f, broad: vec3f) -> vec3f {
   let lift = clamp(fine.g / max(broad.g, 0.03), 0.7, 1.35);
   return vec3f(fine.r, fine.g * pow(lift, 1.5), fine.b);
 }`);
-    this.balustrade = new Balustrade(carvings, (light, band, level) => this.solid(carved({
+    const kinds = [carved(false), carved(true)];
+    this.balustrade = new Balustrade(carvings, (light, band, level) => this.solid(kinds[band ? 1 : 0]({
       p: positionWorld, n0: normalWorld, baked: !light ? vertex : level === 'near' ? relief({ fine: texture(light, at).rgb, broad: vertex }) : blend({ at, fine: texture(light, at).rgb, coarse: vertex }), lamp, power, ambient,
-      pixel: screenCoordinate.xy, eye: cameraPosition, band: uniform(new Vector4(...band)), noise, noiseS: sampler(noise as never),
+      pixel: screenCoordinate.xy, eye: cameraPosition, band: uniform(new Vector4(...(band ?? [0, 0, 0, 0]))), noise, noiseS: sampler(noise as never),
     }), FrontSide));
     this.owned.push(this.balustrade);
     this.scene.add(this.balustrade.group);

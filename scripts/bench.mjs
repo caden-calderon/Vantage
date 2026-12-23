@@ -1,10 +1,10 @@
 // Two builds of the page side by side in one headless Chrome on the NVIDIA GPU: what they cost, and how far their pictures differ.
 // usage: node scripts/bench.mjs time OUT_DIR A_DIR B_DIR [VIEW ...]     GPU time by pass, CPU, garbage and memory, in turns A B A B
 //        node scripts/bench.mjs parts OUT_DIR DIR VIEW 'NAME::SCRIPT::UNDO' ...   what each part costs: with and without it, in turns
-//        node scripts/bench.mjs look OUT_DIR A_DIR B_DIR [NAME=SECONDS[@VIEW[@WALK_SECONDS]] | NAME=walk|side@VIEW@FRAMES ...]
+//        node scripts/bench.mjs look OUT_DIR A_DIR B_DIR [NAME=SECONDS[@VIEW[@WALK_SECONDS]] | NAME=MOVE@VIEW@FRAMES ...]
 // A_DIR and B_DIR are built pages (pnpm vite build --outDir DIR). Page switches: QA and QB, for example QB="flakes=100000".
 // JA and JB: a line of script run in either page first, with `scene` at hand, for example JB="scene.solids.deck.mesh.visible = false".
-// SIZE=1680x945  ROUNDS=3  FRAMES=140  GAIN=8 (how much the difference picture is amplified)
+// SIZE=1680x945  ROUNDS=3  FRAMES=140  MOVE=walk  GAIN=8 (how much the difference picture is amplified)
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -23,7 +23,7 @@ const [w, h] = (process.env.SIZE ?? '1680x945').split('x').map(Number);
 const rounds = Number(process.env.ROUNDS ?? 3), count = Number(process.env.FRAMES ?? 140), gain = Number(process.env.GAIN ?? 8);
 mkdirSync(out, { recursive: true });
 
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.glb': 'model/gltf-binary', '.wasm': 'application/wasm' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.avif': 'image/avif', '.glb': 'model/gltf-binary', '.wasm': 'application/wasm' };
 /** Serves a built page. Isolated from other origins, which gives the page a finer clock. */
 const serve = (dir) => new Promise((done) => {
   const root = resolve(dir);
@@ -39,7 +39,7 @@ const serve = (dir) => new Promise((done) => {
 const probe = () => {
   const P = (window.__probe = { on: false, passes: [], frames: [], uploads: 0, submits: 0, drawn: 0, textures: 0, buffers: 0, pipelines: 0, big: [] });
   let device = null, sets = [], used = 0;
-  const PER = 4096, bytes = { rgba16float: 8, rgba8unorm: 4, 'rgba8unorm-srgb': 4, bgra8unorm: 4, r8unorm: 1, rg8unorm: 2, depth24plus: 4, 'depth24plus-stencil8': 4, depth32float: 4, rg11b10ufloat: 4, rgb10a2unorm: 4, r16float: 2, rg16float: 4, r32float: 4, 'bc7-rgba-unorm': 1, 'bc5-rg-unorm': 1, 'bc4-r-unorm': 0.5, 'bc1-rgba-unorm': 0.5 };
+  const PER = 4096, bytes = { rgba16float: 8, rgba8unorm: 4, 'rgba8unorm-srgb': 4, bgra8unorm: 4, r8unorm: 1, rg8unorm: 2, depth24plus: 4, 'depth24plus-stencil8': 4, depth32float: 4, rg11b10ufloat: 4, rgb10a2unorm: 4, r16float: 2, rg16float: 4, rgba32float: 16, r32float: 4, 'bc7-rgba-unorm': 1, 'bc5-rg-unorm': 1, 'bc4-r-unorm': 0.5, 'bc1-rgba-unorm': 0.5 };
   const names = new WeakMap(), wrap = (proto, name, f) => { const old = proto[name]; proto[name] = function (...a) { return f.call(this, old, a); }; };
   wrap(GPUAdapter.prototype, 'requestDevice', async function (old, a) { return (device = await old.apply(this, a)); });
   const sizeOf = (d) => {
@@ -144,6 +144,8 @@ process.on('exit', () => watch.kill());
 const clockSince = (t) => { const c = clocks.filter((x) => x[0] >= t).map((x) => x[1]); return c.length ? c.reduce((a, b) => a + b, 0) / c.length : CLOCK; };
 
 const sorted = (a) => [...a].sort((x, y) => x - y), pick = (a, q) => sorted(a)[Math.min(a.length - 1, Math.floor(a.length * q))] ?? 0;
+// Older builds take only a count.
+const steps = (n) => `...(vantage.moves ? ['${process.env.MOVE ?? 'walk'}', ${n}] : [${n}])`;
 const where = (v) => (v.includes(',') ? `[${v}]` : `'${v}'`);
 let failed = false;
 try {
@@ -154,10 +156,10 @@ try {
     const p = pages[0], [view, ...parts] = jobs;
     const run = async (script) => {
       await p.read(`{ const scene = vantage.inside(); ${script}; } 1`);
-      await p.read(`vantage.time(${where(view)}, ${w}, ${h}, 12).then(() => 1)`);
+      await p.read(`vantage.time(${where(view)}, ${w}, ${h}, ${steps(12)}).then(() => 1)`);
       await p.read('__probe.start()');
       const began = Date.now() + 100;
-      await p.read(`vantage.time(${where(view)}, ${w}, ${h}, ${count}).then(() => 1)`);
+      await p.read(`vantage.time(${where(view)}, ${w}, ${h}, ${steps(count)}).then(() => 1)`);
       const scale = clockSince(began) / CLOCK, got = await p.read('__probe.stop()'), by = new Map();
       for (const [f, name, a, b] of got.passes) if (f >= 5) (by.get(name) ?? by.set(name, []).get(name)).push((b - a) * scale);
       return { by: new Map([...by].map(([n, v]) => [n, pick(v, 0.5)])), cpu: pick(got.frames.map((f) => f.cpu), 0.5) };
@@ -179,10 +181,10 @@ try {
       for (let r = 0; r < rounds; r++) for (const i of r % 2 ? [1, 0] : [0, 1]) {
         const p = pages[i], s = seen[i];
         await p.front();
-        if (r === 0) await p.read(`vantage.time(${where(view)}, ${w}, ${h}, 40).then(() => 1)`);
+        if (r === 0) await p.read(`vantage.time(${where(view)}, ${w}, ${h}, ${steps(40)}).then(() => 1)`);
         await p.read('__probe.start()');
         const began = Date.now() + 150;
-        await p.read(`vantage.time(${where(view)}, ${w}, ${h}, ${count}).then(() => 1)`);
+        await p.read(`vantage.time(${where(view)}, ${w}, ${h}, ${steps(count)}).then(() => 1)`);
         const clock = clockSince(began), got = (s.last = await p.read('__probe.stop()')), frames = new Map();
         s.clock.push(clock);
         for (const [f, name, a, b] of got.passes) {
@@ -221,7 +223,7 @@ try {
       return { psnr: db(sum / n), soft: db(soft / blocks.length), most, worst: worst.toFixed(1) };
     };
     for (const job of jobs.length ? jobs : views) {
-      const [name, spec] = job.split('='), [kind, at = name, extra = ''] = spec.split('@'), moving = kind === 'walk' || kind === 'side';
+      const [name, spec] = job.split('='), [kind, at = name, extra = ''] = spec.split('@'), moving = Number.isNaN(Number(kind));
       const frames = moving ? Number(extra || 40) : 1, ext = moving ? 'jpg' : 'png', files = [[], []];
       for (let i = 0; i < 2; i++) {
         await pages[i].front();
