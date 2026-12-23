@@ -145,7 +145,7 @@ fn place(corner: u32, mid: vec4f, lit: vec4f, form: vec4f, screen: vec2f) -> mat
     })() as never;
     const art = texture(clumps);
     m.fragmentNode = shader(`
-fn drawFlake(lit: vec4f, shape: vec4f, soft: f32, lamp: vec3f, power: f32, clear: f32, snow: vec4f, art: texture_2d<f32>, artS: sampler) -> vec4f {
+fn drawFlake(lit: vec4f, shape: vec4f, soft: f32, lamp: vec3f, power: f32, clear: f32, snow: vec4f, flash: vec3f, art: texture_2d<f32>, artS: sampler) -> vec4f {
   let behind = -log(max(clear, 0.0001)) / 0.02;
   if (lit.z > behind + 0.05) { return vec4f(0.0); }
   let half = shape.z; let r = lit.w;
@@ -179,8 +179,8 @@ fn drawFlake(lit: vec4f, shape: vec4f, soft: f32, lamp: vec3f, power: f32, clear
   }
   a = clamp(a * lit.y * snow.w, 0.0, 1.0);
   let bright = snow.x * lit.x / (1.0 + 0.3 * lit.x);
-  return vec4f(lamp * power * bright * a, a * snow.y);
-}`)({ lit, shape, soft, lamp: ink, power: v.power, clear: v.clear, snow: v.snow, art, artS: sampler(art) }) as never;
+  return vec4f((lamp * power * bright + flash * 1.6) * a, a * snow.y);
+}`)({ lit, shape, soft, lamp: ink, power: v.power, clear: v.clear, snow: v.snow, flash: v.storm.flash, art, artS: sampler(art) }) as never;
     m.transparent = true;
     m.depthTest = false;
     m.depthWrite = false;

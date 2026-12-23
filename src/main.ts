@@ -56,6 +56,7 @@ async function main(): Promise<void> {
   addEventListener('keydown', (e) => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === 'KeyC') scene.view.moods.next(walker.position.z);
+    if (e.code === 'KeyL') scene.view.storm.strike(undefined, -walker.yaw);
     if (e.code !== 'KeyV') return;
     look = look === 'eyes' ? 'video' : 'eyes';
     scene.look = walker.look = look;

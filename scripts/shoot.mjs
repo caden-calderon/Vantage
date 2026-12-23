@@ -1,5 +1,6 @@
 // Draws frames offscreen on the NVIDIA GPU in headless Chrome, all from one page load.
 // usage: node scripts/shoot.mjs OUT_DIR WIDTHxHEIGHT NAME=SECONDS[@VIEW[@WALK_SECONDS]] NAME=time[@VIEW[@MOVE]] NAME=MOVE[@VIEW[@FRAMES]] ...
+// STRIKE=SEED[,FACING] sets off lightning at the start of a clip.
 // MOVE is side, or a movement from src/core/moves.ts: walk, run, start, stop, turn and so on.
 // VIEW is a name from SHOTS or x,z,yaw,pitch; ~N after it moves the bridge on by N moods, for that job and those after it. Page switches go in QUERY, for example QUERY="msaa=1&flakes=50000".
 import { spawn, spawnSync } from 'node:child_process';
@@ -69,6 +70,7 @@ try {
     } else if (kind === 'side' || moves.includes(kind)) {
       const n = Number(extra || 120), dir = join(out, name);
       mkdirSync(dir, { recursive: true });
+      if (process.env.STRIKE) await read(`vantage.strike(${process.env.STRIKE})`);
       for (let i = 0; i < n; i++) writeFileSync(join(dir, `${String(i).padStart(4, '0')}.jpg`), Buffer.from((await read(`vantage.clip(${at}, '${kind}', ${i}, ${w}, ${h})`)).split(',')[1], 'base64'));
       console.log(`${name}: ${n} frames, ${Date.now() - t1} ms`);
     } else {

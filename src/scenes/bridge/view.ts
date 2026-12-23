@@ -1,6 +1,7 @@
 import { Vector2, Vector3, Vector4 } from 'three/webgpu';
 import { uniform } from 'three/tsl';
 import { Moods } from './moods';
+import { Storm } from './storm';
 
 /** What every part of the scene is drawn from: where the eye is, the time, and the look. */
 export function createView() {
@@ -19,6 +20,7 @@ export function createView() {
     air: uniform(new Vector3(0.024, 0.7, 0.14)),
     /** Colours, by place. */
     moods: new Moods(),
+    storm: new Storm(),
     power: uniform(1.0), ambient: uniform(0.026), exposure: uniform(5.6),
     /** Mean wind, and what it is blowing right now with its gusts, metres a second. */
     wind: uniform(new Vector3(-1.05, -1.2, 0.85)), gale: uniform(new Vector3()),

@@ -1,11 +1,13 @@
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, NodeMaterial } from 'three/webgpu';
-import { cameraPosition, positionWorld, sampler, texture, varying, vec4 } from 'three/tsl';
+import { cameraPosition, normalWorld, positionWorld, sampler, screenCoordinate, texture, varying, vec4 } from 'three/tsl';
 import { shader } from '../../core/shader';
 import { LOWEST, NEAR_LENGTH, type PrintMaps, RANGE } from './footprints';
 import { HALF_WIDTH, RISE, SWELL, WRAP, deckHeight } from './layout';
 import { deckLight } from './light';
 import { moodAt, tint } from './moods';
 import { GRAIN, LUMPS, LUMPS_TALL, snowfield } from './snowfield';
+import { type Shade, stormShade } from './shade';
+import { stormLight } from './storm';
 import type { View } from './view';
 
 const f = (n: number) => n.toFixed(6);
@@ -54,7 +56,7 @@ export class Deck {
   readonly mesh: Mesh;
   private owned: { dispose(): void }[] = [];
 
-  constructor(v: View, prints: PrintMaps) {
+  constructor(v: View, prints: PrintMaps, shade: Shade) {
     const { moods, power, ambient } = v;
     // Three swells long, moved along a swell at a time; finer across where the snow banks up.
     const across = [...Array.from({ length: 17 }, (_, i) => (i / 16) * 2.7), 2.8, 2.88, 2.96, 3.04, 3.1, 3.16, 3.22, HALF_WIDTH + 0.02];
@@ -167,7 +169,7 @@ fn snowDeck(p: vec3f, eye: vec3f, sharp: texture_2d<f32>, smp: sampler, wide: te
 }`, [deckLight, printAt, glint])({ p: positionWorld, eye: cameraPosition, sharp, smp: sampler(sharp), wide, fine, broad, tile: sampler(fine), glow: varying(tint({ mood: moodAt({ z: positionWorld.z, ...moods.place }), row: 1, ...moods.paints })), power, ambient });
     const clear = shader<'float'>(`fn clear(p: vec3f, eye: vec3f) -> f32 { return exp(-0.02 * distance(p, eye)); }`);
     const material = new NodeMaterial();
-    material.fragmentNode = vec4(color as never, clear({ p: positionWorld, eye: cameraPosition }));
+    material.fragmentNode = vec4(color.add(stormLight({ n: normalWorld, ...v.storm.lit, shade: stormShade({ p: positionWorld, n: normalWorld, flash: v.storm.flash, ...shade.place, pixel: screenCoordinate.xy }) }).mul(0.8)) as never, clear({ p: positionWorld, eye: cameraPosition }));
     material.side = DoubleSide;
     this.mesh = new Mesh(deck, material);
     this.owned.push(deck, material, grain, lumps);

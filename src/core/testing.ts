@@ -46,6 +46,7 @@ export function expose(renderer: WebGPURenderer, scene: BridgeScene, shots: Reco
 
   return {
     ready: true, adapter, inside: () => scene, moves: Object.keys(MOVES),
+    strike: (seed: number, facing?: number) => { scene.view.storm.strike(seed, facing); },
     mood: (n: number) => { scene.view.moods.stage.value = n; },
     /** Exposure now: stops from the base, how fast they change, their goal, brightness metered. */
     exposure: () => scene.optics.read(renderer),

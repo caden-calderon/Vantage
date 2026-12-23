@@ -7,6 +7,8 @@ import { LAKE_Y, LAMP_X, LAMP_Y, SWELL, deckHeight } from './layout';
 import { deckH, deckLight, surfaceLight } from './light';
 import { Balustrade, type Carvings } from './carvings';
 import { moodAt, tint } from './moods';
+import { Shade, stormShade } from './shade';
+import { stormLight } from './storm';
 import type { View } from './view';
 
 /** Value noise in 0..1. */
@@ -27,12 +29,15 @@ fn grain(p: vec3f) -> f32 {
 export class Solids {
   readonly scene = new Scene();
   private swell: Mesh[] = [];
+  readonly shade: Shade;
   private deck: Deck;
   private balustrade: Balustrade;
   private owned: { dispose(): void }[] = [];
 
-  constructor(v: View, prints: PrintMaps, carvings: Carvings, cloud: Data3DTexture) {
-    const noise = texture3D(cloud);
+  constructor(private view: View, prints: PrintMaps, carvings: Carvings, cloud: Data3DTexture) {
+    const v = view, noise = texture3D(cloud);
+    this.shade = new Shade(carvings);
+    this.owned.push(this.shade);
     const { moods, power, ambient } = v;
     // The lamps' colour, and the glowing air's, where a point stands.
     const mood = moodAt({ z: positionWorld.z, ...moods.place }), lamp = varying(tint({ mood, row: 0, ...moods.paints })), air = varying(tint({ mood, row: 1, ...moods.paints }));
@@ -109,7 +114,7 @@ fn relief(fine: vec3f, broad: vec3f) -> vec3f {
     this.scene.add(this.balustrade.group);
     this.swell.push(this.add(this.lampStrips(), this.solid(shader<'vec3'>(`fn glow(lamp: vec3f, power: f32) -> vec3f { return lamp * power * 26.0; }`)({ lamp, power }))));
 
-    this.deck = new Deck(v, prints);
+    this.deck = new Deck(v, prints, this.shade);
     this.owned.push(this.deck);
     this.scene.add(this.deck.mesh);
 
@@ -139,14 +144,15 @@ fn lake(p: vec3f, lamp: vec3f, air: vec3f, power: f32, ambient: f32) -> vec3f {
   let rafts = smoothstep(0.52, 0.72, grain(p * 0.35) * 0.65 + grain(p * 1.7) * 0.35);
   let albedo = mix(vec3f(0.025), vec3f(0.3), rafts * 0.8);
   return albedo * (lamp * through * power * 0.5 + air * ambient * 0.8 * exp(-out * 0.03));
-}`, [grain])({ p: positionWorld, lamp: here(0), air: here(1), power, ambient }))));
+}`, [grain])({ p: positionWorld, lamp: here(0), air: here(1), power, ambient }), DoubleSide, 0.3)));
   }
 
   /** Colour, and in alpha how much light survives the air from here: it averages correctly at multisampled edges. */
-  private solid(color: Node<'vec3'>, side: Side = DoubleSide): NodeMaterial {
+  private solid(color: Node<'vec3'>, side: Side = DoubleSide, white = 0.6): NodeMaterial {
     const m = new NodeMaterial();
     const clear = shader<'float'>(`fn clear(p: vec3f, eye: vec3f) -> f32 { return exp(-0.02 * distance(p, eye)); }`);
-    m.fragmentNode = vec4(color as never, clear({ p: positionWorld, eye: cameraPosition }));
+    const storm = stormLight({ n: normalWorld, ...this.view.storm.lit, shade: stormShade({ p: positionWorld, n: normalWorld, flash: this.view.storm.flash, ...this.shade.place, pixel: screenCoordinate.xy }) }).mul(white);
+    m.fragmentNode = vec4(color.add(storm) as never, clear({ p: positionWorld, eye: cameraPosition }));
     m.side = side;
     this.owned.push(m);
     return m;

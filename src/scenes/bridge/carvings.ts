@@ -5,7 +5,7 @@ import { lionOf, postAt, railOf, standLion, standRail } from './bays';
 import { BAY, RAIL_X, deckHeight } from './layout';
 
 /** Sculpted stone from tools/, with its light baked in: close and middle versions drawn with a texture, distant ones coloured by vertex. */
-interface Carving { shapes: Partial<Record<Level, BufferGeometry>>; light: Texture }
+export interface Carving { shapes: Partial<Record<Level, BufferGeometry>>; light: Texture }
 export interface Carvings { lions: Carving[]; rails: Carving[] }
 
 const LIONS = ['ball', 'pinned', 'climber', 'roar', 'rider', 'calm', 'pair', 'gazer'];

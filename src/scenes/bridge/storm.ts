@@ -6,6 +6,8 @@ import { shader } from '../../core/shader';
 /** One swell of light inside the cloud: when it begins, how strong it is, how fast it comes and goes, and how far to one side. */
 interface Stroke { at: number; strength: number; rise: number; fall: number; aside: number }
 
+/** The strongest flash against the scene's other light. */
+const BRIGHT = 0.24;
 /** Metres a second through cold air. */
 const SOUND = 325;
 /** Seconds from one flash of lightning to the next, when they come by themselves. */
@@ -24,11 +26,11 @@ export class Storm {
   on = false;
   /** Called when its sound arrives: how far off it was in metres, where in radians (0 is -z, right is positive), how strong. */
   onThunder: (distance: number, bearing: number, power: number) => void = () => {};
-  /** Called a moment before the light, once its direction is known. */
-  onGather: () => void = () => {};
+  /** Its direction is known and its light is a moment away: time to draw the shade it will throw. */
+  gathering = true;
+  readonly base = new Vector3(0.6, 0.5, -0.6).normalize();
   private strokes: Stroke[] = [];
   private age = 99;
-  private base = new Vector3();
   private heard: { left: number; distance: number; bearing: number; power: number }[] = [];
   private wait = 40;
   private rand = seeded(Math.floor(Math.random() * 1e9));
@@ -50,13 +52,13 @@ export class Storm {
     if (this.gentle) this.strokes.push({ at: 0.1, strength: 0.4 * power, rise: 0.35, fall: 0.9, aside: 0 });
     else {
       let at = 0.1;
-      if (r() < 0.75) { this.strokes.push({ at, strength: power * (0.3 + 0.25 * r()), rise: 0.045, fall: 0.1 + 0.06 * r(), aside: (r() - 0.5) * 0.35 }); at += 0.36 + 0.2 * r(); }
-      this.strokes.push({ at, strength: power, rise: 0.035, fall: 0.2 + 0.1 * r(), aside: 0 });
-      if (r() < 0.55) this.strokes.push({ at: at + 0.4 + 0.35 * r(), strength: power * (0.25 + 0.3 * r()), rise: 0.06, fall: 0.3 + 0.25 * r(), aside: (r() - 0.5) * 0.5 });
+      if (r() < 0.75) { this.strokes.push({ at, strength: power * (0.3 + 0.25 * r()), rise: 0.03, fall: 0.06 + 0.04 * r(), aside: (r() - 0.5) * 0.35 }); at += 0.36 + 0.2 * r(); }
+      this.strokes.push({ at, strength: power, rise: 0.025, fall: 0.11 + 0.06 * r(), aside: 0 });
+      if (r() < 0.55) this.strokes.push({ at: at + 0.4 + 0.35 * r(), strength: power * (0.25 + 0.3 * r()), rise: 0.05, fall: 0.14 + 0.14 * r(), aside: (r() - 0.5) * 0.5 });
     }
     this.age = 0;
     this.heard.push({ left: distance / SOUND, distance, bearing, power });
-    this.onGather();
+    this.gathering = true;
   }
 
   update(dt: number): void {
@@ -74,6 +76,7 @@ export class Storm {
     }
     if (sum < 0.0015) sum = 0;
     // Snow takes the blue out of it with distance, but it stays far colder than any lamp here.
+    sum *= BRIGHT;
     this.flash.value.setRGB(0.7 * sum, 0.8 * sum, 1.0 * sum);
     const c = Math.cos(sum ? aside / sum : 0), s = Math.sin(sum ? aside / sum : 0), b = this.base;
     this.toward.value.set(b.x * c - b.z * s, b.y, b.x * s + b.z * c);
@@ -86,18 +89,21 @@ export class Storm {
 export const cloudGlow = shader<'vec3'>(`
 fn cloudGlow(v: vec3f, seen: f32, open: f32, flash: vec3f, toward: vec3f, cloud: texture_3d<f32>, cloudS: sampler) -> vec3f {
   let near = dot(v, toward) - 1.0;
-  let wide = 0.2 + 0.5 * exp(near * 1.6);
+  let wide = 0.05 + 0.4 * exp(near * 2.6);
   // The cloud's underside, some hundred metres up, thick and thin.
   let up = max(v.y, 0.0) + 0.16;
   let at = vec3f(v.x / up, v.z / up, 0.0) * 0.055 + toward * 0.37;
   let puffs = textureSampleLevel(cloud, cloudS, at, 0.0).x * 0.65 + textureSampleLevel(cloud, cloudS, at * 2.7 + 0.3, 0.0).x * 0.35;
-  let body = wide * mix(0.55, 1.5, smoothstep(0.25, 0.75, puffs)) + 0.8 * exp(near * 9.0) * smoothstep(0.15, 0.8, puffs);
-  return flash * (body * seen * open * smoothstep(-0.12, 0.1, v.y) + (1.0 - seen) * wide * 0.55);
+  let body = wide * mix(0.35, 1.6, smoothstep(0.25, 0.75, puffs)) + 0.8 * exp(near * 9.0) * smoothstep(0.15, 0.8, puffs);
+  // Flakes pass most light straight on, so the bright side of the sky comes through snow that hides everything else.
+  let through = pow(seen, 0.3) * open;
+  let inside = (1.0 - seen) * (0.06 + 0.2 * exp(near * 2.2) + 0.4 * exp(near * 7.0));
+  return flash * (body * through * smoothstep(-0.12, 0.1, v.y) * 1.7 + inside);
 }`);
 
 /** What it throws on a surface: from its own side, and from the whole lit sky. */
 export const stormLight = shader<'vec3'>(`
 fn stormLight(n: vec3f, flash: vec3f, toward: vec3f, shade: f32) -> vec3f {
   if (flash.b <= 0.0) { return vec3f(0.0); }
-  return flash * (max(0.0, dot(n, toward)) * 1.1 * shade + 0.2 + 0.18 * n.y);
+  return flash * (max(0.0, dot(n, toward)) * 1.5 * shade + 0.07 + 0.05 * n.y);
 }`);

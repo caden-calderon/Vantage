@@ -66,7 +66,7 @@ export class BridgeScene {
     behind.vertexNode = vec4(positionGeometry.xy, 0, 1);
     behind.fragmentNode = compose({ uv: screenUV, solid: solidTex.sample(screenUV).min(6), // now and then one far pixel comes out absurdly bright, and the glow makes a flare of it
       fog, ...moods.place, ...moods.paints, power,
-      eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, pixels: v.pixels, air, drift: v.drift, snow: v.snow, tile, tileS: sampler(tile), ...sky });
+      eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, pixels: v.pixels, air, drift: v.drift, snow: v.snow, ...v.storm.lit, tile, tileS: sampler(tile), ...sky });
     behind.depthTest = behind.depthWrite = false;
     const sheet = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)), backdrop = new Mesh(sheet, behind);
     backdrop.frustumCulled = false;
@@ -108,6 +108,7 @@ export class BridgeScene {
     c.updateMatrixWorld();
     v.eye.value.setFromMatrixPosition(c.matrixWorld);
     v.moods.update(dt > 0 && dt < 0.5 ? dt : 0, v.eye.value.z);
+    v.storm.update(dt > 0 && dt < 0.5 ? dt : 0);
     const { haze, snowfall, wind, fall } = v.moods.now;
     if (dt > 0 && dt < 0.5) {
       const blow = (gust - this.blown.gust) * wind;
@@ -122,6 +123,8 @@ export class BridgeScene {
     v.ahead.value.negate();
     this.optics.update(time, frame === 0, c, v.gale.value, velocity, visitor);
     this.solids.follow(v.eye.value, c);
+    // Also before the first frame, so that no shader is left to be built when the first flash comes.
+    if (v.storm.gathering) { v.storm.gathering = false; this.solids.shade.draw(this.renderer, v.eye.value, v.storm.base); }
     this.prints.follow(this.renderer, v.eye.value.z);
     const t = Math.tan((c.fov * Math.PI) / 360);
     v.lens.value.set(t * c.aspect, t);
