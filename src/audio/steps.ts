@@ -54,7 +54,7 @@ export class Steps {
     const over = random() < deep ? 'deep' : random() < 0.5 * brisk ? 'quick' : 'packed';
     const until = (main === 'deep' ? 0.42 : 0.5) - 0.24 * brisk, roll = (0.125 - 0.06 * brisk) * this.spread(0.25);
     const soft = main === 'deep' ? db(-1) : 1;
-    this.crunch(main, now, effort * soft * this.spread(0.16), foot * this.spread(0.055) * (1 + 0.05 * brisk), 1.5 * (random() - 0.5) + 2 * brisk - 1.5 * deep, side, 0, until);
+    this.crunch(main, now, effort * soft * this.spread(0.28), foot * this.spread(0.055) * (1 + 0.05 * brisk), 1.5 * (random() - 0.5) + 2 * brisk - 1.5 * deep, side, 0, until);
     this.crunch(over, now + roll, effort * 0.5 * this.spread(0.35), foot * this.spread(0.08) * 1.05, 1 + 3 * (random() - 0.5), side * 1.2, 0.12 + random() * 0.18, until - roll + 0.04);
     this.landed = now;
   }

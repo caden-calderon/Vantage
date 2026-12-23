@@ -33,6 +33,8 @@ export async function listen(name: string, seed = 5, fps = 60): Promise<{ wav: s
   await Promise.all([shelf.decode(ctx, [...AMBIENCE, ...MUSIC]), Music.prepare(ctx)]);
   const scape = new Soundscape(ctx, shelf, { bay: BAY, x: LAMP_X, height: LAMP_Y }, random);
   for (const bus of ['near', 'world'] as const) if (s.only && s.only !== bus) scape[bus].disconnect();
+  // Another tab opening would take the focus, and the walker lets go of its keys when that happens.
+  window.addEventListener('blur', (e) => e.stopImmediatePropagation(), true);
   const walker = new Walker(new PerspectiveCamera(), { height: () => 0, confine: (p: Vector3) => { p.x = Math.max(-HALF_WIDTH + 0.35, Math.min(HALF_WIDTH - 0.35, p.x)); } }, document.createElement('div'));
   walker.place(...s.at);
   const who = { x: s.at[0], y: 1.62, z: s.at[1], yaw: s.at[2], pitch: s.at[3], speed: 0 }, steps: number[] = [];
