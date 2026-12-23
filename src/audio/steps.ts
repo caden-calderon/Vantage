@@ -2,7 +2,9 @@ import { noise2 } from '../core/random';
 import { Deck, type Row, type Shelf, clamp, db, release, smooth } from './shelf';
 import type { Listener } from './soundscape';
 
-const LEVEL = db(-3);
+const LEVEL = db(-5.5);
+/** Decibels off the treble of every step: the recordings were made with the microphone at the boot, and crunch more than one's own do from up here. */
+const SOFT = -6;
 /** Metres a second of an ordinary walk. */
 const WALK = 1.35;
 
@@ -32,9 +34,9 @@ export class Steps {
     const source = this.shelf.source(ctx, row), tone = ctx.createBiquadFilter(), gain = ctx.createGain(), pan = ctx.createStereoPanner();
     const skip = cut.for * from, length = Math.min((cut.for - skip) / rate, until + 0.1);
     source.playbackRate.value = rate;
-    tone.type = 'highshelf'; tone.frequency.value = 2200; tone.gain.value = bright;
+    tone.type = 'highshelf'; tone.frequency.value = 1900; tone.gain.value = bright + SOFT;
     gain.gain.setValueAtTime(0, when);
-    gain.gain.linearRampToValueAtTime(loud * LEVEL, when + (from ? 0.03 : 0.004));
+    gain.gain.linearRampToValueAtTime(loud * LEVEL, when + (from ? 0.035 : 0.009));
     // Lifted off before the next one lands, so each step keeps its own shape.
     if (until < length) gain.gain.setTargetAtTime(0, when + until * 0.72, until * 0.13);
     pan.pan.value = clamp(side, -0.6, 0.6);
@@ -62,7 +64,7 @@ export class Steps {
   /** A step that is not yours: bare, soft and dull, some way behind. */
   follow(step: { x: number; z: number }, who: Listener): void {
     const dx = step.x - who.x, dz = step.z - who.z, side = (dx * Math.cos(who.yaw) - dz * Math.sin(who.yaw)) / Math.max(1, Math.hypot(dx, dz));
-    this.crunch('deep', this.ctx.currentTime + 0.12 + 0.1 * this.random(), db(-10) * this.spread(0.25), 0.9 * this.spread(0.06), -11, side * 0.6, 0.05, 0.4);
+    this.crunch('deep', this.ctx.currentTime + 0.12 + 0.1 * this.random(), db(-7.5) * this.spread(0.25), 0.9 * this.spread(0.06), -11 - SOFT, side * 0.6, 0.05, 0.4);
   }
 
   /** Coming to a stop, the feet are drawn together. */
