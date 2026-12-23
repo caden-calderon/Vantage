@@ -216,8 +216,12 @@ fn flame(p: vec3f, c: vec3f, lit: vec4f, eye: vec3f, ahead: vec3f, up: vec3f, cl
    * over a step or two each way, so whoever walks along the railing is led round it and never stopped by it.
    */
   room(x: number, z: number, most: number): number {
-    const b = Math.round(z / BAY) - 1, off = Math.abs(z - (b + 1) * BAY) / 1.15, k = this.stands[(((b % COUNT) + COUNT) % COUNT) + (x < 0 ? COUNT : 0)];
-    return k && off < 1 ? most + (Math.min(most, FIRE_X - 0.42) - most) * k * (1 - off * off) ** 2 : most;
+    let k = 0;
+    for (let i = -1; i <= 1; i++) {
+      const b = Math.round(z / BAY) - 1 + i, off = Math.abs(z - (b + 1) * BAY) / 1.7;
+      if (off < 1) k = Math.max(k, this.stands[(((b % COUNT) + COUNT) % COUNT) + (x < 0 ? COUNT : 0)] * (1 - off * off) ** 2);
+    }
+    return most + (Math.min(most, FIRE_X - 0.42) - most) * k;
   }
 
   dispose(): void { for (const d of this.owned) d.dispose(); }

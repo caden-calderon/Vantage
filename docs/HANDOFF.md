@@ -16,12 +16,13 @@ README.md says how to run, check, sculpt, bake and listen, and lists the keys. R
 | Part | Where |
 |---|---|
 | Frame: passes in order | `src/scenes/bridge/index.ts` |
-| Light: one closed-form lamp model shared by air, flakes, deck | `light.ts` (`airLight`, `deckLight`, `surfaceLight`) |
+| Light: closed forms shared by air, flakes, deck: the lamps (`airLight`), a low sky (`lowSky`), shining ice (`iceAir`), a mood's mix of them (`glowAt`) | `light.ts`, also `deckLight`, `otherLight`, `surfaceLight` |
+| Fires on blue: which bays, flame and halo, bowls, light on the deck, the way round them | `fires.ts` |
 | Haze, far snow, upsample | `haze.ts`, `weather.ts` |
 | Flakes, sifted on the GPU | `snow.ts`, `flurry.ts` |
 | Deck, prints, loose snow | `deck.ts`, `footprints.ts`, `boots.ts`, `snowfield.ts` |
 | Stone: baked light, marble, levels of detail | `solids.ts`, `carvings.ts`, `src/core/stone.ts` |
-| Colour by place: `moodAt(z)` says which mood, `tint` its colours; `C` | `moods.ts` |
+| Colour and light by place: `moodAt(z)` says which mood, `tint` its colours, `Other` what lights it besides lamps; `C` | `moods.ts` |
 | Lightning: when, where, how far, its light, thunder's delay; the channel, its glow in the snow and the hit; the shade it throws | `storm.ts`, `bolt.ts`, `shade.ts` |
 | Odd ideas behind switches | `strange.ts` |
 | Lights across the lake | `shore.ts` |
@@ -31,16 +32,21 @@ README.md says how to run, check, sculpt, bake and listen, and lists the keys. R
 | Sound; how it leans with the mood, thunder, the bell | `src/audio/`: `lean.ts`, `thunder.ts`, `bell.ts` |
 | Light the railing throws on the deck, traced | `tools/deck/light.py` to `deckmap.ts` |
 | Grain of stone and snow up close | `grit.ts` |
-| Sculpting and baking | `tools/lions`, `tools/stone/rail.py`, `tools/mid.py`, `tools/pack.mjs` |
+| Sculpting and baking | `tools/lions`, `tools/stone/rail.py`, `tools/mid.py`, `tools/lights.py`, `tools/pack.mjs` |
 
-Baked stone stores two lights apart: red is the lamps, green the glowing air, blue is where snow lies.
+Baked stone stores two lights apart: red is the lamps, green the glowing air, blue is where snow lies. That is all amber and teal use.
+
+The other hills mix six more, each grey, baked once for all of them (`tools/lights.py` says what each is): a low sky from outside the railing and from the
+deck's side, a high overcast, a fire in this bay and in the next ones, and the ice from below. Lions carry them on their corners, railings in a second, smaller picture.
+A mood gives colours for the right and the left of the world, and the shader hands them to `out` or `in` by which railing it is, so a light can come from one side only.
+Fires are not a mood's colour alone: `fires.ts` writes how strongly each one burns into a small picture every frame, and stone, deck and flakes all read that.
 
 ## Weak spots, measured or seen
 1. **Nobody has listened** to the breath, thunder (new, by distance), bell, the follower's steps, or the music's key changes. Levels were judged by numbers and spectrograms.
 2. **Prints from straight above** in the middle of the deck are still a little flat: the light comes equally from both sides.
 3. **Amber panels** are paler than in the clips (50, 35, 14 against 34, 24, 10), and the darkest 1% is at 23 where the clips have 1 to 39.
 4. **The carved leaves** round the balusters are soft up close.
-5. **Lions turned to face you** (`lions`) keep the light baked for where they first stood. Seen so far only as a dark front, which is right by luck.
+5. **Lions turned to face you** (`lions`) keep the light baked for where they first stood, on every hill. Seen so far only as a dark front, which is right by luck.
 6. **Far snow** is drawn with the slant of the first mood's wind, whatever the wind is now.
 
 ## Decisions made overnight, open to change
@@ -51,6 +57,9 @@ Baked stone stores two lights apart: red is the lamps, green the glowing air, bl
   as one general flash (WCAG), restrikes and all, over a quarter of the picture; keep it so. With reduced motion it is one slow dim swell, and never close by itself.
 - What shows of a channel is decided by the haze already marched for the picture: the light that is left over the way to it. Its brightness is held down close by, for the eye's sake.
 - It never strikes within 58 m of the walker or 36 m of the bridge's middle; past 116 m from it the foot is hidden behind the far shore.
+
+- Every hill is lit from its own places, so where the strips are out (blue, dark, rose) there is no dark shaft; red has a low tent of it, which is the bridge's own shade from the ice.
+- Fire bowls narrow the way beside the railing over a step or two (`Fires.room`), so you are led round them and never stopped.
 
 ## The teal video (`~/Downloads/snapgram.io_b9tod5a8nn58.mp4`, 1276x718, 20 s)
 The same bridge in a cool grade. Mean colours: glow (31, 105, 114), shaft (21, 64, 79), right sky (29, 92, 102), near deck (21, 53, 63).
@@ -74,7 +83,9 @@ extra millisecond is the finer stone. A lightning flash adds about 1 ms while it
 - WGSL `pow` of a negative number is undefined, and three's additive blending multiplies by alpha: light with alpha 0 adds nothing.
 - `scripts/shoot.mjs` never runs `main.ts`, and unlit switches hide broken shaders: run `scripts/smoke.mjs` before you call anything done.
 - New files in `public/` need the dev server started again.
-- After new railings or lions: `uv run tools/deck/light.py`, for what they throw on the deck.
+- A light is not only stone: a new one needs its share in the air (`glowAt`), on the deck (`otherLight`), in the lake, on the railing's far version, and in `wake` and `above`.
+- The air has no direction to spare for a low sky seen against the ground: `lowSky` must fade below the horizon, or flakes blaze in front of the dark deck.
+- After new railings or lions: `tools/mid.py`, `tools/lights.py`, `node tools/pack.mjs`, and `uv run tools/deck/light.py` for what they throw on the deck, in that order.
 - Everything tied to a place must repeat over 600 m; snow and haze are pure functions of time and place.
 - Chrome loses the NVIDIA card in an ordinary window: `pnpm play` for people, `scripts/shoot.mjs` for pictures.
 - Python loops with numpy wake every core for nothing; `tools/blender-gpu.sh` caps that, and runs one Blender at a time.
