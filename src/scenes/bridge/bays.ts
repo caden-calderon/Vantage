@@ -1,4 +1,5 @@
 import type { Matrix4 } from 'three/webgpu';
+import { seeded } from '../../core/random';
 import { BAY, RAIL_X, WRAP, deckHeight } from './layout';
 
 /** What stands where along the bridge, and how. Everything that needs to know (stone, the deck's light, shade) asks here. `side` is 1 for +x, -1 for -x. */
@@ -9,9 +10,22 @@ const turn = (b: number) => ((b % COUNT) + COUNT) % COUNT;
 /** Where along the bridge the post of a bay stands. Its railing runs from there to the next post. */
 export const postAt = (b: number) => (b + 0.5) * BAY;
 
-/** Which carving, before it is cut down to how many there are. Uneven steps: neighbours and opposite posts always differ. */
+/** How many bays of railing there are to choose from, and which one stands where: never the same as either of the two before it, or as the one across. */
+export const RAIL_KINDS = 6;
+const RAIL_ORDER = (() => {
+  const rand = seeded(17), rows = [new Uint8Array(COUNT), new Uint8Array(COUNT)];
+  for (let n = 0; n < COUNT; n++) rows.forEach((row, s) => {
+    // The last ones also have to suit the first.
+    const taken = [1, 2].flatMap((k) => [row[turn(n - k)], ...(n + k >= COUNT ? [row[turn(n + k)]] : [])]).concat(s ? rows[0][n] : []);
+    const free = Array.from({ length: RAIL_KINDS }, (_, i) => i).filter((i) => !taken.includes(i));
+    row[n] = free[Math.floor(rand() * free.length)] ?? (row[turn(n - 1)] + 1) % RAIL_KINDS;
+  });
+  return rows;
+})();
+export function railOf(b: number, side: number): number { return RAIL_ORDER[side > 0 ? 0 : 1][turn(b)]; }
+
+/** Which lion, before it is cut down to how many there are. Uneven steps: neighbours and opposite posts always differ. */
 export function lionOf(b: number, side: number): number { const n = turn(b); return n * 3 + Math.floor(n / 8) * 2 + (side > 0 ? 0 : 4 + (n % 3)); }
-export function railOf(b: number, side: number): number { const n = turn(b); return n + (side > 0 ? 0 : 2) + Math.floor(n / 5); }
 
 /** Places a post's lion as if the bridge had only its right side. */
 export function standLion(b: number, side: number, m: Matrix4): Matrix4 {
