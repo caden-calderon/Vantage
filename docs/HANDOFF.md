@@ -8,6 +8,7 @@ README.md says how to run, check, sculpt, bake and listen. Research, measurement
 - Dark shaft overhead is the signature: it is the handrails' shade, never painted on. Keep it.
 - Likes: lions, railing shapes, snow on the railing, snowfall, sound, both looks (V), how smoothly it runs.
 - Dislikes: anything popping in, stray flashes, bodycam styling.
+- Next: colour moods by area as you walk, starting in amber. Strange ideas are welcome, each behind a switch and off by default.
 
 ## Map
 | Part | Where |
