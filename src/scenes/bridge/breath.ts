@@ -3,68 +3,93 @@ import { uniform } from 'three/tsl';
 import { shader } from '../../core/shader';
 import { airLight } from './light';
 
-const PUFFS = 4;
+/** One breath leaves as a short train of parcels that run into each other. The first goes fastest and carries most. When each leaves, as a share of the exhale: */
+const LEAVES = [0.03, 0.11, 0.2, 0.31];
+const PARCELS = LEAVES.length;
 
-/** Warm breath in the cold: a few soft clouds that leave the mouth, slow down within an arm's length, spread and are blown away. */
+const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/**
+ * Warm breath in the cold: one soft puff for each breath that shows. It leaves below the eyes, slides ahead and a little down, stops within
+ * an arm's length, unrolls into wisps and goes with the wind, and is gone before the next.
+ */
 export class Breath {
-  /** Each cloud's place from the eye, and its size. */
-  readonly clouds = Array.from({ length: PUFFS }, () => uniform(new Vector4(0, -9, 0, 0.1)));
-  /** How much of what is behind the middle of each cloud it hides. */
+  /** Each parcel's place from the eye, and its size. */
+  readonly clouds = Array.from({ length: PARCELS }, () => uniform(new Vector4(0, -9, 0, 0.1)));
+  /** How much of what is behind the middle of each parcel it hides. */
   readonly thickness = uniform(new Vector4());
-  private puffs = Array.from({ length: PUFFS }, () => ({ at: new Vector3(0, -99, 0), speed: new Vector3(), age: 99, full: 0 }));
-  private next = 0;
-  private given = 0;
+  private parcels = Array.from({ length: PARCELS }, () => ({ at: new Vector3(0, -99, 0), speed: new Vector3(), gone: 0, age: 99, full: 0, life: 1 }));
+  private taken = -1;
+  private left = PARCELS;
 
-  /** `out` counts breaths; it is past `from` of each while air leaves. */
-  update(dt: number, eye: Vector3, ahead: Vector3, up: Vector3, walk: Vector3, gale: Vector3, out: number, from: number, effort: number): void {
-    const b = (out % 1 - from) / (1 - from), due = Math.floor(out) * 2 + (b > 0.5 ? 2 : b > 0.12 ? 1 : 0);
-    if (due > this.given) {
-      const p = this.puffs[this.next];
-      this.next = (this.next + 1) % PUFFS;
-      p.at.copy(eye).addScaledVector(up, -0.075).addScaledVector(ahead, 0.1);
-      p.speed.copy(walk).addScaledVector(ahead, 1.0 + 0.9 * effort).addScaledVector(up, -0.16);
-      p.age = 0;
-      p.full = (b > 0.5 ? 0.75 : 1) * (0.7 + 0.8 * effort);
+  /**
+   * `out` counts breaths; it is past `from` of each while air leaves. `depth` is how much of this one shows, `period` how many seconds it takes,
+   * `effort` how hard it is blown.
+   */
+  update(dt: number, eye: Vector3, ahead: Vector3, up: Vector3, walk: Vector3, gale: Vector3, out: number, from: number, depth: number, period: number, effort: number): void {
+    const b = (out % 1 - from) / (1 - from), k = Math.floor(out);
+    // After a cut, a breath already half out is let go.
+    if (k !== this.taken) { this.left = this.taken < 0 && b > 0 ? PARCELS : 0; this.taken = k; }
+    while (this.left < PARCELS && b > LEAVES[this.left]) {
+      const i = this.left++, p = this.parcels[i], late = i / (PARCELS - 1);
+      if (depth < 0.02) { p.age = 99; continue; }
+      p.at.copy(eye).addScaledVector(up, -0.078).addScaledVector(ahead, 0.05);
+      const hard = (1.55 + 0.7 * effort) * (1 - 0.45 * late);
+      p.speed.copy(walk).addScaledVector(ahead, hard).addScaledVector(up, -0.27 * hard);
+      p.age = p.gone = 0;
+      p.full = depth * (1 - 0.45 * late);
+      // Over well before the lungs are full again.
+      p.life = Math.min(2.6, period * 0.62) * (1 - 0.25 * late);
     }
-    this.given = due;
-    const t = this.thickness.value, slow = 1 - Math.exp(-dt * 3.2);
-    this.puffs.forEach((p, i) => {
+    const t = this.thickness.value;
+    this.parcels.forEach((p, i) => {
       p.age += dt;
-      // Lower and slower air than the snow falls through, and breath is warm enough to rise.
-      p.speed.x += (gale.x * 0.2 - p.speed.x) * slow; p.speed.y += (0.13 - p.speed.y) * slow; p.speed.z += (gale.z * 0.2 - p.speed.z) * slow;
+      if (p.age > p.life) { t.setComponent(i, 0); return; }
+      // Lower and slower air than the snow falls through; some of it is carried along with a walking body, less and less.
+      const slow = 1 - Math.exp(-dt * 3), carried = 0.85 * Math.exp(-p.age / 1.2), blown = 0.04 + 0.2 * smooth(0.3, 1.6, p.age);
+      p.speed.x += (gale.x * blown + walk.x * carried - p.speed.x) * slow; p.speed.y += (0.035 - p.speed.y) * slow; p.speed.z += (gale.z * blown + walk.z * carried - p.speed.z) * slow;
       p.at.addScaledVector(p.speed, dt);
-      const r = 0.045 + 0.3 * (1 - Math.exp(-p.age * 1.4));
-      this.clouds[i].value.set(p.at.x - eye.x, p.at.y - eye.y, p.at.z - eye.z, r);
-      t.setComponent(i, p.age > 5 ? 0 : Math.min(0.3, (p.full * 0.013 * Math.min(1, p.age / 0.35) * Math.exp(-p.age / 1.5)) / (r * r)));
+      p.gone += dt * Math.hypot(p.speed.x - walk.x, p.speed.y, p.speed.z - walk.z);
+      const x = p.at.x - eye.x, y = p.at.y - eye.y, z = p.at.z - eye.z, d = Math.hypot(x, y, z), r = 0.022 + 0.13 * Math.min(p.gone, 0.6) + 0.032 * p.age;
+      this.clouds[i].value.set(x, y, z, r);
+      // Too near to see, or drifting up into the middle of the view: thinned to nothing, or it would be fog on a lens.
+      const below = -(x * up.x + y * up.y + z * up.z) / d, seen = smooth(0.1, 0.26, d) * (0.12 + 0.88 * smooth(0.1, 0.38, below));
+      t.setComponent(i, seen * p.full * Math.min(0.7, 0.0062 / (r * r)) * smooth(0, 0.12, p.age) * (1 - smooth(0.15, 1, p.age / p.life)));
     });
   }
 
   /** The world was moved under the walker. */
-  shift(z: number): void { for (const p of this.puffs) p.at.z += z; }
+  shift(z: number): void { for (const p of this.parcels) p.at.z += z; }
 
-  clear(): void { for (const p of this.puffs) p.age = 99; this.thickness.value.set(0, 0, 0, 0); this.given = 0; }
+  clear(): void { for (const p of this.parcels) p.age = 99; this.thickness.value.set(0, 0, 0, 0); this.taken = -1; this.left = PARCELS; }
 }
 
 /** Breath in front of the eye along v: its light, and how much it hides. */
 export const mist = shader(`
 fn mist(v: vec3f, eye: vec3f, air: vec3f, a: vec4f, b: vec4f, c: vec4f, d: vec4f, thickness: vec4f, t: f32, cloud: texture_3d<f32>, cloudS: sampler) -> vec2f {
-  var puffs = array<vec4f, 4>(a, b, c, d);
+  let most = thickness.x + thickness.y + thickness.z + thickness.w;
+  if (most < 0.004) { return vec2f(0.0); }
+  var parcels = array<vec4f, 4>(a, b, c, d);
   var hidden = 0.0;
+  var depth = 0.0;
   for (var i = 0; i < 4; i++) {
-    let p = puffs[i];
-    if (thickness[i] < 0.002) { continue; }
+    let p = parcels[i];
     let along = dot(p.xyz, v);
     let off = (p.xyz - v * along) / p.w;
-    let far2 = dot(off, off);
-    if (far2 > 6.0) { continue; }
     // The part of it that is ahead of the eye rather than behind.
-    let front = smoothstep(-0.9, 1.1, along / p.w);
-    // Curls that belong to the cloud and stretch as it grows.
-    let q = off * 0.2 + vec3f(f32(i) * 0.31, t * 0.035, thickness[i] * 0.4);
-    let curl = textureSampleLevel(cloud, cloudS, q, 0.0).x + 0.5 * textureSampleLevel(cloud, cloudS, q * 2.3 + 0.4, 0.0).x;
-    hidden += thickness[i] * front * exp(-far2 * 1.15) * smoothstep(0.2, 1.28, curl) * 1.55;
+    let h = thickness[i] * exp(-1.1 * dot(off, off)) * smoothstep(-0.9, 1.1, along / p.w);
+    hidden += h; depth += h * along;
   }
-  if (hidden < 0.001) { return vec2f(0.0); }
-  let seen = 1.0 - exp(-hidden);
-  return vec2f(seen * 2.6 * airLight(eye + v * 0.45, v, air), seen);
+  if (hidden < 0.003) { return vec2f(0.0); }
+  // One pattern for the whole puff, held by its front and stretched as that grows, so the parcels never show. It turns over slowly.
+  let age = smoothstep(0.05, 0.17, a.w);
+  let q = (v * (depth / hidden) - a.xyz) / (0.08 + 0.5 * a.w) * 0.4 + vec3f(0.0, -t * 0.045, t * 0.03);
+  let fold = textureSampleLevel(cloud, cloudS, q * 0.55 + 0.3, 0.0).x - 0.5;
+  let w = q + vec3f(fold, -0.8 * fold, 0.6 * fold) * 0.24;
+  let curl = 0.64 * textureSampleLevel(cloud, cloudS, w, 0.0).x + 0.36 * textureSampleLevel(cloud, cloudS, w * 2.7 + 0.4, 0.0).x;
+  // Thick air stays whole; thin edges, and all of it later on, come apart into wisps.
+  let core = hidden / most;
+  let whole = smoothstep(0.36 + 0.12 * age, 1.12, curl + 0.42 * core * (1.0 - 0.6 * age));
+  let seen = 0.72 * (1.0 - exp(-hidden * whole * 2.1));
+  return vec2f(seen * 3.2 * airLight(eye + v * 0.45, v, air), seen);
 }`, [airLight]);

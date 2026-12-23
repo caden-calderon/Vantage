@@ -51,6 +51,8 @@ export class Gait {
   /** Metres from one foot to the next at the present speed. */
   stride = 0;
 
+  /** Effort when the present breath began. */
+  private tired = 0;
   private carry = 0;
   private carrying = 0;
   private bend = 0;
@@ -116,7 +118,9 @@ export class Gait {
     // Breath follows the work slowly, and stays with you after a run.
     const work = Math.min(1, 0.09 * v * v * (1 + 5 * up) + (m.going ? 0.04 : 0));
     this.effort += (work - this.effort) * (1 - Math.exp(-dt / (work > this.effort ? 11 : 22)));
-    this.breaths += dt * (0.23 + 0.32 * this.effort);
+    const breath = Math.floor(this.breaths);
+    this.breaths += dt * this.breathing;
+    if (Math.floor(this.breaths) > breath) this.tired = this.effort;
     const chest = this.lungs() * (0.0035 + 0.007 * this.effort);
 
     // Nobody stands still: weight drifts from foot to foot.
@@ -127,6 +131,18 @@ export class Gait {
     this.roll = soft(0.0021 * walking * (1 - 0.4 * running) * side + 0.0042 * this.bend + 0.0008 * wander(t * 0.25, 16), 0.0062);
     this.nod = -0.017 * look - 0.16 * Math.max(0, this.carry) * (m.push < 0 ? 1 : 0.3) + 0.0011 * (this.lungs() - 0.5) * (1 + this.effort) - 0.05 * up * walking;
     return landed;
+  }
+
+  /** Breaths a second: 12 a minute at rest, 32 when spent. */
+  get breathing(): number { return 0.2 + 0.34 * this.effort; }
+
+  /**
+   * How deep this breath is, 0 to 1: how much of it shows in the cold and how well it is heard. At rest about half are
+   * too shallow to show, evenly mixed; with work every one does. It only changes between breaths, while no air moves.
+   */
+  depth(): number {
+    const k = Math.floor(this.breaths), own = (k * 0.618034 + 0.62 + 0.09 * chance(k, 21)) % 1, work = smooth(0.03, 0.5, this.tired);
+    return smooth(0.42, 0.75, own + 0.55 * work) * (0.6 + 0.4 * work) * (0.75 + 0.25 * own);
   }
 
   /** How full the lungs are, 0 to 1. */
@@ -143,7 +159,7 @@ export class Gait {
 
   /** Standing at ease, mid breath. */
   rest(): void {
-    this.phase = this.breaths = this.effort = this.age = this.carry = this.carrying = this.bend = this.glance = this.moving = 0;
+    this.phase = this.breaths = this.effort = this.tired = this.age = this.carry = this.carrying = this.bend = this.glance = this.moving = 0;
     this.wasGoing = false;
     this.head.right = this.head.up = this.head.ahead = this.roll = this.nod = this.stride = 0;
   }
