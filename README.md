@@ -61,8 +61,8 @@ tools/blender-gpu.sh -b --factory-startup -P tools/stone/rail.py -- 1 2048 48   
 ```
 After either, run `tools/blender-gpu.sh -b --factory-startup -P tools/mid.py -- 6000 FILE.glb ...` on the new files (4500 for lions): it makes the
 close and middle versions the page dissolves between. Then `node tools/pack.mjs [NAME ...]` cuts the railings' distant version from the middle one and packs
-them all for the page, which loads only `public/carved` (15 MB; the sculpted originals are 83).
-Then `tools/blender-gpu.sh -b --factory-startup -P tools/lights.py -- NAME ...` bakes the other hills' six lights onto the shapes those files hold (1.5 minutes for a lion, 3 for a railing), without changing
+them all for the page, which loads only `public/carved` (19 MB; the sculpted originals are 100).
+Then `tools/blender-gpu.sh -b --factory-startup -P tools/lights.py -- NAME ...` bakes the other hills' six lights onto the shapes those files hold (1.5 minutes for a lion, 2 to 4 for a railing), without changing
 anything in them; it needs the sculpts `all.sh` keeps in `out/cache`, and says how well they match. Pack again after it.
 Last, `uv run tools/deck/light.py` works out what the stone and the air throw on the deck's snow (20 s, no Blender) and writes `src/scenes/bridge/deckmap.ts`.
 - Shapes: `tools/lions/lion.py` and `tools/stone/rail.py`, on the distance-field clay in `tools/lions/clay.py`. Light: `tools/lions/bake.py` for the lamps, `tools/lights.py` for everything else.

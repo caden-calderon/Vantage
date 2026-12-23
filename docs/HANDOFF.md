@@ -47,7 +47,8 @@ Fires are not a mood's colour alone: `fires.ts` writes how strongly each one bur
 3. **Amber panels** are paler than in the clips (50, 35, 14 against 34, 24, 10), and the darkest 1% is at 23 where the clips have 1 to 39.
 4. **The carved leaves** round the balusters are soft up close.
 5. **Lions turned to face you** (`lions`) keep the light baked for where they first stood, on every hill. Seen so far only as a dark front, which is right by luck.
-6. **Far snow** is drawn with the slant of the first mood's wind, whatever the wind is now.
+6. **The turn past a lion on red** scores 94 in `scripts/flashes.sh`, burning ice in the gap beside it going by; the old light gave 124 there. A walk on red gives 41.
+7. **Far snow** is drawn with the slant of the first mood's wind, whatever the wind is now.
 
 ## Decisions made overnight, open to change
 - Colour is a place, not a time: `moodAt(z)`. Moods meet in the hollows, so from each crest the next colour lies below. Rays carry one mean mood, not colours.
@@ -59,6 +60,8 @@ Fires are not a mood's colour alone: `fires.ts` writes how strongly each one bur
 - It never strikes within 58 m of the walker or 36 m of the bridge's middle; past 116 m from it the foot is hidden behind the far shore.
 
 - Every hill is lit from its own places, so where the strips are out (blue, dark, rose) there is no dark shaft; red has a low tent of it, which is the bridge's own shade from the ice.
+- Near dark is not lit evenly: its strips are dead but for a stretch now and then (`alive` in `moods.ts`), in the air, on stone and on the deck alike.
+- Teal's strips stay pale; only their light that comes by way of other stone is tinted (`faint`).
 - Fire bowls narrow the way beside the railing over a step or two (`Fires.room`), so you are led round them and never stopped.
 
 ## The teal video (`~/Downloads/snapgram.io_b9tod5a8nn58.mp4`, 1276x718, 20 s)
@@ -69,6 +72,9 @@ near-black shapes with one burning edge. Ours at the same spots: (135, 96, 40), 
 ## Speed to defend
 T550 at 1680x945, hero, against `before-night` in one run at a fixed clock: 7.6 ms median and 10.1 at the 95th percentile, from 6.6 and 8.1. All of the
 extra millisecond is the finer stone. A lightning flash adds about 1 ms while it lasts, a close strike 1.5, the bridge overhead (`above`) about 4 ms while it is on.
+Lighting every hill from its own places (2026-12-23, against the main before it, both in each run, card hot at 1.3 to 1.4 GHz and brought to 1650 MHz): medians 8.4 ms on amber
+and teal, 8.7 on blue, 8.6 dark, 8.7 red, 8.4 rose, from 7.5 to 7.9; the 95th percentile 11.6 to 12.7, from 10.6 to 11.3. Beside a fire 6.8, from 6.0. It is nearly all stone:
+a quarter of a millisecond for the lights every corner now carries, the rest for mixing them, which amber and teal skip. 15 MB more on the card (12 of pictures, 3 of corners), 4.4 MB more to download.
 `docs/research/performance.md` has the passes and what was tried. `scripts/bench.mjs` compares two builds; heat changes the clock, so only trust numbers from the same run.
 
 ## Traps already paid for
