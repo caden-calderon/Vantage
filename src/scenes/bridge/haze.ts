@@ -64,9 +64,9 @@ fn veils(eye: vec3f, v: vec3f, far: f32, pixel: f32, drift: vec3f, air: vec3f, t
   return sum;
 }`, [airLight, curtains]);
 
-/** Solids seen through the air, far snow, then the flakes in front. */
+/** Solids seen through the air, and far snow. The flakes are drawn over this. */
 export const compose = shader(`
-fn compose(uv: vec2f, solid: vec4f, fog: texture_2d<f32>, flakes: vec4f, lamp: vec3f, power: f32, eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, lens: vec2f, pixels: vec2f, air: vec3f, drift: vec3f, snow: vec4f, tile: texture_2d<f32>, tileS: sampler, cloud: texture_3d<f32>, cloudS: sampler) -> vec4f {
+fn compose(uv: vec2f, solid: vec4f, fog: texture_2d<f32>, lamp: vec3f, power: f32, eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, lens: vec2f, pixels: vec2f, air: vec3f, drift: vec3f, snow: vec4f, tile: texture_2d<f32>, tileS: sampler, cloud: texture_3d<f32>, cloudS: sampler) -> vec4f {
   let size = vec2f(textureDimensions(fog));
   let far = min(${REACH.toFixed(1)}, -log(max(solid.a, 0.0001)) / 0.02);
   let c = uv * size - 0.5;
@@ -85,6 +85,5 @@ fn compose(uv: vec2f, solid: vec4f, fog: texture_2d<f32>, flakes: vec4f, lamp: v
   let q = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0) * lens;
   let v = normalize(ahead + right * q.x + up * q.y);
   let veil = snow.z * veils(eye, v, far, lens.y / pixels.y, drift, air * vec3f(1.0, 0.7, 1.0), tile, tileS, cloud, cloudS);
-  let lit = solid.rgb * haze.y + lamp * power * (haze.x + veil);
-  return vec4f(lit * (1.0 - flakes.a) + flakes.rgb, 1.0);
+  return vec4f(solid.rgb * haze.y + lamp * power * (haze.x + veil), 1.0);
 }`, [veils]);

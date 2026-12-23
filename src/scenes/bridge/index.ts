@@ -1,5 +1,5 @@
-import { PerspectiveCamera, RenderPipeline, type TextureNode, type Vector3, type WebGPURenderer } from 'three/webgpu';
-import { pass, rtt, sampler, screenCoordinate, screenUV, texture, texture3D } from 'three/tsl';
+import { BufferGeometry, Float32BufferAttribute, Mesh, NodeMaterial, PerspectiveCamera, RenderPipeline, type TextureNode, type Vector3, type WebGPURenderer } from 'three/webgpu';
+import { pass, positionGeometry, rtt, sampler, screenCoordinate, screenUV, texture, texture3D, vec4 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import type { Look } from '../../core/gaze';
 import type { Ground, Step } from '../../core/walker';
@@ -60,11 +60,17 @@ export class BridgeScene {
     fog.setResolutionScale(q.fogScale);
 
     this.snow = new Snowfall(q.flakes, { ...v, clear: texture(solids.renderTarget.texture, screenUV).a }, clumpArt, cloudTex);
-    const flakePass = pass(this.snow.scene, this.camera, { samples: 0, depthBuffer: false });
-
-    const hdr = rtt(compose({ uv: screenUV, solid: solidTex.min(6), // now and then one far pixel comes out absurdly bright, and the glow makes a flare of it
-       fog, flakes: flakePass.getTextureNode(), lamp, power,
-      eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, pixels: v.pixels, air, drift: v.drift, snow: v.snow, tile, tileS: sampler(tile), ...sky }));
+    // The air covers the whole picture, then the flakes go over it, all in one pass.
+    const behind = new NodeMaterial();
+    behind.vertexNode = vec4(positionGeometry.xy, 0, 1);
+    behind.fragmentNode = compose({ uv: screenUV, solid: solidTex.sample(screenUV).min(6), // now and then one far pixel comes out absurdly bright, and the glow makes a flare of it
+      fog, lamp, power,
+      eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, pixels: v.pixels, air, drift: v.drift, snow: v.snow, tile, tileS: sampler(tile), ...sky });
+    behind.depthTest = behind.depthWrite = false;
+    const sheet = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)), backdrop = new Mesh(sheet, behind);
+    backdrop.frustumCulled = false;
+    this.snow.scene.add(backdrop);
+    const drawn = pass(this.snow.scene, this.camera, { samples: 0, depthBuffer: false }), hdr = drawn.getTextureNode();
     const halo = bloom(hdr, 1, 0.75, 0);
     halo.setResolutionScale?.(0.5);
 
@@ -73,7 +79,7 @@ export class BridgeScene {
     const pipeline = new RenderPipeline(this.renderer, develop({ uv: screenUV, pixel: screenCoordinate.xy, hdr, smp: sampler(hdr), halo: glow, solid: solidTex, exposure, frame: v.frame, look: o.look, state: o.state,
       eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, moved: o.moved, right0: o.right, up0: o.up, ahead0: o.ahead, feet: o.feet, lamp, power, air, t: v.time, b0, b1, b2, b3, thickness: o.breath.thickness, ...sky }));
     pipeline.outputColorTransform = false;
-    this.disposables.push(solids, flakePass, fog, hdr, halo, pipeline, clumpArt, tileArt, cloudArt);
+    this.disposables.push(solids, fog, behind, sheet, drawn, halo, pipeline, clumpArt, tileArt, cloudArt);
     return pipeline;
   }
 
