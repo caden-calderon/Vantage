@@ -27,6 +27,8 @@ Lions, posts and railings are sculpted by code and their light is baked in, boun
 LIONS="ball calm" tools/lions/all.sh                        # sculpt, light, export to public/lions; all eight without LIONS
 tools/blender-gpu.sh -b --factory-startup -P tools/stone/rail.py -- 1 2048 48   # railing bay, variant 1 of 4, to public/stone
 ```
+After either, run `tools/blender-gpu.sh -b --factory-startup -P tools/mid.py -- 3600 FILE.glb ...` on the new files: it makes the
+close and middle versions the page dissolves between.
 - Shapes: `tools/lions/lion.py` and `tools/stone/rail.py`, on the distance-field clay in `tools/lions/clay.py`. Light: `tools/lions/bake.py`.
 - `tools/blender-gpu.sh` needs the official Blender unpacked in `out/blender-cuda/`; nixpkgs' build cannot use the NVIDIA card.
   Any Blender works through `BLENDER=... tools/lions/all.sh`, several times slower.

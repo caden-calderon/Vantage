@@ -32,7 +32,7 @@ async function load(folder: string, name: string): Promise<Carving> {
   light.minFilter = LinearMipmapLinearFilter;
   light.anisotropy = 8;
   light.needsUpdate = true;
-  return { near: part('_near'), mid: part('_mid', between), far: part('_far'), light };
+  return { near: part('_near', between), mid: part('_mid', between), far: part('_far'), light };
 }
 
 export async function loadCarvings(): Promise<Carvings> {

@@ -29,6 +29,7 @@ export class BridgeScene {
     wrap: (p: Vector3) => { if (Math.abs(p.z) > WRAP / 2) p.z -= Math.sign(p.z) * WRAP; },
   };
   private prints = new Footprints();
+  private cloud = cloud();
   private solids: Solids;
   private snow!: Snowfall;
   private pipeline: RenderPipeline;
@@ -36,7 +37,7 @@ export class BridgeScene {
 
   constructor(private renderer: WebGPURenderer, quality: Quality, carvings: Carvings) {
     performance.mark('solids');
-    this.solids = new Solids(this.view, this.prints.texture, carvings);
+    this.solids = new Solids(this.view, this.prints.texture, carvings, this.cloud);
     performance.mark('pipeline');
     this.pipeline = this.buildPipeline(quality);
     performance.mark('built');
@@ -47,7 +48,7 @@ export class BridgeScene {
     const solids = pass(this.solids.scene, this.camera, { samples: q.samples });
     const solidTex = solids.getTextureNode();
 
-    const clumpArt = clumps(), tileArt = veilTile(v.wind.value.x / v.wind.value.y, v.wind.value.z / v.wind.value.y), cloudArt = cloud();
+    const clumpArt = clumps(), tileArt = veilTile(v.wind.value.x / v.wind.value.y, v.wind.value.z / v.wind.value.y), cloudArt = this.cloud;
     const cloudTex = texture3D(cloudArt), tile = texture(tileArt);
     const sky = { cloud: cloudTex, cloudS: sampler(cloudTex as never) };
     const fog = rtt(march(q.fogSteps)({ uv: screenUV, pixel: screenCoordinate.xy, clear: solidTex.a, eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, air, drift: v.drift, frame: v.frame, ...sky }));

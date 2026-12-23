@@ -1,5 +1,5 @@
-import { BufferAttribute, BufferGeometry, DoubleSide, InterpolationSamplingMode, InterpolationSamplingType, Mesh, NodeMaterial, type Node, Scene, Vector4 } from 'three/webgpu';
-import { attribute, cameraPosition, normalWorld, positionWorld, screenCoordinate, texture, uniform, uv, varying, vec4 } from 'three/tsl';
+import { BufferAttribute, BufferGeometry, type Data3DTexture, DoubleSide, InterpolationSamplingMode, InterpolationSamplingType, Mesh, NodeMaterial, type Node, Scene, Vector4 } from 'three/webgpu';
+import { attribute, cameraPosition, normalWorld, positionWorld, sampler, screenCoordinate, texture, texture3D, uniform, uv, varying, vec4 } from 'three/tsl';
 import { shader } from '../../core/shader';
 import { Deck } from './deck';
 import type { PrintMaps } from './footprints';
@@ -30,7 +30,8 @@ export class Solids {
   private balustrade: Balustrade;
   private owned: { dispose(): void }[] = [];
 
-  constructor(v: View, prints: PrintMaps, carvings: Carvings) {
+  constructor(v: View, prints: PrintMaps, carvings: Carvings, cloud: Data3DTexture) {
+    const noise = texture3D(cloud);
     const { lamp, power, ambient } = v;
     const stone = this.solid(shader<'vec3'>(`
 fn stone(p: vec3f, n0: vec3f, kind: f32, lamp: vec3f, power: f32, ambient: f32) -> vec3f {
@@ -47,7 +48,7 @@ fn stone(p: vec3f, n0: vec3f, kind: f32, lamp: vec3f, power: f32, ambient: f32) 
 }`, [grain, surfaceLight])({ p: positionWorld, n0: normalWorld, kind: varying(attribute('kind', 'float')), lamp, power, ambient }));
     // Carvings arrive with their light baked in: red from the lamps, green from the bright air, blue is snow. See tools/lions/bake.py.
     const carved = shader<'vec3'>(`
-fn carved(p: vec3f, n0: vec3f, baked: vec3f, lamp: vec3f, power: f32, ambient: f32, pixel: vec2f, eye: vec3f, band: vec4f) -> vec3f {
+fn carved(p: vec3f, n0: vec3f, baked: vec3f, lamp: vec3f, power: f32, ambient: f32, pixel: vec2f, eye: vec3f, band: vec4f, noise: texture_3d<f32>, noiseS: sampler) -> vec3f {
   // Where two levels of detail meet, each draws the pixels the other leaves out, more and more of them over a few metres.
   let away = abs(p.z - eye.z);
   let pick = fract(52.9829189 * fract(dot(floor(pixel), vec2f(0.06711056, 0.00583715))));
@@ -57,18 +58,28 @@ fn carved(p: vec3f, n0: vec3f, baked: vec3f, lamp: vec3f, power: f32, ambient: f
   let held = clamp(baked, vec3f(0.0), vec3f(1.0));
   let light = held.rg * held.rg * vec2f(4.0, 1.6);
   let snow = smoothstep(0.25, 0.7, held.b);
-  let fine = grain(p * 420.0) - 0.5;
-  let worn = grain(p * 9.0) * 0.55 + grain(p * 31.0) * 0.45;
-  let marble = vec3f(0.6, 0.57, 0.52) * (0.6 + 0.6 * worn + 0.16 * fine);
+  // Old white marble: cloudy, with grey veins, rust where iron bled, dark runs below ledges and grime in the hollows.
+  let q = vec3f(p.x, p.y - deckH(p.z), p.z);
+  let cloudy = textureSampleLevel(noise, noiseS, q * 0.65, 0.0).r;
+  let worn = textureSampleLevel(noise, noiseS, q * 3.35 + 0.37, 0.0).r;
+  let streak = textureSampleLevel(noise, noiseS, q * vec3f(2.1, 0.16, 2.1) + 0.71, 0.0).r;
+  let fine = textureSampleLevel(noise, noiseS, q * 13.35, 0.0).r - 0.5;
+  let vein = pow(max(0.0, 1.0 - abs(2.0 * textureSampleLevel(noise, noiseS, q * vec3f(0.7, 1.1, 0.4) + 0.09 * worn, 0.0).r - 1.0)), 12.0) * smoothstep(0.35, 0.65, cloudy);
+  let run = smoothstep(0.52, 0.85, streak) * (1.0 - smoothstep(0.2, 0.75, abs(n0.y)));
+  let grime = smoothstep(0.32, 0.06, held.g * held.g * 1.6);
+  var marble = vec3f(0.62, 0.59, 0.54) * (0.62 + 0.36 * cloudy + 0.26 * worn + 0.16 * fine);
+  marble = mix(marble, marble * vec3f(0.6, 0.63, 0.68), 0.75 * vein);
+  marble = mix(marble, marble * vec3f(0.6, 0.55, 0.48), 0.6 * run + 0.4 * grime);
+  marble = mix(marble, marble * vec3f(1.12, 0.86, 0.6), 0.5 * smoothstep(0.72, 0.95, cloudy));
   let albedo = mix(marble, vec3f(0.9, 0.89, 0.87) * (0.96 + 0.1 * fine), snow);
   // The glow's own shading is gentle: deepen it so the carving reads, and let snow pass on the light it takes in.
   let glow = light.y * pow(light.y / 0.3 + 0.02, 0.9) * mix(1.0, 1.9 + 1.3 * clamp(n0.y, 0.0, 1.0), snow);
   let stone = albedo * lamp * (light.x * power * 3.2 + glow * ambient * 2.5);
   // The drift along the railing's foot is the deck's own snow: it takes the deck's light where the two meet.
-  let deck = vec3f(0.88, 0.87, 0.85) * (0.94 + 0.12 * grain(p * 60.0)) * lamp * ambient * power * deckLight(p.x, normalize(n0), vec3f(1.0));
+  let deck = vec3f(0.88, 0.87, 0.85) * (0.94 + 0.12 * worn) * lamp * ambient * power * deckLight(p.x, normalize(n0), vec3f(1.0));
   let meet = snow * smoothstep(3.27, 3.12, abs(p.x)) * smoothstep(0.3, 0.12, p.y - deckH(p.z));
   return mix(stone, deck, meet);
-}`, [grain, deckLight, deckH]);
+}`, [deckLight, deckH]);
     // Read where the stone really is at an edge, not at the pixel's middle, which may lie over some other patch of the texture.
     const at = varying(uv(), 'vCarvedUv').setInterpolation(InterpolationSamplingType.PERSPECTIVE, InterpolationSamplingMode.CENTROID);
     const vertex = varying(attribute('_light', 'vec3'), 'vCarvedLight').setInterpolation(InterpolationSamplingType.PERSPECTIVE, InterpolationSamplingMode.CENTROID);
@@ -77,9 +88,15 @@ fn blend(at: vec2f, fine: vec3f, coarse: vec3f) -> vec3f {
   let a = length(dpdx(at)) * 2048.0; let b = length(dpdy(at)) * 2048.0;
   return mix(fine, coarse, smoothstep(2.5, 6.0, max(min(a, b), max(a, b) / 8.0)));
 }`);
+    // The shaded side is lit so evenly that carving fades: push each point away from the average light around it.
+    const relief = shader<'vec3'>(`
+fn relief(fine: vec3f, broad: vec3f) -> vec3f {
+  let lift = clamp(fine.g / max(broad.g, 0.03), 0.7, 1.35);
+  return vec3f(fine.r, fine.g * pow(lift, 1.5), fine.b);
+}`);
     this.balustrade = new Balustrade(carvings, (light, band, level) => this.solid(carved({
-      p: positionWorld, n0: normalWorld, baked: !light ? vertex : level === 'near' ? texture(light, at).rgb : blend({ at, fine: texture(light, at).rgb, coarse: vertex }), lamp, power, ambient,
-      pixel: screenCoordinate.xy, eye: cameraPosition, band: uniform(new Vector4(...band)),
+      p: positionWorld, n0: normalWorld, baked: !light ? vertex : level === 'near' ? relief({ fine: texture(light, at).rgb, broad: vertex }) : blend({ at, fine: texture(light, at).rgb, coarse: vertex }), lamp, power, ambient,
+      pixel: screenCoordinate.xy, eye: cameraPosition, band: uniform(new Vector4(...band)), noise, noiseS: sampler(noise as never),
     })));
     this.owned.push(this.balustrade);
     this.scene.add(this.balustrade.group);

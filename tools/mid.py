@@ -1,7 +1,8 @@
 """A middle level of detail for baked stone: fewer triangles, the same texture, and its light on the vertices
-too, for where a pixel covers so much of the texture that it would mix in unrelated patches. Rerun after a bake.
+too, for where a pixel covers so much of the texture that it would mix in unrelated patches. The close version gets the
+same, as the average light round each point: the page measures the carving against it. Rerun after a bake.
 
-    tools/blender-gpu.sh -b --factory-startup -P tools/mid.py -- [TRIANGLES] FILE.glb ...     # writes FILE_mid.glb beside each
+    tools/blender-gpu.sh -b --factory-startup -P tools/mid.py -- [TRIANGLES] FILE.glb ...     # writes FILE_mid.glb beside each: _near and _mid
 """
 import sys
 from pathlib import Path
@@ -24,6 +25,7 @@ for path in map(Path, args):
             bpy.data.objects.remove(o)
     whole = ob.copy()
     whole.data = ob.data.copy()
+    ob.name = "work"
     bpy.context.view_layer.objects.active = ob
     ob.select_set(True)
     if ob.data.has_custom_normals:
@@ -45,7 +47,15 @@ for path in map(Path, args):
     img.colorspace_settings.name = "Non-Color"
     px = np.empty(img.size[0] * img.size[1] * 4, np.float32)
     img.pixels.foreach_get(px)
-    tint(ob, whole, px.reshape(img.size[1], img.size[0], 4)[..., :3], count=60000, around=16)
+    px = px.reshape(img.size[1], img.size[0], 4)[..., :3]
+    tint(ob, whole, px, count=60000, around=16)
+    near = whole.copy()
+    near.data = whole.data.copy()
+    near.name = f"{path.stem}_near"
+    near.data.materials.clear()
+    tint(near, whole, px, count=60000, around=40)
+    bpy.context.scene.collection.objects.link(near)
+    near.select_set(True)
     bpy.data.images.remove(img)
     bpy.ops.export_scene.gltf(filepath=str(path.with_name(f"{path.stem}_mid.glb")), export_format="GLB", use_selection=True, export_apply=True, export_yup=True, export_materials="NONE", export_animations=False, export_attributes=True)
     print(f"{path.stem}: {before} to {len(ob.data.polygons)} triangles")
