@@ -12,7 +12,7 @@ Light is kept as a vector: along the bridge it cancels out, so two numbers say h
   blue   from the lamps by way of lit stone      sqrt(value / LAMP_MAX)
   alpha  how level that comes in
 Across the picture: distance from the railing's foot, finer close to it. Down it: along a bay from post to post.
-The four railings and the lions are averaged: seen from the snow they hardly differ (the run says by how much), and one picture has no seams.
+All railings and lions are averaged: seen from the snow they hardly differ (the run says by how much), and one picture has no seams.
 """
 # /// script
 # dependencies = ["numpy", "embreex", "pillow", "scipy", "trimesh"]
@@ -42,8 +42,9 @@ FOOT, ACROSS = 3.26, 6.54
 AIR = (0.024, 0.7, 0.14)
 AIR_MAX, LAMP_MAX = 0.02, 0.04
 W, H = 64, 48
-VARIANTS = 4
-LIONS = ["ball", "pinned", "climber", "roar", "rider", "calm", "pair", "gazer"]
+# Whatever stone there is, however many railings and lions.
+RAILS = sorted(p.stem for p in (ROOT / "baked/stone").glob("rail_*.glb") if not p.stem.endswith("_mid"))
+LIONS = sorted(p.stem for p in (ROOT / "baked/lions").glob("*.glb") if not p.stem.endswith("_mid"))
 OUT = ROOT / "src/scenes/bridge/deckmap.ts"
 # How the `carved` shader in solids.ts turns baked light into brightness, and how pale it takes stone and snow to be.
 STRIP_SCALE, GLOW_SCALE = 4.0 * 3.2, 0.026 * 2.5
@@ -188,7 +189,7 @@ def bake(stone: Stone, rays: int, air: np.ndarray, xs: np.ndarray, rng: np.rando
 
 
 def one(v: int, rays: int, air: np.ndarray, xs: np.ndarray) -> np.ndarray:
-    parts = [(f"stone/rail_{v}", i * BAY) for i in range(-4, 5)] + [(f"lions/{LIONS[(i * 3 + v) % 8]}", i * BAY) for i in range(-4, 6)]
+    parts = [(f"stone/{RAILS[v]}", i * BAY) for i in range(-4, 5)] + [(f"lions/{LIONS[(i * 3 + v) % len(LIONS)]}", i * BAY) for i in range(-4, 6)]
     got = bake(Stone(parts), rays, air, xs, np.random.default_rng(v))
     # A stray ray slips past a seam now and then; light on snow is smooth along the bridge, and less so across it.
     return gaussian_filter(median_filter(got, (5, 1, 1, 1), mode="wrap"), (1.2, 0.5, 0, 0), mode=("wrap", "nearest", "nearest", "nearest"))
@@ -198,8 +199,11 @@ def main() -> None:
     rays = int(sys.argv[1]) if len(sys.argv) > 1 else 4096
     xs = np.linspace(FOOT - ACROSS, FOOT, SKY[0])
     air = sky(xs)
-    with ProcessPoolExecutor(VARIANTS) as pool:
-        all_ = np.stack(list(pool.map(one, range(1, VARIANTS + 1), [rays] * VARIANTS, [air] * VARIANTS, [xs] * VARIANTS)))
+    n = len(RAILS)
+    assert n and LIONS, "no baked stone"
+    with ProcessPoolExecutor(min(n, 6)) as pool:
+        all_ = np.stack(list(pool.map(one, range(n), [rays] * n, [air] * n, [xs] * n)))
+    print(f"{n} railings, {len(LIONS)} lions")
     e = all_.mean(0)
     near = slice(int(W * 0.2), int(W * 0.5))
     for k, name in ((1, "air"), (0, "lamps")):
