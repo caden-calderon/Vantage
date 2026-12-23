@@ -88,3 +88,16 @@ Now: hero 7.5 ms median and 9.0 at the 95th percentile, rail 6.1 and 7.4. Before
 - Light from the scene's own directions, gloss and glints together: 0.15 ms.
 - Skipping grain beyond the distance where it shows, and marble under snow, gained nothing measurable while the solid blocks were read.
 - Grain bent by noise to hide its repeat drew swirls like a fingerprint when the noise was fine; slow noise did not.
+
+## After the night run (2026-12-23)
+`before-night` against `night`, in turns in one Chrome, scaled to 1650 MHz, 1680x945, walking. Milliseconds, median (95th percentile).
+
+| | hero | rail | deck |
+|---|---|---|---|
+| Before | 6.6 (8.0) | 5.2 (6.3) | 3.4 (4.1) |
+| After | 7.7 (10.1) | 6.7 (8.9) | 3.7 (4.3) |
+
+- The solids pass takes all of the difference: 2.6 times the triangles a bay up close, and the grain of stone and snow.
+- Free when idle, measured with and without: lightning's branches in every stone pixel, and the lights across the lake.
+- Colour by place costs nothing that can be measured: rays carry one more number, a mean mood, and look its colour up at the end.
+- `above` (a second bridge) adds about 4 ms at hero while it is on.

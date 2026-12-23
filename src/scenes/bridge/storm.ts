@@ -61,8 +61,8 @@ export class Storm {
     this.gathering = true;
   }
 
-  /** `calm`: no weather for it here. */
-  update(dt: number, calm = false): void {
+  /** `calm`: no weather for it here. `lit`: how bright this place is, 0 to 1; eyes used to the dark are spared the full force. */
+  update(dt: number, calm = false, lit = 1): void {
     if (this.on && !calm && (this.wait -= dt) < 0) { this.wait = APART[0] + (APART[1] - APART[0]) * this.rand(); this.strike(); }
     for (const h of this.heard) if ((h.left -= dt) <= 0) this.onThunder(h.distance, h.bearing, h.power);
     this.heard = this.heard.filter((h) => h.left > 0);
@@ -78,7 +78,7 @@ export class Storm {
     const turn = sum ? aside / sum : 0;
     if (sum < 0.0015) sum = 0;
     // Snow takes the blue out of it with distance, but it stays far colder than any lamp here.
-    sum *= BRIGHT;
+    sum *= BRIGHT * (0.6 + 0.4 * lit);
     this.flash.value.setRGB(0.7 * sum, 0.8 * sum, 1.0 * sum);
     const c = Math.cos(turn), s = Math.sin(turn), b = this.base;
     this.toward.value.set(b.x * c - b.z * s, b.y, b.x * s + b.z * c);
