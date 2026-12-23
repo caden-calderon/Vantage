@@ -3,6 +3,7 @@ import { shader } from '../../core/shader';
 import { TILE } from './flurry';
 import { airLight } from './light';
 import { moodAt, tint } from './moods';
+import { awake } from './strange';
 import { cloudGlow } from './storm';
 import { curtains } from './weather';
 
@@ -12,7 +13,7 @@ const SHEET = 6;
 
 /** Light gathered along each ray: glow, how clear the air is, the distance it was marched to, and which mood most of the glow has, times the glow. */
 export const march = (steps: number) => shader(`
-fn march(uv: vec2f, pixel: vec2f, clear: f32, eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, lens: vec2f, air: vec3f, drift: vec3f, frame: f32, stage: f32, wave: vec3f, cloud: texture_3d<f32>, cloudS: sampler) -> vec4f {
+fn march(uv: vec2f, pixel: vec2f, clear: f32, eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, lens: vec2f, air: vec3f, drift: vec3f, frame: f32, stage: f32, wave: vec3f, wake: vec3f, cloud: texture_3d<f32>, cloudS: sampler) -> vec4f {
   let q = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0) * lens;
   let v = normalize(ahead + right * q.x + up * q.y);
   let far = min(${REACH.toFixed(1)}, -log(max(clear, 0.0001)) / 0.02);
@@ -28,19 +29,19 @@ fn march(uv: vec2f, pixel: vec2f, clear: f32, eye: vec3f, right: vec3f, up: vec3
     let d = far * u * u;
     let p = eye + v * d;
     let a = 1.0 - exp(-air.x * curtains(p, drift, d, cloud, cloudS) * 2.0 * far * u / f32(N));
-    let lit = seen * a * airLight(p, v, air);
+    let lit = seen * a * airLight(p, v, air) * awake(p.z, wake);
     glow += lit; mood += lit * moodAt(p.z, stage, wave);
     seen *= 1.0 - a;
   }
   return vec4f(glow, seen, far, mood);
-}`, [airLight, curtains, moodAt]);
+}`, [airLight, awake, curtains, moodAt]);
 
 /**
  * Snow too far and too dense for single flakes: sheets of it hung across the ray at fixed places in the wind, along
  * and across the bridge, so it slides past with true parallax. With distance the streaks blur into plain haze.
  */
 const veils = shader<'vec2'>(`
-fn veils(eye: vec3f, v: vec3f, far: f32, pixel: f32, drift: vec3f, air: vec3f, stage: f32, wave: vec3f, tile: texture_2d<f32>, tileS: sampler, cloud: texture_3d<f32>, cloudS: sampler) -> vec2f {
+fn veils(eye: vec3f, v: vec3f, far: f32, pixel: f32, drift: vec3f, air: vec3f, stage: f32, wave: vec3f, wake: vec3f, tile: texture_2d<f32>, tileS: sampler, cloud: texture_3d<f32>, cloudS: sampler) -> vec2f {
   if (far < 8.0) { return vec2f(0.0); }
   let flat = max(v.x * v.x + v.z * v.z, 0.1);
   var sum = vec2f(0.0);
@@ -65,15 +66,15 @@ fn veils(eye: vec3f, v: vec3f, far: f32, pixel: f32, drift: vec3f, air: vec3f, s
       let s = select(both.x, both.y, along);
       if (s < 0.012) { continue; } // mostly gaps between flakes
       let window = smoothstep(8.0, 16.0, d) * (1.0 - smoothstep(38.0, 62.0, d));
-      sum += vec2f(1.0, moodAt(p.z, stage, wave)) * share / max(speed, 0.35) * window * s * curtains(p, drift, d, cloud, cloudS) * airLight(p, v, air) * exp(-air.x * d);
+      sum += vec2f(1.0, moodAt(p.z, stage, wave)) * share / max(speed, 0.35) * window * s * curtains(p, drift, d, cloud, cloudS) * airLight(p, v, air) * awake(p.z, wake) * exp(-air.x * d);
     }
   }
   return sum;
-}`, [airLight, curtains, moodAt]);
+}`, [airLight, awake, curtains, moodAt]);
 
 /** Solids seen through the air, and far snow. The flakes are drawn over this. */
 export const compose = shader(`
-fn compose(uv: vec2f, solid: vec4f, fog: texture_2d<f32>, stage: f32, wave: vec3f, inks: texture_2d<f32>, inkS: sampler, power: f32, eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, lens: vec2f, pixels: vec2f, air: vec3f, drift: vec3f, snow: vec4f, flash: vec3f, toward: vec3f, tile: texture_2d<f32>, tileS: sampler, cloud: texture_3d<f32>, cloudS: sampler) -> vec4f {
+fn compose(uv: vec2f, solid: vec4f, fog: texture_2d<f32>, stage: f32, wave: vec3f, wake: vec3f, inks: texture_2d<f32>, inkS: sampler, power: f32, eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, lens: vec2f, pixels: vec2f, air: vec3f, drift: vec3f, snow: vec4f, flash: vec3f, toward: vec3f, tile: texture_2d<f32>, tileS: sampler, cloud: texture_3d<f32>, cloudS: sampler) -> vec4f {
   let size = vec2f(textureDimensions(fog));
   let far = min(${REACH.toFixed(1)}, -log(max(solid.a, 0.0001)) / 0.02);
   let c = uv * size - 0.5;
@@ -93,7 +94,7 @@ fn compose(uv: vec2f, solid: vec4f, fog: texture_2d<f32>, stage: f32, wave: vec3
   let haze = sum / total;
   let q = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0) * lens;
   let v = normalize(ahead + right * q.x + up * q.y);
-  let veil = snow.z * veils(eye, v, far, lens.y / pixels.y, drift, air * vec3f(1.0, 0.7, 1.0), stage, wave, tile, tileS, cloud, cloudS);
+  let veil = snow.z * veils(eye, v, far, lens.y / pixels.y, drift, air * vec3f(1.0, 0.7, 1.0), stage, wave, wake, tile, tileS, cloud, cloudS);
   let lit = vec2f(haze.x, haze.z) + veil;
   var sum3 = solid.rgb * haze.y + tint(lit.y / max(lit.x, 1e-6), 1.0, inks, inkS) * power * lit.x;
   if (flash.b > 0.0) { sum3 += cloudGlow(v, haze.y, smoothstep(0.045, 0.034, solid.a), flash, toward, cloud, cloudS) + flash * veil.x * 0.5; }

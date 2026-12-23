@@ -42,6 +42,8 @@ async function main(): Promise<void> {
   const scene = new BridgeScene(renderer, quality, carvings);
   let look: Look = query.get('look') === 'video' ? 'video' : 'eyes';
   scene.look = look;
+  scene.strange.set(query.get('strange') ?? '');
+  scene.view.storm.on = query.get('storm') === '1';
   if (query.has('test')) {
     const { expose } = await import('./core/testing');
     window.vantage = expose(renderer, scene, SHOTS, adapter.info.vendor, look);
@@ -56,6 +58,7 @@ async function main(): Promise<void> {
   addEventListener('keydown', (e) => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === 'KeyC') scene.view.moods.next(walker.position.z);
+    if (/^Digit[1-9]$/.test(e.code)) scene.strange.toggle(Number(e.code[5]) - 1);
     if (e.code === 'KeyL') scene.view.storm.strike(undefined, -walker.yaw);
     if (e.code !== 'KeyV') return;
     look = look === 'eyes' ? 'video' : 'eyes';

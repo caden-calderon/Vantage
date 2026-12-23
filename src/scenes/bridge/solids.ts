@@ -8,6 +8,7 @@ import { deckH, deckLight, surfaceLight } from './light';
 import { Balustrade, type Carvings } from './carvings';
 import { moodAt, tint } from './moods';
 import { Shade, stormShade } from './shade';
+import { awake } from './strange';
 import { stormLight } from './storm';
 import type { View } from './view';
 
@@ -34,15 +35,13 @@ export class Solids {
   private balustrade: Balustrade;
   private owned: { dispose(): void }[] = [];
 
-  constructor(private view: View, prints: PrintMaps, carvings: Carvings, cloud: Data3DTexture) {
+  constructor(private view: View, prints: PrintMaps, carvings: Carvings, cloud: Data3DTexture, wake: Node<'vec3'>) {
     const v = view, noise = texture3D(cloud);
     this.shade = new Shade(carvings);
     this.owned.push(this.shade);
     const { moods, power, ambient } = v;
     // The lamps' colour, and the glowing air's, where a point stands.
-    const mood = moodAt({ z: positionWorld.z, ...moods.place }), lamp = varying(tint({ mood, row: 0, ...moods.paints })), air = varying(tint({ mood, row: 1, ...moods.paints }));
-    // The lake is four corners, too few to carry them.
-    const here = (row: number) => tint({ mood, row, ...moods.paints });
+    const mood = moodAt({ z: positionWorld.z, ...moods.place }), here = (row: number) => tint({ mood, row, ...moods.paints }).mul(awake({ z: positionWorld.z, wake })), lamp = varying(here(0)), air = varying(here(1));
     const stone = this.solid(shader<'vec3'>(`
 fn stone(p: vec3f, n0: vec3f, kind: f32, lamp: vec3f, air: vec3f, power: f32, ambient: f32) -> vec3f {
   if (kind > 1.5) { return lamp * power * 26.0; }
@@ -114,7 +113,7 @@ fn relief(fine: vec3f, broad: vec3f) -> vec3f {
     this.scene.add(this.balustrade.group);
     this.swell.push(this.add(this.lampStrips(), this.solid(shader<'vec3'>(`fn glow(lamp: vec3f, power: f32) -> vec3f { return lamp * power * 26.0; }`)({ lamp, power }))));
 
-    this.deck = new Deck(v, prints, this.shade);
+    this.deck = new Deck(v, prints, this.shade, wake);
     this.owned.push(this.deck);
     this.scene.add(this.deck.mesh);
 

@@ -7,6 +7,7 @@ import { shader } from '../../core/shader';
 import { HALF_WIDTH, RAIL_TOP } from './layout';
 import { airLight, deckH } from './light';
 import { moodAt, tint } from './moods';
+import { awake } from './strange';
 import type { View } from './view';
 import { curtains, swirl } from './weather';
 
@@ -33,7 +34,7 @@ export class Snowfall {
   /** What to draw of each depth, as the GPU reads it: corners, copies, first corner, first flake, 0. */
   private orders: IndirectStorageBufferAttribute;
 
-  constructor(count: number, v: View & { clear: Node<'float'> }, clumps: Texture, cloud: Node) {
+  constructor(count: number, v: View & { clear: Node<'float'>; wake: Node<'vec3'>; flow: Node<'float'> }, clumps: Texture, cloud: Node) {
     const ends = DEPTHS.map((_, i) => Math.round(count * DEPTHS.slice(0, i + 1).reduce((sum, d) => sum + d.share, 0)));
     // Most flakes are out of sight. Each is worked out once, before drawing, and only those in the picture are kept, a list for each depth.
     const starts = ends.map((_, i) => Math.round((i ? ends[i - 1] : 0) * SEEN)), room = Math.round(count * SEEN);
@@ -47,7 +48,7 @@ export class Snowfall {
     // Each flake has a fixed home in the moving air, repeated every box. The box hangs in front of the eye, where it is
     // seen, and flakes fade by their distance alone, so walking and turning never make one appear.
     const flake = shader<'mat4'>(`
-fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec3f, t: f32, air: vec3f, seen: mat4x4f, tall: f32, screen: vec2f, stage: f32, wave: vec3f, amount: f32, cloud: texture_3d<f32>, cloudS: sampler) -> mat4x4f {
+fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec3f, t: f32, air: vec3f, seen: mat4x4f, tall: f32, screen: vec2f, stage: f32, wave: vec3f, wake: vec3f, flow: f32, amount: f32, cloud: texture_3d<f32>, cloudS: sampler) -> mat4x4f {
   let nothing = mat4x4f(vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
   let layer = select(select(0, 1, id >= ${ends[0]}u), 2, id >= ${ends[1]}u);
   var h = vec4u(id, id ^ 0x9e3779b9u, id + 0x7f4a7c15u, id * 3u) * 1664525u + 1013904223u;
@@ -72,7 +73,7 @@ fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec
   if (rough.w < -0.8 || abs(rough.x) > rough.w + 2.4 || abs(rough.y) > rough.w + 2.8) { return nothing; }
   let at = base + swirl(base, t) + sway * sin(t * beat + turn);
   let moved = gale * pace * shutter;
-  let was = base - moved + swirl(base - moved, t - shutter) + sway * sin((t - shutter) * beat + turn);
+  let was = base - moved + swirl(base - moved, t - shutter * flow) + sway * sin((t - shutter * flow) * beat + turn);
   let a = seen * vec4f(at, 1.0);
   // Where it was when the shutter opened, as seen from where the eye was then.
   let b = seen * vec4f(was + walk * shutter, 1.0);
@@ -101,19 +102,19 @@ fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec
   // Only far enough off to be a sparkle: up close the same thing is a flash in the face.
   let sparkle = smoothstep(1.6, 4.5, d);
   let glint = 0.28 + mix(0.35, 1.5, sparkle) * r4 * r4 * r4 + 2.2 * pow(max(0.0, sin(t * (4.0 + 9.0 * r1) + turn.x)), 10.0) * r3 * sparkle;
-  let light = airLight(at, to / d, air * vec3f(1.0, 0.75, 0.6)) * glint;
+  let light = airLight(at, to / d, air * vec3f(1.0, 0.75, 0.6)) * glint * awake(at.z, wake);
   // A little kinder to small ones than their area, as a camera's sharpening is.
   // Near the lens a flake is a soft ghost, there for a frame or two.
   let ghost = mix(0.5, 1.0, smoothstep(0.5, 2.2, d));
   let cover = min(1.0, 1.7 * pow(real / r, 1.5)) * there * ghost * exp(-air.x * d);
   return mat4x4f(vec4f(0.5 * (pa + pb), dir), vec4f(light, cover, d, r), vec4f(half, seed.y, blur / r, moodAt(at.z, stage, wave)), vec4f(f32(layer) + 1.0, 0.0, 0.0, 0.0));
-}`, [airLight, curtains, deckH, moodAt, swirl]);
+}`, [airLight, awake, curtains, deckH, moodAt, swirl]);
 
     const orders = storage(this.orders, 'uint').toAtomic(), list3 = storage(kept, 'vec4');
     this.sift = Fn(() => {
       const f = flake({
         id: instanceIndex, eye: v.eye, ahead: v.ahead, drift: v.drift, gale: v.gale, walk: v.walk, t: v.time, air: v.air,
-        seen: this.seen, tall: v.lens.y, screen: v.pixels, ...v.moods.place, amount: v.snowfall, cloud, cloudS: sampler(cloud as never),
+        seen: this.seen, tall: v.lens.y, screen: v.pixels, ...v.moods.place, wake: v.wake, flow: v.flow, amount: v.snowfall, cloud, cloudS: sampler(cloud as never),
       }).toVar() as unknown as { element(i: number): Node<'vec4'> };
       starts.forEach((start, i) => If(f.element(3).x.equal(i + 1), () => {
         const slot = atomicAdd(orders.element(uint(i * 5)), uint(6)).div(6).toVar() as unknown as Node<'uint'>;
