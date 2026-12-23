@@ -10,7 +10,7 @@ README.md says how to run, check, sculpt, bake and listen, and lists the keys. R
 - Likes: lions, railing shapes, snow on the railing, snowfall, sound, both looks (V), how smoothly it runs.
 - Dislikes: anything popping in, stray flashes, bodycam styling.
 - Colour moods by area as you walk, starting in amber. Strange ideas are welcome, each behind a switch and off by default.
-- Not yet reviewed by him: everything since `before-night`.
+- Reviewed and liked on 2026-12-23: the night run, solid far railings, lightning that strikes (15% of those that come by themselves are close), quieter steps. Approved: a light of its own for every hill, fires in bowls on blue, and no dark shaft on blue, dark and rose, where the lamps are out.
 
 ## Map
 | Part | Where |

@@ -21,7 +21,7 @@ const NEAREST = 58, CLEAR = 36;
 /** Metres off: close enough to see where it hits, dimly made out, and only a glow in the cloud. */
 const RANGES: [number, number][] = [[NEAREST, 150], [170, 420], [650, 4200]];
 /** How often each comes by itself. */
-const SELDOM = [0.08, 0.27];
+const SELDOM = [0.15, 0.34];
 
 const swell = (t: number, rise: number, fall: number) => (t <= 0 ? 0 : (1 - Math.exp(-t / rise)) ** 2 * Math.exp(-t / fall));
 
