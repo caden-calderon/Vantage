@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, CustomBlending, type Data3DTexture, DoubleSide, FrontSide, Group, InterpolationSamplingMode, InterpolationSamplingType, Mesh, type Node, NodeMaterial, OneFactor, type PerspectiveCamera, Scene, type Side, type Vector3, Vector4, type WebGPURenderer } from 'three/webgpu';
-import { attribute, cameraPosition, normalGeometry, normalWorld, positionGeometry, positionWorld, sampler, screenCoordinate, texture, texture3D, uniform, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
+import { attribute, cameraPosition, normalGeometry, normalWorld, positionGeometry, positionWorld, sampler, screenCoordinate, texture, texture3D, uniform, uv, varying, vec2, vec4 } from 'three/tsl';
 import { shader } from '../../core/shader';
 import { Deck, glint } from './deck';
 import type { PrintMaps } from './footprints';
@@ -68,8 +68,8 @@ export class Solids {
     const burnt = shader<'vec3'>(`
 fn burnt(lamp: vec3f, failing: f32, z: f32, side: f32) -> vec3f { if (failing <= 0.0) { return lamp; } return lamp * mix(1.0, alive(z, side), failing); }`, [alive]);
     const lamp = varying(burnt({ lamp: first.rgb, failing: second.a, z: positionWorld.z, side: positionWorld.x.sign() }).mul(wakes)), air = varying(second.rgb.mul(wakes));
-    // Which mood it is, whether anything but the lamps lights it, and how much of its light is awake.
-    const other = varying(vec3(mood, first.a, wakes)), burning = fires.burning;
+    // Which mood it is, whether anything but the lamps lights it, and how much of its light is awake; and whether the strips' light changes on its way.
+    const other = varying(vec4(mood, first.a, wakes, second.a)), burning = fires.burning;
     const stone = this.solid(shader<'vec3'>(`
 fn stone(p: vec3f, n0: vec3f, kind: f32, lamp: vec3f, air: vec3f, power: f32, ambient: f32, outside: vec3f, below: vec3f) -> vec3f {
   if (kind > 1.5) { return lamp * power * 26.0; }
@@ -87,7 +87,7 @@ fn stone(p: vec3f, n0: vec3f, kind: f32, lamp: vec3f, air: vec3f, power: f32, am
     // `from`: whether the other lights come from the corners, from a picture, or from the picture and then the corners as it gets too fine to read.
     const carved = (melting: boolean, detail: boolean, from: 'corners' | 'picture' | 'both') => shader<'vec3'>(`
 fn carved(p: vec3f, n0: vec3f, baked: vec3f, lamp: vec3f, air: vec3f, power: f32, ambient: f32, pixel: vec2f, eye: vec3f, place: vec2f, band: vec4f, noise: texture_3d<f32>, noiseS: sampler, grit: texture_2d<f32>, powder: texture_2d<f32>, gritS: sampler, sides: texture_2d<f32>, sidesS: sampler,
-  other: vec3f, lion: f32, broad: f32, skies0: vec4f, lows0: vec2f, ${from === 'corners' ? '' : 'at: vec2f, more: texture_2d<f32>, moreS: sampler, '}others: texture_2d<f32>, fires: texture_2d<f32>, burning: f32, above: f32, inks: texture_2d<f32>, inkS: sampler) -> vec3f {
+  other: vec4f, lion: f32, broad: f32, skies0: vec4f, lows0: vec2f, ${from === 'corners' ? '' : 'at: vec2f, more: texture_2d<f32>, moreS: sampler, '}others: texture_2d<f32>, fires: texture_2d<f32>, burning: f32, above: f32, inks: texture_2d<f32>, inkS: sampler) -> vec3f {
 ${from === 'corners' ? '' : `  let ax = dpdx(at) * vec2f(0.5, 1.0); let ay = dpdy(at) * vec2f(0.5, 1.0);`}
   let dx = dpdx(p.xz); let dy = dpdy(p.xz);
 ${detail ? `
@@ -187,7 +187,7 @@ ${detail ? `
     shine *= close;
   }` : ''}
   var burns = lamp;
-  if (other.y > 0.0 && lamp.g > 0.0) { burns = mix(tint(other.x, ${ink('faint')}, inks, inkS) * other.z, lamp, smoothstep(0.03, 0.6, light.x)); }
+  if (other.w != 0.0) { burns = mix(tint(other.x, ${ink('faint')}, inks, inkS) * other.z, lamp, smoothstep(0.03, 0.6, light.x)); }
   var stone = albedo * (burns * light.x * turned.x * power * 3.2 + air * glow * turned.y * ambient * 2.5) + shine;
   if (other.y > 0.0) {
     // What else there is to see by on this hill, each light from its own place.
@@ -245,8 +245,8 @@ ${detail ? `
   let ground = mix(vec3f(0.2, 0.19, 0.175), vec3f(0.88, 0.87, 0.85), smoothstep(0.0, 0.5, settled(p.xz, 0.0))) * (0.45 + 0.8 * worn);
   var falls = (lamp * deckE.x + air * ambient * deckE.y) * power;
   var rest = vec3f(0.0); var dusted = 1.0;
+  if (other.w != 0.0) { falls = (tint(other.x, ${ink('faint')}, inks, inkS) * other.z * deckE.x + air * ambient * deckE.y) * power; }
   if (other.y > 0.0) {
-    falls = (tint(other.x, ${ink('faint')}, inks, inkS) * other.z * deckE.x + air * ambient * deckE.y) * power;
     rest = otherLight(p.xz, m, vec2f(0.0), 0.0, 1.0, dx, dy, other.x, other.z, burning, others, sidesS, fires, inks, inkS) * power;
     // The step is blown half bare, and lies close under the panel: light from the side would make a straight white line of it.
     let thin = textureSampleLevel(noise, noiseS, q * vec3f(0.5, 0.5, 0.33) + 0.53, 0.0).r;

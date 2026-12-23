@@ -86,7 +86,7 @@ fn tint(mood: f32, row: f32, inks: texture_2d<f32>, inkS: sampler) -> vec3f {
   return textureSampleLevel(inks, inkS, vec2f((mood + 0.5) / ${MOODS.length}.0, (row + 0.5) / ${INKS.length}.0), 0.0).rgb;
 }`);
 
-/** The same with its fourth number: for `lamp`, how much there is besides the lamps, for `spill`, how far the strips are failing. The row `glow` is four shares: strips (below 0: failing ones), low sky, ice, even. */
+/** The same with its fourth number: for `lamp`, how much there is besides the lamps, for `spill`, how far the strips are failing (below 0: they are not, but their light is `faint` where it only comes by way of other stone). The row `glow` is four shares: strips (below 0: failing ones), low sky, ice, even. */
 export const ink4 = shader<'vec4'>(`
 fn ink4(mood: f32, row: f32, inks: texture_2d<f32>, inkS: sampler) -> vec4f {
   return textureSampleLevel(inks, inkS, vec2f((mood + 0.5) / ${MOODS.length}.0, (row + 0.5) / ${INKS.length}.0), 0.0);
@@ -105,7 +105,7 @@ const NONE: RGB = [0, 0, 0];
 function rows(m: Mood): Record<(typeof INKS)[number], number[]> {
   const o = m.other, g = o?.glow ?? { strips: 1 };
   return {
-    lamp: [...m.lamp, o ? 1 : 0], air: [...m.air, 1], flake: [...m.flake, 1], spill: [...m.air.map((v) => v * g.strips), o?.failing ?? 0], faint: [...(o?.faint ?? m.lamp), 1],
+    lamp: [...m.lamp, o && (o.east || o.west || o.high || o.below || o.fires) ? 1 : 0], air: [...m.air, 1], flake: [...m.flake, 1], spill: [...m.air.map((v) => v * g.strips), o?.failing ?? (o?.faint ? -1 : 0)], faint: [...(o?.faint ?? m.lamp), 1],
     east: [...(o?.east ?? NONE), 1], west: [...(o?.west ?? NONE), 1], high: [...(o?.high ?? NONE), 1], below: [...(o?.below ?? NONE), 1], away: [...(o?.away ?? m.air), 1],
     glow: [o?.failing ? -g.strips : g.strips, g.sky ?? 0, g.ice ?? 0, g.even ?? 0],
   };

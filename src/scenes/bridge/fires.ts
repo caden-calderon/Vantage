@@ -1,4 +1,4 @@
-import { AddEquation, BufferAttribute, BufferGeometry, CustomBlending, DataTexture, DoubleSide, HalfFloatType, DataUtils, InstancedBufferAttribute, InstancedMesh, CylinderGeometry, IcosahedronGeometry, LatheGeometry, Matrix4, NearestFilter, type Node, NodeMaterial, OneFactor, RedFormat, TorusGeometry, Vector2, Vector3 } from 'three/webgpu';
+import { AddEquation, BufferAttribute, BufferGeometry, CustomBlending, DataTexture, DoubleSide, HalfFloatType, DataUtils, InstancedBufferAttribute, InstancedMesh, CylinderGeometry, IcosahedronGeometry, LatheGeometry, Matrix4, NearestFilter, type Node, NodeMaterial, OneFactor, RGFormat, TorusGeometry, Vector2, Vector3 } from 'three/webgpu';
 import { attribute, cameraProjectionMatrix, cameraViewMatrix, positionGeometry, sampler, texture, uniform, varying, vec4 } from 'three/tsl';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { seeded } from '../../core/random';
@@ -22,20 +22,26 @@ const SPOTS = (() => {
   return out;
 })();
 
-/** How strongly the fire in a bay burns now; 0 where there is none. */
+/** How strongly the fires in a bay burn now, right and left; 0 where there is none. */
+const firesAt = shader<'vec2'>(`
+fn firesAt(b: f32, fires: texture_2d<f32>) -> vec2f { return textureLoad(fires, vec2i(i32(b - ${COUNT}.0 * floor(b / ${COUNT}.0)), 0), 0).xy; }`);
+
+/** The same on one side. */
 export const fireAt = shader<'float'>(`
 fn fireAt(b: f32, side: f32, fires: texture_2d<f32>) -> f32 {
-  return textureLoad(fires, vec2i(i32(b - ${COUNT}.0 * floor(b / ${COUNT}.0)), select(0, 1, side < 0.0)), 0).x;
-}`);
+  let both = firesAt(b, fires);
+  return select(both.x, both.y, side < 0.0);
+}`, [firesAt]);
 
 /** Fires on the deck's snow, times FIRE_HUE. rise, ends: as the deck measures them, the steepest thing standing toward +x and -x, and along the bridge. */
 export const fireLight = shader<'float'>(`
 fn fireLight(q: vec2f, n: vec3f, rise: vec2f, ends: f32, fires: texture_2d<f32>) -> f32 {
   let b = floor(q.y * ${(1 / BAY).toFixed(8)} - 0.5);
   var sum = 0.0;
-  for (var i = 0; i < 6; i++) {
-    let s = 1.0 - 2.0 * f32(i / 3); let k = b + f32(i % 3) - 1.0;
-    let burns = fireAt(k, s, fires);
+  for (var i = 0; i < 3; i++) {
+    let k = b + f32(i) - 1.0; let both = firesAt(k, fires);
+    // Never one on either side of the same bay.
+    let burns = both.x + both.y; let s = select(-1.0, 1.0, both.x > 0.0);
     if (burns <= 0.0) { continue; }
     let to = vec3f(${FIRE_X.toFixed(3)} * s - q.x, ${FIRE_Y.toFixed(3)}, (k + 1.0) * ${BAY.toFixed(8)} - q.y);
     let d2 = dot(to, to); let l = to / sqrt(d2); let flat = length(to.xz);
@@ -44,7 +50,7 @@ fn fireLight(q: vec2f, n: vec3f, rise: vec2f, ends: f32, fires: texture_2d<f32>)
     sum += burns / (d2 + 0.004) * max(0.0, (dot(n, l) + 0.06) / 1.06) * (1.0 - 0.9 * smoothstep(0.6, 1.7, rim * flat / ${FIRE_Y.toFixed(3)})) * smoothstep(0.07, 0.3, flat);
   }
   return sum;
-}`, [fireAt]);
+}`, [firesAt]);
 
 /** A fire bowl as a smith would beat one out: three splayed feet, an uneven rim, two rings to carry it by, with coals and split wood in it. `kind`: 0 iron, 1 wood, 2 coals. */
 function brazier(): BufferGeometry {
@@ -98,7 +104,7 @@ function brazier(): BufferGeometry {
 const HALO = 2.4;
 
 export class Fires {
-  /** Strength by bay, across, and side, down. */
+  /** Strength by bay: red on the right, green on the left. */
   readonly map: DataTexture;
   /** Above 0 while any burn close enough to be seen. */
   readonly burning = uniform(0);
@@ -114,7 +120,7 @@ export class Fires {
   private owned: { dispose(): void }[] = [];
 
   constructor() {
-    this.map = new DataTexture(this.data, COUNT, 2, RedFormat, HalfFloatType);
+    this.map = new DataTexture(this.data, COUNT, 1, RGFormat, HalfFloatType);
     this.map.minFilter = this.map.magFilter = NearestFilter;
     this.map.needsUpdate = true;
     const bowl = brazier();
@@ -188,7 +194,7 @@ fn flame(p: vec3f, c: vec3f, lit: vec4f, eye: vec3f, ahead: vec3f, up: vec3f, cl
       // Each flutters in its own time, and sinks now and then as the wind finds it.
       const o = spot * 7.31 + side, f = w * (0.9 + 0.055 * Math.sin(t * 7.3 + o) + 0.045 * Math.sin(t * 11.9 + o * 2.3) + 0.09 * Math.sin(t * 1.7 + o * 1.3) * Math.sin(t * 0.61 + o));
       this.stands[spot + (side < 0 ? COUNT : 0)] = Math.min(1, w * 1.6);
-      this.data[spot + (side < 0 ? COUNT : 0)] = DataUtils.toHalfFloat(f);
+      this.data[spot * 2 + (side < 0 ? 1 : 0)] = DataUtils.toHalfFloat(f);
       if (Math.abs(b - here) < REACH) near.push({ b, side, f });
     }
     this.burning.value = near.length;
