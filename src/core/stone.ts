@@ -24,6 +24,13 @@ export async function loadStone(url: string): Promise<Record<string, BufferGeome
     for (let i = 0, newest = 0; i < index.length; i++) { const back = index[i]; index[i] = newest - back; if (!back) newest++; }
     g.setIndex(new BufferAttribute(index, 1));
     for (const { name, size, top, low, high } of shape.parts) {
+      // The other lights are many and need little: they stay the bytes they came as, four to a corner.
+      if (name === '_sky' || name === '_low') {
+        const out = new Uint8Array(shape.corners * 4);
+        for (let c = 0; c < size; c++) { const steps = take(shape.corners, false); for (let i = 0, v = 0; i < steps.length; i++) out[i * 4 + c] = v = (v + steps[i]) & 255; }
+        g.setAttribute(name, new BufferAttribute(out, 4, true));
+        continue;
+      }
       const out = new Float32Array(shape.corners * size);
       for (let c = 0; c < size; c++) {
         const steps = take(shape.corners, top > 255), k = (high[c] - low[c]) / top;

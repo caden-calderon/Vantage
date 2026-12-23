@@ -11,6 +11,11 @@ Light is kept as a vector: along the bridge it cancels out, so two numbers say h
   green  how level that light comes in           across / (across + down)
   blue   from the lamps by way of lit stone      sqrt(value / LAMP_MAX)
   alpha  how level that comes in
+A second picture has the same for the lights of the other hills (tools/lights.py), whose six numbers stand on the stone's corners:
+  red    from a low sky on this side, past the railing and back off its stone     sqrt(value / OUT)
+  green  how level that comes in
+  blue   from the ice: off the stone it lights, and out of the air over it         sqrt(value / BELOW)
+  alpha  from a low sky on the other side, back off this side's stone              sqrt(value / BACK)
 Across the picture: distance from the railing's foot, finer close to it. Down it: along a bay from post to post.
 All railings and lions are averaged: seen from the snow they hardly differ (the run says by how much), and one picture has no seams.
 """
@@ -25,6 +30,7 @@ import math
 import os
 import struct
 import sys
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -41,6 +47,9 @@ BAY, RAIL_X, LAMP, EDGE = 150 / 63, 3.42, (3.78, 0.02), (3.55, 1.0)
 FOOT, ACROSS = 3.26, 6.54
 AIR = (0.024, 0.7, 0.14)
 AIR_MAX, LAMP_MAX = 0.02, 0.04
+OUT, BELOW, BACK = 0.6, 0.12, 0.12
+# As in tools/lights.py and light.ts. ICE_HAZE: how bright the air over the ice is against the ice, in the one mood that has it: `air` over `below`.
+MOST, ICE_HAZE, ICE = (1.25, 1.25, 1.1, 1.5, 1.5, 0.4), 0.27, (5.4, 9.0, -2.1)
 W, H = 64, 48
 # Whatever stone there is, however many railings and lions.
 RAILS = sorted(p.stem for p in (ROOT / "baked/stone").glob("rail_*.glb") if not p.stem.endswith("_mid"))
@@ -72,10 +81,12 @@ def glb(path: Path) -> dict[str, np.ndarray]:
 class Stone:
     """Several carvings in one place, and what each point of them gives back."""
 
-    def __init__(self, parts: list[tuple[str, float]]) -> None:
+    def __init__(self, parts: list[tuple[str, float]], more: bool = False) -> None:
         pos, uv, tri, page, self.pages, n = [], [], [], [], [], 0
         names = sorted({name for name, _ in parts})
-        meshes = {name: glb(ROOT / "baked" / f"{name}.glb") for name in names}
+        # The other lights lie on the corners of the copy of this mesh in the _mid file.
+        meshes = {name: glb(ROOT / "baked" / f"{name}{'_mid' if more else ''}.glb") for name in names}
+        self.more = np.concatenate([np.frombuffer((ROOT / "baked" / f"{name}_more.bin").read_bytes(), np.uint8).reshape(-1, 6)[:len(meshes[name]["pos"])] for name, _ in parts]) / 255 if more else None
         for name in names:
             self.pages.append(np.asarray(Image.open(ROOT / "baked" / f"{name}.png").convert("RGB"), np.float32) / 255)
         for name, z in parts:
@@ -89,7 +100,7 @@ class Stone:
         self.rays = RayMeshIntersector(trimesh.Trimesh(self.pos, self.tri, process=False))
 
     def glow(self, hit: np.ndarray, o: np.ndarray, v: np.ndarray) -> np.ndarray:
-        """Brightness toward the snow where rays strike: from the lamps, from the air."""
+        """Brightness toward the snow where rays strike: from the lamps, from the air; of the other lights, from the near sky, the ice, the far sky."""
         a, b, c = (self.pos[self.tri[hit, k]] for k in range(3))
         e1, e2 = b - a, c - a
         p = np.cross(v, e2)
@@ -99,7 +110,10 @@ class Stone:
         u = np.einsum("ij,ij->i", s, p) / det
         w = np.einsum("ij,ij->i", v, np.cross(s, e1)) / det
         st = self.uv[self.tri[hit, 0]] * (1 - u - w)[:, None] + self.uv[self.tri[hit, 1]] * u[:, None] + self.uv[self.tri[hit, 2]] * w[:, None]
-        out = np.empty((len(hit), 2), np.float32)
+        out = np.empty((len(hit), 2 if self.more is None else 3), np.float32)
+        if self.more is not None:
+            at = self.tri[hit]
+            soft = (self.more[at[:, 0]] * (1 - u - w)[:, None] + self.more[at[:, 1]] * u[:, None] + self.more[at[:, 2]] * w[:, None]) ** 2 * MOST
         for k, page in enumerate(self.pages):
             on = self.page[hit] == k
             ij = np.clip((st[on] * page.shape[0]).astype(int), 0, page.shape[0] - 1)
@@ -107,6 +121,9 @@ class Stone:
             snow = np.clip((got[:, 2] - 0.25) / 0.45, 0, 1)
             air = got[:, 1] ** 2 * 1.6
             pale = STONE + (SNOW - STONE) * snow
+            if self.more is not None:
+                out[on] = pale[:, None] * soft[on][:, [0, 5, 1]]
+                continue
             out[on, 0] = pale * got[:, 0] ** 2 * STRIP_SCALE
             out[on, 1] = pale * air * GLOW_SCALE * (air / 0.3 + 0.02) ** 0.9 * (1 + 1.4 * snow)
         return out
@@ -131,10 +148,38 @@ def air_light(p: np.ndarray, v: np.ndarray) -> np.ndarray:
     return direct + AIR[2] * many
 
 
+def low_sky(v: np.ndarray) -> np.ndarray:
+    """`low_sky` in tools/lights.py: gives 1 to a wall facing +x."""
+    def raw(v: np.ndarray) -> np.ndarray:
+        flat = np.maximum(np.hypot(v[..., 0], v[..., 2]), 1e-6)
+        up = np.degrees(np.arcsin(np.clip(v[..., 1], -1, 1)))
+        return np.where(up > 0, np.exp(-up / 13), 0.12) * np.maximum(v[..., 0] / flat, 0) ** 1.5
+    a, h = np.meshgrid((np.arange(720) + 0.5) / 720 * 2 * math.pi, (np.arange(360) + 0.5) / 360 * math.pi - math.pi / 2)
+    w = np.stack([np.cos(a) * np.cos(h), np.sin(h), np.sin(a) * np.cos(h)], -1)
+    return raw(v) * math.pi / (raw(w) * np.maximum(w[..., 0], 0) * np.cos(h)).sum() / (2 * math.pi / 720 * math.pi / 360)
+
+
+def ice_air(p: np.ndarray, v: np.ndarray) -> np.ndarray:
+    """`iceAir` in light.ts on level ground two metres and a half up a swell."""
+    k, y, h, total = AIR[1], p[..., 1], np.maximum(p[..., 1] + 2.5 - ICE[2], 0.05), 0.0
+    to = ICE[0] + 1.4 * ICE[1]
+    for s in (-1, 1):
+        x = p[..., 0] * s
+        near = np.full_like(x, ICE[0])
+        near = np.where((x < 4.1) & (y > -0.3), np.maximum(near, x + (4.1 - x) * h / np.maximum(y, 0.02)), near)
+        near = np.where(x < EDGE[0], np.maximum(near, x + (EDGE[0] - x) * h / np.maximum(y - EDGE[1], 0.02)), near)
+        a, b = np.arctan2(near - x, h), np.arctan2(to - x, h)
+        mid = a + 0.35 * (b - a)
+        toward = 1 - k * (np.sin(mid) * s * v[..., 0] - np.cos(mid) * v[..., 1])
+        t = np.clip((near - to) / (ICE[0] + 0.35 * (to - ICE[0]) - to), 0, 1)
+        total = total + np.where(near < to, (b - a) * (1 - k * k) / toward ** 2 * t * t * (3 - 2 * t), 0)
+    return total
+
+
 SKY = (40, 96, 128)         # places across the deck, heights, headings
 
 
-def sky(xs: np.ndarray) -> np.ndarray:
+def sky(xs: np.ndarray, light: Callable[[np.ndarray, np.ndarray], np.ndarray]) -> np.ndarray:
     """Brightness of the air from each place across the deck, toward the +x half of the sky: heights evenly in sine, headings from -z to +z."""
     up = (np.arange(SKY[1]) + 0.5) / SKY[1]
     round_ = (np.arange(SKY[2]) + 0.5) / SKY[2] * math.pi - math.pi / 2
@@ -147,7 +192,7 @@ def sky(xs: np.ndarray) -> np.ndarray:
         for d1 in np.geomspace(0.04, 170, 110):
             d = 0.5 * (d0 + d1)
             q = np.array([x, 0.02, 0]) + v * d
-            out[i] += air_light(q, v) * math.exp(-AIR[0] * d) * AIR[0] * (d1 - d0)
+            out[i] += light(q, v) * math.exp(-AIR[0] * d) * AIR[0] * (d1 - d0)
             d0 = d1
     return out
 
@@ -155,7 +200,8 @@ def sky(xs: np.ndarray) -> np.ndarray:
 def bake(stone: Stone, rays: int, air: np.ndarray, xs: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     """(H, W, lamp or air, across or down): light from one side, over pi, as a vector."""
     n = int(math.sqrt(rays))
-    out = np.zeros((H, W, 2, 2))
+    kinds = 2 if stone.more is None else 3
+    out = np.zeros((H, W, kinds, 2))
     a, b = np.meshgrid(np.arange(n), np.arange(n))
     a, b = a.ravel(), b.ravel()
     u = (np.arange(W) + 0.5) / W
@@ -175,22 +221,26 @@ def bake(stone: Stone, rays: int, air: np.ndarray, xs: np.ndarray, rng: np.rando
         v, o = v.reshape(-1, 3), o.reshape(-1, 3)
         first = stone.rays.intersects_first(o, v)
         on = first >= 0
-        light = np.zeros((len(v), 2), np.float32)
+        light = np.zeros((len(v), kinds), np.float32)
         light[on] = stone.glow(first[on], o[on], v[on])
         w = v[~on]
         place = np.interp(o[~on, 0], xs, np.arange(len(xs)))
         light[~on, 1] = map_coordinates(air, [place, w[:, 1] * SKY[1] - 0.5, (np.arctan2(w[:, 2], w[:, 0]) / math.pi + 0.5) * SKY[2] - 0.5], order=1, mode="nearest")
+        if stone.more is not None:
+            light[~on, 1] *= ICE_HAZE
+            light[~on, 0] = low_sky(w)
         # Half the hemisphere: the mean of these is twice this side's share.
         lean = np.minimum(v[:, 0] / v[:, 1], 30)
-        light = light.reshape(W, -1, 2)
+        light = light.reshape(W, -1, kinds)
         out[row, :, :, 1] = light.mean(1) / 2
         out[row, :, :, 0] = (light * lean.reshape(W, -1, 1)).mean(1) / 2
     return out
 
 
-def one(v: int, rays: int, air: np.ndarray, xs: np.ndarray) -> np.ndarray:
-    parts = [(f"stone/{RAILS[v]}", i * BAY) for i in range(-4, 5)] + [(f"lions/{LIONS[(i * 3 + v) % len(LIONS)]}", i * BAY) for i in range(-4, 6)]
-    got = bake(Stone(parts), rays, air, xs, np.random.default_rng(v))
+def one(v: int, rays: int, air: np.ndarray, xs: np.ndarray, more: bool = False) -> np.ndarray:
+    rails, lions = ([n for n in names if not more or (ROOT / "baked" / kind / f"{n}_more.bin").exists()] for kind, names in (("stone", RAILS), ("lions", LIONS)))
+    parts = [(f"stone/{rails[v % len(rails)]}", i * BAY) for i in range(-4, 5)] + [(f"lions/{lions[(i * 3 + v) % len(lions)]}", i * BAY) for i in range(-4, 6)]
+    got = bake(Stone(parts, more), rays, air, xs, np.random.default_rng(v))
     # A stray ray slips past a seam now and then; light on snow is smooth along the bridge, and less so across it.
     return gaussian_filter(median_filter(got, (5, 1, 1, 1), mode="wrap"), (1.2, 0.5, 0, 0), mode=("wrap", "nearest", "nearest", "nearest"))
 
@@ -198,11 +248,14 @@ def one(v: int, rays: int, air: np.ndarray, xs: np.ndarray) -> np.ndarray:
 def main() -> None:
     rays = int(sys.argv[1]) if len(sys.argv) > 1 else 4096
     xs = np.linspace(FOOT - ACROSS, FOOT, SKY[0])
-    air = sky(xs)
+    air = sky(xs, air_light)
     n = len(RAILS)
     assert n and LIONS, "no baked stone"
     with ProcessPoolExecutor(min(n, 6)) as pool:
         all_ = np.stack(list(pool.map(one, range(n), [rays] * n, [air] * n, [xs] * n)))
+        # The low sky and the other side's differ less from bay to bay than the lamps': two rows will do.
+        ice = sky(xs, ice_air)
+        o = np.stack(list(pool.map(one, range(2), [rays] * 2, [ice] * 2, [xs] * 2, [True] * 2))).mean(0)
     print(f"{n} railings, {len(LIONS)} lions")
     e = all_.mean(0)
     near = slice(int(W * 0.2), int(W * 0.5))
@@ -213,11 +266,17 @@ def main() -> None:
     px = np.stack([np.sqrt(e[..., 1, 1] / AIR_MAX), level(1), np.sqrt(e[..., 0, 1] / LAMP_MAX), level(0)], -1)
     print("channels at most", px.reshape(-1, 4).max(0))
     assert px.max() <= 1, "raise AIR_MAX or LAMP_MAX"
+    up = o[..., 1]
+    more = np.stack([np.sqrt(up[..., 0] / OUT), o[..., 0, 0] / np.maximum(o[..., 0, :].sum(-1), 1e-9), np.sqrt(up[..., 1] / BELOW), np.sqrt(up[..., 2] / BACK)], -1)
+    print("of the other lights at most", more.reshape(-1, 4).max(0))
+    assert more.max() <= 1, "raise OUT, BELOW or BACK"
+    second = base64.b64encode((more * 255 + 0.5).astype(np.uint8).tobytes()).decode()
     data = base64.b64encode((px * 255 + 0.5).astype(np.uint8).tobytes()).decode()
-    OUT.write_text(f"""// Written by tools/deck/light.py: run that again after baking stone. It says what the four channels are.
+    OUT.write_text(f"""// Written by tools/deck/light.py: run that again after baking stone. It says what the channels are.
 export const DECK_MAP = {{
-  w: {W}, h: {H}, foot: {FOOT}, across: {ACROSS}, air: {AIR_MAX}, lamp: {LAMP_MAX},
+  w: {W}, h: {H}, foot: {FOOT}, across: {ACROSS}, air: {AIR_MAX}, lamp: {LAMP_MAX}, out: {OUT}, below: {BELOW}, back: {BACK},
   data: '{data}',
+  more: '{second}',
 }};
 """)
 

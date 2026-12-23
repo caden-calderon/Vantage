@@ -4,9 +4,10 @@ import {
 } from 'three/webgpu';
 import { Fn, If, atomicAdd, instanceIndex, sampler, storage, texture, uint, uniform, varyingProperty, vertexIndex } from 'three/tsl';
 import { shader } from '../../core/shader';
-import { HALF_WIDTH, RAIL_TOP } from './layout';
-import { airLight, deckH } from './light';
-import { moodAt, tint } from './moods';
+import { FIRE_HUE, FIRE_X, FIRE_Y, fireAt } from './fires';
+import { BAY, HALF_WIDTH, RAIL_TOP } from './layout';
+import { deckH, glowAt } from './light';
+import { INKS, ink4, moodAt, tint } from './moods';
 import { awake } from './strange';
 import type { View } from './view';
 import { curtains, swirl } from './weather';
@@ -34,7 +35,7 @@ export class Snowfall {
   /** What to draw of each depth, as the GPU reads it: corners, copies, first corner, first flake, 0. */
   private orders: IndirectStorageBufferAttribute;
 
-  constructor(count: number, v: View & { clear: Node<'float'>; wake: Node<'vec3'>; flow: Node<'float'> }, clumps: Texture, cloud: Node) {
+  constructor(count: number, v: View & { clear: Node<'float'>; wake: Node<'vec3'>; flow: Node<'float'>; fires: Node; burning: Node<'float'> }, clumps: Texture, cloud: Node) {
     const ends = DEPTHS.map((_, i) => Math.round(count * DEPTHS.slice(0, i + 1).reduce((sum, d) => sum + d.share, 0)));
     // Most flakes are out of sight. Each is worked out once, before drawing, and only those in the picture are kept, a list for each depth.
     const starts = ends.map((_, i) => Math.round((i ? ends[i - 1] : 0) * SEEN)), room = Math.round(count * SEEN);
@@ -48,7 +49,7 @@ export class Snowfall {
     // Each flake has a fixed home in the moving air, repeated every box. The box hangs in front of the eye, where it is
     // seen, and flakes fade by their distance alone, so walking and turning never make one appear.
     const flake = shader<'mat4'>(`
-fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec3f, t: f32, air: vec3f, seen: mat4x4f, tall: f32, screen: vec2f, stage: f32, wave: vec3f, wake: vec3f, flow: f32, amount: f32, cloud: texture_3d<f32>, cloudS: sampler) -> mat4x4f {
+fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec3f, t: f32, air: vec3f, seen: mat4x4f, tall: f32, screen: vec2f, stage: f32, wave: vec3f, wake: vec3f, flow: f32, amount: f32, fires: texture_2d<f32>, burning: f32, inks: texture_2d<f32>, inkS: sampler, cloud: texture_3d<f32>, cloudS: sampler) -> mat4x4f {
   let nothing = mat4x4f(vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
   let layer = select(select(0, 1, id >= ${ends[0]}u), 2, id >= ${ends[1]}u);
   var h = vec4u(id, id ^ 0x9e3779b9u, id + 0x7f4a7c15u, id * 3u) * 1664525u + 1013904223u;
@@ -102,19 +103,27 @@ fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec
   // Only far enough off to be a sparkle: up close the same thing is a flash in the face.
   let sparkle = smoothstep(1.6, 4.5, d);
   let glint = 0.28 + mix(0.35, 1.5, sparkle) * r4 * r4 * r4 + 2.2 * pow(max(0.0, sin(t * (4.0 + 9.0 * r1) + turn.x)), 10.0) * r3 * sparkle;
-  let light = airLight(at, to / d, air * vec3f(1.0, 0.75, 0.14)) * glint * awake(at.z, wake);
+  let mood = moodAt(at.z, stage, wave);
+  let light = glowAt(at, to / d, air * vec3f(1.0, 0.75, 0.14), ink4(mood, ${INKS.indexOf('glow')}.0, inks, inkS), ink4(mood, ${INKS.indexOf('air')}.0, inks, inkS).a * 0.6) * glint * awake(at.z, wake);
+  // Close to a fire it is that which lights them.
+  var warm = 0.0;
+  if (burning > 0.0) {
+    let k = floor(at.z * ${(1 / BAY).toFixed(8)} - 0.5); let s = sign(at.x);
+    let o = at - vec3f(${FIRE_X.toFixed(3)} * s, deckH(at.z) + ${FIRE_Y.toFixed(3)}, (k + 1.0) * ${BAY.toFixed(8)});
+    warm = fireAt(k, s, fires) / (dot(o, o) + 0.05) * glint * 0.12;
+  }
   // A little kinder to small ones than their area, as a camera's sharpening is.
   // Near the lens a flake is a soft ghost, there for a frame or two.
   let ghost = mix(0.5, 1.0, smoothstep(0.5, 2.2, d));
   let cover = min(1.0, 1.7 * pow(real / r, 1.5)) * there * ghost * exp(-air.x * d);
-  return mat4x4f(vec4f(0.5 * (pa + pb), dir), vec4f(light, cover, d, r), vec4f(half, seed.y, blur / r, moodAt(at.z, stage, wave)), vec4f(f32(layer) + 1.0, 0.0, 0.0, 0.0));
-}`, [airLight, awake, curtains, deckH, moodAt, swirl]);
+  return mat4x4f(vec4f(0.5 * (pa + pb), dir), vec4f(light, cover, d, r), vec4f(half, seed.y, blur / r, floor(mood * 256.0) + min(warm / (1.0 + warm), 0.99)), vec4f(f32(layer) + 1.0, 0.0, 0.0, 0.0));
+}`, [awake, curtains, deckH, fireAt, glowAt, ink4, moodAt, swirl]);
 
     const orders = storage(this.orders, 'uint').toAtomic(), list3 = storage(kept, 'vec4');
     this.sift = Fn(() => {
       const f = flake({
         id: instanceIndex, eye: v.eye, ahead: v.ahead, drift: v.drift, gale: v.gale, walk: v.walk, t: v.time, air: v.air,
-        seen: this.seen, tall: v.lens.y, screen: v.pixels, ...v.moods.place, wake: v.wake, flow: v.flow, amount: v.snowfall, cloud, cloudS: sampler(cloud as never),
+        seen: this.seen, tall: v.lens.y, screen: v.pixels, ...v.moods.place, wake: v.wake, flow: v.flow, amount: v.snowfall, fires: v.fires, burning: v.burning, ...v.moods.paints, cloud, cloudS: sampler(cloud as never),
       }).toVar() as unknown as { element(i: number): Node<'vec4'> };
       starts.forEach((start, i) => If(f.element(3).x.equal(i + 1), () => {
         const slot = atomicAdd(orders.element(uint(i * 5)), uint(6)).div(6).toVar() as unknown as Node<'uint'>;
@@ -132,6 +141,7 @@ fn place(corner: u32, mid: vec4f, lit: vec4f, form: vec4f, screen: vec2f) -> mat
   let p = mid.xy + mid.zw * c.y * lit.w * (1.0 + form.x) + vec2f(-mid.w, mid.z) * c.x * lit.w;
   return mat4x4f(vec4f(p / screen, 0.0, 1.0), lit, vec4f(c.x, c.y * (1.0 + form.x), form.xy), vec4f(form.z, form.w, 0.0, 0.0));
 }`);
+    const hue = shader<'vec3'>(`fn hue() -> vec3f { return ${FIRE_HUE}; }`)({});
     const flakes = storage(kept, 'vec4').toReadOnly();
     const lit = varyingProperty('vec4', 'vFlakeLit'), shape = varyingProperty('vec4', 'vFlakeShape'), soft = varyingProperty('float', 'vFlakeSoft'), ink = varyingProperty('vec3', 'vFlakeInk');
     const m = new NodeMaterial();
@@ -141,7 +151,11 @@ fn place(corner: u32, mid: vec4f, lit: vec4f, form: vec4f, screen: vec2f) -> mat
       lit.assign(f.element(1));
       shape.assign(f.element(2));
       soft.assign(f.element(3).x);
-      ink.assign(tint({ mood: f.element(3).y, row: 2, ...v.moods.paints }));
+      // Two lights in one number: the mood in 256ths, and what a fire adds.
+      const both = f.element(3).y, w = both.fract(), warm = w.div(w.oneMinus());
+      const sum = lit.x.add(warm).max(1e-5);
+      ink.assign((tint({ mood: both.floor().div(256), row: 2, ...v.moods.paints }) as never as Node<'vec3'>).mul(lit.x).add(hue.mul(warm)).div(sum));
+      lit.x.assign(sum);
       return f.element(0);
     })() as never;
     const art = texture(clumps);

@@ -139,9 +139,9 @@ export class Squeezer {
     if (device.features.has('texture-compression-bc')) this.packer = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code: PACK }) } });
   }
 
-  /** The picture's sides must be powers of two. Alpha is not kept. */
-  squeeze(image: ImageBitmap): GPUTexture {
-    const { device, packer } = this, size = [image.width, image.height], levels = Math.log2(Math.max(...size)) + 1;
+  /** The picture's sides must be whole blocks of 4, and halves of them too for as many `most` levels as it is to have. Alpha is not kept. */
+  squeeze(image: ImageBitmap, most = 99): GPUTexture {
+    const { device, packer } = this, size = [image.width, image.height], levels = Math.min(most, Math.floor(Math.log2(Math.max(...size))) + 1);
     const plain = device.createTexture({ label: 'light', size, mipLevelCount: levels, format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
     device.queue.copyExternalImageToTexture({ source: image }, { texture: plain }, size);
     const views = Array.from({ length: levels }, (_, i) => plain.createView({ baseMipLevel: i, mipLevelCount: 1 }));

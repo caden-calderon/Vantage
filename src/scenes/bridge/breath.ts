@@ -1,7 +1,7 @@
 import { Vector3, Vector4 } from 'three/webgpu';
 import { uniform } from 'three/tsl';
 import { shader } from '../../core/shader';
-import { airLight } from './light';
+import { glowAt } from './light';
 
 /** One breath leaves as a short train of parcels that run into each other. The first goes fastest and carries most. When each leaves, as a share of the exhale: */
 const LEAVES = [0.03, 0.11, 0.2, 0.31];
@@ -66,7 +66,7 @@ export class Breath {
 
 /** Breath in front of the eye along v: its light, and how much it hides. */
 export const mist = shader(`
-fn mist(v: vec3f, eye: vec3f, air: vec3f, a: vec4f, b: vec4f, c: vec4f, d: vec4f, thickness: vec4f, t: f32, cloud: texture_3d<f32>, cloudS: sampler) -> vec2f {
+fn mist(v: vec3f, eye: vec3f, air: vec3f, a: vec4f, b: vec4f, c: vec4f, d: vec4f, thickness: vec4f, lit: vec4f, even: f32, t: f32, cloud: texture_3d<f32>, cloudS: sampler) -> vec2f {
   let most = thickness.x + thickness.y + thickness.z + thickness.w;
   if (most < 0.004) { return vec2f(0.0); }
   var parcels = array<vec4f, 4>(a, b, c, d);
@@ -93,5 +93,5 @@ fn mist(v: vec3f, eye: vec3f, air: vec3f, a: vec4f, b: vec4f, c: vec4f, d: vec4f
   let core = hidden / most;
   let whole = smoothstep(0.3 + 0.12 * age, 1.0, curl + 0.3 * core * (1.0 - 0.6 * age));
   let seen = 0.72 * (1.0 - exp(-hidden * whole * 2.1));
-  return vec2f(seen * 3.2 * airLight(eye + v * 0.45, v, air), seen);
-}`, [airLight]);
+  return vec2f(seen * 3.2 * glowAt(eye + v * 0.45, v, air, lit, even), seen);
+}`, [glowAt]);

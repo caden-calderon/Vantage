@@ -3,8 +3,9 @@ import { cameraPosition, normalWorld, positionWorld, sampler, screenCoordinate, 
 import { shader } from '../../core/shader';
 import { LOWEST, NEAR_LENGTH, type PrintMaps, RANGE } from './footprints';
 import { HALF_WIDTH, RISE, SWELL, WRAP, deckHeight } from './layout';
-import { deckLight, deckMap, settled } from './light';
-import { moodAt, tint } from './moods';
+import type { Fires } from './fires';
+import { deckLight, deckMap, otherLight, settled } from './light';
+import { INKS, ink4, moodAt, tint } from './moods';
 import { GRAIN, LUMPS, LUMPS_TALL, snowfield } from './snowfield';
 import { type Shade, stormShade } from './shade';
 import { awake } from './strange';
@@ -56,7 +57,7 @@ export class Deck {
   readonly mesh: Mesh;
   private owned: { dispose(): void }[] = [];
 
-  constructor(v: View, prints: PrintMaps, shade: Shade, wake: Node<'vec3'>) {
+  constructor(v: View, prints: PrintMaps, shade: Shade, wake: Node<'vec3'>, fires: Fires) {
     const { moods, power, ambient } = v;
     // Three swells long, moved along a swell at a time.
     const across = [...Array.from({ length: 17 }, (_, i) => (i / 16) * 3), HALF_WIDTH + 0.02];
@@ -74,11 +75,11 @@ export class Deck {
     deck.setIndex(idx);
 
     const { grain, lumps } = snowfield();
-    const sharp = texture(prints.near), wide = texture(prints.far), fine = texture(grain), broad = texture(lumps), side = deckMap(), sides = texture(side);
+    const sharp = texture(prints.near), wide = texture(prints.far), fine = texture(grain), broad = texture(lumps), side = deckMap(), sides = texture(side), other = deckMap(true), others = texture(other);
     const mood = moodAt({ z: positionWorld.z, ...moods.place });
     const lamps = awake({ z: positionWorld.z, wake });
     const color = shader<'vec3'>(`
-fn snowDeck(p: vec3f, eye: vec3f, sharp: texture_2d<f32>, smp: sampler, wide: texture_2d<f32>, fine: texture_2d<f32>, broad: texture_2d<f32>, tile: sampler, sides: texture_2d<f32>, sidesS: sampler, lamp: vec3f, glow: vec3f, power: f32, ambient: f32, flash: vec3f, toward: vec3f, shade: f32) -> vec3f {
+fn snowDeck(p: vec3f, eye: vec3f, sharp: texture_2d<f32>, smp: sampler, wide: texture_2d<f32>, fine: texture_2d<f32>, broad: texture_2d<f32>, tile: sampler, sides: texture_2d<f32>, sidesS: sampler, lamp: vec3f, glow: vec3f, power: f32, ambient: f32, flash: vec3f, toward: vec3f, shade: f32, mood: f32, more: f32, burning: f32, others: texture_2d<f32>, fires: texture_2d<f32>, inks: texture_2d<f32>, inkS: sampler) -> vec3f {
   let dx = dpdx(p.xz); let dy = dpdy(p.xz);
   let away = distance(p, eye);
   let v = (p - eye) / away;
@@ -167,7 +168,13 @@ fn snowDeck(p: vec3f, eye: vec3f, sharp: texture_2d<f32>, smp: sampler, wide: te
   let fill = 1.0 / (1.0 - 0.4 * (1.0 - open));
   // Small hollows between grains and lumps hold a little shade too.
   let nook = clamp(1.0 + (g1.b - 0.5) * 0.5 + (g2.b - 0.5) * 0.3 + lump * 5.0, 0.75, 1.15);
-  let lit = (lamp * light.x + glow * ambient * light.y * mix(1.0, c.z, 0.5)) * fill * nook;
+  var lit = (lamp * light.x + glow * ambient * light.y * mix(1.0, c.z, 0.5)) * fill * nook;
+  // How bright the air is that ice and wet stone mirror.
+  var bright = glow * ambient;
+  if (more > 0.0) {
+    let rest = otherLight(q, normal, rise, ends, open, dx, dy, mood, burning, others, sidesS, fires, inks, inkS);
+    lit += rest * fill * nook; bright += rest * 0.12;
+  }
   // Thin edges let the glow behind them through.
   let edge = clamp((h - 0.25 * (r2 + l2 + f2 + b2)) / 0.012, 0.0, 1.0) * (1.0 - far);
 
@@ -179,7 +186,7 @@ fn snowDeck(p: vec3f, eye: vec3f, sharp: texture_2d<f32>, smp: sampler, wide: te
   // Wet stone gives back a little of the bright air, the more the flatter it is looked at.
   let wet = bare * swept * (0.02 + 0.5 * pow(1.0 - clamp(-v.y, 0.0, 1.0), 4.0)) * smoothstep(0.3, 0.62, l_2.b * 0.6 + g2.b * 0.4);
   let sparkle = select(0.0, glint(q, v, px), away < 7.0) * (1.0 - smoothstep(4.0, 7.0, away)) * (1.0 - 0.7 * pressed) * lies;
-  var sum = power * (albedo * lit * (1.0 + 0.25 * edge) + glow * ambient * (3.5 * sparkle * open + wet * 1.3));
+  var sum = power * (albedo * lit * (1.0 + 0.25 * edge) + bright * (3.5 * sparkle * open + wet * 1.3));
   if (flash.b > 0.0) {
     // Lightning comes from one side and low: prints fill with shade up to the rim that keeps it out.
     let flat = max(length(toward.xz), 0.05); let way = toward.xz / flat;
@@ -187,13 +194,14 @@ fn snowDeck(p: vec3f, eye: vec3f, sharp: texture_2d<f32>, smp: sampler, wide: te
     sum += albedo * stormLight(normal, flash, toward, shade * (1.0 - smoothstep(0.5, 1.6, rim * flat / toward.y))) * mix(1.0, open, 0.6);
   }
   return sum;
-}`, [deckLight, settled, stormLight, printAt, glint])({ ...v.storm.lit, shade: stormShade({ p: positionWorld, n: normalWorld, flash: v.storm.flash, ...shade.place, pixel: screenCoordinate.xy }), p: positionWorld, eye: cameraPosition, sharp, smp: sampler(sharp), wide, fine, broad, tile: sampler(fine), sides, sidesS: sampler(sides), lamp: varying(tint({ mood, row: 0, ...moods.paints }).mul(lamps)), glow: varying(tint({ mood, row: 1, ...moods.paints }).mul(lamps)), power, ambient });
+}`, [deckLight, otherLight, settled, stormLight, printAt, glint])({ ...v.storm.lit, shade: stormShade({ p: positionWorld, n: normalWorld, flash: v.storm.flash, ...shade.place, pixel: screenCoordinate.xy }), p: positionWorld, eye: cameraPosition, sharp, smp: sampler(sharp), wide, fine, broad, tile: sampler(fine), sides, sidesS: sampler(sides), lamp: varying(tint({ mood, row: 0, ...moods.paints }).mul(lamps)), glow: varying(tint({ mood, row: INKS.indexOf('spill'), ...moods.paints }).mul(lamps)), power, ambient,
+      mood: varying(mood), more: varying(ink4({ mood, row: 0, ...moods.paints }).a), burning: fires.burning, others, ...fires.lit, ...moods.paints });
     const clear = shader<'float'>(`fn clear(p: vec3f, eye: vec3f) -> f32 { return exp(-0.02 * distance(p, eye)); }`);
     const material = new NodeMaterial();
     material.fragmentNode = vec4(color as never, clear({ p: positionWorld, eye: cameraPosition }));
     material.side = DoubleSide;
     this.mesh = new Mesh(deck, material);
-    this.owned.push(deck, material, grain, lumps, side);
+    this.owned.push(deck, material, grain, lumps, side, other);
   }
 
   follow(z: number): void { this.mesh.position.z = Math.round(z / SWELL) * SWELL; }

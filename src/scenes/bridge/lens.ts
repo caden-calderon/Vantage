@@ -26,7 +26,7 @@ fn hash(p: vec2f, frame: f32) -> f32 {
  */
 export const develop = shader(`
 fn develop(uv: vec2f, pixel: vec2f, hdr: texture_2d<f32>, smp: sampler, halo: texture_2d<f32>, solid: texture_2d<f32>, exposure: f32, frame: f32, look: f32, state: texture_2d<f32>,
-  eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, lens: vec2f, moved: vec3f, right0: vec3f, up0: vec3f, ahead0: vec3f, feet: vec3f, glowing: vec3f, burn: vec3f, shade: vec3f, power: f32, air: vec3f, t: f32,
+  eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, lens: vec2f, moved: vec3f, right0: vec3f, up0: vec3f, ahead0: vec3f, feet: vec3f, glowing: vec3f, lit: vec4f, even: f32, burn: vec3f, shade: vec3f, power: f32, air: vec3f, t: f32,
   b0: vec4f, b1: vec4f, b2: vec4f, b3: vec4f, thickness: vec4f, cloud: texture_3d<f32>, cloudS: sampler) -> vec4f {
   let size = vec2f(textureDimensions(hdr));
   let video = look > 0.5;
@@ -85,7 +85,7 @@ fn develop(uv: vec2f, pixel: vec2f, hdr: texture_2d<f32>, smp: sampler, halo: te
     let g = eye + v * d - feet;
     x *= 1.0 - 0.34 * exp(-dot(g.xz, g.xz) * 2.6) * (1.0 - smoothstep(0.1, 0.5, abs(g.y)));
   }
-  let fog = mist(v, eye, air, b0, b1, b2, b3, thickness * select(1.0, 0.6, video), t, cloud, cloudS);
+  let fog = mist(v, eye, air, b0, b1, b2, b3, thickness * select(1.0, 0.6, video), lit, even, t, cloud, cloudS);
   x = x * (1.0 - fog.y) + glowing * power * fog.x;
 
   let glow = textureSampleLevel(halo, smp, at, 0.0).rgb * 0.3;

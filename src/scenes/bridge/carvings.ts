@@ -6,7 +6,8 @@ import { type Grit, makeGrit } from './grit';
 import { BAY, RAIL_X, deckHeight } from './layout';
 
 /** Sculpted stone from tools/, with its light baked in: close and middle versions drawn with a texture, distant ones coloured by vertex. */
-export interface Carving { shapes: Partial<Record<Level, BufferGeometry>>; light: Texture }
+/** `more`: a railing's picture of the other hills' lights; lions have those on their corners. */
+export interface Carving { shapes: Partial<Record<Level, BufferGeometry>>; light: Texture; more: Texture | null }
 export interface Carvings { lions: Carving[]; rails: Carving[]; grit: Grit }
 
 const LIONS = ['ball', 'pinned', 'climber', 'roar', 'rider', 'calm', 'pair', 'gazer'];
@@ -19,33 +20,36 @@ const BANDS: Record<'near' | 'mid' | 'far' | 'speck', Band> = { near: [-2, -1, 5
 type Level = keyof typeof BANDS;
 const LEVELS = Object.keys(BANDS) as Level[];
 
+/** PROTOTYPE: only these have their other lights baked, so they stand in for all. */
+const READY = ['ball', 'calm', 'rail_1'];
+
 async function load(name: string, squeezer: Promise<Squeezer>): Promise<Carving> {
   const base = `${import.meta.env.BASE_URL}carved/${name}`;
-  const [shapes, image, press] = await Promise.all([
-    loadStone(`${base}.stone`),
-    fetch(`${base}.avif`).then((r) => { if (!r.ok) throw new Error(`${name}: ${r.status}`); return r.blob(); })
-      .then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })),
-    squeezer,
-  ]);
-  const squeezed = press.squeeze(image), light = new ExternalTexture(squeezed);
-  image.close();
-  light.addEventListener('dispose', () => squeezed.destroy());
-  light.minFilter = LinearMipmapLinearFilter;
-  light.anisotropy = 8;
-  return { shapes, light };
+  const picture = (file: string) => fetch(`${file}.avif`).then((r) => { if (!r.ok) throw new Error(`${file}: ${r.status}`); return r.blob(); })
+    .then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }));
+  const [shapes, image, second, press] = await Promise.all([loadStone(`${base}.stone`), picture(base), RAILS.includes(name) ? picture(`${base}_more`) : null, squeezer]);
+  const pack = (from: ImageBitmap, levels?: number) => {
+    const squeezed = press.squeeze(from, levels), t = new ExternalTexture(squeezed);
+    from.close();
+    t.addEventListener('dispose', () => squeezed.destroy());
+    t.minFilter = LinearMipmapLinearFilter;
+    t.anisotropy = 8;
+    return t;
+  };
+  return { shapes, light: pack(image), more: second && pack(second, 4) };
 }
 
 /** `device` may still be on its way: the files are fetched meanwhile. */
 export async function loadCarvings(device: Promise<GPUDevice>): Promise<Carvings> {
   const squeezer = device.then((d) => new Squeezer(d)), all = (names: string[]) => Promise.all(names.map((n) => load(n, squeezer)));
-  const [lions, rails, grit] = await Promise.all([all(LIONS), all(RAILS), device.then(makeGrit)]);
+  const [lions, rails, grit] = await Promise.all([all(LIONS.filter((n) => READY.includes(n))), all(RAILS.filter((n) => READY.includes(n))), device.then(makeGrit)]);
   return { lions, rails, grit };
 }
 
 const NOWHERE = new Matrix4().makeScale(0, 0, 0);
 
 /** `band` is null for stone that is all there: a material that never leaves out a pixel lets the GPU skip whatever is hidden behind it. */
-export type Paint = (light: Texture | null, band: Band | null, level: Level) => NodeMaterial;
+export type Paint = (stone: Carving | null, band: Band | null, level: Level, lion: boolean) => NodeMaterial;
 
 /** One version of one carving on one side of the bridge: those all there, and those dissolving. */
 interface Cast { which: number; side: number; band: Band; whole: InstancedMesh; melting: InstancedMesh; twins: InstancedMesh[] }
@@ -55,17 +59,17 @@ class Row {
   private casts: Cast[] = [];
   private shown = false;
 
-  constructor(private carvings: Carving[], paint: Paint, group: Group, above: Group) {
+  constructor(private carvings: Carving[], lion: boolean, paint: Paint, group: Group, above: Group) {
     const shared = new Map<string, NodeMaterial>();
     carvings.forEach((c, which) => LEVELS.forEach((level, i) => {
       const shape = c.shapes[level];
       if (!shape) return;
       // The last version there is goes on into the distance.
       const last = !LEVELS.slice(i + 1).some((l) => c.shapes[l]), band: Band = last ? [BANDS[level][0], BANDS[level][1], 900, 901] : BANDS[level];
-      const light = level === 'near' || level === 'mid' ? c.light : null;
+      const close = level === 'near' || level === 'mid' ? c : null;
       const material = (b: Band | null) => {
-        const key = `${level} ${b}`, m = (!light && shared.get(key)) || paint(light, b, level);
-        if (!light) shared.set(key, m);
+        const key = `${level} ${b}`, m = (!close && shared.get(key)) || paint(close, b, level, lion);
+        if (!close) shared.set(key, m);
         return m;
       };
       const all = material(null), some = material(band);
@@ -122,7 +126,7 @@ class Row {
   }
 
   dispose(): void {
-    for (const c of this.carvings) { for (const g of Object.values(c.shapes)) g.dispose(); c.light.dispose(); }
+    for (const c of this.carvings) { for (const g of Object.values(c.shapes)) g.dispose(); c.light.dispose(); c.more?.dispose(); }
     for (const c of this.casts) { c.whole.dispose(); c.melting.dispose(); }
   }
 }
@@ -152,8 +156,8 @@ export class Balustrade {
   private box = new Box3();
 
   constructor(carvings: Carvings, paint: Paint) {
-    this.lions = new Row(carvings.lions, paint, this.group, this.above);
-    this.rails = new Row(carvings.rails, paint, this.group, this.above);
+    this.lions = new Row(carvings.lions, true, paint, this.group, this.above);
+    this.rails = new Row(carvings.rails, false, paint, this.group, this.above);
     this.above.scale.y = -1;
 
   }

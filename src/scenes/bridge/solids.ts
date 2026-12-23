@@ -1,13 +1,14 @@
 import { BufferAttribute, BufferGeometry, CustomBlending, type Data3DTexture, DoubleSide, FrontSide, Group, InterpolationSamplingMode, InterpolationSamplingType, Mesh, type Node, NodeMaterial, OneFactor, type PerspectiveCamera, Scene, type Side, type Vector3, Vector4, type WebGPURenderer } from 'three/webgpu';
-import { attribute, cameraPosition, normalWorld, positionWorld, sampler, screenCoordinate, texture, texture3D, uniform, uv, varying, vec2, vec4 } from 'three/tsl';
+import { attribute, cameraPosition, normalWorld, positionGeometry, positionWorld, sampler, screenCoordinate, texture, texture3D, uniform, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { shader } from '../../core/shader';
 import { Deck, glint } from './deck';
 import type { PrintMaps } from './footprints';
-import { LAKE_Y, LAMP_X, LAMP_Y, SWELL, WRAP, deckHeight } from './layout';
-import { deckH, deckLight, deckMap, settled, surfaceLight } from './light';
+import { FIRE_HUE, FIRE_X, FIRE_Y, type Fires, fireAt } from './fires';
+import { BAY, LAKE_Y, LAMP_X, LAMP_Y, SWELL, WRAP, deckHeight } from './layout';
+import { ICE_FADE, ICE_FROM, deckH, deckLight, deckMap, lowSky, otherLight, settled, surfaceLight } from './light';
 import { Balustrade, type Carvings } from './carvings';
 import { CLOSE, COARSE, TEXELS } from './grit';
-import { moodAt, tint } from './moods';
+import { INKS, ink, ink4, moodAt, tint } from './moods';
 import { Shade, stormShade } from './shade';
 import { SHORE_TALL, SHORE_X, shoreLight, shoreMirror } from './shore';
 import { awake } from './strange';
@@ -38,6 +39,9 @@ fn skyward(n: vec3f, side: f32) -> f32 {
   return 0.05 + dot(sides, vec2f(0.75, 0.4)) + 0.1 * abs(n.z);
 }`);
 
+/** The most each light in tools/lights.py can hold, in the order it keeps them. */
+const MOST = { sky: 'vec4f(1.25, 1.25, 1.1, 1.5)', low: 'vec2f(1.5, 0.4)' };
+
 /** Stone, deck, ice: everything the snow falls on. */
 export class Solids {
   readonly scene = new Scene();
@@ -52,15 +56,17 @@ export class Solids {
   private balustrade: Balustrade;
   private owned: { dispose(): void }[] = [];
 
-  constructor(private view: View, prints: PrintMaps, carvings: Carvings, cloud: Data3DTexture, wake: Node<'vec3'>) {
+  constructor(private view: View, prints: PrintMaps, carvings: Carvings, cloud: Data3DTexture, wake: Node<'vec3'>, fires: Fires) {
     const v = view, noise = texture3D(cloud);
     this.shade = new Shade(carvings);
     this.owned.push(this.shade);
     const { moods, power, ambient } = v;
     // The lamps' colour, and the glowing air's, where a point stands.
-    const mood = moodAt({ z: positionWorld.z, ...moods.place }), here = (row: number) => tint({ mood, row, ...moods.paints }).mul(awake({ z: positionWorld.z, wake })), lamp = varying(here(0)), air = varying(here(1));
+    const mood = moodAt({ z: positionWorld.z, ...moods.place }), here = (row: number) => tint({ mood, row, ...moods.paints }).mul(awake({ z: positionWorld.z, wake })), lamp = varying(here(0)), air = varying(here(INKS.indexOf('spill')));
+    // Which mood it is, whether anything but the lamps lights it, and how much of its light is awake.
+    const other = varying(vec3(mood, ink4({ mood, row: 0, ...moods.paints }).a, awake({ z: positionWorld.z, wake }))), burning = fires.burning;
     const stone = this.solid(shader<'vec3'>(`
-fn stone(p: vec3f, n0: vec3f, kind: f32, lamp: vec3f, air: vec3f, power: f32, ambient: f32) -> vec3f {
+fn stone(p: vec3f, n0: vec3f, kind: f32, lamp: vec3f, air: vec3f, power: f32, ambient: f32, outside: vec3f, below: vec3f) -> vec3f {
   if (kind > 1.5) { return lamp * power * 26.0; }
   let snow = clamp(kind, 0.0, 1.0);
   let near = grain(p * 90.0) - 0.5;
@@ -70,11 +76,14 @@ fn stone(p: vec3f, n0: vec3f, kind: f32, lamp: vec3f, air: vec3f, power: f32, am
   // Weathered marble: greyer in the hollows, streaked by run-off.
   let marble = vec3f(0.6, 0.57, 0.52) * (0.62 + 0.55 * worn + 0.12 * near);
   let albedo = mix(marble, vec3f(0.9, 0.89, 0.87) * (0.96 + 0.08 * near), snow);
-  return albedo * (lamp * e.x * power * 1.0 + air * e.y * ambient * 0.8);
-}`, [grain, surfaceLight])({ p: positionWorld, n0: normalWorld, kind: varying(attribute('kind', 'float')), lamp, air, power, ambient }));
+  return albedo * (lamp * e.x * power * 1.0 + air * e.y * ambient * 0.8 + outside * max(0.0, n.x * sign(p.x)) * 0.8 + below * (0.42 - 0.42 * n.y));
+}`, [grain, surfaceLight])({ outside: varying(positionWorld.x.greaterThan(0).select(here(INKS.indexOf('east')), here(INKS.indexOf('west')))), below: varying(here(INKS.indexOf('below'))), p: positionWorld, n0: normalWorld, kind: varying(attribute('kind', 'float')), lamp, air, power, ambient }));
     // Carvings arrive with their light baked in: red from the lamps, green from the bright air, blue is snow. See tools/lions/bake.py.
-    const carved = (melting: boolean, detail: boolean) => shader<'vec3'>(`
-fn carved(p: vec3f, n0: vec3f, baked: vec3f, lamp: vec3f, air: vec3f, power: f32, ambient: f32, pixel: vec2f, eye: vec3f, place: vec2f, band: vec4f, noise: texture_3d<f32>, noiseS: sampler, grit: texture_2d<f32>, powder: texture_2d<f32>, gritS: sampler, sides: texture_2d<f32>, sidesS: sampler) -> vec3f {
+    // `from`: whether the other lights come from the corners, from a picture, or from the picture and then the corners as it gets too fine to read.
+    const carved = (melting: boolean, detail: boolean, from: 'corners' | 'picture' | 'both') => shader<'vec3'>(`
+fn carved(p: vec3f, n0: vec3f, baked: vec3f, lamp: vec3f, air: vec3f, power: f32, ambient: f32, pixel: vec2f, eye: vec3f, place: vec2f, band: vec4f, noise: texture_3d<f32>, noiseS: sampler, grit: texture_2d<f32>, powder: texture_2d<f32>, gritS: sampler, sides: texture_2d<f32>, sidesS: sampler,
+  other: vec3f, lion: f32, broad: f32, skies0: vec4f, lows0: vec2f, ${from === 'corners' ? '' : 'at: vec2f, more: texture_2d<f32>, moreS: sampler, '}others: texture_2d<f32>, fires: texture_2d<f32>, burning: f32, inks: texture_2d<f32>, inkS: sampler) -> vec3f {
+${from === 'corners' ? '' : `  let ax = dpdx(at) * vec2f(0.5, 1.0); let ay = dpdy(at) * vec2f(0.5, 1.0);`}
   let dx = dpdx(p.xz); let dy = dpdy(p.xz);
 ${detail ? `
   let wide = vec2f(length(dpdx(p)), length(dpdy(p)));` : ''}
@@ -171,7 +180,46 @@ ${detail ? `
     shine = slick * graze * (air * bright * min(light.y / 0.3, 1.3) * ambient * 9.0 + lamp * hot * power * 5.0) * hollow + spark * (3.0 * air * light.y * ambient * 2.5 + 2.0 * lamp * light.x * power);
     shine *= close;
   }` : ''}
-  let stone = albedo * (lamp * light.x * turned.x * power * 3.2 + air * glow * turned.y * ambient * 2.5) + shine;
+  var burns = lamp;
+  if (other.y > 0.0) { burns = mix(tint(other.x, ${ink('faint')}, inks, inkS) * other.z, lamp, smoothstep(0.03, 0.6, light.x)); }
+  var stone = albedo * (burns * light.x * turned.x * power * 3.2 + air * glow * turned.y * ambient * 2.5) + shine;
+  if (other.y > 0.0) {
+    // What else there is to see by on this hill, each light from its own place.
+${from === 'corners' ? `    let skies = clamp(skies0, vec4f(0.0), vec4f(1.0)); let lows = clamp(lows0, vec2f(0.0), vec2f(1.0));` : `
+    let left = textureSampleGrad(more, moreS, at * vec2f(0.5, 1.0), ax, ay).rgb; let right = textureSampleGrad(more, moreS, at * vec2f(0.5, 1.0) + vec2f(0.5, 0.0), ax, ay).rgb;
+${from === 'picture' ? `    let skies = vec4f(left, right.x); let lows = right.yz;` : `
+    let a = length(ax * vec2f(2.0, 1.0)) * 896.0; let b = length(ay * vec2f(2.0, 1.0)) * 896.0; let coarse = smoothstep(1.5, 4.0, max(min(a, b), max(a, b) / 8.0));
+    let skies = mix(vec4f(left, right.x), clamp(skies0, vec4f(0.0), vec4f(1.0)), coarse); let lows = mix(right.yz, clamp(lows0, vec2f(0.0), vec2f(1.0)), coarse);`}`}
+    let e = skies * skies * ${MOST.sky}; let e2 = lows * lows * ${MOST.low};
+    // Where light comes from decides what the grain does with it.
+    var lean = vec4f(1.0); var hollow = 1.0;
+${detail ? `
+    if (close > 0.0) {
+      hollow = mix(1.0, clamp(1.0 + mix(1.6, 1.1, snow) * tall, 0.45, 1.3), close);
+      let soft = mix(0.25, 0.45, snow);
+      let ways = mat4x3f(vec3f(side * 0.97, 0.24, 0.0), vec3f(-side * 0.97, 0.24, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(side * 0.62, -0.78, 0.0));
+      lean = mix(lean, clamp((max(m * ways, vec4f(0.0)) + soft) / (max(n * ways, vec4f(0.0)) + soft), vec4f(0.3), vec4f(2.2)), close);
+    }` : ''}
+    let east = tint(other.x, ${ink('east')}, inks, inkS); let west = tint(other.x, ${ink('west')}, inks, inkS);
+    var sum = select(west, east, side > 0.0) * e.x * lean.x + select(east, west, side > 0.0) * e.y * lean.y
+      + tint(other.x, ${ink('high')}, inks, inkS) * e.z * lean.z + tint(other.x, ${ink('below')}, inks, inkS) * e2.y * lean.w;
+    if (burning > 0.0) {
+      // Bays run from post to post; a lion stands between two of them.
+      let k = floor(q.z * ${(1 / BAY).toFixed(8)} - select(${(0.5 - 0.155 / BAY).toFixed(6)}, 0.0, lion > 0.5)); let along = q.z - (k + 0.5) * ${BAY.toFixed(8)};
+      let next = select(mix(fireAt(k - 1.0, side, fires), fireAt(k + 1.0, side, fires), smoothstep(0.9, 1.5, along)), fireAt(k - 1.0, side, fires), lion > 0.5);
+      let o = vec3f(p.x - side * ${FIRE_X.toFixed(3)}, q.y - ${FIRE_Y.toFixed(3)}, along - ${(BAY / 2).toFixed(6)});
+      let o2 = vec3f(o.xy, min(abs(o.z + ${BAY.toFixed(6)}), select(abs(o.z - ${BAY.toFixed(6)}), 99.0, lion > 0.5)));
+      let d = max(dot(o, o), 0.02);
+      var warm = fireAt(k, side, fires) * e.w / d;
+${detail ? `
+      let l = -o / sqrt(d); let soft = mix(0.25, 0.45, snow);
+      warm *= mix(1.0, clamp((max(dot(m, l), 0.0) + soft) / (max(dot(n, l), 0.0) + soft), 0.3, 2.2), close);` : ''}
+      sum += ${FIRE_HUE} * (warm + next * e2.x / max(dot(o2, o2), 0.02));
+    }
+    // The first picture is sharper than these: what it has darker or brighter than its surroundings is carving, whatever the light.
+    let carving = pow(clamp(held.g / max(broad, 0.03), 0.45, 1.5), mix(1.1, 0.5, snow));
+    stone += albedo * sum * hollow * carving * power * other.z;
+  }
   // The drift along the railing's foot belongs to the deck: it takes the deck's light, and is as bare as the strip beside it.
   let meet = smoothstep(3.3, 3.26, abs(p.x)) * smoothstep(0.128, 0.105, q.y);
   // Snow on the low step behind it lies in the same shade, not in the open like the snow on the handrail.
@@ -180,9 +228,10 @@ ${detail ? `
   let worn = textureSampleLevel(noise, noiseS, q * 3.35 + 0.37, 0.0).r;
   let deckE = deckLight(p.xz, m, vec2f(0.0), dx, dy, sides, sidesS);
   let ground = mix(vec3f(0.2, 0.19, 0.175), vec3f(0.88, 0.87, 0.85), smoothstep(0.0, 0.5, settled(p.xz, 0.0))) * (0.45 + 0.8 * worn);
-  let falls = (lamp * deckE.x + air * ambient * deckE.y) * power;
+  var falls = (lamp * deckE.x + air * ambient * deckE.y) * power;
+  if (other.y > 0.0) { falls += otherLight(p.xz, m, vec2f(0.0), 0.0, 1.0, dx, dy, other.x, burning, others, sidesS, fires, inks, inkS) * power * other.z; }
   return mix(mix(stone, vec3f(0.84, 0.83, 0.81) * (0.9 + 0.2 * worn) * falls, low), ground * falls, meet);
-}`, [deckLight, deckH, settled, skyward, glint]);
+}`, [deckLight, otherLight, deckH, fireAt, settled, skyward, glint, tint]);
     // Read where the stone really is at an edge, not at the pixel's middle, which may lie over some other patch of the texture.
     const at = varying(uv(), 'vCarvedUv').setInterpolation(InterpolationSamplingType.PERSPECTIVE, InterpolationSamplingMode.CENTROID);
     const vertex = varying(attribute('_light', 'vec3'), 'vCarvedLight').setInterpolation(InterpolationSamplingType.PERSPECTIVE, InterpolationSamplingMode.CENTROID);
@@ -197,26 +246,46 @@ fn relief(fine: vec3f, broad: vec3f) -> vec3f {
   let lift = clamp(fine.g / max(broad.g, 0.03), 0.7, 1.35);
   return vec3f(fine.r, fine.g * pow(lift, 1.5), fine.b);
 }`);
-    const map = deckMap(), spill = texture(map);
-    this.owned.push(map);
+    const map = deckMap(), spill = texture(map), map2 = deckMap(true), others = texture(map2);
+    this.owned.push(map, map2);
     // How each stretch has weathered: slow waves along the bridge, a different pair on either side, whole over WRAP.
     const place = varying(shader<'vec2'>(`
 fn place(p: vec3f) -> vec2f {
   let z = p.z * ${((2 * Math.PI) / WRAP).toFixed(8)}; let s = sign(p.x);
   return 0.5 + 0.25 * vec2f(sin(z * 173.0 + s + p.y * 2.3) + sin(z * 317.0 + 2.0 * s), sin(z * 211.0 - s + 1.7) + sin(z * 397.0 + 2.6 * s - p.y * 3.1));
 }`)({ p: positionWorld }));
-    const kinds = [false, true].map((detail) => [carved(false, detail), carved(true, detail)]);
+    const kinds = new Map<string, ReturnType<typeof carved>>();
     const grit = texture(carvings.grit.stone), powder = texture(carvings.grit.snow);
-    this.balustrade = new Balustrade(carvings, (light, band, level) => this.solid(kinds[level === 'near' ? 1 : 0][band ? 1 : 0]({
-      p: positionWorld, n0: normalWorld, baked: !light ? vertex : level === 'near' ? relief({ fine: texture(light, at).rgb, broad: vertex }) : blend({ at, fine: texture(light, at).rgb, coarse: vertex }), lamp, air, power, ambient,
-      pixel: screenCoordinate.xy, eye: cameraPosition, place, band: uniform(new Vector4(...(band ?? [0, 0, 0, 0]))), noise, noiseS: sampler(noise as never), grit, powder, gritS: sampler(grit), sides: spill, sidesS: sampler(spill),
-    }), FrontSide, vertex.z.smoothstep(0.35, 0.65).mul(0.5).add(0.38)));
+    const centroid = (name: string) => varying(attribute(name, 'vec4'), `v${name}`).setInterpolation(InterpolationSamplingType.PERSPECTIVE, InterpolationSamplingMode.CENTROID) as unknown as Node<'vec4'>;
+    this.balustrade = new Balustrade(carvings, (carving, band, level, lion) => {
+      const light = carving?.light, more = carving?.more ? texture(carving.more) : null, from = !more ? 'corners' : level === 'near' ? 'picture' : 'both', key = `${level === 'near'} ${from} ${!!band}`;
+      const kind = kinds.get(key) ?? carved(!!band, level === 'near', from);
+      kinds.set(key, kind);
+      const corners = from === 'picture' ? { skies0: vec4(0), lows0: vec2(0) } : { skies0: centroid('_sky'), lows0: centroid('_low').xy };
+      return this.solid(kind({
+        p: positionWorld, n0: normalWorld, baked: !light ? vertex : level === 'near' ? relief({ fine: texture(light, at).rgb, broad: vertex }) : blend({ at, fine: texture(light, at).rgb, coarse: vertex }), lamp, air, power, ambient,
+        pixel: screenCoordinate.xy, eye: cameraPosition, place, band: uniform(new Vector4(...(band ?? [0, 0, 0, 0]))), noise, noiseS: sampler(noise as never), grit, powder, gritS: sampler(grit), sides: spill, sidesS: sampler(spill),
+        other, lion: uniform(lion ? 1 : 0), broad: vertex.y, ...corners, ...(more && { at, more, moreS: sampler(more) }), others, ...fires.lit, burning, ...moods.paints,
+      }), FrontSide, vertex.z.smoothstep(0.35, 0.65).mul(0.5).add(0.38));
+    });
     this.owned.push(this.balustrade, carvings.grit.stone, carvings.grit.snow);
     this.scene.add(this.balustrade.group, this.above);
     this.above.add(this.balustrade.above);
     this.swell.push(this.add(this.lampStrips(), this.solid(shader<'vec3'>(`fn glow(lamp: vec3f, power: f32) -> vec3f { return lamp * power * 26.0; }`)({ lamp, power }))));
 
-    this.deck = new Deck(v, prints, this.shade, wake);
+    this.deck = new Deck(v, prints, this.shade, wake, fires);
+    // Iron, all but black, with coals in it.
+    fires.bowls.material = this.solid(shader<'vec3'>(`
+fn iron(p: vec3f, own: vec3f, n: vec3f, high: vec3f, air: vec3f, ambient: f32, power: f32, fires: texture_2d<f32>, t: f32, noise: texture_3d<f32>, noiseS: sampler) -> vec3f {
+  let burns = fireAt(floor(p.z * ${(1 / BAY).toFixed(8)} - 0.5), sign(p.x), fires);
+  let r = length(own.xz); let lip = smoothstep(0.17, 0.214, own.y);
+  if (r < 0.107 && own.y > 0.165) {
+    let c = textureSampleLevel(noise, noiseS, own * 9.0 + p.z + vec3f(0.0, t * 0.02, 0.0), 0.0).x;
+    return vec3f(1.0, 0.24, 0.03) * power * burns * mix(0.25, 5.0, smoothstep(0.35, 0.7, c));
+  }
+  return vec3f(0.05, 0.045, 0.042) * (high * (0.6 + 0.4 * n.y) + air * ambient + ${FIRE_HUE} * burns * power * (lip * 9.0 + 0.5 * max(0.0, 0.3 - n.y)));
+}`, [fireAt])({ p: positionWorld, own: positionGeometry, n: normalWorld, high: here(INKS.indexOf('high')), air, ambient, power, ...fires.lit, t: v.clock, noise, noiseS: sampler(noise as never) }), DoubleSide, 0.1);
+    this.scene.add(fires.bowls);
     // The other bridge's lamps, and its deck: too far up for more than its shape and shade.
     const strips = new Mesh(this.swell[0].geometry, this.swell[0].material), floor = new Mesh(this.deck.mesh.geometry, this.solid(shader<'vec3'>(`
 fn overhead(p: vec3f, air: vec3f, power: f32, ambient: f32) -> vec3f { return air * ambient * power * mix(0.06, 0.4, smoothstep(3.2, 2.2, abs(p.x))); }`)({ p: positionWorld, air, power, ambient })));
@@ -245,7 +314,7 @@ fn overhead(p: vec3f, air: vec3f, power: f32, ambient: f32) -> vec3f { return ai
     ice.setIndex([0, 2, 1, 1, 2, 3]);
     this.owned.push(sides, ice);
     this.swell.push(this.add(sides, stone), this.add(ice, this.solid(shader<'vec3'>(`
-fn lake(p: vec3f, eye: vec3f, lamp: vec3f, air: vec3f, power: f32, ambient: f32, noise: texture_3d<f32>, noiseS: sampler) -> vec3f {
+fn lake(p: vec3f, eye: vec3f, lamp: vec3f, air: vec3f, power: f32, ambient: f32, below: vec3f, hue: vec3f, glow: vec4f, noise: texture_3d<f32>, noiseS: sampler) -> vec3f {
   let out = max(0.0, abs(p.x) - 5.2);
   let arch = 0.5 + 0.5 * cos(p.z * ${((2 * Math.PI * 17) / SWELL).toFixed(6)});
   let through = pow(arch, 1.0 + 3.0 * exp(-out * 0.2)) * exp(-out * 0.16);
@@ -253,8 +322,19 @@ fn lake(p: vec3f, eye: vec3f, lamp: vec3f, air: vec3f, power: f32, ambient: f32,
   let rafts = smoothstep(0.52, 0.72, textureSampleLevel(noise, noiseS, p * 0.065, 0.0).x * 0.65 + textureSampleLevel(noise, noiseS, p * 0.335, 0.0).x * 0.35);
   let albedo = mix(vec3f(0.025), vec3f(0.3), rafts * 0.8);
   let ripple = vec2f(textureSampleLevel(noise, noiseS, p * 0.2, 0.0).x, textureSampleLevel(noise, noiseS, p * 0.5 + 0.4, 0.0).x) - 0.5;
-  return albedo * (lamp * through * power * 0.5 + air * ambient * 0.8 * exp(-out * 0.03)) + shoreMirror(p, eye, ripple) * (1.0 - 0.85 * rafts) * SHINE;
-}`.replace('SHINE', SHINE.toFixed(1)), [shoreMirror])({ p: positionWorld, eye: cameraPosition, lamp: here(0), air: here(1), power, ambient, noise, noiseS: sampler(noise as never) }), DoubleSide, 0.3)));
+  // Lit from under the ice: it shows where nothing lies on it, brightest by the bridge, and along the cracks.
+  var from_ = vec3f(0.0);
+  if (glow.w > 0.0) {
+    let crack = 1.0 - smoothstep(0.0, 0.05, abs(textureSampleLevel(noise, noiseS, p * 0.11 + 0.2, 0.0).x - 0.5));
+    from_ = below * power * exp(-max(0.0, abs(p.x) - ${ICE_FROM.toFixed(2)}) / ${ICE_FADE.toFixed(1)}) * (0.75 + 0.9 * crack) * mix(1.0, 0.3, rafts) * (0.75 + ripple.x + ripple.y);
+  }
+  // A low sky lies in smooth ice as it does above it.
+  if (glow.y + glow.z > 0.0) {
+    let v = normalize(p - eye); let back = vec3f(v.x + ripple.x * 0.12, -v.y, v.z + ripple.y * 0.12);
+    from_ += hue * power * (glow.y * lowSky(back, 1.0) + glow.z * lowSky(back, -1.0)) * mix(0.03 + 0.97 * pow(1.0 - clamp(-v.y, 0.0, 1.0), 5.0), 0.3, rafts);
+  }
+  return from_ + albedo * (lamp * through * power * 0.5 + air * ambient * 0.8 * exp(-out * 0.03)) + shoreMirror(p, eye, ripple) * (1.0 - 0.85 * rafts) * SHINE;
+}`.replace('SHINE', SHINE.toFixed(1)), [shoreMirror, lowSky])({ below: here(INKS.indexOf('below')), hue: here(INKS.indexOf('air')), glow: ink4({ mood, row: INKS.indexOf('glow'), ...moods.paints }), p: positionWorld, eye: cameraPosition, lamp: here(0), air: here(INKS.indexOf('spill')), power, ambient, noise, noiseS: sampler(noise as never) }), DoubleSide, 0.3)));
 
     const shore: number[] = [], si: number[] = [];
     for (const s of [-1, 1]) {

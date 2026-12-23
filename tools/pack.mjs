@@ -33,6 +33,18 @@ function read(path) {
   return found;
 }
 
+/** Hands out the other hills' lights from tools/lights.py, six bytes a corner: the skies and the fire here, the other fires and the ice. */
+function more(path, meshes) {
+  const b = readFileSync(path);
+  let at = 0;
+  for (const mesh of meshes) {
+    const n = mesh.position.data.length / 3, sky = new Float32Array(n * 4), low = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++, at += 6) { for (let c = 0; c < 4; c++) sky[i * 4 + c] = b[at + c] / 255; for (let c = 0; c < 2; c++) low[i * 2 + c] = b[at + 4 + c] / 255; }
+    Object.assign(mesh, { _sky: { data: sky, size: 4 }, _low: { data: low, size: 2 } });
+  }
+  if (at !== b.length) throw new Error(`${path} belongs to other shapes: run tools/lights.py again`);
+}
+
 /** Triangles reordered so that neighbours share corners the GPU still remembers (Tom Forsyth's method), then corners in order of first use. */
 function tidy(mesh) {
   const { index } = mesh, count = mesh.position.data.length / 3, tris = index.length / 3, SIZE = 32;
@@ -60,7 +72,7 @@ function tidy(mesh) {
   const to = new Int32Array(count).fill(-1), from = [];
   for (let i = 0; i < order.length; i++) { const v = order[i]; if (to[v] < 0) { to[v] = from.length; from.push(v); } order[i] = to[v]; }
   const tidied = { index: order };
-  for (const k of ['position', 'normal', 'uv', '_light']) if (mesh[k]) {
+  for (const k of ['position', 'normal', 'uv', '_light', '_sky', '_low']) if (mesh[k]) {
     const { data, size } = mesh[k], moved = new Float32Array(from.length * size);
     from.forEach((v, i) => moved.set(data.subarray(v * size, v * size + size), i * size));
     tidied[k] = { data: moved, size };
@@ -88,7 +100,7 @@ function pack(mesh) {
   // Corners are numbered in order of first use, so each index is the newest number yet, or some steps back from it.
   let newest = 0;
   parts.push(planes(Uint16Array.from(mesh.index, (v) => { const back = newest - v; if (v === newest) newest++; return back; })));
-  for (const [name, top] of [['position', 65535], ['normal', 255], ['uv', 65535], ['_light', 255]]) {
+  for (const [name, top] of [['position', 65535], ['normal', 255], ['uv', 65535], ['_light', 255], ['_sky', 255], ['_low', 255]]) {
     if (!mesh[name]) continue;
     const { data, size } = mesh[name], low = [], high = [];
     for (let c = 0; c < size; c++) {
@@ -119,7 +131,11 @@ for (const kind of ['lions', 'stone']) for (const file of readdirSync(join(root,
   const name = basename(file, '_mid.glb'), from = join(root, 'baked', kind, name);
   if (only.length && !only.includes(name)) continue;
   if (!existsSync(`${from}.png`)) throw new Error(`${name} has no light`);
-  const { near, mid } = read(`${from}_mid.glb`), { far } = read(`${from}.glb`), tiny = kind === 'lions' ? speck(far, SPECK) : null;
+  const { near, mid } = read(`${from}_mid.glb`), { far } = read(`${from}.glb`), lit = existsSync(`${from}_more.bin`);
+  if (lit) more(`${from}_more.bin`, [near, mid, far]);
+  // Close railings have a picture of them instead.
+  if (kind === 'stone') { delete near._sky; delete near._low; }
+  const tiny = kind === 'lions' ? speck(far, SPECK) : null;
   const levels = { near, mid, far, ...(tiny && { speck: tiny.mesh }) }, head = {}, bodies = [], told = [];
   for (const [level, mesh] of Object.entries(levels)) {
     const was = misses(mesh.index), t = tidy(mesh), p = pack(t);
@@ -129,7 +145,12 @@ for (const kind of ['lions', 'stone']) for (const file of readdirSync(join(root,
   const words = Buffer.from(JSON.stringify(head)), size = Buffer.alloc(4);
   size.writeUInt32LE(words.length);
   writeFileSync(join(out, `${name}.stone`), gzipSync(Buffer.concat([size, words, ...bodies]), { level: 9 }));
-  execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', `${from}.png`, '-vf', 'format=gbrp', '-c:v', 'libaom-av1', '-crf', '12', '-cpu-used', '3', '-row-mt', '1', '-still-picture', '1', join(out, `${name}.avif`)]);
+  // A picture already packed stays as it is, to the byte.
+  for (const [file, crf] of [[name, 12], [`${name}_more`, 14]]) {
+    const png = join(dirname(from), `${file}.png`), avif = join(out, `${file}.avif`);
+    if (!existsSync(png) || (existsSync(avif) && statSync(avif).mtimeMs >= statSync(png).mtimeMs)) continue;
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', png, '-vf', 'format=gbrp', '-c:v', 'libaom-av1', '-crf', `${crf}`, '-cpu-used', '3', '-row-mt', '1', '-still-picture', '1', avif]);
+  }
   const bytes = (...f) => f.reduce((sum, x) => sum + statSync(x).size, 0), b = bytes(`${from}.png`, `${from}.glb`, `${from}_mid.glb`), a = bytes(join(out, `${name}.stone`), join(out, `${name}.avif`));
   before += b; after += a;
   console.log(`${name}: ${(b / 1e6).toFixed(2)} to ${(a / 1e6).toFixed(2)} MB; ${told.join(', ')}${tiny ? `; speck off by ${(tiny.error * 100).toFixed(1)}%` : ''}`);

@@ -1,7 +1,9 @@
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping } from 'three/webgpu';
 import { shader } from '../../core/shader';
 import { DECK_MAP } from './deckmap';
-import { BAY, EDGE_X, EDGE_Y, HALF_WIDTH, LAMP_X, LAMP_Y, RAIL_TOP, RISE, SWELL, WRAP } from './layout';
+import { FIRE_HUE, fireLight } from './fires';
+import { ink, tint } from './moods';
+import { BAY, EDGE_X, EDGE_Y, HALF_WIDTH, LAKE_Y, LAMP_X, LAMP_Y, LIP_X, RAIL_TOP, RISE, SWELL, WRAP } from './layout';
 
 // The lamps are straight strips along the bridge, so the light in the air needs no volume texture:
 // in a frame that follows the deck, the field is the same at every z, and a strip's light at a
@@ -54,6 +56,51 @@ fn airLight(p: vec3f, v: vec3f, air: vec3f) -> f32 {
   return direct + air.z * many;
 }`, [deckH, pastRail, strength]);
 
+/** Where the ice that shines begins and about where its light gives out, from the middle of the bridge; how it fades between. ICE and SHORE in tools/lights.py. */
+export const ICE_FROM = 5.4, ICE_FADE = 9, ICE_TO = ICE_FROM + 1.4 * ICE_FADE;
+
+/**
+ * The air over ice that shines: seen from anywhere it is a wide strip too, and gives light by the angle it fills.
+ * The ledge and the handrails cut into that angle, so over the deck stands a tent of dark air, and past the railings the light climbs.
+ */
+const iceAir = shader<'float'>(`
+fn iceAir(p: vec3f, v: vec3f, k: f32) -> f32 {
+  let y = p.y - deckH(p.z); let h = max(p.y - ${f(LAKE_Y)}, 0.05);
+  var sum = 0.0;
+  for (var i = 0; i < 2; i++) {
+    let s = f32(i) * 2.0 - 1.0; let x = p.x * s;
+    // The nearest ice in sight, past the ledge and past the handrail.
+    var near = ${f(ICE_FROM)};
+    if (x < ${f(LIP_X)} && y > -0.3) { near = max(near, x + (${f(LIP_X)} - x) * h / max(y, 0.02)); }
+    if (x < ${f(EDGE_X)}) { near = max(near, x + (${f(EDGE_X)} - x) * h / max(y - ${f(EDGE_Y)}, 0.02)); }
+    if (near >= ${f(ICE_TO)}) { continue; }
+    let a = atan2(near - x, h); let b = atan2(${f(ICE_TO)} - x, h);
+    let mid = a + 0.35 * (b - a);
+    let toward = 1.0 - k * (sin(mid) * s * v.x - cos(mid) * v.y);
+    sum += (b - a) * (1.0 - k * k) / (toward * toward) * smoothstep(${f(ICE_TO)}, ${f(ICE_FROM + 0.35 * (ICE_TO - ICE_FROM))}, near);
+  }
+  return sum;
+}`, [deckH]);
+
+/** A low sky as the haze shows it, toward +x (s = 1) or -x: far off, so it is the same from everywhere, and the falling snow spreads it wide. */
+export const lowSky = shader<'float'>(`
+fn lowSky(v: vec3f, s: f32) -> f32 {
+  let round_ = 0.5 + 0.5 * v.x * s / max(length(v.xz), 0.05);
+  let up = max(v.y, 0.0);
+  return round_ * round_ * (0.62 * exp(-up * 5.5) * round_ * round_ + 0.38 * exp(-up * 1.7)) + 0.06;
+}`);
+
+/** All the light in the air of a place, whatever its mood is lit by. glow: shares of the strips, a low sky east and west, the ice; even: what comes from all round. */
+export const glowAt = shader<'float'>(`
+fn glowAt(p: vec3f, v: vec3f, air: vec3f, glow: vec4f, even: f32) -> f32 {
+  var sum = even;
+  if (glow.x > 0.0) { sum += glow.x * airLight(p, v, air); }
+  if (glow.y > 0.0) { sum += glow.y * lowSky(v, 1.0); }
+  if (glow.z > 0.0) { sum += glow.z * lowSky(v, -1.0); }
+  if (glow.w > 0.0) { sum += glow.w * iceAir(p, v, air.y); }
+  return sum;
+}`, [airLight, lowSky, iceAir]);
+
 /** Light landing on a surface: x straight from the strips, y from the glowing air. wrap: how far light bleeds round (snow). */
 export const surfaceLight = shader(`
 fn surfaceLight(p: vec3f, n: vec3f, wrap: f32) -> vec2f {
@@ -81,9 +128,9 @@ fn surfaceLight(p: vec3f, n: vec3f, wrap: f32) -> vec2f {
   return vec2f(direct, (0.12 + 0.2 * max(0.0, n.y) + 0.62 * sideways + ends) * shade);
 }`, [deckH, pastRail, strength]);
 
-/** The picture tools/deck/light.py makes: what one side of the bridge throws on the snow. It wraps along the bay. */
-export function deckMap(): DataTexture {
-  const { w, h, data } = DECK_MAP, t = new DataTexture(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)), w, h);
+/** The pictures tools/deck/light.py makes: what one side of the bridge throws on the snow, by the lamps or (`more`) by the other hills' lights. They wrap along the bay. */
+export function deckMap(more = false): DataTexture {
+  const { w, h } = DECK_MAP, data = more ? DECK_MAP.more : DECK_MAP.data, t = new DataTexture(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)), w, h);
   t.wrapT = RepeatWrapping;
   t.magFilter = LinearFilter; t.minFilter = LinearMipmapLinearFilter;
   t.generateMipmaps = true; t.anisotropy = 8;
@@ -123,6 +170,32 @@ fn deckLight(q: vec2f, n: vec3f, rise: vec2f, dx: vec2f, dy: vec2f, map: texture
   }
   return sum;
 }`, [past]);
+
+/**
+ * The deck's snow by whatever else lights a mood: the low skies past the railing on their own side and back off the stone across, the high one, the ice by way of
+ * the stone and the air it lights, and fires. As `deckLight`, but in colour. ends: the steepest thing along the bridge; open: how much of the sky is in sight past the snow round here.
+ */
+export const otherLight = shader<'vec3'>(`
+fn otherLight(q: vec2f, n: vec3f, rise: vec2f, ends: f32, open: f32, dx: vec2f, dy: vec2f, mood: f32, burning: f32, map: texture_2d<f32>, smp: sampler, fires: texture_2d<f32>, inks: texture_2d<f32>, inkS: sampler) -> vec3f {
+  let east = tint(mood, ${ink('east')}, inks, inkS); let west = tint(mood, ${ink('west')}, inks, inkS);
+  let high = tint(mood, ${ink('high')}, inks, inkS); let below = tint(mood, ${ink('below')}, inks, inkS);
+  var sum = vec3f(0.0); var sky = 0.0;
+  for (var i = 0; i < 2; i++) {
+    let s = 1.0 - 2.0 * f32(i); let wall = max(${f(DECK_MAP.foot)} - q.x * s, 0.0);
+    let u = sqrt(clamp(wall, 0.0, ${f(DECK_MAP.across)}) * ${f(1 / DECK_MAP.across)});
+    let k = -s * ${f(0.5 / DECK_MAP.across)} / max(u, 0.06);
+    let m = textureSampleGrad(map, smp, vec2f(u, q.y * ${f(1 / BAY)} - 0.5), vec2f(dx.x * k, dx.y * ${f(1 / BAY)}), vec2f(dy.x * k, dy.y * ${f(1 / BAY)}));
+    let ledge = max(max(select(rise.y, rise.x, i == 0), -n.x * s / max(n.y, 0.05)), 0.0);
+    let level = m.g / max(1.0 - m.g, 0.05); let clear = past(ledge); let across = n.x * s;
+    sum += select(west, east, i == 0) * m.r * m.r * ${f(DECK_MAP.out)} * max(0.0, level * clear.x * across + clear.y * n.y);
+    sum += select(east, west, i == 0) * m.a * m.a * ${f(DECK_MAP.back)} * max(0.0, 0.6 * across + n.y);
+    sum += below * m.b * m.b * ${f(DECK_MAP.below)} * max(0.0, 0.8 * clear.x * across + clear.y * n.y);
+    sky += 0.5 * wall / sqrt(wall * wall + 1.0);
+  }
+  sum += high * sky * open * (0.35 + 0.65 * n.y);
+  if (burning > 0.0) { sum += ${FIRE_HUE} * fireLight(q, n, rise, ends, fires); }
+  return sum;
+}`, [past, fireLight, tint]);
 
 /** 1 where snow lies on the deck, 0 where the strip along the railing's foot is swept and wet. rough: unevenness of the edge in metres. */
 export const settled = shader<'float'>(`

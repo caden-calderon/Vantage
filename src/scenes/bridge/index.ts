@@ -4,6 +4,7 @@ import type { Lean } from '../../audio/lean';
 import type { Look } from '../../core/gaze';
 import { Glow, deviceOf } from '../../core/glow';
 import type { Ground, Step } from '../../core/walker';
+import { Fires } from './fires';
 import { Footprints } from './footprints';
 import { cloud, clumps, veilTile } from './flurry';
 import { compose, march } from './haze';
@@ -42,6 +43,7 @@ export class BridgeScene {
   private blown = { now: -1, time: -1, gust: 0 };
   private prints = new Footprints();
   private cloud = cloud();
+  private fires = new Fires();
   private solids: Solids;
   private snow!: Snowfall;
   private pipeline: RenderPipeline;
@@ -50,7 +52,7 @@ export class BridgeScene {
   constructor(private renderer: WebGPURenderer, quality: Quality, carvings: Carvings) {
     performance.mark('solids');
     this.strange = new Strange(carvings);
-    this.solids = new Solids(this.view, this.prints.texture, carvings, this.cloud, this.strange.wake);
+    this.solids = new Solids(this.view, this.prints.texture, carvings, this.cloud, this.strange.wake, this.fires);
     this.solids.scene.add(this.strange.colossus);
     this.strange.onStep = (s) => { this.step(s); this.onFollowed(s); };
     performance.mark('pipeline');
@@ -66,10 +68,12 @@ export class BridgeScene {
     const clumpArt = clumps(), tileArt = veilTile(v.wind.value.x / v.wind.value.y, v.wind.value.z / v.wind.value.y), cloudArt = this.cloud;
     const cloudTex = texture3D(cloudArt), tile = texture(tileArt);
     const sky = { cloud: cloudTex, cloudS: sampler(cloudTex as never) };
-    const fog = rtt(march(q.fogSteps)({ uv: screenUV, pixel: screenCoordinate.xy, clear: solidTex.a, eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, air, drift: v.drift, frame: v.frame, ...moods.place, wake, above: this.strange.above, ...sky }), null, null, { depthBuffer: false });
+    const fog = rtt(march(q.fogSteps)({ uv: screenUV, pixel: screenCoordinate.xy, clear: solidTex.a, eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, air, drift: v.drift, frame: v.frame, ...moods.place, wake, above: this.strange.above, ...moods.paints, ...sky }), null, null, { depthBuffer: false });
     fog.setResolutionScale(q.fogScale);
 
-    this.snow = new Snowfall(q.flakes, { ...v, wake, flow: this.strange.flow, clear: texture(solids.renderTarget.texture, screenUV).a }, clumpArt, cloudTex);
+    const clear = texture(solids.renderTarget.texture, screenUV).a;
+    this.snow = new Snowfall(q.flakes, { ...v, wake, ...this.fires.lit, burning: this.fires.burning, flow: this.strange.flow, clear }, clumpArt, cloudTex);
+    this.fires.paint({ ...v, clear }, cloudTex);
     // The air covers the whole picture, then the flakes go over it, all in one pass.
     const behind = new NodeMaterial();
     behind.vertexNode = vec4(positionGeometry.xy, 0, 1);
@@ -79,12 +83,13 @@ export class BridgeScene {
     behind.depthTest = behind.depthWrite = false;
     const sheet = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)), backdrop = new Mesh(sheet, behind);
     backdrop.frustumCulled = false;
-    this.snow.scene.add(backdrop);
+    backdrop.renderOrder = -2; this.fires.flames.renderOrder = -1;
+    this.snow.scene.add(backdrop, this.fires.flames);
     const drawn = pass(this.snow.scene, this.camera, { samples: 0, depthBuffer: false }), hdr = drawn.getTextureNode();
     const glow = new Glow(drawn, deviceOf(this.renderer)), o = this.optics, [b0, b1, b2, b3] = o.breath.clouds;
     o.watch(glow.texture);
     const pipeline = new RenderPipeline(this.renderer, develop({ uv: screenUV, pixel: screenCoordinate.xy, hdr, smp: sampler(hdr), halo: glow.out, solid: solidTex, exposure, frame: v.frame, look: o.look, state: o.state,
-      eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, moved: o.moved, right0: o.right, up0: o.up, ahead0: o.ahead, feet: o.feet, glowing: moods.air, burn: moods.burn, shade: moods.shade, power, air, t: v.clock, b0, b1, b2, b3, thickness: o.breath.thickness, ...sky }));
+      eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, moved: o.moved, right0: o.right, up0: o.up, ahead0: o.ahead, feet: o.feet, glowing: moods.air, lit: moods.glow, even: moods.even, burn: moods.burn, shade: moods.shade, power, air, t: v.clock, b0, b1, b2, b3, thickness: o.breath.thickness, ...sky }));
     pipeline.outputColorTransform = false;
     this.disposables.push(solids, fog, behind, sheet, drawn, glow, pipeline, clumpArt, tileArt, cloudArt);
     return pipeline;
@@ -118,6 +123,7 @@ export class BridgeScene {
     v.ahead.value.negate();
     v.eye.value.setFromMatrixPosition(c.matrixWorld);
     v.moods.update(real, v.eye.value.z);
+    this.fires.update(now % 3600, v.eye.value, (z) => v.moods.firesAt(z));
     // The first hill stays as it was filmed.
     const m = v.moods.mood, n = MOODS.length, off = m - n * Math.round(m / n);
     v.storm.update(real, Math.abs(off) < 0.5, Math.min(1, 2 * Math.max(...v.moods.air.value.toArray())));
@@ -162,6 +168,6 @@ export class BridgeScene {
   }
 
   dispose(): void {
-    for (const d of [...this.disposables, this.strange, this.view.moods, this.optics, this.solids, this.snow, this.prints]) d.dispose();
+    for (const d of [...this.disposables, this.strange, this.view.moods, this.optics, this.solids, this.snow, this.fires, this.prints]) d.dispose();
   }
 }
