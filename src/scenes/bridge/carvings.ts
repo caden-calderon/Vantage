@@ -1,8 +1,9 @@
 import { Box3, type BufferGeometry, ExternalTexture, Frustum, Group, InstancedMesh, LinearMipmapLinearFilter, Matrix4, type NodeMaterial, type PerspectiveCamera, type Texture, type Vector3 } from 'three/webgpu';
 import { Squeezer } from '../../core/squeeze';
 import { loadStone } from '../../core/stone';
+import { lionOf, postAt, railOf, standLion, standRail } from './bays';
 import { type Grit, makeGrit } from './grit';
-import { BAY, RAIL_X, WRAP, deckHeight } from './layout';
+import { BAY, RAIL_X, deckHeight } from './layout';
 
 /** Sculpted stone from tools/, with its light baked in: close and middle versions drawn with a texture, distant ones coloured by vertex. */
 interface Carving { shapes: Partial<Record<Level, BufferGeometry>>; light: Texture }
@@ -17,7 +18,6 @@ export type Band = [number, number, number, number];
 const BANDS: Record<'near' | 'mid' | 'far' | 'speck', Band> = { near: [-2, -1, 6, 9], mid: [6, 9, 27, 36], far: [27, 36, 46, 58], speck: [46, 58, 900, 901] };
 type Level = keyof typeof BANDS;
 const LEVELS = Object.keys(BANDS) as Level[];
-const COUNT = Math.round(WRAP / BAY);
 
 async function load(name: string, squeezer: Promise<Squeezer>): Promise<Carving> {
   const base = `${import.meta.env.BASE_URL}carved/${name}`;
@@ -164,17 +164,11 @@ export class Balustrade {
     for (let i = 0; i < this.laid.length; i++) {
       const b = here + ORDER[i >> 1], side = i & 1 ? 1 : -1;
       if (!(this.laid[i] = Number(this.sees(b, side)))) continue;
-      const at = (b + 0.5) * BAY, n = ((b % COUNT) + COUNT) % COUNT, y = deckHeight(at);
+      const at = postAt(b);
       // The eye is anywhere in its bay; a bay of railing runs from its post to the next.
       const gap = (a: number, e: number) => [Math.max(0, a - (here + 1) * BAY, here * BAY - e), Math.max(e - here * BAY, (here + 1) * BAY - a)] as const;
-      const h = Math.sin(n * 12.9898 + side * 4.1) * 43758.5453, r = h - Math.floor(h);
-      const c = Math.cos((r - 0.5) * 0.09), s = Math.sin((r - 0.5) * 0.09), w = 0.98 + 0.04 * r, t = 0.97 + 0.06 * r;
-      // Uneven steps through eight carvings: neighbours and opposite posts always differ.
-      m.set(c * w, 0, side * s, RAIL_X, 0, t, 0, y + 1.225 * (1 - t), -side * s * w, 0, c, at, 0, 0, 0, 1);
-      this.lions.put(n * 3 + Math.floor(n / 8) * 2 + (side > 0 ? 0 : 4 + (n % 3)), side, ...gap(at - 0.25, at + 0.25), m);
-      // The railing climbs with the deck while its posts and uprights stay plumb, as the real one does.
-      m.set(1, 0, 0, RAIL_X, 0, 1, (deckHeight(at + BAY) - y) / BAY, y, 0, 0, 1, at, 0, 0, 0, 1);
-      this.rails.put(n + (side > 0 ? 0 : 2) + Math.floor(n / 5), side, ...gap(at - 0.16, at + BAY), m);
+      this.lions.put(lionOf(b, side), side, ...gap(at - 0.25, at + 0.25), standLion(b, side, m));
+      this.rails.put(railOf(b, side), side, ...gap(at - 0.16, at + BAY), standRail(b, m));
     }
     this.lions.done(); this.rails.done();
   }
