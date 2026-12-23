@@ -1,7 +1,8 @@
 // Packs the sculpted stone for the page: from baked/lions and baked/stone into public/carved. Rerun after tools/mid.py.
 // usage: node tools/pack.mjs [NAME ...]      all of them without names; needs ffmpeg with libaom
-// NAME.avif is the baked light. NAME.stone holds its shapes near, mid, far and speck (made here, for stone a few pixels tall,
-// lions only; a thinner railing would let the lamps behind it shine through), with whole numbers for floats, each stored as its step from the last, zipped. src/core/stone.ts reads it.
+// NAME.avif is the baked light. NAME.stone holds its shapes near, mid, far and speck (for stone a few pixels tall, lions only; a thinner
+// railing would let the lamps behind it shine through), with whole numbers for floats, each stored as its step from the last, zipped.
+// The specks and the railings' far are made here. src/core/stone.ts reads it.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -11,6 +12,10 @@ import { MeshoptSimplifier } from '../node_modules/three/examples/jsm/libs/mesho
 const root = join(dirname(new URL(import.meta.url).pathname), '..'), out = join(root, 'public/carved');
 /** Triangles in a lion's smallest version. */
 const SPECK = 200;
+/** And in a bay of railing seen from afar. */
+const FAR = 2400;
+/** What a corner looks like, besides where it is. */
+const LOOKS = ['normal', '_light', '_sky', '_low'], OTHERS = 0.35;
 const only = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 await MeshoptSimplifier.ready;
@@ -87,11 +92,45 @@ function misses(index) {
   return miss / (index.length / 3);
 }
 
-function speck(far, triangles) {
-  const n = far.position.data.length / 3, extra = new Float32Array(n * 6);
-  for (let i = 0; i < n; i++) { extra.set(far.normal.data.subarray(i * 3, i * 3 + 3), i * 6); extra.set(far._light.data.subarray(i * 3, i * 3 + 3), i * 6 + 3); }
-  const [index, error] = MeshoptSimplifier.simplifyWithAttributes(far.index, far.position.data, 3, extra, 6, [0.2, 0.2, 0.2, 1, 1, 0.5], null, triangles * 3, 1, []);
-  return { mesh: { ...far, index }, error };
+/** Fewer triangles, kept where shape, light or snow change: one corner too few there, and snow or lamplight smears across bare stone. `error`: how far off, as a share of its size. */
+function thin(mesh, triangles, weights, flags = []) {
+  const parts = LOOKS.filter((k) => mesh[k]).map((k) => mesh[k]), wide = parts.reduce((sum, p) => sum + p.size, 0), n = mesh.position.data.length / 3, extra = new Float32Array(n * wide);
+  let from = 0;
+  for (const { data, size } of parts) { for (let i = 0; i < n; i++) extra.set(data.subarray(i * size, i * size + size), i * wide + from); from += size; }
+  // The other hills' six lights together weigh about as much as the first two.
+  const [index, error] = MeshoptSimplifier.simplifyWithAttributes(mesh.index, mesh.position.data, 3, extra, wide, [...weights, ...Array(wide - 6).fill(OTHERS)], null, triangles * 3, 1, flags);
+  return { mesh: { ...mesh, index }, error };
+}
+
+/** Without its place in the texture, and joined again where only that kept corners apart. */
+function untextured({ index, uv, ...rest }) {
+  const { position } = rest, looks = [{ data: position.data, size: 3 }, ...LOOKS.filter((k) => rest[k]).map((k) => rest[k])];
+  const first = new Map(), same = Uint32Array.from({ length: position.data.length / 3 }, (_, i) => {
+    const key = looks.map(({ data, size }) => data.subarray(i * size, i * size + size).join()).join();
+    if (!first.has(key)) first.set(key, i);
+    return first.get(key);
+  });
+  return { index: index.map((v) => same[v]), ...rest };
+}
+
+/** A dark sheet upright inside a bay of railing, ten centimetres of stone to either side: the lamps behind burn so bright that a pinhole or a hair's gap between two bays would sparkle. */
+function backed(mesh) {
+  const P = mesh.position.data, N = mesh.normal.data, n = P.length / 3, ends = [Infinity, -Infinity];
+  // It looks like the middle of the panel before it, as seen from the deck: under every light it is as dark as the stone round the hole. That is a panel's shaded side for the
+  // strip, the outer sky and the ice; a fire is asked for off to one side of it, where it strikes the panel aslant.
+  let like = -1, least = Infinity;
+  for (let i = 0; i < n; i++) {
+    ends[0] = Math.min(ends[0], P[i * 3 + 2]); ends[1] = Math.max(ends[1], P[i * 3 + 2]);
+    const off = Math.hypot(P[i * 3] + 0.107, P[i * 3 + 1] - 0.35, P[i * 3 + 2] - 0.65);
+    if (N[i * 3] < -0.9 && off < least) { least = off; like = i; }
+  }
+  if (like < 0) throw new Error('no panel to back');
+  const sheet = [-0.3, 0.55].flatMap((y) => ends.map((z) => [0, y, z])), more = {};
+  for (const k of ['position', 'uv', ...LOOKS]) if (mesh[k]) {
+    const { data, size } = mesh[k], own = [...data.subarray(like * size, like * size + size)];
+    more[k] = { data: Float32Array.from([...data, ...sheet.flatMap((at) => (k === 'position' ? at : k === 'normal' ? [-1, 0, 0] : own))]), size };
+  }
+  return { ...more, index: Uint32Array.from([...mesh.index, n, n + 1, n + 3, n, n + 3, n + 2]) };
 }
 
 /** Whole numbers from 0 to `top` over the range each part of the vector covers. */
@@ -131,12 +170,15 @@ for (const kind of ['lions', 'stone']) for (const file of readdirSync(join(root,
   const name = basename(file, '_mid.glb'), from = join(root, 'baked', kind, name);
   if (only.length && !only.includes(name)) continue;
   if (!existsSync(`${from}.png`)) throw new Error(`${name} has no light`);
-  const { near, mid } = read(`${from}_mid.glb`), { far } = read(`${from}.glb`), lit = existsSync(`${from}_more.bin`);
-  if (lit) more(`${from}_more.bin`, [near, mid, far]);
+  const { near, mid } = read(`${from}_mid.glb`), wide = read(`${from}.glb`).far, lion = kind === 'lions', lit = existsSync(`${from}_more.bin`);
+  if (lit) more(`${from}_more.bin`, [near, mid, wide]);
   // Close railings have a picture of them instead.
-  if (kind === 'stone') { delete near._sky; delete near._low; }
-  const tiny = kind === 'lions' ? speck(far, SPECK) : null;
-  const levels = { near, mid, far, ...(tiny && { speck: tiny.mesh }) }, head = {}, bodies = [], told = [];
+  if (!lion) { delete near._sky; delete near._low; }
+  // Blender thins by shape alone, which at this size tears a railing's ends and paints its panels with snow: its distant version is cut from the middle one instead.
+  // Permissive, or the edges and seams it is full of hold on to two thirds of the triangles.
+  const cut = lion ? null : thin(untextured(mid), FAR, [0.1, 0.1, 0.1, 1, 1, 1], ['Permissive']), far = cut?.mesh ?? wide;
+  const tiny = lion ? thin(far, SPECK, [0.2, 0.2, 0.2, 1, 1, 0.5]) : null;
+  const levels = { near, mid: lion ? mid : backed(mid), far: lion ? far : backed(far), ...(tiny && { speck: tiny.mesh }) }, head = {}, bodies = [], told = [];
   for (const [level, mesh] of Object.entries(levels)) {
     const was = misses(mesh.index), t = tidy(mesh), p = pack(t);
     head[level] = p.head; bodies.push(p.body);
@@ -153,6 +195,6 @@ for (const kind of ['lions', 'stone']) for (const file of readdirSync(join(root,
   }
   const bytes = (...f) => f.reduce((sum, x) => sum + statSync(x).size, 0), b = bytes(`${from}.png`, `${from}.glb`, `${from}_mid.glb`), a = bytes(join(out, `${name}.stone`), join(out, `${name}.avif`));
   before += b; after += a;
-  console.log(`${name}: ${(b / 1e6).toFixed(2)} to ${(a / 1e6).toFixed(2)} MB; ${told.join(', ')}${tiny ? `; speck off by ${(tiny.error * 100).toFixed(1)}%` : ''}`);
+  console.log(`${name}: ${(b / 1e6).toFixed(2)} to ${(a / 1e6).toFixed(2)} MB; ${told.join(', ')}${tiny ? `; speck off by ${(tiny.error * 100).toFixed(1)}%` : `; far off by ${(cut.error * 100).toFixed(1)}%`}`);
 }
 console.log(`${(before / 1e6).toFixed(1)} to ${(after / 1e6).toFixed(1)} MB`);

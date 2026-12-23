@@ -12,10 +12,10 @@ Light is kept as a vector: along the bridge it cancels out, so two numbers say h
   blue   from the lamps by way of lit stone      sqrt(value / LAMP_MAX)
   alpha  how level that comes in
 A second picture has the same for the lights of the other hills (tools/lights.py), whose six numbers stand on the stone's corners:
-  red    from a low sky on this side, past the railing and back off its stone     sqrt(value / OUT)
+  red    from a low sky on this side, past the railing and back off its stone     sqrt(value / NEAR_SKY)
   green  how level that comes in
   blue   from the ice: off the stone it lights, and out of the air over it         sqrt(value / BELOW)
-  alpha  from a low sky on the other side, back off this side's stone              sqrt(value / BACK)
+  alpha  from a low sky on the other side, back off this side's stone              sqrt(value / FAR_SKY)
 Across the picture: distance from the railing's foot, finer close to it. Down it: along a bay from post to post.
 All railings and lions are averaged: seen from the snow they hardly differ (the run says by how much), and one picture has no seams.
 """
@@ -47,7 +47,7 @@ BAY, RAIL_X, LAMP, EDGE = 150 / 63, 3.42, (3.78, 0.02), (3.55, 1.0)
 FOOT, ACROSS = 3.26, 6.54
 AIR = (0.024, 0.7, 0.14)
 AIR_MAX, LAMP_MAX = 0.02, 0.04
-OUT, BELOW, BACK = 0.6, 0.12, 0.12
+NEAR_SKY, BELOW, FAR_SKY = 0.6, 0.12, 0.12
 # As in tools/lights.py and light.ts. ICE_HAZE: how bright the air over the ice is against the ice, in the one mood that has it: `air` over `below`.
 MOST, ICE_HAZE, ICE = (1.25, 1.25, 1.1, 1.5, 1.5, 0.4), 0.27, (5.4, 9.0, -2.1)
 W, H = 64, 48
@@ -267,14 +267,14 @@ def main() -> None:
     print("channels at most", px.reshape(-1, 4).max(0))
     assert px.max() <= 1, "raise AIR_MAX or LAMP_MAX"
     up = o[..., 1]
-    more = np.stack([np.sqrt(up[..., 0] / OUT), o[..., 0, 0] / np.maximum(o[..., 0, :].sum(-1), 1e-9), np.sqrt(up[..., 1] / BELOW), np.sqrt(up[..., 2] / BACK)], -1)
+    more = np.stack([np.sqrt(up[..., 0] / NEAR_SKY), o[..., 0, 0] / np.maximum(o[..., 0, :].sum(-1), 1e-9), np.sqrt(up[..., 1] / BELOW), np.sqrt(up[..., 2] / FAR_SKY)], -1)
     print("of the other lights at most", more.reshape(-1, 4).max(0))
-    assert more.max() <= 1, "raise OUT, BELOW or BACK"
+    assert more.max() <= 1, "raise NEAR_SKY, BELOW or FAR_SKY"
     second = base64.b64encode((more * 255 + 0.5).astype(np.uint8).tobytes()).decode()
     data = base64.b64encode((px * 255 + 0.5).astype(np.uint8).tobytes()).decode()
     OUT.write_text(f"""// Written by tools/deck/light.py: run that again after baking stone. It says what the channels are.
 export const DECK_MAP = {{
-  w: {W}, h: {H}, foot: {FOOT}, across: {ACROSS}, air: {AIR_MAX}, lamp: {LAMP_MAX}, out: {OUT}, below: {BELOW}, back: {BACK},
+  w: {W}, h: {H}, foot: {FOOT}, across: {ACROSS}, air: {AIR_MAX}, lamp: {LAMP_MAX}, out: {NEAR_SKY}, below: {BELOW}, back: {FAR_SKY},
   data: '{data}',
   more: '{second}',
 }};

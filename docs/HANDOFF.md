@@ -64,6 +64,8 @@ extra millisecond is the finer stone. A lightning flash adds about 1 ms while it
   centroid interpolation and clamp. Check a moving shot with `scripts/flashes.sh`.
 - Two levels of detail dissolving must overlap by a hair, or the lamp shows through the holes.
 - Cycles lets light through walls when a big plain block is smooth-shaded. `slab` in `bake.py` is flat for that reason.
+- Stone thinned by shape alone (Blender's Decimate) smears snow and lamplight over whole panels, and from afar that reads as holes. `tools/pack.mjs` thins
+  railings by shape, light and snow together, and hides a dark sheet inside the middle and far ones: a pinhole with a lamp behind it sparkles.
 - Pinholes in a sculpt eat a light mesh's triangles: blur the field before meshing.
 - After sculpting or baking stone: `tools/mid.py`, then `node tools/pack.mjs NAME`. The page loads only `public/carved`.
 - WGSL `pow` of a negative number is undefined, and three's additive blending multiplies by alpha: light with alpha 0 adds nothing.
