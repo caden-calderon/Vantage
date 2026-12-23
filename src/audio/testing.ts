@@ -1,0 +1,68 @@
+import { PerspectiveCamera, type Vector3 } from 'three/webgpu';
+import { seeded } from '../core/random';
+import { type Step, Walker } from '../core/walker';
+import { BAY, HALF_WIDTH, LAMP_X, LAMP_Y } from '../scenes/bridge/layout';
+import { Music } from './music';
+import { AMBIENCE, MUSIC, Shelf } from './shelf';
+import { Soundscape } from './soundscape';
+
+/** What scripts/listen.mjs can play: where it starts, how long it lasts, and which keys go down (or up, with a minus) when. */
+interface Scenario { at: [x: number, z: number, yaw: number, pitch: number]; seconds: number; keys?: [number, string][]; only?: 'near' | 'world' | 'music'; glide?: (t: number) => [number, number, number, number] }
+
+const W = 'KeyW', RUN = 'ShiftLeft';
+const stride: [number, string][] = [[0.6, W], [9.5, `-${W}`]];
+export const SCENARIOS: Record<string, Scenario> = {
+  walk: { at: [0, 40, 0, 0], seconds: 11, keys: stride },
+  steps: { at: [0, 40, 0, 0], seconds: 11, keys: stride, only: 'near' },
+  deep: { at: [2.6, 40, 0, 0], seconds: 11, keys: stride, only: 'near' },
+  run: { at: [0, 40, 0, 0], seconds: 14, keys: [[0.6, W], [0.6, RUN], [10.5, `-${W}`], [10.5, `-${RUN}`]] },
+  runsteps: { at: [0, 40, 0, 0], seconds: 11, keys: [[0.6, W], [0.6, RUN], [9.5, `-${W}`], [9.5, `-${RUN}`]], only: 'near' },
+  middle: { at: [0, 40, 0, 0], seconds: 24 },
+  lamp: { at: [2.9, 40, -Math.PI / 2, -0.7], seconds: 24 },
+  hum: { at: [2.9, 40, -Math.PI / 2, -0.7], seconds: 8, only: 'world' },
+  // Up to the railing, along five bays of it, then turning right round.
+  along: { at: [0, 40, 0, 0], seconds: 24, only: 'world', glide: (t) => [Math.min(2.8, t * 0.7), 40 - Math.max(0, Math.min(t, 16) - 5) * 1.1, t < 17 ? 0 : (t - 17) * 0.9, 0] },
+  music: { at: [0, 40, 0, 0], seconds: 60, keys: [[0, 'KeyM']] },
+  tune: { at: [0, 40, 0, 0], seconds: 120, only: 'music', keys: [[0, 'KeyM']] },
+  evening: { at: [0, 40, 0, 0], seconds: 150, keys: [[0, 'KeyM'], [20, W], [50, `-${W}`], [90, W], [120, `-${W}`], [138, 'KeyM']] },
+};
+
+/** Plays a scenario through the real graph and the real walker, as fast as the machine can, into a 16-bit WAV. */
+export async function listen(name: string, seed = 5, fps = 60): Promise<{ wav: string; share: number; steps: number[] }> {
+  const s = SCENARIOS[name], rate = 48000, ctx = new OfflineAudioContext(2, s.seconds * rate, rate), shelf = new Shelf(), random = seeded(seed);
+  await Promise.all([shelf.decode(ctx, [...AMBIENCE, ...MUSIC]), Music.prepare(ctx)]);
+  const scape = new Soundscape(ctx, shelf, { bay: BAY, x: LAMP_X, height: LAMP_Y }, random);
+  for (const bus of ['near', 'world'] as const) if (s.only && s.only !== bus) scape[bus].disconnect();
+  // Another tab opening would take the focus, and the walker lets go of its keys when that happens.
+  window.addEventListener('blur', (e) => e.stopImmediatePropagation(), true);
+  const walker = new Walker(new PerspectiveCamera(), { height: () => 0, confine: (p: Vector3) => { p.x = Math.max(-HALF_WIDTH + 0.35, Math.min(HALF_WIDTH - 0.35, p.x)); } }, document.createElement('div'));
+  walker.place(...s.at);
+  const who = { x: s.at[0], y: 1.62, z: s.at[1], yaw: s.at[2], pitch: s.at[3], speed: 0 }, steps: number[] = [];
+  walker.onStep = (step: Step) => { steps.push(ctx.currentTime); scape.step(step, who); };
+  const keys = [...(s.keys ?? [])];
+  let busy = 0, music = false;
+  const frame = (t: number) => {
+    while (keys.length && keys[0][0] <= t) {
+      const [, code] = keys.shift()!;
+      if (code === 'KeyM') scape.play((music = !music)); else document.dispatchEvent(new KeyboardEvent(code[0] === '-' ? 'keyup' : 'keydown', { code: code.replace('-', '') }));
+    }
+    walker.update(1 / fps);
+    if (s.glide) walker.place(...s.glide(t));
+    Object.assign(who, { x: walker.position.x, z: walker.position.z, yaw: walker.yaw, pitch: walker.pitch, speed: Math.hypot(walker.velocity.x, walker.velocity.z) });
+    // The scene's own gusts, as in BridgeScene.render.
+    const time = 20 + t;
+    scape.update(who, 1 + 0.9 * 0.37 * Math.cos(time * 0.37) + 0.4 * 0.91 * Math.cos(time * 0.91 + 1));
+  };
+  frame(0);
+  for (let i = 1; i < s.seconds * fps; i++) void ctx.suspend(i / fps).then(() => { const t0 = performance.now(); frame(i / fps); busy += performance.now() - t0; return ctx.resume(); });
+  const t0 = performance.now(), sound = await ctx.startRendering(), spent = performance.now() - t0;
+  walker.dispose();
+  const l = sound.getChannelData(0), r = sound.getChannelData(1), pcm = new Int16Array(l.length * 2);
+  for (let i = 0; i < l.length; i++) { pcm[i * 2] = Math.max(-1, Math.min(1, l[i])) * 32767; pcm[i * 2 + 1] = Math.max(-1, Math.min(1, r[i])) * 32767; }
+  const head = new DataView(new ArrayBuffer(44)), text = (at: number, v: string) => { for (let i = 0; i < v.length; i++) head.setUint8(at + i, v.charCodeAt(i)); };
+  text(0, 'RIFF'); head.setUint32(4, 36 + pcm.byteLength, true); text(8, 'WAVEfmt '); head.setUint32(16, 16, true); head.setUint16(20, 1, true); head.setUint16(22, 2, true);
+  head.setUint32(24, rate, true); head.setUint32(28, rate * 4, true); head.setUint16(32, 4, true); head.setUint16(34, 16, true); text(36, 'data'); head.setUint32(40, pcm.byteLength, true);
+  const url = await new Promise<string>((done) => { const f = new FileReader(); f.onload = () => done(f.result as string); f.readAsDataURL(new Blob([head.buffer as ArrayBuffer, pcm])); });
+  console.info(`${name}: script ${(busy / s.seconds / 10).toFixed(2)} %`);
+  return { wav: url.slice(url.indexOf(',') + 1), share: spent / 10 / s.seconds, steps };
+}

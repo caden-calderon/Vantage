@@ -7,7 +7,7 @@ First-person places in the browser: real ones where something is slightly imposs
 pnpm install
 pnpm play    # opens on the NVIDIA GPU
 ```
-Click to look around, WASD or arrows to walk, Shift for a brisker pace, Esc to let go of the mouse.
+Click to look around, WASD or arrows to walk, Shift for a brisker pace, M for music, Esc to let go of the mouse. Best with headphones.
 
 Use `pnpm play` on a laptop with two graphics chips. An ordinary `nvidia-offload` Chrome window loses the GPU here;
 [scripts/play.sh](scripts/play.sh) says why. Address switches: `?px=1.2` (megapixels drawn), `?flakes=`, `?steps=`, `?fog=`, `?msaa=`.
@@ -19,6 +19,7 @@ pnpm dev &                                                  # the tools below ne
 scripts/sheet.sh out/r01 reference.png                      # standard views on one sheet
 node scripts/shoot.mjs out/r01 1680x945 walk=time@hero      # GPU time a frame while walking
 node scripts/shoot.mjs out/r01 1280x720 clip=walk@hero@150  # frames of a moving shot
+node scripts/listen.mjs                                     # the sound, as WAVs and spectrograms in out/audio; needs no server
 ```
 
 ## Stone
@@ -34,6 +35,13 @@ close and middle versions the page dissolves between.
   `BLENDER_THREADS=8` lifts the threads for one run.
 - `tools/blender-gpu.sh` needs the official Blender unpacked in `out/blender-cuda/`; nixpkgs' build cannot use the NVIDIA card.
   Any Blender works through `BLENDER=... tools/lions/all.sh`, several times slower.
+
+## Sound
+```sh
+uv run tools/audio/cut.py                                   # fetch the recordings and cut them into public/audio
+```
+Real snow steps, air, cloth and breath; the lamps' hum and the music are made as they play. Where each recording comes from: [public/audio/CREDITS.md](public/audio/CREDITS.md).
+It all lives in `src/audio`, on one graph that the page and `scripts/listen.mjs` both play.
 
 ## Scenes
 - `src/scenes/bridge`: the Seventeen-Arch Bridge on a snowy night, without ends.

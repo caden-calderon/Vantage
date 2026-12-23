@@ -1,0 +1,73 @@
+import type { Step } from '../core/walker';
+import { Air } from './air';
+import { Body } from './body';
+import { Hum, type Lamps } from './lamps';
+import { Music } from './music';
+import { Dial, type Shelf, clamp, db } from './shelf';
+import { Steps } from './steps';
+
+/** Whose ears these are: where they stand, which way they face, how fast they go. */
+export interface Listener { x: number; y: number; z: number; yaw: number; pitch: number; speed: number }
+
+/** Seconds between adjustments of what sounds all the time. */
+const TICK = 1 / 15;
+
+/** Everything heard on the bridge, on any audio context: the page's, or the one scripts/listen.mjs renders to a file. */
+export class Soundscape {
+  readonly out: GainNode;
+  /** The place: air and lamps. */
+  readonly world: GainNode;
+  /** The visitor: boots, coat, breath. */
+  readonly near: GainNode;
+  private steps: Steps;
+  private air: Air;
+  private hum: Hum;
+  private body: Body;
+  private music: Music;
+  private ducks: Dial[];
+  private due = 0;
+
+  constructor(private ctx: BaseAudioContext, shelf: Shelf, lamps: Lamps, random: () => number = Math.random) {
+    const bus = () => { const g = ctx.createGain(); g.connect(this.out); return g; };
+    this.out = ctx.createGain();
+    this.out.connect(ctx.destination);
+    this.world = bus(); this.near = bus();
+    this.steps = new Steps(ctx, shelf, this.near, random);
+    this.body = new Body(ctx, shelf, this.near, random);
+    this.air = new Air(ctx, shelf, this.world, random);
+    this.hum = new Hum(ctx, this.world, lamps);
+    this.music = new Music(ctx, shelf, this.out, random);
+    this.ducks = [new Dial(this.world.gain, 1.6), new Dial(this.near.gain, 1.6)];
+  }
+
+  step(s: Step, who: Listener): void {
+    this.steps.land(s, who);
+    this.body.swing(s.left, who.speed);
+  }
+
+  /** Call every frame. `gust` is the wind now against its mean. */
+  update(who: Listener, gust: number): void {
+    const now = this.ctx.currentTime;
+    this.steps.update(who);
+    if (now < this.due) return;
+    this.due = now + TICK;
+    this.air.update(who, gust, now);
+    this.hum.update(who, now);
+    this.body.update(who);
+    this.music.update(now);
+    this.ducks[0].set(this.music.on ? db(-3.5) : 1, now);
+    this.ducks[1].set(this.music.on ? db(-1.5) : 1, now);
+  }
+
+  /** The music's recordings must be decoded, and Music.prepare done, before it is first turned on. */
+  play(on: boolean): void { this.music.play(on); }
+
+  /** Up from silence, or down to it, over so many seconds. */
+  fade(to: 0 | 1, seconds: number): void {
+    const { gain } = this.out, now = this.ctx.currentTime;
+    gain.cancelAndHoldAtTime?.(now);
+    gain.setTargetAtTime(clamp(to), now, seconds / 5);
+  }
+
+  stop(): void { this.air.stop(); this.hum.stop(); this.music.stop(); this.out.disconnect(); }
+}
