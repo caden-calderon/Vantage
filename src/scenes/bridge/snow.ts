@@ -77,7 +77,7 @@ fn flake(bundle: u32, corner: vec3f, eye: vec3f, ahead: vec3f, drift: vec3f, gal
   if (a.w < 0.16 || b.w < 0.1 || d > reach || abs(a.x) > a.w * 1.15 + 0.1 || abs(a.y) > a.w * 1.15 + 0.1) { return nothing; }
 
   let rel = abs(base - centre) / box;
-  var there = (1.0 - smoothstep(0.7, 1.0, d / reach)) * (1.0 - smoothstep(0.42, 0.5, max(rel.x, max(rel.y, rel.z)))) * smoothstep(0.18, 0.42, d);
+  var there = (1.0 - smoothstep(0.7, 1.0, d / reach)) * (1.0 - smoothstep(0.42, 0.5, max(rel.x, max(rel.y, rel.z)))) * smoothstep(0.25, 0.9, d);
   there *= smoothstep(-0.12, 0.12, curtains(base, drift, d, cloud, cloudS) * 0.8 - fract(seed.w * 7.31));
   // Sheltered air behind each railing: only some of the snow gets there.
   let y = at.y - deckH(at.z);
@@ -96,10 +96,14 @@ fn flake(bundle: u32, corner: vec3f, eye: vec3f, ahead: vec3f, drift: vec3f, gal
   let p = 0.5 * (pa + pb) + dir * corner.y * r * (1.0 + half) + vec2f(-dir.y, dir.x) * corner.x * r;
 
   // Facets catch the lamps now and then as it tumbles.
-  let glint = 0.28 + 1.5 * r4 * r4 * r4 + 2.2 * pow(max(0.0, sin(t * (4.0 + 9.0 * r1) + turn.x)), 10.0) * r3;
+  // Only far enough off to be a sparkle: up close the same thing is a flash in the face.
+  let sparkle = smoothstep(1.6, 4.5, d);
+  let glint = 0.28 + mix(0.35, 1.5, sparkle) * r4 * r4 * r4 + 2.2 * pow(max(0.0, sin(t * (4.0 + 9.0 * r1) + turn.x)), 10.0) * r3 * sparkle;
   let light = airLight(at, to / d, air * vec3f(1.0, 0.75, 0.6)) * glint;
   // A little kinder to small ones than their area, as a camera's sharpening is.
-  let cover = min(1.0, 1.7 * pow(real / r, 1.5)) * there * exp(-air.x * d);
+  // Near the lens a flake is a soft ghost, there for a frame or two.
+  let ghost = mix(0.5, 1.0, smoothstep(0.5, 2.2, d));
+  let cover = min(1.0, 1.7 * pow(real / r, 1.5)) * there * ghost * exp(-air.x * d);
   return mat4x4f(vec4f(p / screen, 0.0, 1.0), vec4f(light, cover, d, r), vec4f(corner.x, corner.y * (1.0 + half), half, seed.y), vec4f(blur / r, 0.0, 0.0, 0.0));
 }`, [airLight, curtains, deckH, swirl]);
 

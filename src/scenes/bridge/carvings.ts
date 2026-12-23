@@ -2,31 +2,37 @@ import { type BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, LinearMipm
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { BAY, RAIL_X, WRAP, deckHeight } from './layout';
 
-/** Sculpted stone from tools/, with its light baked in: a close version drawn with a texture, a distant one coloured by vertex. */
-interface Carving { near: BufferGeometry; far: BufferGeometry; light: Texture }
+/** Sculpted stone from tools/, with its light baked in: close and middle versions drawn with a texture, a distant one coloured by vertex. */
+interface Carving { near: BufferGeometry; mid: BufferGeometry; far: BufferGeometry; light: Texture }
 export interface Carvings { lions: Carving[]; rails: Carving[] }
 
 const LIONS = ['ball', 'pinned', 'climber', 'roar', 'rider', 'calm', 'pair', 'gazer'];
 const RAILS = ['rail_1', 'rail_2', 'rail_3', 'rail_4'];
-/** Bays drawn either way, and how many of those are the close version. */
-const REACH = 62, CLOSE = 5;
+/** Bays drawn either way. */
+const REACH = 62;
+/** Where each version dissolves in and out, in metres along the bridge from the eye: [in from, in by, out from, out by]. */
+export type Band = [number, number, number, number];
+const BANDS: Record<'near' | 'mid' | 'far', Band> = { near: [-2, -1, 6, 9], mid: [6, 9, 27, 36], far: [27, 36, 900, 901] };
+type Level = keyof typeof BANDS;
+const LEVELS = Object.keys(BANDS) as Level[];
 const COUNT = Math.round(WRAP / BAY);
 
 async function load(folder: string, name: string): Promise<Carving> {
   const base = `${import.meta.env.BASE_URL}${folder}/${name}`;
-  const [gltf, image] = await Promise.all([
+  const [gltf, between, image] = await Promise.all([
     new GLTFLoader().loadAsync(`${base}.glb`),
+    new GLTFLoader().loadAsync(`${base}_mid.glb`),
     fetch(`${base}.png`).then((r) => { if (!r.ok) throw new Error(`${name}: ${r.status}`); return r.blob(); })
       .then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })),
   ]);
-  const part = (end: string) => { const m = gltf.scene.getObjectByName(name + end) as Mesh; return m.geometry.clone().translate(m.position.x, 0, 0); };
+  const part = (end: string, from = gltf) => { const m = from.scene.getObjectByName(name + end) as Mesh; return m.geometry.clone().translate(m.position.x, 0, 0); };
   const light = new Texture(image);
   light.flipY = false;                    // the exporter already turned the coordinates
   light.generateMipmaps = true;
   light.minFilter = LinearMipmapLinearFilter;
   light.anisotropy = 8;
   light.needsUpdate = true;
-  return { near: part('_near'), far: part('_far'), light };
+  return { near: part('_near'), mid: part('_mid', between), far: part('_far'), light };
 }
 
 export async function loadCarvings(): Promise<Carvings> {
@@ -34,32 +40,41 @@ export async function loadCarvings(): Promise<Carvings> {
   return { lions, rails };
 }
 
-export type Paint = (light: Texture | null) => NodeMaterial;
+export type Paint = (light: Texture | null, band: Band, level: Level) => NodeMaterial;
 
 /** One kind of carving at every post, both sides, laid out again as the walker passes each bay. */
 class Row {
-  readonly sets: { near: InstancedMesh; far: InstancedMesh }[];
+  private sets: Record<Level, InstancedMesh>[];
 
-  constructor(private carvings: Carving[], paint: Paint, far: NodeMaterial, group: Group) {
+  constructor(private carvings: Carving[], paint: Paint, group: Group) {
+    const far = paint(null, BANDS.far, 'far');
     this.sets = carvings.map((c) => {
-      const make = (g: BufferGeometry, m: NodeMaterial, max: number) => {
-        const mesh = new InstancedMesh(g, m, max);
+      const make = (level: Level, m: NodeMaterial) => {
+        const mesh = new InstancedMesh(c[level], m, 4 * REACH + 2);
         mesh.instanceMatrix.setUsage(DynamicDrawUsage);
         mesh.frustumCulled = false;
         group.add(mesh);
         return mesh;
       };
-      return { near: make(c.near, paint(c.light), 4 * CLOSE + 2), far: make(c.far, far, 4 * REACH + 2) };
+      return { near: make('near', paint(c.light, BANDS.near, 'near')), mid: make('mid', paint(c.light, BANDS.mid, 'mid')), far: make('far', far) };
     });
   }
 
-  start(): void { for (const s of this.sets) s.near.count = s.far.count = 0; }
-  put(which: number, near: boolean, m: Matrix4): void { const s = this.sets[which % this.sets.length], mesh = near ? s.near : s.far; mesh.setMatrixAt(mesh.count++, m); }
-  done(): void { for (const s of this.sets) s.near.instanceMatrix.needsUpdate = s.far.instanceMatrix.needsUpdate = true; }
+  start(): void { for (const s of this.sets) for (const l of LEVELS) s[l].count = 0; }
+
+  /** `from` and `to`: how near and how far any of it can be until the next layout. Two versions overlap where they dissolve. */
+  put(which: number, from: number, to: number, m: Matrix4): void {
+    const s = this.sets[which % this.sets.length];
+    for (const l of LEVELS) if (to > BANDS[l][0] && from < BANDS[l][3]) s[l].setMatrixAt(s[l].count++, m);
+  }
+
+  done(): void {
+    for (const s of this.sets) for (const l of LEVELS) { s[l].visible = s[l].count > 0; s[l].instanceMatrix.needsUpdate = true; }
+  }
 
   dispose(): void {
-    for (const c of this.carvings) { c.near.dispose(); c.far.dispose(); c.light.dispose(); }
-    for (const s of this.sets) { s.near.dispose(); s.far.dispose(); }
+    for (const c of this.carvings) { for (const l of LEVELS) c[l].dispose(); c.light.dispose(); }
+    for (const s of this.sets) for (const l of LEVELS) s[l].dispose();
   }
 }
 
@@ -71,27 +86,28 @@ export class Balustrade {
   private at = NaN;
 
   constructor(carvings: Carvings, paint: Paint) {
-    const far = paint(null);
-    this.lions = new Row(carvings.lions, paint, far, this.group);
-    this.rails = new Row(carvings.rails, paint, far, this.group);
+    this.lions = new Row(carvings.lions, paint, this.group);
+    this.rails = new Row(carvings.rails, paint, this.group);
   }
 
   follow(z: number): void {
-    const here = Math.round(z / BAY - 0.5);
+    const here = Math.floor(z / BAY);
     if (here === this.at) return;
     this.at = here;
     this.lions.start(); this.rails.start();
     const m = new Matrix4();
     for (let b = here - REACH; b <= here + REACH; b++) for (const side of [-1, 1]) {
-      const at = (b + 0.5) * BAY, n = ((b % COUNT) + COUNT) % COUNT, y = deckHeight(at), near = Math.abs(b - here) <= CLOSE;
+      const at = (b + 0.5) * BAY, n = ((b % COUNT) + COUNT) % COUNT, y = deckHeight(at);
+      // The eye is anywhere in its bay; a bay of railing runs from its post to the next.
+      const gap = (a: number, e: number) => [Math.max(0, a - (here + 1) * BAY, here * BAY - e), Math.max(e - here * BAY, (here + 1) * BAY - a)] as const;
       const h = Math.sin(n * 12.9898 + side * 4.1) * 43758.5453, r = h - Math.floor(h);
       const c = Math.cos((r - 0.5) * 0.09), s = Math.sin((r - 0.5) * 0.09), w = side * (0.98 + 0.04 * r), t = 0.97 + 0.06 * r;
       // Uneven steps through eight carvings: neighbours and opposite posts always differ.
       m.set(c * w, 0, s, side * RAIL_X, 0, t, 0, y + 1.225 * (1 - t), -s * w, 0, c, at, 0, 0, 0, 1);
-      this.lions.put(n * 3 + Math.floor(n / 8) * 2 + (side > 0 ? 0 : 4 + (n % 3)), near, m);
+      this.lions.put(n * 3 + Math.floor(n / 8) * 2 + (side > 0 ? 0 : 4 + (n % 3)), ...gap(at - 0.25, at + 0.25), m);
       // The railing climbs with the deck while its posts and uprights stay plumb, as the real one does.
       m.set(side, 0, 0, side * RAIL_X, 0, 1, (deckHeight(at + BAY) - y) / BAY, y, 0, 0, 1, at, 0, 0, 0, 1);
-      this.rails.put(n + (side > 0 ? 0 : 2) + Math.floor(n / 5), near, m);
+      this.rails.put(n + (side > 0 ? 0 : 2) + Math.floor(n / 5), ...gap(at - 0.16, at + BAY), m);
     }
     this.lions.done(); this.rails.done();
   }

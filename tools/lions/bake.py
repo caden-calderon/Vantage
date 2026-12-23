@@ -315,7 +315,7 @@ def bake(high: bpy.types.Object, low: bpy.types.Object, size: int, eye: tuple[fl
     return px.reshape(size, size, 4)[..., :3]
 
 
-def tint(far: bpy.types.Object, low: bpy.types.Object, px: np.ndarray, count: int = 80000) -> None:
+def tint(far: bpy.types.Object, low: bpy.types.Object, px: np.ndarray, count: int = 80000, around: int = 60) -> None:
     """The distant version carries its light on its vertices: the average of the texture round each one."""
     me = low.data
     me.calc_loop_triangles()
@@ -346,7 +346,7 @@ def tint(far: bpy.types.Object, low: bpy.types.Object, px: np.ndarray, count: in
     tree.balance()
     a = far.data.attributes.new("_LIGHT", "FLOAT_VECTOR", "POINT")
     for i, v in enumerate(far.data.vertices):
-        near = np.array([k for _, k, _ in tree.find_n(v.co, 60)])
+        near = np.array([k for _, k, _ in tree.find_n(v.co, around)])
         face = np.clip(n[near] @ np.array(v.normal), 0.05, 1)
         a.data[i].vector = np.sqrt((val[near] * face[:, None]).sum(0) / face.sum())
 
