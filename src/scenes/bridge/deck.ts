@@ -153,7 +153,11 @@ fn snowDeck(p: vec3f, eye: vec3f, sharp: texture_2d<f32>, smp: sampler, wide: te
   let lies = settled(q, (l_1.b + l_2.b - 1.0) * 0.35 + (g1.b + g2.b - 1.0) * 0.07);
   slope.x += sign(q.x) * -${f(DEEP / 0.2)} * 4.0 * lies * (1.0 - lies);
   let deep = (${f(DEEP)} + h + lump * 0.5 - 0.007 * joint) * lies;
-  let bare = max(smoothstep(0.011, 0.002, deep + (g1.b - 0.5) * 0.012) * smoothstep(-0.3, 0.8, blotch) * (1.0 - bankside), 1.0 - smoothstep(0.02, 0.75, lies));
+  // Powder blown back over it, thicker toward the snow, and caught along the joints.
+  let crack = 1.0 - smoothstep(0.003, 0.012 + long, seam);
+  let powder = smoothstep(0.5, 0.78, g1.b * 0.55 + g2.b * 0.45 + 0.3 * lies + 0.07 * blotch + 0.16 * crack * (g2.b + 0.3)) * (1.0 - smoothstep(0.02, 0.06, px));
+  let swept = 1.0 - smoothstep(0.02, 0.75, lies);
+  let bare = max(smoothstep(0.011, 0.002, deep + (g1.b - 0.5) * 0.012) * smoothstep(-0.3, 0.8, blotch) * (1.0 - bankside), swept * (1.0 - 0.6 * powder));
 
   let normal = normalize(vec3f(-slope.x, 1.0, -slope.y));
   let light = deckLight(q, normal, rise, dx, dy, sides, sidesS);
@@ -171,9 +175,11 @@ fn snowDeck(p: vec3f, eye: vec3f, sharp: texture_2d<f32>, smp: sampler, wide: te
   // Pressed snow turns to grey ice, and the thinner what is left of it, the more of the wet stone below shows through.
   let grey = clamp(pressed * 0.36 + trodden * 0.8 + 0.25 * joint + 0.6 * smoothstep(0.024, 0.004, deep), 0.0, 1.0);
   var albedo = mix(vec3f(0.89, 0.88, 0.86), vec3f(0.4, 0.4, 0.39), grey);
-  albedo = mix(albedo, vec3f(0.2, 0.19, 0.175) * (0.5 + 0.7 * g2.b), bare * 0.97);
+  albedo = mix(albedo, vec3f(0.2, 0.19, 0.175) * (0.5 + 0.7 * g2.b) * (1.0 - 0.55 * crack), bare * 0.97);
+  // Wet stone gives back a little of the bright air, the more the flatter it is looked at.
+  let wet = bare * swept * (0.02 + 0.5 * pow(1.0 - clamp(-v.y, 0.0, 1.0), 4.0)) * smoothstep(0.3, 0.62, l_2.b * 0.6 + g2.b * 0.4);
   let sparkle = select(0.0, glint(q, v, px), away < 7.0) * (1.0 - smoothstep(4.0, 7.0, away)) * (1.0 - 0.7 * pressed) * lies;
-  var sum = power * (albedo * lit * (1.0 + 0.25 * edge) + glow * ambient * 3.5 * sparkle * open);
+  var sum = power * (albedo * lit * (1.0 + 0.25 * edge) + glow * ambient * (3.5 * sparkle * open + wet * 1.3));
   if (flash.b > 0.0) {
     // Lightning comes from one side and low: prints fill with shade up to the rim that keeps it out.
     let flat = max(length(toward.xz), 0.05); let way = toward.xz / flat;
