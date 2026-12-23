@@ -56,9 +56,9 @@ export class Soundscape {
     this.body.swing(s.left, who.speed);
   }
 
-  /** Thunder, from now on: whoever saw the flash waits for the sound to arrive. Metres off, 800 to 5000; the way it lies, counted as yaw is; its strength, 1 for an ordinary one. */
   toll(bearing: number, key: number, who: Listener): void { toll(this.ctx, this.world, who, bearing, key, this.random); }
 
+  /** Thunder, from now on: whoever saw the flash waits for the sound to arrive. Metres off, 50 to 5000; the way it lies, counted as yaw is; its strength, 1 for an ordinary one. */
   thunder(distance: number, bearing: number, power: number): void { this.storm.roll(distance, bearing, power); }
 
   /** Leans the sound towards the mood of a place; see Lean. */

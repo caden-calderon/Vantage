@@ -79,7 +79,7 @@ export class Deck {
     const mood = moodAt({ z: positionWorld.z, ...moods.place });
     const lamps = awake({ z: positionWorld.z, wake });
     const color = shader<'vec3'>(`
-fn snowDeck(p: vec3f, eye: vec3f, sharp: texture_2d<f32>, smp: sampler, wide: texture_2d<f32>, fine: texture_2d<f32>, broad: texture_2d<f32>, tile: sampler, sides: texture_2d<f32>, sidesS: sampler, lamp: vec3f, glow: vec3f, power: f32, ambient: f32, flash: vec3f, toward: vec3f, shade: f32, mood: f32, more: f32, burning: f32, others: texture_2d<f32>, fires: texture_2d<f32>, inks: texture_2d<f32>, inkS: sampler) -> vec3f {
+fn snowDeck(p: vec3f, eye: vec3f, sharp: texture_2d<f32>, smp: sampler, wide: texture_2d<f32>, fine: texture_2d<f32>, broad: texture_2d<f32>, tile: sampler, sides: texture_2d<f32>, sidesS: sampler, lamp: vec3f, glow: vec3f, power: f32, ambient: f32, flash: vec3f, toward: vec3f, source: vec4f, shade: f32, mood: f32, more: f32, burning: f32, others: texture_2d<f32>, fires: texture_2d<f32>, inks: texture_2d<f32>, inkS: sampler) -> vec3f {
   let dx = dpdx(p.xz); let dy = dpdy(p.xz);
   let away = distance(p, eye);
   let v = (p - eye) / away;
@@ -191,10 +191,10 @@ fn snowDeck(p: vec3f, eye: vec3f, sharp: texture_2d<f32>, smp: sampler, wide: te
     // Lightning comes from one side and low: prints fill with shade up to the rim that keeps it out.
     let flat = max(length(toward.xz), 0.05); let way = toward.xz / flat;
     let rim = select(rise.y, rise.x, way.x > 0.0) * abs(way.x) + ends * abs(way.y) * 0.5;
-    sum += albedo * stormLight(normal, flash, toward, shade * (1.0 - smoothstep(0.5, 1.6, rim * flat / toward.y))) * mix(1.0, open, 0.6);
+    sum += albedo * stormLight(p, normal, flash, source, shade * (1.0 - smoothstep(0.5, 1.6, rim * flat / toward.y))) * mix(1.0, open, 0.6);
   }
   return sum;
-}`, [deckLight, otherLight, settled, stormLight, printAt, glint])({ ...v.storm.lit, shade: stormShade({ p: positionWorld, n: normalWorld, flash: v.storm.flash, ...shade.place, pixel: screenCoordinate.xy }), p: positionWorld, eye: cameraPosition, sharp, smp: sampler(sharp), wide, fine, broad, tile: sampler(fine), sides, sidesS: sampler(sides), // The lamps reach the deck only by way of the stone they burn on.
+}`, [deckLight, otherLight, settled, stormLight, printAt, glint])({ ...v.storm.lit, shade: stormShade({ p: positionWorld, n: normalWorld, ...v.storm.lit, ...shade.place, pixel: screenCoordinate.xy }), p: positionWorld, eye: cameraPosition, sharp, smp: sampler(sharp), wide, fine, broad, tile: sampler(fine), sides, sidesS: sampler(sides), // The lamps reach the deck only by way of the stone they burn on.
       lamp: varying(tint({ mood, row: INKS.indexOf('faint'), ...moods.paints }).mul(lamps)), glow: varying(tint({ mood, row: INKS.indexOf('spill'), ...moods.paints }).mul(lamps)), power, ambient,
       mood: varying(mood), more: varying(ink4({ mood, row: 0, ...moods.paints }).a), burning: fires.burning, others, ...fires.lit, ...moods.paints });
     const clear = shader<'float'>(`fn clear(p: vec3f, eye: vec3f) -> f32 { return exp(-0.02 * distance(p, eye)); }`);

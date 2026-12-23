@@ -10,7 +10,7 @@ README.md says how to run, check, sculpt, bake and listen, and lists the keys. R
 - Likes: lions, railing shapes, snow on the railing, snowfall, sound, both looks (V), how smoothly it runs.
 - Dislikes: anything popping in, stray flashes, bodycam styling.
 - Colour moods by area as you walk, starting in amber. Strange ideas are welcome, each behind a switch and off by default.
-- Not yet reviewed by him: everything since `before-night`.
+- Reviewed and liked on 2026-12-23: the night run, solid far railings, lightning that strikes (15% of those that come by themselves are close), quieter steps. Approved: a light of its own for every hill, fires in bowls on blue, and no dark shaft on blue, dark and rose, where the lamps are out.
 
 ## Map
 | Part | Where |
@@ -22,7 +22,7 @@ README.md says how to run, check, sculpt, bake and listen, and lists the keys. R
 | Deck, prints, loose snow | `deck.ts`, `footprints.ts`, `boots.ts`, `snowfield.ts` |
 | Stone: baked light, marble, levels of detail | `solids.ts`, `carvings.ts`, `src/core/stone.ts` |
 | Colour by place: `moodAt(z)` says which mood, `tint` its colours; `C` | `moods.ts` |
-| Lightning, its light and thunder's delay; the shade it throws | `storm.ts`, `shade.ts` |
+| Lightning: when, where, how far, its light, thunder's delay; the channel, its glow in the snow and the hit; the shade it throws | `storm.ts`, `bolt.ts`, `shade.ts` |
 | Odd ideas behind switches | `strange.ts` |
 | Lights across the lake | `shore.ts` |
 | Which carving stands in which bay | `bays.ts` |
@@ -36,7 +36,7 @@ README.md says how to run, check, sculpt, bake and listen, and lists the keys. R
 Baked stone stores two lights apart: red is the lamps, green the glowing air, blue is where snow lies.
 
 ## Weak spots, measured or seen
-1. **Nobody has listened** to the breath, thunder, bell, the follower's steps, or the music's key changes. Levels were judged by numbers and spectrograms.
+1. **Nobody has listened** to the breath, thunder (new, by distance), bell, the follower's steps, or the music's key changes. Levels were judged by numbers and spectrograms.
 2. **Prints from straight above** in the middle of the deck are still a little flat: the light comes equally from both sides.
 3. **Amber panels** are paler than in the clips (50, 35, 14 against 34, 24, 10), and the darkest 1% is at 23 where the clips have 1 to 39.
 4. **The carved leaves** round the balusters are soft up close.
@@ -47,7 +47,10 @@ Baked stone stores two lights apart: red is the lamps, green the glowing air, bl
 - Colour is a place, not a time: `moodAt(z)`. Moods meet in the hollows, so from each crest the next colour lies below. Rays carry one mean mood, not colours.
 - The bare wet strip along the railing is not from the light bake (that dims the snow there by 15% only): the clips show it, so it is swept.
 - Flakes get little of the light that has bounced about in the air, or they would sparkle in the shaft, which is clean in the clips.
-- Lightning comes by itself every few minutes, never on the amber hill. At most three swells in 1.4 s, 2.5 s between strikes, one slow dim one with reduced motion.
+- Lightning comes by itself every few minutes, never on the amber hill: 15% close (58 to 150 m), 19% middle (170 to 420), the rest far. 2.5 s between strikes. Each measures
+  as one general flash (WCAG), restrikes and all, over a quarter of the picture; keep it so. With reduced motion it is one slow dim swell, and never close by itself.
+- What shows of a channel is decided by the haze already marched for the picture: the light that is left over the way to it. Its brightness is held down close by, for the eye's sake.
+- It never strikes within 58 m of the walker or 36 m of the bridge's middle; past 116 m from it the foot is hidden behind the far shore.
 
 ## The teal video (`~/Downloads/snapgram.io_b9tod5a8nn58.mp4`, 1276x718, 20 s)
 The same bridge in a cool grade. Mean colours: glow (31, 105, 114), shaft (21, 64, 79), right sky (29, 92, 102), near deck (21, 53, 63).
@@ -56,7 +59,7 @@ near-black shapes with one burning edge. Ours at the same spots: (135, 96, 40), 
 
 ## Speed to defend
 T550 at 1680x945, hero, against `before-night` in one run at a fixed clock: 7.6 ms median and 10.1 at the 95th percentile, from 6.6 and 8.1. All of the
-extra millisecond is the finer stone. A lightning flash adds about 1 ms while it lasts, the bridge overhead (`above`) about 4 ms while it is on.
+extra millisecond is the finer stone. A lightning flash adds about 1 ms while it lasts, a close strike 1.5, the bridge overhead (`above`) about 4 ms while it is on.
 `docs/research/performance.md` has the passes and what was tried. `scripts/bench.mjs` compares two builds; heat changes the clock, so only trust numbers from the same run.
 
 ## Traps already paid for

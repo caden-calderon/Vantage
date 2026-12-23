@@ -4,6 +4,7 @@ import type { Lean } from '../../audio/lean';
 import type { Look } from '../../core/gaze';
 import { Glow, deviceOf } from '../../core/glow';
 import type { Ground, Step } from '../../core/walker';
+import { Bolt } from './bolt';
 import { Fires } from './fires';
 import { Footprints } from './footprints';
 import { cloud, clumps, veilTile } from './flurry';
@@ -35,7 +36,7 @@ export class BridgeScene {
   readonly ground: Ground = {
     height: (_x, z) => deckHeight(z),
     confine: (p: Vector3) => { p.x = Math.max(-HALF_WIDTH + 0.35, Math.min(HALF_WIDTH - 0.35, p.x)); },
-    wrap: (p: Vector3) => { if (Math.abs(p.z) > WRAP / 2) { const by = -Math.sign(p.z) * WRAP; p.z += by; this.view.moods.moved(by); this.strange.shift(by); this.solids.shift(by); this.moved = true; } },
+    wrap: (p: Vector3) => { if (Math.abs(p.z) > WRAP / 2) { const by = -Math.sign(p.z) * WRAP; p.z += by; this.view.moods.moved(by); this.view.storm.shift(by); this.bolt.shift(by); this.strange.shift(by); this.solids.shift(by); this.moved = true; } },
     sight,
   };
   /** The world was moved under the walker: shade drawn before lies elsewhere now. */
@@ -46,6 +47,7 @@ export class BridgeScene {
   private fires = new Fires();
   private solids: Solids;
   private snow!: Snowfall;
+  private bolt!: Bolt;
   private pipeline: RenderPipeline;
   private disposables: { dispose(): void }[] = [];
 
@@ -79,12 +81,15 @@ export class BridgeScene {
     behind.vertexNode = vec4(positionGeometry.xy, 0, 1);
     behind.fragmentNode = compose({ uv: screenUV, solid: solidTex.sample(screenUV).min(6), // now and then one far pixel comes out absurdly bright, and the glow makes a flare of it
       fog, ...moods.place, wake, ...moods.paints, power,
-      eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, pixels: v.pixels, air, drift: v.drift, snow: v.snow, ...v.storm.lit, tile, tileS: sampler(tile), ...sky });
+      eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, pixels: v.pixels, air, drift: v.drift, snow: v.snow, flash: v.storm.flash, ...v.storm.glows, tile, tileS: sampler(tile), ...sky });
     behind.depthTest = behind.depthWrite = false;
     const sheet = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)), backdrop = new Mesh(sheet, behind);
     backdrop.frustumCulled = false;
-    backdrop.renderOrder = -2; this.fires.flames.renderOrder = -1;
+    this.fires.flames.renderOrder = -1;
     this.snow.scene.add(backdrop, this.fires.flames);
+    this.bolt = new Bolt(v, v.storm, fog, solidTex, cloudTex);
+    v.storm.onChannel = (seed, foot, distance) => this.bolt.form(seed, foot, distance);
+    this.snow.scene.add(this.bolt.group);
     const drawn = pass(this.snow.scene, this.camera, { samples: 0, depthBuffer: false }), hdr = drawn.getTextureNode();
     const glow = new Glow(drawn, deviceOf(this.renderer)), o = this.optics, [b0, b1, b2, b3] = o.breath.clouds;
     o.watch(glow.texture);
@@ -150,12 +155,13 @@ export class BridgeScene {
     this.solids.mirror = this.strange.above.value;
     this.solids.follow(v.eye.value, c);
     // Also before the first frame, so that no shader is left to be built when the first flash comes.
-    if (this.moved && v.storm.flash.value.b > 0) this.solids.gather(this.renderer, v.eye.value, v.storm.base);
+    if (this.moved && v.storm.flash.value.b > 0) this.solids.gather(this.renderer, v.eye.value, v.storm.source.value);
     this.moved = false;
-    if (v.storm.gathering) { v.storm.gathering = false; this.solids.gather(this.renderer, v.eye.value, v.storm.base); this.strange.rise(v.eye.value, v.storm.base); }
+    if (v.storm.gathering) { v.storm.gathering = false; this.solids.gather(this.renderer, v.eye.value, v.storm.source.value); this.strange.rise(v.eye.value, v.storm.base); }
     this.prints.follow(this.renderer, v.eye.value.z);
     const t = Math.tan((c.fov * Math.PI) / 360);
     v.lens.value.set(t * c.aspect, t);
+    this.bolt.update(c, v.storm);
     this.renderer.getDrawingBufferSize(v.pixels.value).multiplyScalar(0.5);
     this.pipeline.render();
     this.optics.expose(this.renderer);
@@ -168,6 +174,6 @@ export class BridgeScene {
   }
 
   dispose(): void {
-    for (const d of [...this.disposables, this.strange, this.view.moods, this.optics, this.solids, this.snow, this.fires, this.prints]) d.dispose();
+    for (const d of [...this.disposables, this.strange, this.view.moods, this.optics, this.solids, this.bolt, this.snow, this.fires, this.prints]) d.dispose();
   }
 }

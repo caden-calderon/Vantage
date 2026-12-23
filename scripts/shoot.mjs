@@ -1,6 +1,7 @@
 // Draws frames offscreen on the NVIDIA GPU in headless Chrome, all from one page load.
-// usage: node scripts/shoot.mjs OUT_DIR WIDTHxHEIGHT NAME=SECONDS[@VIEW[@WALK_SECONDS]] NAME=time[@VIEW[@MOVE]] NAME=MOVE[@VIEW[@FRAMES]] ...
-// NEXT=1 sends the next mood down the bridge at the start of a clip, as C does. STRIKE=SEED[,FACING] sets off lightning at the start of a clip.
+// usage: node scripts/shoot.mjs OUT_DIR WIDTHxHEIGHT NAME=SECONDS[@VIEW[@WALK_SECONDS]] NAME=time[@VIEW[@MOVE]] NAME=MOVE[@VIEW[@FRAMES[@STRIKE]]] ...
+// NEXT=1 sends the next mood down the bridge at the start of a clip, as C does. STRIKE=SEED[,FACING[,METRES]] sets off lightning at the start of every clip,
+// and so does the last part of a clip's own job; FACING in radians, right of straight along the bridge; METRES as it comes without it.
 // MOVE is side, or a movement from src/core/moves.ts: walk, run, start, stop, turn and so on.
 // VIEW is a name from SHOTS or x,z,yaw,pitch; ~N after it moves the bridge on by N moods, for that job and those after it. Page switches go in QUERY, for example QUERY="msaa=1&flakes=50000".
 import { spawn, spawnSync } from 'node:child_process';
@@ -62,7 +63,7 @@ try {
   // EVAL runs in the page before the first job; `scene` is the bridge.
   if (process.env.EVAL) await read(`((scene) => { ${process.env.EVAL} })(vantage.inside())`);
   for (const job of jobs) {
-    const [name, spec] = job.split('='), [kind, place = name, extra = ''] = spec.split('@'), [where, mood] = place.split('~'), at = where.includes(',') ? `[${where}]` : `'${where}'`;
+    const [name, spec] = job.split('='), [kind, place = name, extra = '', strike = process.env.STRIKE] = spec.split('@'), [where, mood] = place.split('~'), at = where.includes(',') ? `[${where}]` : `'${where}'`;
     const t1 = Date.now();
     if (mood) await read(`vantage.mood(${mood})`);
     if (kind === 'time') {
@@ -73,7 +74,7 @@ try {
       const n = Number(extra || 120), dir = join(out, name);
       mkdirSync(dir, { recursive: true });
       if (process.env.NEXT) await read('vantage.nextMood()');
-      if (process.env.STRIKE) await read(`vantage.strike(${process.env.STRIKE})`);
+      if (strike) await read(`vantage.strike(${strike})`);
       for (let i = 0; i < n; i++) writeFileSync(join(dir, `${String(i).padStart(4, '0')}.jpg`), Buffer.from((await read(`vantage.clip(${at}, '${kind}', ${i}, ${w}, ${h})`)).split(',')[1], 'base64'));
       console.log(`${name}: ${n} frames, ${Date.now() - t1} ms`);
     } else {

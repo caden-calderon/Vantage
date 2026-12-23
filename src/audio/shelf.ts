@@ -4,7 +4,7 @@ import cuts from './cuts.json';
 export type Row = keyof typeof cuts;
 export interface Cut { at: number; for: number; midi?: number; in?: boolean }
 
-export const AMBIENCE: Row[] = ['deep', 'packed', 'quick', 'scuff', 'cloth', 'breath', 'hush', 'breeze', 'thunder'];
+export const AMBIENCE: Row[] = ['deep', 'packed', 'quick', 'scuff', 'cloth', 'breath', 'hush', 'breeze', 'crack', 'clap', 'thunder'];
 export const MUSIC: Row[] = ['zither', 'piano', 'bowed'];
 
 /** The recordings: fetched early, decoded when there is something to play them on. */
