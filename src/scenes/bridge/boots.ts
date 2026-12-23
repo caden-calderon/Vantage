@@ -1,14 +1,14 @@
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter } from 'three/webgpu';
 import { noise2, seeded } from '../../core/random';
 
-/** Which picture on the sheet is what: 0 and 1 are the walker's own boot, 2 to 5 other people's. */
-export const CELLS = { scuff: 6, patch: 7 };
+/** Which picture on the sheet is what: 0 is the walker's own boot, 1 a bare foot, 2 to 5 other people's boots. */
+export const CELLS = { bare: 1, scuff: 6, patch: 7 };
 
 const W = 128, H = 256;
 /** Metres across and along one picture. */
 const ACROSS = 0.22, ALONG = 0.42;
 
-interface Boot { heel: number; waist: number; ball: number; toe: number; length: number; arch: number; tread(x: number, y: number): number }
+interface Boot { heel: number; waist: number; ball: number; toe: number; length: number; arch: number; toes?: number[][]; tread(x: number, y: number): number }
 
 const wave = (t: number) => 0.5 + 0.5 * Math.cos(t * Math.PI * 2);
 const step = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -20,7 +20,9 @@ const lugs = (x: number, y: number) => {
 };
 const BOOTS: Boot[] = [
   { heel: 0.037, waist: 0.032, ball: 0.05, toe: 0.04, length: 0.295, arch: 0.35, tread: lugs },
-  { heel: 0.037, waist: 0.032, ball: 0.05, toe: 0.04, length: 0.295, arch: 0.35, tread: lugs },
+  // Toes: how far inward, how far ahead, how big.
+  { heel: 0.027, waist: 0.019, ball: 0.038, toe: 0.036, length: 0.225, arch: 0.5, tread: () => 0,
+    toes: [[-0.025, 0.121, 0.0135], [-0.004, 0.129, 0.0092], [0.0125, 0.124, 0.0085], [0.0255, 0.113, 0.008], [0.036, 0.099, 0.0075]] },
   { heel: 0.035, waist: 0.031, ball: 0.047, toe: 0.036, length: 0.285, arch: 0.75, tread: (x, y) => step(0.5, 0.85, wave((y + 0.004 * Math.sin(x * 260)) / 0.016)) },
   { heel: 0.034, waist: 0.036, ball: 0.048, toe: 0.039, length: 0.28, arch: 0.1, tread: (x, y) => 0.7 * step(0.55, 0.9, wave((y + 0.005 * Math.abs(((x * 90) % 2 + 2) % 2 - 1)) / 0.012)) },
   { heel: 0.034, waist: 0.027, ball: 0.045, toe: 0.03, length: 0.295, arch: 1, tread: () => 0.08 },
@@ -30,17 +32,20 @@ const BOOTS: Boot[] = [
 /** The sole as four discs from heel to toe: middle across, middle along, radius. */
 function discs(b: Boot): Float64Array {
   const half = b.length / 2;
+  // On bare feet the ball is the front, wide and square, and the toes stand before it.
+  if (b.toes) return Float64Array.of(0, -half + b.heel, b.heel, 0.012, -half * 0.12, b.waist, 0.004, half * 0.5, b.ball, -0.006, half * 0.62, b.toe);
   return Float64Array.of(0, -half + b.heel, b.heel, 0.004, -half * 0.18, b.waist, -0.004, half * 0.36, b.ball, -0.007, half - b.toe, b.toe);
 }
 
 /** Distance to the outline of a sole, negative inside: the discs joined up. */
-function outline(d: Float64Array, x: number, y: number): number {
+function outline(d: Float64Array, x: number, y: number, toes?: number[][]): number {
   let near = 1;
   for (let i = 0; i < 9; i += 3) {
     const px = x - d[i], py = y - d[i + 1], ex = d[i + 3] - d[i], ey = d[i + 4] - d[i + 1];
     const t = Math.max(0, Math.min(1, (px * ex + py * ey) / (ex * ex + ey * ey))), qx = px - ex * t, qy = py - ey * t;
     near = Math.min(near, Math.sqrt(qx * qx + qy * qy) - d[i + 2] - (d[i + 5] - d[i + 2]) * t * t * (3 - 2 * t));
   }
+  if (toes) for (const [a, b, r] of toes) near = Math.min(near, Math.hypot(x - a, y - b) - r);
   return near;
 }
 
@@ -62,7 +67,7 @@ export function bootSheet(): DataTexture {
     for (let j = 0, k = 0; j < H; j++) for (let i = 0; i < W; i++, k++) {
       const x = ((i + 0.5) / W - 0.5) * ACROSS, y = ((j + 0.5) / H - 0.5) * ALONG;
       floor[k] = cover[k] = up[k] = grey[k] = 0;
-      const clean = b ? outline(sole, x, y) : 0;
+      const clean = b ? outline(sole, x, y, b.toes) : 0;
       if (clean > 0.05) continue;
       const o = (cell & 4 ? H - 1 - j : j) * W + (cell & 2 ? W - 1 - i : i), n1 = some[o], n2 = small[o], broad = large[o];
       // Nothing may reach the picture's border.
@@ -96,7 +101,7 @@ export function bootSheet(): DataTexture {
       let x = 0, y = 0;
       for (let tries = 0; tries < 12; tries++) {
         x = (rand() - 0.5) * 0.19; y = (rand() - 0.42) * 0.36;
-        const d = b ? outline(sole, x, y) : 0.01;
+        const d = b ? outline(sole, x, y, b.toes) : 0.01;
         if (d > 0.004 && d < 0.012 + 0.03 * rand() + (y > 0.1 ? 0.03 : 0)) break;
       }
       const r = 0.0028 + 0.0075 * rand() ** 2.2, ci = (x / ACROSS + 0.5) * W, cj = (y / ALONG + 0.5) * H, rt = (r / ACROSS) * W;

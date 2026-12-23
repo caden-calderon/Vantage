@@ -12,7 +12,7 @@ export interface Ground {
   /** Metres from standing eyes to what they rest on, looking this way. */
   sight?(p: Vector3, yaw: number, pitch: number): number;
 }
-export interface Step { x: number; z: number; heading: number; left: boolean }
+export interface Step { x: number; z: number; heading: number; left: boolean; bare?: boolean }
 /** What the visitor wants: ahead and to the right, each -1 to 1, and whether in a hurry. */
 export interface Intent { ahead: number; right: number; brisk: boolean }
 

@@ -59,6 +59,8 @@ try {
   if (!state.ready) throw new Error(`Not ready: ${JSON.stringify(state)} ${log.join(' | ').slice(0, 1500)}`);
   console.log(`${state.adapter}, built in ${((Date.now() - t0) / 1000).toFixed(1)} s; marks: ${await read("performance.getEntriesByType('mark').map((m) => m.name + ' ' + Math.round(m.startTime)).join(', ')")}`);
   const moves = await read('vantage.moves') ?? ['walk'];
+  // EVAL runs in the page before the first job; `scene` is the bridge.
+  if (process.env.EVAL) await read(`((scene) => { ${process.env.EVAL} })(vantage.inside())`);
   for (const job of jobs) {
     const [name, spec] = job.split('='), [kind, place = name, extra = ''] = spec.split('@'), [where, mood] = place.split('~'), at = where.includes(',') ? `[${where}]` : `'${where}'`;
     const t1 = Date.now();

@@ -10,10 +10,10 @@ export const ODDITIES = ['hush', 'company', 'colossus', 'wake', 'above'] as cons
 export type Oddity = (typeof ODDITIES)[number];
 
 /** Whose steps fall behind yours: how far back they keep, how close they let you come before they stand, and the length of one. */
-const BEHIND = 3.4, PACE = 0.72, OFFSIDE = 0.62;
+const BEHIND = 2.2, PACE = 0.72, OFFSIDE = 0.62;
 
 /**
- * Someone walks behind you, in step with nobody. Only their prints are ever there, and never a new one while you look:
+ * Someone walks behind you, barefoot, in step with nobody. Only their prints are ever there, and never a new one while you look:
  * turn round and they have stopped, both feet together. When you stop, they take one step more.
  */
 class Company {
@@ -40,7 +40,7 @@ class Company {
     if (!due && !settle) return null;
     let i = this.gone, way = 0;
     while (i < path.length - 1 && way < PACE) { i++; way += path[i].distanceTo(path[i - 1]); }
-    if (i === this.gone || (settle && left < 1.6)) return null;
+    if (i === this.gone || (settle && left < 1.5)) return null;
     const p = path[i], q = path[this.gone], dx = p.x - q.x, dz = p.z - q.z, long = Math.hypot(dx, dz);
     if (long < 0.05) { this.gone = i; return null; }
     // Never where it could be seen to happen.
@@ -52,7 +52,7 @@ class Company {
     const heading = Math.atan2(-dx, -dz), side = OFFSIDE + (this.left ? -0.1 : 0.1);
     let x = p.x + Math.cos(heading) * side, z = p.z - Math.sin(heading) * side;
     if (Math.abs(x) > HALF_WIDTH - 0.5) { x = p.x - Math.cos(heading) * (OFFSIDE + (this.left ? 0.1 : -0.1)); z = p.z + Math.sin(heading) * (OFFSIDE + (this.left ? 0.1 : -0.1)); }
-    return { x, z, heading, left: this.left };
+    return { x, z, heading, left: this.left, bare: true };
   }
 
   /** The world was moved under the walker. */

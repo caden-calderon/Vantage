@@ -214,7 +214,7 @@ fn pressed(uv: vec2f, sort: vec4f, sheet: texture_2d<f32>, smp: sampler, window:
   add(_renderer: WebGPURenderer, s: Step): void {
     if (Math.abs(s.x) > HALF_WIDTH) return;
     const r = this.rand;
-    this.press({ x: s.x, z: s.z, heading: s.heading + (s.left ? 0.1 : -0.1) + (r() - 0.5) * 0.12, size: 1.02, mirror: s.left ? -1 : 1, cell: r() < 0.5 ? 0 : 1, fill: 0, depth: 0.029 + 0.005 * r(), born: performance.now() / 1000 });
+    this.press({ x: s.x, z: s.z, heading: s.heading + (s.left ? 0.1 : -0.1) + (r() - 0.5) * 0.12, size: s.bare ? 0.98 : 1.02, mirror: s.left ? -1 : 1, cell: s.bare ? CELLS.bare : 0, fill: 0, depth: 0.029 + 0.005 * r(), born: performance.now() / 1000 });
     if (this.own.length > MOST_OWN) this.drop(0);
   }
 

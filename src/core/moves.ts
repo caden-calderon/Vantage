@@ -17,6 +17,6 @@ export const MOVES: Record<string, Move> = {
   halt: { warm: 6, intent: (t) => (t < 1.5 ? run : still) },
   turn: { warm: 3, intent: () => walk, turn: (t) => 0.9 * sweep(t, 0.8, 1.7) - 1.7 * sweep(t, 2.6, 3.8) + 0.8 * sweep(t, 4.6, 5.6) },
   look: { warm: 1, intent: () => still, turn: (t) => 1.5 * sweep(t, 0.5, 1.5) - 1.5 * sweep(t, 3, 4.2) },
-  back: { warm: 6, intent: (t) => (t < 0.5 ? walk : still), turn: (t) => Math.PI * sweep(t, 2.2, 3.2) },
+  back: { warm: 0, intent: (t) => (t < 6 ? walk : still), turn: (t) => Math.PI * sweep(t, 7.6, 8.6) },
   trip: { warm: 1, intent: (t) => (t < 0.8 || t > 7 ? still : t < 3.8 ? walk : run) },
 };
