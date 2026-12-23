@@ -85,7 +85,7 @@ fn develop(uv: vec2f, pixel: vec2f, hdr: texture_2d<f32>, smp: sampler, halo: te
     let g = eye + v * d - feet;
     x *= 1.0 - 0.34 * exp(-dot(g.xz, g.xz) * 2.6) * (1.0 - smoothstep(0.1, 0.5, abs(g.y)));
   }
-  let fog = mist(v, eye, air, b0, b1, b2, b3, thickness * select(1.0, 0.3, video), t, cloud, cloudS);
+  let fog = mist(v, eye, air, b0, b1, b2, b3, thickness * select(1.0, 0.6, video), t, cloud, cloudS);
   x = x * (1.0 - fog.y) + glowing * power * fog.x;
 
   let glow = textureSampleLevel(halo, smp, at, 0.0).rgb * 0.3;

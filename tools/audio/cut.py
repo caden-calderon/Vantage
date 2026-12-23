@@ -4,7 +4,7 @@
 # ///
 """Fetches the recordings named in public/audio/CREDITS.md and cuts them into the sounds the page plays.
 
-usage: uv run tools/audio/cut.py [SOURCE_DIR]    (default out/audio/raw; needs ffmpeg and curl)
+usage: uv run tools/audio/cut.py [SOURCE_DIR [ROW ...]]    (default out/audio/raw, and every row; needs ffmpeg and curl)
 Writes public/audio/*.ogg, each a row of short sounds, and src/audio/cuts.json, which says where each one lies.
 """
 import json
@@ -26,7 +26,7 @@ GAP = 0.08
 
 FREESOUND = {
     "559459": 2679905, "613849": 9250976, "419708": 2247456, "773740": 13973196, "500556": 10752666,
-    "181252": 499617, "719961": 2247456, "410864": 3102860, "448391": 2294740, "850705": 9616576,
+    "181252": 499617, "719961": 2247456, "512741": 2587400, "717845": 97550, "717890": 97550, "448391": 2294740, "850705": 9616576,
 }
 VCSL = "https://raw.githubusercontent.com/sgossner/VCSL/master/Chordophones/Zithers/"
 # The key is the pitch each string was really tuned to, as a MIDI note.
@@ -119,6 +119,16 @@ def pieces(name: str, spans: list[tuple[float, float]], high: float, rise: float
     return out
 
 
+def rolls(spans: list[tuple[str, float, float]]) -> list[np.ndarray]:
+    """Whole claps of far thunder with their long tails, cleared of birds and wind above and of what no speaker moves below."""
+    out = []
+    for name, a, b in spans:
+        x = passband(passband(load(name, a, b - a), 22, "high"), 1300, "low")
+        x = fade(x, 1.2, 5)
+        out.append(x * 0.6 / np.abs(x).max())
+    return out
+
+
 def loop(name: str, start: float, length: float, high: float, target: float) -> np.ndarray:
     """A stretch whose end runs into its beginning. GAP seconds of either side are kept so the seam is clear of the codec."""
     over = 3.0
@@ -163,8 +173,10 @@ def main() -> None:
     names = [*FREESOUND, *(f"Dan Tranh/Normal/{n}_f_1.wav" for n in TRANH.values()),
              *(f"Upright Piano, Knight/Sustains/Player_vl1_rr1_{n}.wav" for n in PIANO.values()),
              *(f"Psaltery, Bowed and Plucked/LongBow/BowedPsaltery_{n}.wav" for n in BOWED.values())]
-    with ThreadPoolExecutor(6) as pool:
-        list(pool.map(source, names))
+    rows = sys.argv[2:]
+    if not rows:
+        with ThreadPoolExecutor(6) as pool:
+            list(pool.map(source, names))
 
     def midi(d: dict) -> list[dict]:
         return [{"midi": m} for m in d]
@@ -176,16 +188,20 @@ def main() -> None:
         "scuff": lambda: write("scuff", pieces("500556", [(10.75, 11.5), (11.5, 12.2), (11.95, 12.7)], 120, 0.12, 0.35, -26), 96),
         "cloth": lambda: write("cloth", pieces("448391", [(21.7, 22.9), (23.85, 24.95), (25.4, 26.1), (28.0, 28.45), (28.5, 29.1), (30.1, 30.85)], 180, 0.08, 0.2, -26)
                                + pieces("850705", [(1.2, 1.9), (2.3, 2.9), (3.4, 4.0), (4.0, 4.7), (6.4, 7.0), (8.4, 9.1)], 180, 0.12, 0.25, -26), 80),
-        "breath": lambda: write("breath", pieces("410864", [(0.0, 2.4), (2.85, 5.3), (5.75, 8.2), (8.7, 11.3), (17.6, 20.3), (20.8, 23.3), (23.7, 25.9)], 150, 0.15, 0.5, -26), 80,
-                                [{"in": i < 4} for i in range(7)]),
+        "breath": lambda: write("breath", pieces("512741", [(0.12, 1.14), (2.5, 3.52), (4.84, 5.86), (7.1, 8.26), (9.42, 10.54)], 170, 0.12, 0.3, -26)
+                                + pieces("512741", [(1.2, 2.56), (3.56, 4.9), (5.92, 7.18), (8.32, 9.5), (10.64, 11.6)], 170, 0.03, 0.5, -26), 80,
+                                [{"in": i < 5} for i in range(10)]),
+        "thunder": lambda: write("thunder", rolls([("717845", 43.2, 64), ("717845", 75.5, 93), ("717845", 147, 167), ("717890", 1.6, 21), ("717890", 129, 147), ("717890", 149.5, 171)]), 40),
         "hush": lambda: write("hush", [loop("719961", 60, 31, 120, -33)], 160),
         "breeze": lambda: write("breeze", [loop("181252", 34, 27, 70, -31)], 144),
         "zither": lambda: write("zither", [note(f"Dan Tranh/Normal/{n}_f_1.wav", 6.4, 60, -24) for n in TRANH.values()], 96, midi(TRANH)),
         "piano": lambda: write("piano", [note(f"Upright Piano, Knight/Sustains/Player_vl1_rr1_{n}.wav", 11, 28, -20) for n in PIANO.values()], 80, midi(PIANO)),
         "bowed": lambda: write("bowed", [note(f"Psaltery, Bowed and Plucked/LongBow/BowedPsaltery_{n}.wav", 6.4, 120, -28) for n in BOWED.values()], 80, midi(BOWED)),
     }
+    table = json.loads((ROOT / "src/audio/cuts.json").read_text()) if rows else {}
+    jobs = {k: v for k, v in jobs.items() if not rows or k in rows}
     with ThreadPoolExecutor(5) as pool:
-        table = dict(zip(jobs, pool.map(lambda j: j(), jobs.values()), strict=True))
+        table |= dict(zip(jobs, pool.map(lambda j: j(), jobs.values()), strict=True))
     text = ",\n".join(f'  "{k}": [\n' + ",\n".join(f"    {json.dumps(c)}" for c in v) + "\n  ]" for k, v in table.items())
     (ROOT / "src/audio/cuts.json").write_text("{\n" + text + "\n}\n")
 

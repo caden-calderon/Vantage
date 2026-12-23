@@ -1,4 +1,5 @@
 import hall from './hall.worklet.js?url&no-inline';
+import { LEVEL as AMBER, type Lean } from './lean';
 import { Dial, type Row, type Shelf, clamp } from './shelf';
 
 /**
@@ -12,11 +13,11 @@ const pitch = (n: number) => 60 + 12 * Math.floor(n / 5) + SCALE[((n % 5) + 5) %
 
 /** Grounds: the bass, the notes the strings hold, which notes of the tune rest well on them, and where they may go next. */
 const GROUNDS = [
-  { bass: 38, held: [50, 57, 62], rest: [2, 9], next: [1, 1, 2, 3] },      // D: open, home
-  { bass: 34, held: [53, 57, 50], rest: [2, 9, 5], next: [2, 4, 0] },      // B flat: the warm one
-  { bass: 41, held: [53, 60, 57], rest: [0, 9, 5], next: [0, 4, 1] },      // F: gold
-  { bass: 43, held: [50, 55, 57], rest: [2, 7, 9], next: [1, 0, 4] },      // G: nothing decided
-  { bass: 36, held: [55, 60, 50], rest: [0, 7, 2], next: [2, 0, 3] },      // C: far off
+  { bass: 38, held: [50, 57, 62], rest: [2, 9], next: [1, 1, 2, 3], warm: -0.2 },      // D: open, home
+  { bass: 34, held: [53, 57, 50], rest: [2, 9, 5], next: [2, 4, 0], warm: 1 },      // B flat: the warm one
+  { bass: 41, held: [53, 60, 57], rest: [0, 9, 5], next: [0, 4, 1], warm: 0.7 },      // F: gold
+  { bass: 43, held: [50, 55, 57], rest: [2, 7, 9], next: [1, 0, 4], warm: -0.7 },      // G: nothing decided
+  { bass: 36, held: [55, 60, 50], rest: [0, 7, 2], next: [2, 0, 3], warm: -1 },      // C: far off
 ];
 
 /** Phrases as [steps from the first note, seconds until the next one]. */
@@ -55,6 +56,13 @@ export class Music {
   private bows: { note: number; at: number }[] = [];
   private lately: { phrase: [number, number][]; from: number } | null = null;
   private began = 0;
+  private lean: Lean = { ...AMBER };
+  /** Semitones everything is moved by just now, and since when somewhere else has been asked for. */
+  private key = 0;
+  private asked = NaN;
+  /** When the present phrase has died away. */
+  private said = 0;
+  private strokes = new Set<GainNode>();
 
   constructor(private ctx: BaseAudioContext, private shelf: Shelf, private out: AudioNode, private random: () => number) {
     this.bus = ctx.createGain();
@@ -76,6 +84,8 @@ export class Music {
     this.build();
     this.began = now;
     this.ground = 0;
+    this.key = Math.round(this.lean.key);
+    this.asked = NaN;
     this.enter(now + 0.1);
     this.phraseAt = now + 5.5;
   }
@@ -89,6 +99,7 @@ export class Music {
   private clear(): void {
     for (const s of this.sounding) s.stop();
     this.sounding.clear();
+    this.strokes.clear();
     this.bows = [];
     this.room?.send.disconnect(); this.room?.hall.disconnect();
     // Told to end, or it would run on unheard.
@@ -101,13 +112,14 @@ export class Music {
   private pick<T>(all: T[]): T { return all[Math.floor(this.random() * all.length)]; }
 
   /** One note from the recording nearest to `lift` above it, played slower: a longer, darker string than the one recorded. */
-  private sound(row: Row, note: number, when: number, lift: number, touch: Touch): { source: AudioBufferSourceNode; length: number } {
+  private sound(row: Row, note: number, when: number, lift: number, touch: Touch): { source: AudioBufferSourceNode; gain: GainNode; length: number } {
+    note += this.key;
     const { ctx } = this, cuts = this.shelf.cuts(row);
     const cut = cuts.reduce((best, c) => (Math.abs(c.midi! - note - lift) < Math.abs(best.midi! - note - lift) ? c : best));
     const source = this.shelf.source(ctx, row), tone = ctx.createBiquadFilter(), gain = ctx.createGain(), pan = ctx.createStereoPanner(), send = ctx.createGain();
     const rate = 2 ** ((note - cut.midi!) / 12), length = Math.min(cut.for / rate, touch.hold ?? 99);
     source.playbackRate.value = rate;
-    tone.frequency.value = touch.tone; tone.Q.value = 0.3;
+    tone.frequency.value = touch.tone * 2 ** (0.9 * this.lean.tone); tone.Q.value = 0.3;
     pan.pan.value = touch.pan; send.gain.value = touch.wet;
     gain.gain.setValueAtTime(touch.rise ? 0 : touch.loud, when);
     if (touch.rise) gain.gain.linearRampToValueAtTime(touch.loud, when + touch.rise);
@@ -116,7 +128,7 @@ export class Music {
     this.sounding.add(source);
     source.onended = () => { for (const node of [source, tone, gain, pan, send]) node.disconnect(); this.sounding.delete(source); };
     source.start(when, cut.at, length * rate);
-    return { source, length };
+    return { source, gain, length };
   }
 
   /** The left hand on the string: sliding up into a note, trembling on it, sliding on to the next while it still rings. */
@@ -153,7 +165,9 @@ export class Music {
 
   private bow(b: { note: number; at: number }, when: number): void {
     // Two octaves below the recording, so one stroke takes four times as long.
-    const low = b.note < 50, { length } = this.sound('bowed', b.note, when, low ? 26 : 22, { loud: (low ? 0.19 : 0.13) * this.spread(0.2), tone: low ? 420 : 900, wet: 0.7, pan: (this.random() - 0.5) * 0.9, rise: 2.5 });
+    const low = b.note < 50, { source, gain, length } = this.sound('bowed', b.note, when, low ? 26 : 22, { loud: (low ? 0.19 : 0.13) * this.spread(0.2), tone: low ? 420 : 900, wet: 0.7, pan: (this.random() - 0.5) * 0.9, rise: 2.5 });
+    this.strokes.add(gain);
+    source.addEventListener('ended', () => this.strokes.delete(gain));
     b.at = when + length * (0.5 + 0.12 * this.random());
   }
 
@@ -189,14 +203,44 @@ export class Music {
       const answer = g.held[Math.floor(random() * g.held.length)] + 12;
       this.sound('piano', answer, t - 0.6 * random(), 0, { loud: 0.24, tone: 1000, wet: 0.9, pan: 0.25 - 0.5 * random(), rise: 0.012 });
     }
-    return t + (2 + 7 * random()) * (1.7 - 1.1 * tide);
+    this.said = t;
+    return t + ((2 + 7 * random()) * (1.7 - 1.1 * tide)) / this.lean.density;
   }
 
-  update(now: number): void {
+  /** The next ground: any that may follow, sooner those the place leans to. */
+  private follow(): number {
+    const { next } = GROUNDS[this.ground], weight = (n: number) => Math.exp(1.6 * this.lean.warmth * GROUNDS[n].warm);
+    let at = this.random() * next.reduce((sum, n) => sum + weight(n), 0);
+    return next.find((n) => (at -= weight(n)) < 0) ?? next[0];
+  }
+
+  /**
+   * Moves to another key, once the place has plainly settled on one. The strings let go of what they hold, and as that
+   * dies away in the hall the next ground begins where the new key is: nothing old is left to clash with it, and it never falls silent.
+   */
+  private modulate(now: number, goal: number): void {
+    const to = Math.round(goal);
+    if (to === this.key || Math.abs(goal - to) > 0.12) { this.asked = NaN; return; }
+    if (Number.isNaN(this.asked)) this.asked = now;
+    // A phrase already begun is let finish.
+    if (now - this.asked < 4 || now < this.said) return;
+    for (const g of this.strokes) { g.gain.cancelAndHoldAtTime?.(now); g.gain.setTargetAtTime(0, now, 2.2); }
+    this.key = to;
+    this.asked = NaN;
+    this.bows = [];
+    this.lately = null;
+    this.turnAt = now + 3.5;
+    this.phraseAt = this.turnAt + 5 + 3 * this.random();
+  }
+
+  /** `lean` is where the sound is on its way to a place's mood, `key` where it is going. */
+  update(now: number, lean: Lean, key: number): void {
+    this.lean = lean;
     if (!this.room) return;
     if (!this.on) { if (now > this.silentAt) this.clear(); return; }
+    this.modulate(now, key);
     const until = now + AHEAD;
-    if (this.turnAt < until) { this.ground = this.pick(GROUNDS[this.ground].next); this.enter(Math.max(this.turnAt, now + 0.02)); }
+    if (this.turnAt < until) { this.ground = this.follow(); this.enter(Math.max(this.turnAt, now + 0.02)); }
     for (const b of this.bows) if (b.at < until) this.bow(b, Math.max(b.at, now + 0.02));
     if (this.phraseAt < until) this.phraseAt = this.phrase(Math.max(this.phraseAt, now + 0.18));
   }

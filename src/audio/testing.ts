@@ -2,12 +2,22 @@ import { PerspectiveCamera, type Vector3 } from 'three/webgpu';
 import { seeded } from '../core/random';
 import { type Step, Walker } from '../core/walker';
 import { BAY, HALF_WIDTH, LAMP_X, LAMP_Y } from '../scenes/bridge/layout';
+import type { Lean } from './lean';
 import { Music } from './music';
 import { AMBIENCE, MUSIC, Shelf } from './shelf';
 import { Soundscape } from './soundscape';
 
 /** What scripts/listen.mjs can play: where it starts, how long it lasts, and which keys go down (or up, with a minus) when. */
-interface Scenario { at: [x: number, z: number, yaw: number, pitch: number]; seconds: number; keys?: [number, string][]; only?: 'near' | 'world' | 'music'; glide?: (t: number) => [number, number, number, number] }
+interface Scenario { at: [x: number, z: number, yaw: number, pitch: number]; seconds: number; keys?: [number, string][]; only?: 'near' | 'world' | 'music'; lean?: [number, Partial<Lean>][]; thunder?: [at: number, distance: number, bearing: number, power: number][]; glide?: (t: number) => [number, number, number, number] }
+
+/** How each mood is meant to lean the sound. */
+const PLACES: Record<string, Partial<Lean>> = {
+  amber: {},
+  teal: { wind: 0.7, snowfall: 1.35, air: 0.35, hum: 0.8, pitch: 2, buzz: 0.35, key: 2, warmth: -0.6, density: 0.75, tone: 0.3 },
+  red: { wind: 0.25, snowfall: 0.45, air: -0.8, hum: 1.25, pitch: -5, buzz: -0.6, key: -5, warmth: 0.5, density: 0.55, tone: -0.7 },
+  dark: { wind: 0.45, snowfall: 0.6, air: -0.45, hum: 0.55, pitch: -7, buzz: -0.8, key: -7, warmth: -0.9, density: 0.4, tone: -0.9 },
+  blue: { wind: 0.85, snowfall: 1.1, air: 0.15, hum: 1.1, pitch: 0, buzz: -0.25, key: 5, warmth: 0.8, density: 0.9, tone: -0.1 },
+};
 
 const W = 'KeyW', RUN = 'ShiftLeft';
 const stride: [number, string][] = [[0.6, W], [9.5, `-${W}`]];
@@ -24,6 +34,21 @@ export const SCENARIOS: Record<string, Scenario> = {
   along: { at: [0, 40, 0, 0], seconds: 24, only: 'world', glide: (t) => [Math.min(2.8, t * 0.7), 40 - Math.max(0, Math.min(t, 16) - 5) * 1.1, t < 17 ? 0 : (t - 17) * 0.9, 0] },
   music: { at: [0, 40, 0, 0], seconds: 60, keys: [[0, 'KeyM']] },
   tune: { at: [0, 40, 0, 0], seconds: 120, only: 'music', keys: [[0, 'KeyM']] },
+  breath: { at: [0, 40, 0, 0], seconds: 30, only: 'near' },
+  still: { at: [0, 40, 0, 0], seconds: 30, only: 'world' },
+  // Run for a while, then stand and get the breath back.
+  spent: { at: [0, 40, 0, 0], seconds: 40, only: 'near', keys: [[0.3, W], [0.3, RUN], [18, `-${W}`], [18, `-${RUN}`]] },
+  // Over the hush, as it is heard: near, middling and far.
+  thunder: { at: [0, 40, 0, 0], seconds: 100, only: 'world', thunder: [[4, 800, 0.8, 1], [36, 2500, -1.2, 1], [68, 5000, 2.5, 1]] },
+  // The strongest there is, over running, with music.
+  storm: { at: [0, 40, 0, 0], seconds: 30, keys: [[0, 'KeyM'], [0.5, W], [0.5, RUN]], thunder: [[3, 800, 0.8, 1.5], [6, 800, -0.5, 1.5]] },
+  ...Object.fromEntries(Object.entries(PLACES).flatMap(([name, lean]) => [
+    [`air-${name}`, { at: [0, 40, 0, 0], seconds: 24, only: 'world', lean: [[0, lean]] }],
+    [`hum-${name}`, { at: [2.9, 40, -Math.PI / 2, -0.7], seconds: 10, only: 'world', lean: [[0, { ...lean, wind: 0, snowfall: 0 }]] }],
+    [`tune-${name}`, { at: [0, 40, 0, 0], seconds: 110, only: 'music', keys: [[0, 'KeyM']], lean: [[0, lean]] }],
+  ])),
+  // From one hill to the next and the next, faster than anyone walks.
+  hills: { at: [0, 40, 0, 0], seconds: 150, only: 'music', keys: [[0, 'KeyM']], lean: [[0, {}], [40, PLACES.teal], [95, PLACES.red]] },
   evening: { at: [0, 40, 0, 0], seconds: 150, keys: [[0, 'KeyM'], [20, W], [50, `-${W}`], [90, W], [120, `-${W}`], [138, 'KeyM']] },
 };
 
@@ -37,18 +62,20 @@ export async function listen(name: string, seed = 5, fps = 60): Promise<{ wav: s
   window.addEventListener('blur', (e) => e.stopImmediatePropagation(), true);
   const walker = new Walker(new PerspectiveCamera(), { height: () => 0, confine: (p: Vector3) => { p.x = Math.max(-HALF_WIDTH + 0.35, Math.min(HALF_WIDTH - 0.35, p.x)); } }, document.createElement('div'));
   walker.place(...s.at);
-  const who = { x: s.at[0], y: 1.62, z: s.at[1], yaw: s.at[2], pitch: s.at[3], speed: 0, breaths: 0, effort: 0 }, steps: number[] = [];
+  const who = { x: s.at[0], y: 1.62, z: s.at[1], yaw: s.at[2], pitch: s.at[3], speed: 0, breaths: 0, effort: 0, breathing: 0.2, depth: 0 }, steps: number[] = [];
   walker.onStep = (step: Step) => { steps.push(ctx.currentTime); scape.step(step, who); };
-  const keys = [...(s.keys ?? [])];
+  const keys = [...(s.keys ?? [])], leans = [...(s.lean ?? [])], claps = [...(s.thunder ?? [])];
   let busy = 0, music = false;
   const frame = (t: number) => {
     while (keys.length && keys[0][0] <= t) {
       const [, code] = keys.shift()!;
       if (code === 'KeyM') scape.play((music = !music)); else document.dispatchEvent(new KeyboardEvent(code[0] === '-' ? 'keyup' : 'keydown', { code: code.replace('-', '') }));
     }
+    while (leans.length && leans[0][0] <= t) scape.lean(leans.shift()![1]);
+    while (claps.length && claps[0][0] <= t) { const [, distance, bearing, power] = claps.shift()!; scape.thunder(distance, bearing, power); }
     walker.update(1 / fps);
     if (s.glide) walker.place(...s.glide(t));
-    Object.assign(who, { x: walker.position.x, z: walker.position.z, yaw: walker.yaw, pitch: walker.pitch, speed: Math.hypot(walker.velocity.x, walker.velocity.z), breaths: walker.body.breaths, effort: walker.body.effort });
+    Object.assign(who, { x: walker.position.x, z: walker.position.z, yaw: walker.yaw, pitch: walker.pitch, speed: Math.hypot(walker.velocity.x, walker.velocity.z), breaths: walker.body.breaths, effort: walker.body.effort, breathing: walker.body.breathing, depth: walker.body.depth() });
     // The scene's own gusts, as in BridgeScene.render.
     const time = 20 + t;
     scape.update(who, 1 + 0.9 * 0.37 * Math.cos(time * 0.37) + 0.4 * 0.91 * Math.cos(time * 0.91 + 1));

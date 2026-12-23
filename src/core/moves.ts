@@ -11,7 +11,7 @@ const sweep = (t: number, a: number, b: number) => { const x = Math.min(1, Math.
 export const MOVES: Record<string, Move> = {
   walk: { warm: 0, intent: () => walk },
   run: { warm: 4, intent: () => run },
-  stand: { warm: 2, intent: () => still },
+  stand: { warm: 1, intent: () => still },
   start: { warm: 1, intent: (t) => (t < 1 ? still : walk) },
   stop: { warm: 4, intent: (t) => (t < 1 ? walk : still) },
   halt: { warm: 6, intent: (t) => (t < 1.5 ? run : still) },
