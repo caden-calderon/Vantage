@@ -83,9 +83,9 @@ ${melting ? `
   let stone = albedo * (lamp * light.x * power * 3.2 + air * glow * ambient * 2.5);
   // The drift along the railing's foot belongs to the deck: it takes the deck's light, and is as bare as the strip beside it.
   let deckE = deckLight(p.xz, normalize(n0), vec2f(0.0), dpdx(p.xz), dpdy(p.xz), sides, sidesS);
-  let ground = mix(vec3f(0.12, 0.115, 0.105), vec3f(0.88, 0.87, 0.85), smoothstep(0.1, 0.55, settled(p.xz, (worn - 0.5) * 0.1))) * (0.8 + 0.4 * worn);
+  let ground = mix(vec3f(0.2, 0.19, 0.175), vec3f(0.88, 0.87, 0.85), smoothstep(0.0, 0.5, settled(p.xz, 0.0))) * (0.45 + 0.8 * worn);
   let deck = ground * (lamp * deckE.x + air * ambient * deckE.y) * power;
-  let meet = smoothstep(3.245, 3.225, abs(p.x)) * smoothstep(0.3, 0.12, p.y - deckH(p.z));
+  let meet = smoothstep(3.3, 3.26, abs(p.x)) * smoothstep(0.128, 0.105, p.y - deckH(p.z));
   return mix(stone, deck, meet);
 }`, [deckLight, deckH, settled]);
     // Read where the stone really is at an edge, not at the pixel's middle, which may lie over some other patch of the texture.

@@ -113,7 +113,7 @@ fn deckLight(q: vec2f, n: vec3f, rise: vec2f, dx: vec2f, dy: vec2f, map: texture
     let m = textureSampleGrad(map, smp, vec2f(u, q.y * ${f(1 / BAY)} - 0.5), vec2f(dx.x * k, dx.y * ${f(1 / BAY)}), vec2f(dy.x * k, dy.y * ${f(1 / BAY)}));
     // The snow's own slope is a ledge too.
     let ledge = max(select(rise.y, rise.x, i == 0), -n.x * s / max(n.y, 0.05));
-    let air = m.r * m.r * ${f(DECK_MAP.air / 0.026)}; let lamp = m.b * m.b * ${f(DECK_MAP.lamp)};
+    let air = m.r * m.r * ${f(DECK_MAP.air / 0.026)}; let lamp = m.b * m.b * ${f(DECK_MAP.lamp * 0.65)};
     let level = vec2f(m.a, m.g) / max(vec2f(1.0) - vec2f(m.a, m.g), vec2f(0.05));
     let open = past(max(ledge, 0.0));
     sum.y += air * max(0.0, level.y * open.x * n.x * s + open.y * n.y);
@@ -128,6 +128,6 @@ fn deckLight(q: vec2f, n: vec3f, rise: vec2f, dx: vec2f, dy: vec2f, map: texture
 export const settled = shader<'float'>(`
 fn settled(q: vec2f, rough: f32) -> f32 {
   let z = q.y + sign(q.x) * 37.0;
-  let wide = 0.13 + 0.05 * sin(z * ${wave(173)}) + 0.045 * sin(z * ${wave(419)} + 1.3) + 0.02 * sin(z * ${wave(1187)} + 0.4);
-  return smoothstep(0.0, 0.11, ${f(DECK_MAP.foot)} - abs(q.x) - wide - rough);
+  let wide = 0.17 + 0.03 * sin(z * ${wave(173)}) + 0.03 * sin(z * ${wave(419)} + 1.3) + 0.015 * sin(z * ${wave(1187)} + 0.4);
+  return smoothstep(0.0, 0.2, ${f(DECK_MAP.foot)} - abs(q.x) - wide - rough);
 }`);

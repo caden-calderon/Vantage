@@ -75,7 +75,7 @@ export function bootSheet(): DataTexture {
         const raised = b.arch * step(0.03, 0.012, Math.abs(y + half * 0.24)) * 0.85;
         cover[k] = Math.max(deep, scrape) * inside;
         floor[k] = deep > 0.02 ? Math.min(1, Math.max(raised, 0.62 * b.tread(x, y) * step(0.002, -0.008, d)) + (n2 * 0.4 + n1 * 0.35 + broad * 0.3) * 0.5) : 0.7;
-        up[k] = (Math.exp(-(((d - 0.0105) / 0.0075) ** 2)) * Math.max(0, 0.22 + 1.7 * broad + 1.3 * n1 + 0.6 * n2) + Math.max(0, n2 - 0.1) * step(0.04, 0.008, d) * step(-0.002, 0.006, d)) * inside;
+        up[k] = (Math.exp(-(((d - 0.012) / 0.0105) ** 2)) * Math.max(0, 0.3 + 1.7 * broad + 1.3 * n1 + 0.6 * n2) + Math.max(0, n2 - 0.1) * step(0.04, 0.008, d) * step(-0.002, 0.006, d)) * inside;
         grey[k] = Math.max(deep * (1 - 0.6 * floor[k]) * (1 + 0.5 * n1), scrape * 0.5);
       } else if (cell === CELLS.scuff) {
         const lane = noise2(x * 130 + seed, y * 9) - 0.5, wide = step(1, 0.35, Math.hypot(x / 0.055, y / 0.15) + n1 * 0.6 + lane * 0.7);

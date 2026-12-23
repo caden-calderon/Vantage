@@ -135,7 +135,7 @@ fn snowDeck(p: vec3f, eye: vec3f, sharp: texture_2d<f32>, smp: sampler, wide: te
   let g1s = (g1.rg * 2.0 - 1.0) * G1 * ${f(GRAIN)}; let g2s = (g2.rg * 2.0 - 1.0) * G2 * ${f(GRAIN * 1.7)};
   let l1s = (l_1.rg * 2.0 - 1.0) * L1 * ${f(LUMPS)}; let l2s = (l_2.rg * 2.0 - 1.0) * L2 * ${f(LUMPS * 2.63)};
   // Light soaks through loose grains and evens them out; pressed snow keeps a harder face.
-  slope += (g1s * 0.8 + g2s * 0.6) * mix(0.25, 0.6, pressed) + (l1s + l2s) * loose;
+  slope += (g1s * 0.8 + g2s * 0.6) * mix(0.24, 0.5, pressed) + (l1s + l2s) * loose;
 
   // Slabs under the snow: joints settle a little, and worn spots let the stone through.
   let blotch = (l_1.a + l_2.a - 1.0) * 2.7;
@@ -146,28 +146,28 @@ fn snowDeck(p: vec3f, eye: vec3f, sharp: texture_2d<f32>, smp: sampler, wide: te
   let seam = min(${f(SWELL / 280)} - line, (0.5 - abs(fract(col) - 0.5)) * 0.82);
   let joint = (1.0 - smoothstep(0.004, 0.022 + long, seam)) * 0.02 / (0.02 + long) * smoothstep(-0.2, 0.9, blotch + pressed * 0.8) * (1.0 - bankside);
   // Along the railing's foot the snow ends in a ragged edge before a swept, wet strip.
-  let lies = settled(q, (l_1.b + l_2.b - 1.0) * 0.45 + (g1.b + g2.b - 1.0) * 0.13);
-  slope.x += sign(q.x) * -${f(DEEP / 0.11)} * 4.0 * lies * (1.0 - lies);
+  let lies = settled(q, (l_1.b + l_2.b - 1.0) * 0.35 + (g1.b + g2.b - 1.0) * 0.07);
+  slope.x += sign(q.x) * -${f(DEEP / 0.2)} * 4.0 * lies * (1.0 - lies);
   let deep = (${f(DEEP)} + h + lump * 0.5 - 0.007 * joint) * lies;
-  let bare = max(smoothstep(0.011, 0.002, deep + (g1.b - 0.5) * 0.012) * smoothstep(-0.3, 0.8, blotch) * (1.0 - bankside), 1.0 - smoothstep(0.1, 0.55, lies));
+  let bare = max(smoothstep(0.011, 0.002, deep + (g1.b - 0.5) * 0.012) * smoothstep(-0.3, 0.8, blotch) * (1.0 - bankside), 1.0 - smoothstep(0.02, 0.75, lies));
 
   let normal = normalize(vec3f(-slope.x, 1.0, -slope.y));
   let light = deckLight(q, normal, rise, dx, dy, sides, sidesS);
   // How much of the sky a spot sees past the snow round it; snow is so pale that light finds its way into hollows all the same.
   let c = 1.0 / sqrt(vec3f(1.0) + vec3f(rise, ends) * vec3f(rise, ends));
   let open = (0.35 * (c.x + c.y) + 0.3 * c.z);
-  let fill = 1.0 / (1.0 - 0.55 * (1.0 - open));
+  let fill = 1.0 / (1.0 - 0.4 * (1.0 - open));
   // Small hollows between grains and lumps hold a little shade too.
-  let nook = clamp(1.0 + (g1.b - 0.5) * 0.6 + (g2.b - 0.5) * 0.4 + lump * 7.0, 0.7, 1.2);
+  let nook = clamp(1.0 + (g1.b - 0.5) * 0.35 + (g2.b - 0.5) * 0.25 + lump * 5.0, 0.75, 1.15);
   let lit = (lamp * light.x + glow * ambient * light.y * mix(1.0, c.z, 0.5)) * fill * nook;
   // Thin edges let the glow behind them through.
   let edge = clamp((h - 0.25 * (r2 + l2 + f2 + b2)) / 0.012, 0.0, 1.0) * (1.0 - far);
 
   let trodden = clamp(0.1 + 0.16 * blotch, 0.0, 0.3) * (1.0 - bankside) * smoothstep(2.9, 1.2, abs(p.x + 0.4 * blotch));
   // Pressed snow turns to grey ice, and the thinner what is left of it, the more of the wet stone below shows through.
-  let grey = clamp(pressed * 0.5 + trodden + 0.25 * joint + 0.6 * smoothstep(0.024, 0.004, deep), 0.0, 1.0);
+  let grey = clamp(pressed * 0.36 + trodden * 0.8 + 0.25 * joint + 0.6 * smoothstep(0.024, 0.004, deep), 0.0, 1.0);
   var albedo = mix(vec3f(0.89, 0.88, 0.86), vec3f(0.4, 0.4, 0.39), grey);
-  albedo = mix(albedo, vec3f(0.2, 0.19, 0.175) * (0.5 + 0.7 * g2.b), bare * 0.9);
+  albedo = mix(albedo, vec3f(0.2, 0.19, 0.175) * (0.5 + 0.7 * g2.b), bare * 0.97);
   let sparkle = select(0.0, glint(q, v, px), away < 7.0) * (1.0 - smoothstep(4.0, 7.0, away)) * (1.0 - 0.7 * pressed) * lies;
   return power * (albedo * lit * (1.0 + 0.25 * edge) + glow * ambient * 3.5 * sparkle * open);
 }`, [deckLight, settled, printAt, glint])({ p: positionWorld, eye: cameraPosition, sharp, smp: sampler(sharp), wide, fine, broad, tile: sampler(fine), sides, sidesS: sampler(sides), lamp: varying(tint({ mood, row: 0, ...moods.paints })), glow: varying(tint({ mood, row: 1, ...moods.paints })), power, ambient });
