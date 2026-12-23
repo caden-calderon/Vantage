@@ -83,13 +83,15 @@ fn mist(v: vec3f, eye: vec3f, air: vec3f, a: vec4f, b: vec4f, c: vec4f, d: vec4f
   if (hidden < 0.003) { return vec2f(0.0); }
   // One pattern for the whole puff, held by its front and stretched as that grows, so the parcels never show. It turns over slowly.
   let age = smoothstep(0.05, 0.17, a.w);
-  let q = (v * (depth / hidden) - a.xyz) / (0.08 + 0.5 * a.w) * 0.4 + vec3f(0.0, -t * 0.045, t * 0.03);
+  // The pattern's own grid is turned askew, or looking along the bridge would show its straight edges.
+  let g = (v * (depth / hidden) - a.xyz) / (0.08 + 0.5 * a.w) * 0.58;
+  let q = vec3f(dot(g, vec3f(0.74, 0.52, 0.43)), dot(g, vec3f(-0.6, 0.79, 0.08)) - t * 0.045, dot(g, vec3f(-0.3, -0.32, 0.9)) + t * 0.03);
   let fold = textureSampleLevel(cloud, cloudS, q * 0.55 + 0.3, 0.0).x - 0.5;
   let w = q + vec3f(fold, -0.8 * fold, 0.6 * fold) * 0.24;
   let curl = 0.64 * textureSampleLevel(cloud, cloudS, w, 0.0).x + 0.36 * textureSampleLevel(cloud, cloudS, w * 2.7 + 0.4, 0.0).x;
   // Thick air stays whole; thin edges, and all of it later on, come apart into wisps.
   let core = hidden / most;
-  let whole = smoothstep(0.36 + 0.12 * age, 1.12, curl + 0.42 * core * (1.0 - 0.6 * age));
+  let whole = smoothstep(0.3 + 0.12 * age, 1.0, curl + 0.3 * core * (1.0 - 0.6 * age));
   let seen = 0.72 * (1.0 - exp(-hidden * whole * 2.1));
   return vec2f(seen * 3.2 * airLight(eye + v * 0.45, v, air), seen);
 }`, [airLight]);
