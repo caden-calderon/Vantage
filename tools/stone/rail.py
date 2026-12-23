@@ -454,8 +454,8 @@ def _loaf(u: Array, y: Array, z: Array, along: Callable[[float, int], Array], g:
     left = np.clip(0.0025 + 0.009 * g(0.075, 23) + 0.005 * g(0.025, 31), -0.01, 0.014)          # a skin frozen to the stone, in patches
     gone, spots = np.full(np.broadcast_shapes(u.shape, y.shape, z.shape), 1, np.float32), []
     for at, long in c.swept:
-        # Wider at the top, where more has fallen in; the hand came from the deck and pushed the rest outward.
-        gone = smin(gone, np.abs(z - at + 0.25 * u) - long / 2 - 1.9 * np.maximum(y - 1.0, 0) + 0.16 * np.maximum(u, 0), 0.03)
+        # Wider at the top, where more has fallen in, and toward the deck, where the hand came from.
+        gone = smin(gone, np.abs(z - at + 0.25 * u + 0.030 * g(0.09, 37)) - long / 2 - 1.3 * (y - 0.965) - 0.8 * np.maximum(y - 1.02, 0) + 0.45 * u + 0.022 * g(0.055, 38), 0.03)
         spots += [(at + rng.normal() * long * 0.45, rng.uniform(-0.10, 0.11)) for _ in range(int(7 + 50 * long))]
     for at, side, big in c.bites:
         q = np.sqrt(((u - side * 0.135) / 0.075) ** 2 + ((y - 1.0) / 0.085) ** 2 + ((z - at) / 0.085) ** 2)
