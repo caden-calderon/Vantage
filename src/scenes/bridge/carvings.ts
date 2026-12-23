@@ -15,7 +15,7 @@ const RAILS = Array.from({ length: RAIL_KINDS }, (_, i) => `rail_${i + 1}`);
 const REACH = 62;
 /** Where each version dissolves in and out, in metres along the bridge from the eye: [in from, in by, out from, out by]. */
 export type Band = [number, number, number, number];
-const BANDS: Record<'near' | 'mid' | 'far' | 'speck', Band> = { near: [-2, -1, 6, 9], mid: [6, 9, 27, 36], far: [27, 36, 46, 58], speck: [46, 58, 900, 901] };
+const BANDS: Record<'near' | 'mid' | 'far' | 'speck', Band> = { near: [-2, -1, 5, 7.5], mid: [5, 7.5, 24, 32], far: [24, 32, 46, 58], speck: [46, 58, 900, 901] };
 type Level = keyof typeof BANDS;
 const LEVELS = Object.keys(BANDS) as Level[];
 
