@@ -50,13 +50,13 @@ export class BridgeScene {
 
   private buildPipeline(q: Quality): RenderPipeline {
     const v = this.view, { air, lamp, power, exposure } = v;
-    const solids = pass(this.solids.scene, this.camera, { samples: q.samples });
+    const solids = pass(this.solids.scene, this.camera, { samples: q.samples, storeMultisampledColorBuffer: false, storeMultisampledDepthBuffer: false });
     const solidTex = solids.getTextureNode();
 
     const clumpArt = clumps(), tileArt = veilTile(v.wind.value.x / v.wind.value.y, v.wind.value.z / v.wind.value.y), cloudArt = this.cloud;
     const cloudTex = texture3D(cloudArt), tile = texture(tileArt);
     const sky = { cloud: cloudTex, cloudS: sampler(cloudTex as never) };
-    const fog = rtt(march(q.fogSteps)({ uv: screenUV, pixel: screenCoordinate.xy, clear: solidTex.a, eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, air, drift: v.drift, frame: v.frame, ...sky }));
+    const fog = rtt(march(q.fogSteps)({ uv: screenUV, pixel: screenCoordinate.xy, clear: solidTex.a, eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, air, drift: v.drift, frame: v.frame, ...sky }), null, null, { depthBuffer: false });
     fog.setResolutionScale(q.fogScale);
 
     this.snow = new Snowfall(q.flakes, { ...v, clear: texture(solids.renderTarget.texture, screenUV).a }, clumpArt, cloudTex);
