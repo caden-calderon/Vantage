@@ -1,14 +1,16 @@
-# Where the bridge stands (2026-12-23)
+# Where the bridge stands (2026-12-23, after the night run)
 
-An endless Seventeen-Arch Bridge on a snowy night, walked alone. Tag `before-night` is the last version Caden walked and liked.
-README.md says how to run, check, sculpt, bake and listen. Research, measurements and dead ends are in `docs/research/`.
+An endless Seventeen-Arch Bridge on a snowy night, walked alone. Every hill has its own light. Branch `night` holds the overnight work, for Caden to
+review and merge; tag `before-night` is what he last walked and liked.
+README.md says how to run, check, sculpt, bake and listen, and lists the keys. Research, measurements and dead ends are in `docs/research/`.
 
 ## What Caden has decided
 - Realism and craft first. Desktop only, no interface, nobody else there, no visible body when looking down.
 - Dark shaft overhead is the signature: it is the handrails' shade, never painted on. Keep it.
 - Likes: lions, railing shapes, snow on the railing, snowfall, sound, both looks (V), how smoothly it runs.
 - Dislikes: anything popping in, stray flashes, bodycam styling.
-- Next: colour moods by area as you walk, starting in amber. Strange ideas are welcome, each behind a switch and off by default.
+- Colour moods by area as you walk, starting in amber. Strange ideas are welcome, each behind a switch and off by default.
+- Not yet reviewed by him: everything since `before-night`.
 
 ## Map
 | Part | Where |
@@ -26,24 +28,26 @@ README.md says how to run, check, sculpt, bake and listen. Research, measurement
 | Which carving stands in which bay | `bays.ts` |
 | Eyes and video looks, breath, exposure | `lens.ts`, `optics.ts`, `breath.ts` |
 | Body | `src/core/gait.ts`, `gaze.ts`, `walker.ts` |
-| Sound | `src/audio/` |
+| Sound; how it leans with the mood, thunder, the bell | `src/audio/`: `lean.ts`, `thunder.ts`, `bell.ts` |
+| Light the railing throws on the deck, traced | `tools/deck/light.py` to `deckmap.ts` |
+| Grain of stone and snow up close | `grit.ts` |
 | Sculpting and baking | `tools/lions`, `tools/stone/rail.py`, `tools/mid.py`, `tools/pack.mjs` |
 
 Baked stone stores two lights apart: red is the lamps, green the glowing air, blue is where snow lies.
 
 ## Weak spots, measured or seen
-1. **Ground light.** The deck gets one even glow: no shade under rails or posts, no spill of light by the openings, prints look
-   like dark stickers with no lit edge. `deckLight` is a formula, not a bake.
-2. **Blacks are lifted.** Darkest 1% of the hero picture is at level 42 of 255; in the teal video it is 3, and in the amber clips 1 to 14.
-   Median is right (72 against 70), brightest is a little low (99.9% at 214 against 245). This flattens everything.
-3. **Breath.** Every exhale makes two clouds (`breath.ts`: one at 12%, one at 50% of it): the double puff Caden sees. The rate is
-   14 a minute at rest, about 17 walking, 33 spent (`gait.ts`), and each cloud stays up to 5 s, so there is nearly always one in view.
-   The breathing sound is at the edge of hearing; he has not noticed it.
-4. **Railing up close.** 10,000 triangles a bay and 1.2 mm of light a texel. Outlines show facets at half a metre, the snow
-   looks like cloth or wax, the stone has no gloss, frost or fine roughness. The side facing the lake hardly matters.
-5. **Colour.** `lamp` is one colour for lamps and air both. In the teal video they differ.
-6. **Repeats.** Four railing bays and eight lions.
-7. **Not walked by anyone:** the jump back every 600 m has only been compared in stills.
+1. **Nobody has listened** to the breath, thunder, bell, the follower's steps, or the music's key changes. Levels were judged by numbers and spectrograms.
+2. **Prints from straight above** in the middle of the deck are still a little flat: the light comes equally from both sides.
+3. **Amber panels** are paler than in the clips (50, 35, 14 against 34, 24, 10), and the darkest 1% is at 23 where the clips have 1 to 39.
+4. **The carved leaves** round the balusters are soft up close.
+5. **Lions turned to face you** (`lions`) keep the light baked for where they first stood. Seen so far only as a dark front, which is right by luck.
+6. **Far snow** is drawn with the slant of the first mood's wind, whatever the wind is now.
+
+## Decisions made overnight, open to change
+- Colour is a place, not a time: `moodAt(z)`. Moods meet in the hollows, so from each crest the next colour lies below. Rays carry one mean mood, not colours.
+- The bare wet strip along the railing is not from the light bake (that dims the snow there by 15% only): the clips show it, so it is swept.
+- Flakes get little of the light that has bounced about in the air, or they would sparkle in the shaft, which is clean in the clips.
+- Lightning comes by itself every few minutes, never on the amber hill. At most three swells in 1.4 s, 2.5 s between strikes, one slow dim one with reduced motion.
 
 ## The teal video (`~/Downloads/snapgram.io_b9tod5a8nn58.mp4`, 1276x718, 20 s)
 The same bridge in a cool grade. Mean colours: glow (31, 105, 114), shaft (21, 64, 79), right sky (29, 92, 102), near deck (21, 53, 63).
@@ -51,8 +55,9 @@ Lamps and the stone they strike stay pale yellow-green to white (238, 246, 225).
 near-black shapes with one burning edge. Ours at the same spots: (135, 96, 40), (95, 67, 27), (133, 94, 39), (81, 57, 23).
 
 ## Speed to defend
-T550 at 1680x945: hero 6.7 ms median, 8.3 at the 95th percentile; rail 5.4. `docs/research/performance.md` has the passes and what was tried.
-`scripts/bench.mjs` compares two builds; heat changes the clock, so only trust numbers from the same run.
+T550 at 1680x945, hero, against `before-night` in one run at a fixed clock: 7.6 ms median and 10.1 at the 95th percentile, from 6.6 and 8.1. All of the
+extra millisecond is the finer stone. A lightning flash adds about 1 ms while it lasts, the bridge overhead (`above`) about 4 ms while it is on.
+`docs/research/performance.md` has the passes and what was tried. `scripts/bench.mjs` compares two builds; heat changes the clock, so only trust numbers from the same run.
 
 ## Traps already paid for
 - Values stored on vertices or in texture atlases overshoot at multisampled edges, and one wild pixel blooms into a flash. Use
@@ -61,6 +66,10 @@ T550 at 1680x945: hero 6.7 ms median, 8.3 at the 95th percentile; rail 5.4. `doc
 - Cycles lets light through walls when a big plain block is smooth-shaded. `slab` in `bake.py` is flat for that reason.
 - Pinholes in a sculpt eat a light mesh's triangles: blur the field before meshing.
 - After sculpting or baking stone: `tools/mid.py`, then `node tools/pack.mjs NAME`. The page loads only `public/carved`.
+- WGSL `pow` of a negative number is undefined, and three's additive blending multiplies by alpha: light with alpha 0 adds nothing.
+- `scripts/shoot.mjs` never runs `main.ts`, and unlit switches hide broken shaders: run `scripts/smoke.mjs` before you call anything done.
+- New files in `public/` need the dev server started again.
+- After new railings or lions: `uv run tools/deck/light.py`, for what they throw on the deck.
 - Everything tied to a place must repeat over 600 m; snow and haze are pure functions of time and place.
 - Chrome loses the NVIDIA card in an ordinary window: `pnpm play` for people, `scripts/shoot.mjs` for pictures.
 - Python loops with numpy wake every core for nothing; `tools/blender-gpu.sh` caps that, and runs one Blender at a time.
