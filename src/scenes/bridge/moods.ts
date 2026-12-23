@@ -1,6 +1,7 @@
 import { ClampToEdgeWrapping, Color, DataTexture, DataUtils, HalfFloatType, LinearFilter, RGBAFormat, RepeatWrapping, Vector3 } from 'three/webgpu';
 import { sampler, texture, uniform } from 'three/tsl';
 import { shader } from '../../core/shader';
+import type { Lean } from '../../audio/lean';
 import { SWELL } from './layout';
 
 type RGB = [number, number, number];
@@ -13,22 +14,30 @@ export interface Mood {
   burn: RGB; shade: RGB;
   /** Against the first mood's: how thick the air is, how much snow falls, how hard the wind blows across, how fast it all comes down. */
   haze: number; snowfall: number; wind: number; fall: number;
+  /** How the sound leans; src/audio/lean.ts says what the numbers do. */
+  sound: Lean;
 }
 
 const AMBER: RGB = [1.0, 0.465, 0.064];
 export const MOODS: Mood[] = [
   // The bridge as it was filmed.
-  { name: 'amber', lamp: AMBER, air: AMBER, flake: AMBER, burn: [1, 0.91, 0.62], shade: [1, 1, 1], haze: 1, snowfall: 1, wind: 1, fall: 1 },
+  { name: 'amber', lamp: AMBER, air: AMBER, flake: AMBER, burn: [1, 0.91, 0.62], shade: [1, 1, 1], haze: 1, snowfall: 1, wind: 1, fall: 1,
+    sound: { wind: 1, snowfall: 1, air: 0, hum: 1, pitch: 0, buzz: 0, key: 0, warmth: 0, density: 1, tone: 0 } },
   // The same bridge in a cool grade, as it was filmed too: lamps still pale, the air sea green, and denser snow.
-  { name: 'teal', lamp: [0.8, 0.92, 0.5], air: [0.034, 0.5, 0.6], flake: [0.16, 0.62, 0.68], burn: [0.95, 1, 0.86], shade: [0.9, 0.8, 1.05], haze: 1, snowfall: 1.3, wind: 0.75, fall: 0.9 },
+  { name: 'teal', lamp: [0.8, 0.92, 0.5], air: [0.034, 0.5, 0.6], flake: [0.16, 0.62, 0.68], burn: [0.95, 1, 0.86], shade: [0.9, 0.8, 1.05], haze: 1, snowfall: 1.3, wind: 0.75, fall: 0.9,
+    sound: { wind: 0.7, snowfall: 1.35, air: 0.35, hum: 0.8, pitch: 2, buzz: 0.35, key: 2, warmth: -0.6, density: 0.75, tone: 0.3 } },
   // Small warm fires in a deep blue night.
-  { name: 'blue', lamp: [1.0, 0.42, 0.07], air: [0.03, 0.115, 0.34], flake: [0.2, 0.26, 0.46], burn: [1, 0.86, 0.58], shade: [0.75, 0.85, 1], haze: 0.8, snowfall: 0.8, wind: 0.5, fall: 0.75 },
+  { name: 'blue', lamp: [1.0, 0.42, 0.07], air: [0.03, 0.115, 0.34], flake: [0.2, 0.26, 0.46], burn: [1, 0.86, 0.58], shade: [0.75, 0.85, 1], haze: 0.8, snowfall: 0.8, wind: 0.5, fall: 0.75,
+    sound: { wind: 0.55, snowfall: 0.9, air: 0.15, hum: 1.1, pitch: 0, buzz: -0.25, key: 5, warmth: 0.8, density: 0.9, tone: -0.1 } },
   // The lamps have all but failed: what is left has hardly any colour.
-  { name: 'dark', lamp: [0.2, 0.2, 0.19], air: [0.075, 0.084, 0.092], flake: [0.2, 0.21, 0.22], burn: [1, 0.98, 0.94], shade: [0.9, 0.95, 1], haze: 1.1, snowfall: 0.6, wind: 0.15, fall: 0.6 },
+  { name: 'dark', lamp: [0.2, 0.2, 0.19], air: [0.075, 0.084, 0.092], flake: [0.2, 0.21, 0.22], burn: [1, 0.98, 0.94], shade: [0.9, 0.95, 1], haze: 1.1, snowfall: 0.6, wind: 0.15, fall: 0.6,
+    sound: { wind: 0.2, snowfall: 0.6, air: -0.45, hum: 0.55, pitch: -7, buzz: -0.8, key: -7, warmth: -0.9, density: 0.4, tone: -0.9 } },
   // Thick and nearly still.
-  { name: 'red', lamp: [0.95, 0.075, 0.018], air: [0.4, 0.0085, 0.006], flake: [0.72, 0.04, 0.025], burn: [1, 0.5, 0.26], shade: [1, 0.7, 1], haze: 1.25, snowfall: 0.7, wind: 0.35, fall: 0.6 },
+  { name: 'red', lamp: [0.95, 0.075, 0.018], air: [0.4, 0.0085, 0.006], flake: [0.72, 0.04, 0.025], burn: [1, 0.5, 0.26], shade: [1, 0.7, 1], haze: 1.25, snowfall: 0.7, wind: 0.35, fall: 0.6,
+    sound: { wind: 0.25, snowfall: 0.45, air: -0.8, hum: 1.25, pitch: -5, buzz: -0.6, key: -5, warmth: 0.5, density: 0.55, tone: -0.7 } },
   // A dawn that has not come yet, on the way back to amber.
-  { name: 'rose', lamp: [1.0, 0.52, 0.27], air: [0.34, 0.155, 0.2], flake: [0.62, 0.36, 0.34], burn: [1, 0.9, 0.78], shade: [0.85, 0.75, 1.1], haze: 0.9, snowfall: 1.1, wind: 1.25, fall: 1 },
+  { name: 'rose', lamp: [1.0, 0.52, 0.27], air: [0.34, 0.155, 0.2], flake: [0.62, 0.36, 0.34], burn: [1, 0.9, 0.78], shade: [0.85, 0.75, 1.1], haze: 0.9, snowfall: 1.1, wind: 1.25, fall: 1,
+    sound: { wind: 1.25, snowfall: 1.1, air: 0.15, hum: 0.9, pitch: -2, buzz: 0, key: -2, warmth: 0.4, density: 1.1, tone: 0.2 } },
 ];
 
 /** Half the length of the stretch over which one mood melts into the next, as a share of a swell. */
@@ -65,6 +74,7 @@ export class Moods {
   readonly air = uniform(new Color(...AMBER));
   /** Each a mood's figure at the eye, against the first mood's. */
   now = { haze: 1, snowfall: 1, wind: 1, fall: 1 };
+  readonly sound: Lean = { ...MOODS[0].sound };
   /** Which mood the eye is in, as `moodAt` counts. */
   mood = 0;
   readonly inks: DataTexture;
@@ -104,6 +114,7 @@ export class Moods {
     const ink = (u: { value: Color }, p: RGB, q: RGB) => u.value.setRGB(p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, p[2] + (q[2] - p[2]) * f);
     ink(this.burn, a.burn, b.burn); ink(this.shade, a.shade, b.shade); ink(this.lamp, a.lamp, b.lamp); ink(this.air, a.air, b.air);
     for (const key of ['haze', 'snowfall', 'wind', 'fall'] as const) this.now[key] = a[key] + (b[key] - a[key]) * f;
+    for (const key of Object.keys(this.sound) as (keyof Lean)[]) this.sound[key] = a.sound[key] + (b.sound[key] - a.sound[key]) * f;
   }
 
   dispose(): void { this.inks.dispose(); }

@@ -83,6 +83,9 @@ export class Sound {
 
   step(s: Step): void { if (this.ctx?.state === 'running') this.scape?.step(s, this.listener); }
 
+  /** Someone else's step. */
+  follow(s: Step): void { if (this.ctx?.state === 'running') this.scape?.follow(s, this.listener); }
+
   /** Thunder, from now on: whoever saw the flash waits for the sound to arrive. Metres off, 800 to 5000; the way it lies, counted as the walker's yaw is; its strength, 1 for an ordinary one. */
   thunder(distance: number, bearing: number, power: number): void { if (this.ctx?.state === 'running') this.scape?.thunder(distance, bearing, power); }
 

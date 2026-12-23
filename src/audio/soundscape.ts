@@ -61,6 +61,9 @@ export class Soundscape {
   /** Leans the sound towards the mood of a place; see Lean. */
   lean(to: Partial<Lean>): void { this.leaning.to(to); }
 
+  /** Someone else's step. */
+  follow(s: { x: number; z: number }, who: Listener): void { this.steps.follow(s, who); }
+
   /** Call every frame. `gust` is the wind now against its mean in this place: about 0.3 to 1.7, whatever the mood's own wind. */
   update(who: Listener, gust: number): void {
     const now = this.ctx.currentTime;

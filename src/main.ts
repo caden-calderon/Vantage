@@ -54,6 +54,9 @@ async function main(): Promise<void> {
   const walker = new Walker(scene.camera, scene.ground, renderer.domElement);
   const sound = new Sound(renderer.domElement, { bay: BAY, x: LAMP_X, height: LAMP_Y });
   walker.onStep = (s) => { scene.step(s); sound.step(s); };
+  // Lightning counts to the right, the walker to the left.
+  scene.view.storm.onThunder = (distance, bearing, power) => sound.thunder(distance, -bearing, power);
+  scene.onFollowed = (s) => sound.follow(s);
   walker.look = look;
   addEventListener('keydown', (e) => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -84,7 +87,9 @@ async function main(): Promise<void> {
     clock += dt;
     walker.update(dt);
     scene.render(clock, frame++, document.hidden ? still : walker.velocity, walker);
-    sound.update(walker, scene.view.gale.value.x / scene.view.wind.value.x);
+    const { lean, gust } = scene.heard;
+    sound.lean(lean);
+    sound.update(walker, gust);
     window.vantage = { frame, adapter: adapter.info.vendor, at: walker.position.toArray() };
   });
 }

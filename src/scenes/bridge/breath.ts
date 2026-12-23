@@ -54,7 +54,7 @@ export class Breath {
       this.clouds[i].value.set(x, y, z, r);
       // Too near to see, or drifting up into the middle of the view: thinned to nothing, or it would be fog on a lens.
       const below = -(x * up.x + y * up.y + z * up.z) / d, seen = smooth(0.1, 0.26, d) * (0.12 + 0.88 * smooth(0.1, 0.38, below));
-      t.setComponent(i, seen * p.full * Math.min(0.7, 0.0062 / (r * r)) * smooth(0, 0.12, p.age) * (1 - smooth(0.15, 1, p.age / p.life)));
+      t.setComponent(i, seen * p.full * Math.min(0.42, 0.0038 / (r * r)) * smooth(0, 0.12, p.age) * (1 - smooth(0.15, 1, p.age / p.life)));
     });
   }
 

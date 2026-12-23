@@ -1,5 +1,6 @@
 import { BufferGeometry, Float32BufferAttribute, Mesh, NodeMaterial, PerspectiveCamera, RenderPipeline, type Vector3, type WebGPURenderer } from 'three/webgpu';
 import { pass, positionGeometry, rtt, sampler, screenCoordinate, screenUV, texture, texture3D, vec4 } from 'three/tsl';
+import type { Lean } from '../../audio/lean';
 import type { Look } from '../../core/gaze';
 import { Glow, deviceOf } from '../../core/glow';
 import type { Ground, Step } from '../../core/walker';
@@ -143,6 +144,12 @@ export class BridgeScene {
     this.renderer.getDrawingBufferSize(v.pixels.value).multiplyScalar(0.5);
     this.pipeline.render();
     this.optics.expose(this.renderer);
+  }
+
+  /** What there is to hear: the mood's lean, and how hard it blows now against that mood's mean. Snow held still is silent. */
+  get heard(): { lean: Lean; gust: number } {
+    const { sound, now } = this.view.moods, flow = this.strange.flow.value;
+    return { lean: { ...sound, wind: sound.wind * flow, snowfall: sound.snowfall * flow }, gust: flow > 0.01 ? this.view.gale.value.x / (this.view.wind.value.x * now.wind * flow) : 1 };
   }
 
   dispose(): void {
