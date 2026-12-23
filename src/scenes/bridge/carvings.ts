@@ -44,28 +44,33 @@ export type Paint = (light: Texture | null, band: Band, level: Level) => NodeMat
 
 /** One kind of carving at every post, both sides, laid out again as the walker passes each bay. */
 class Row {
+  /** Two of each kind: as carved for one side, mirrored for the other, so the GPU knows which way every face looks and skips those turned away. */
   private sets: Record<Level, InstancedMesh>[];
 
   constructor(private carvings: Carving[], paint: Paint, group: Group) {
     const far = paint(null, BANDS.far, 'far');
-    this.sets = carvings.map((c) => {
-      const make = (level: Level, m: NodeMaterial) => {
-        const mesh = new InstancedMesh(c[level], m, 4 * REACH + 2);
-        mesh.frustumCulled = false;
-        // Close stone first: what stands behind it is then never shaded.
-        mesh.renderOrder = LEVELS.indexOf(level) * 2 - 2;
-        group.add(mesh);
-        return mesh;
-      };
-      return { near: make('near', paint(c.light, BANDS.near, 'near')), mid: make('mid', paint(c.light, BANDS.mid, 'mid')), far: make('far', far) };
+    this.sets = carvings.flatMap((c) => {
+      const near = paint(c.light, BANDS.near, 'near'), mid = paint(c.light, BANDS.mid, 'mid');
+      return [1, -1].map((side) => {
+        const make = (level: Level, m: NodeMaterial) => {
+          const mesh = new InstancedMesh(c[level], m, 4 * REACH + 2);
+          mesh.frustumCulled = false;
+          mesh.scale.x = side;
+          // Close stone first: what stands behind it is then never shaded.
+          mesh.renderOrder = LEVELS.indexOf(level) * 2 - 2;
+          group.add(mesh);
+          return mesh;
+        };
+        return { near: make('near', near), mid: make('mid', mid), far: make('far', far) };
+      });
     });
   }
 
   start(): void { for (const s of this.sets) for (const l of LEVELS) s[l].count = 0; }
 
-  /** `from` and `to`: how near and how far any of it can be until the next layout. Two versions overlap where they dissolve. */
-  put(which: number, from: number, to: number, m: Matrix4): void {
-    const s = this.sets[which % this.sets.length];
+  /** `m` places it as if the bridge had only its right side. `from` and `to`: how near and how far any of it can be until the next layout. Two versions overlap where they dissolve. */
+  put(which: number, side: number, from: number, to: number, m: Matrix4): void {
+    const s = this.sets[(which % this.carvings.length) * 2 + (side > 0 ? 0 : 1)];
     for (const l of LEVELS) if (to > BANDS[l][0] && from < BANDS[l][3]) s[l].setMatrixAt(s[l].count++, m);
   }
 
@@ -138,13 +143,13 @@ export class Balustrade {
       // The eye is anywhere in its bay; a bay of railing runs from its post to the next.
       const gap = (a: number, e: number) => [Math.max(0, a - (here + 1) * BAY, here * BAY - e), Math.max(e - here * BAY, (here + 1) * BAY - a)] as const;
       const h = Math.sin(n * 12.9898 + side * 4.1) * 43758.5453, r = h - Math.floor(h);
-      const c = Math.cos((r - 0.5) * 0.09), s = Math.sin((r - 0.5) * 0.09), w = side * (0.98 + 0.04 * r), t = 0.97 + 0.06 * r;
+      const c = Math.cos((r - 0.5) * 0.09), s = Math.sin((r - 0.5) * 0.09), w = 0.98 + 0.04 * r, t = 0.97 + 0.06 * r;
       // Uneven steps through eight carvings: neighbours and opposite posts always differ.
-      m.set(c * w, 0, s, side * RAIL_X, 0, t, 0, y + 1.225 * (1 - t), -s * w, 0, c, at, 0, 0, 0, 1);
-      this.lions.put(n * 3 + Math.floor(n / 8) * 2 + (side > 0 ? 0 : 4 + (n % 3)), ...gap(at - 0.25, at + 0.25), m);
+      m.set(c * w, 0, side * s, RAIL_X, 0, t, 0, y + 1.225 * (1 - t), -side * s * w, 0, c, at, 0, 0, 0, 1);
+      this.lions.put(n * 3 + Math.floor(n / 8) * 2 + (side > 0 ? 0 : 4 + (n % 3)), side, ...gap(at - 0.25, at + 0.25), m);
       // The railing climbs with the deck while its posts and uprights stay plumb, as the real one does.
-      m.set(side, 0, 0, side * RAIL_X, 0, 1, (deckHeight(at + BAY) - y) / BAY, y, 0, 0, 1, at, 0, 0, 0, 1);
-      this.rails.put(n + (side > 0 ? 0 : 2) + Math.floor(n / 5), ...gap(at - 0.16, at + BAY), m);
+      m.set(1, 0, 0, RAIL_X, 0, 1, (deckHeight(at + BAY) - y) / BAY, y, 0, 0, 1, at, 0, 0, 0, 1);
+      this.rails.put(n + (side > 0 ? 0 : 2) + Math.floor(n / 5), side, ...gap(at - 0.16, at + BAY), m);
     }
     this.lions.done(); this.rails.done();
   }

@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, type Data3DTexture, DoubleSide, InterpolationSamplingMode, InterpolationSamplingType, Mesh, type Node, NodeMaterial, type PerspectiveCamera, Scene, type Vector3, Vector4 } from 'three/webgpu';
+import { BufferAttribute, BufferGeometry, type Data3DTexture, DoubleSide, FrontSide, InterpolationSamplingMode, InterpolationSamplingType, Mesh, type Node, NodeMaterial, type PerspectiveCamera, Scene, type Side, type Vector3, Vector4 } from 'three/webgpu';
 import { attribute, cameraPosition, normalWorld, positionWorld, sampler, screenCoordinate, texture, texture3D, uniform, uv, varying, vec4 } from 'three/tsl';
 import { shader } from '../../core/shader';
 import { Deck } from './deck';
@@ -97,7 +97,7 @@ fn relief(fine: vec3f, broad: vec3f) -> vec3f {
     this.balustrade = new Balustrade(carvings, (light, band, level) => this.solid(carved({
       p: positionWorld, n0: normalWorld, baked: !light ? vertex : level === 'near' ? relief({ fine: texture(light, at).rgb, broad: vertex }) : blend({ at, fine: texture(light, at).rgb, coarse: vertex }), lamp, power, ambient,
       pixel: screenCoordinate.xy, eye: cameraPosition, band: uniform(new Vector4(...band)), noise, noiseS: sampler(noise as never),
-    })));
+    }), FrontSide));
     this.owned.push(this.balustrade);
     this.scene.add(this.balustrade.group);
     this.swell.push(this.add(this.lampStrips(), this.solid(shader<'vec3'>(`fn glow(lamp: vec3f, power: f32) -> vec3f { return lamp * power * 26.0; }`)({ lamp, power }))));
@@ -136,11 +136,11 @@ fn lake(p: vec3f, lamp: vec3f, power: f32, ambient: f32) -> vec3f {
   }
 
   /** Colour, and in alpha how much light survives the air from here: it averages correctly at multisampled edges. */
-  private solid(color: Node<'vec3'>): NodeMaterial {
+  private solid(color: Node<'vec3'>, side: Side = DoubleSide): NodeMaterial {
     const m = new NodeMaterial();
     const clear = shader<'float'>(`fn clear(p: vec3f, eye: vec3f) -> f32 { return exp(-0.02 * distance(p, eye)); }`);
     m.fragmentNode = vec4(color as never, clear({ p: positionWorld, eye: cameraPosition }));
-    m.side = DoubleSide;
+    m.side = side;
     this.owned.push(m);
     return m;
   }
