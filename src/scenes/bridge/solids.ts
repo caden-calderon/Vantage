@@ -230,9 +230,12 @@ ${detail ? `
     // The first picture is sharper than these: what it has darker or brighter than its surroundings is carving, whatever the light.
     let carving = pow(clamp(held.g / max(broad, 0.03), 0.45, 1.5), mix(1.1, 0.5, snow));
     stone += albedo * sum * hollow * carving * power;
-    // Seen along its surface, frosted stone passes on what glows behind it: an edge of light round whatever stands against a low sky or the ice.
-    let sight = normalize(p - eye); let rim = pow(1.0 - clamp(-dot(n, sight), 0.0, 1.0), 5.0) * smoothstep(-0.1, 0.55, sight.x * side) * smoothstep(0.04, 0.4, e.x);
-    stone += rim * (tint(other.x, ${ink('below')}, inks, inkS) * smoothstep(2.4, 0.8, q.y) * 0.11 + select(west, east, side > 0.0) * 0.5) * power * other.z;
+    // Seen along its surface, frosted stone passes on what glows behind it: an edge of light
+    // round a lion that stands against a low sky or the ice. The railing would only show it on every ridge of its snow.
+    if (lion > 0.5) {
+      let sight = normalize(p - eye); let rim = pow(1.0 - clamp(-dot(n, sight), 0.0, 1.0), 5.0) * smoothstep(-0.1, 0.55, sight.x * side) * smoothstep(0.04, 0.4, e.x);
+      stone += rim * (tint(other.x, ${ink('below')}, inks, inkS) * smoothstep(2.4, 0.8, q.y) * 0.11 + select(west, east, side > 0.0) * 0.5) * power * other.z;
+    }
   }
   // The drift along the railing's foot belongs to the deck: it takes the deck's light, and is as bare as the strip beside it.
   let meet = smoothstep(3.3, 3.26, abs(p.x)) * smoothstep(0.128, 0.105, q.y);
