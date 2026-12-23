@@ -6,6 +6,7 @@ import { type Lean, Leaning } from './lean';
 import { Music } from './music';
 import { Dial, type Shelf, clamp, db } from './shelf';
 import { Steps } from './steps';
+import { toll } from './bell';
 import { Thunder } from './thunder';
 
 /** Whose ears these are: where they stand, which way they face, how fast they go. */
@@ -36,7 +37,7 @@ export class Soundscape {
   private ducks: Dial[];
   private due = 0;
 
-  constructor(private ctx: BaseAudioContext, shelf: Shelf, lamps: Lamps, random: () => number = Math.random) {
+  constructor(private ctx: BaseAudioContext, shelf: Shelf, lamps: Lamps, private random: () => number = Math.random) {
     const bus = () => { const g = ctx.createGain(); g.connect(this.out); return g; };
     this.out = ctx.createGain();
     this.out.connect(ctx.destination);
@@ -56,6 +57,8 @@ export class Soundscape {
   }
 
   /** Thunder, from now on: whoever saw the flash waits for the sound to arrive. Metres off, 800 to 5000; the way it lies, counted as yaw is; its strength, 1 for an ordinary one. */
+  toll(bearing: number, key: number, who: Listener): void { toll(this.ctx, this.world, who, bearing, key, this.random); }
+
   thunder(distance: number, bearing: number, power: number): void { this.storm.roll(distance, bearing, power); }
 
   /** Leans the sound towards the mood of a place; see Lean. */

@@ -60,7 +60,7 @@ fn tint(mood: f32, row: f32, inks: texture_2d<f32>, inkS: sampler) -> vec3f {
 }`);
 
 /** Metres a second a change by hand runs along the bridge, and how far it goes before it is everywhere. */
-const RUN = 34, EVERYWHERE = 230;
+const RUN = 34, EVERYWHERE = 300;
 
 /** The bridge's moods, laid out along it. */
 export class Moods {
@@ -78,7 +78,8 @@ export class Moods {
   /** Which mood the eye is in, as `moodAt` counts. */
   mood = 0;
   readonly inks: DataTexture;
-  private queued = 0;
+  /** Where changes asked for during another began. */
+  private queued: number[] = [];
 
   constructor() {
     const n = MOODS.length, data = new Uint16Array(n * 3 * 4);
@@ -94,19 +95,19 @@ export class Moods {
   get paints() { const t = texture(this.inks); return { inks: t, inkS: sampler(t) }; }
 
   /** The walker was moved along the bridge by so many metres. */
-  moved(z: number): void { this.stage.value += z / SWELL; this.wave.value.x += z; }
+  moved(z: number): void { this.stage.value += z / SWELL; this.wave.value.x += z; this.queued = this.queued.map((q) => q + z); }
 
   /** Change to the next mood everywhere, starting here. */
   next(z: number): void {
-    if (this.wave.value.z) this.queued++;
+    if (this.wave.value.z) this.queued.push(z);
     else this.wave.value.set(z, 0, 1);
   }
 
   update(dt: number, z: number): void {
     const w = this.wave.value, n = MOODS.length;
     if (w.z) {
-      w.y += dt * RUN * (1 + this.queued * 2);
-      if (w.y > EVERYWHERE) { this.stage.value = (this.stage.value + w.z) % n; w.set(z, 0, 0); if (this.queued) { this.queued--; w.z = 1; } }
+      w.y += dt * RUN * (1 + this.queued.length * 2);
+      if (w.y > EVERYWHERE) { this.stage.value = (this.stage.value + w.z) % n; const from = this.queued.shift(); w.set(from ?? z, 0, from === undefined ? 0 : 1); }
     }
     const s = -z / SWELL, k = Math.floor(s), smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     const m = this.mood = this.stage.value + k + smooth(0.5 - MELT, 0.5 + MELT, s - k) + w.z * (1 - smooth(w.y - 28, w.y, Math.abs(z - w.x)));

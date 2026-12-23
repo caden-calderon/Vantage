@@ -2,22 +2,17 @@ import { PerspectiveCamera, type Vector3 } from 'three/webgpu';
 import { seeded } from '../core/random';
 import { type Step, Walker } from '../core/walker';
 import { BAY, HALF_WIDTH, LAMP_X, LAMP_Y } from '../scenes/bridge/layout';
+import { MOODS } from '../scenes/bridge/moods';
 import type { Lean } from './lean';
 import { Music } from './music';
 import { AMBIENCE, MUSIC, Shelf } from './shelf';
 import { Soundscape } from './soundscape';
 
 /** What scripts/listen.mjs can play: where it starts, how long it lasts, and which keys go down (or up, with a minus) when. */
-interface Scenario { at: [x: number, z: number, yaw: number, pitch: number]; seconds: number; keys?: [number, string][]; only?: 'near' | 'world' | 'music'; lean?: [number, Partial<Lean>][]; thunder?: [at: number, distance: number, bearing: number, power: number][]; glide?: (t: number) => [number, number, number, number] }
+interface Scenario { at: [x: number, z: number, yaw: number, pitch: number]; seconds: number; keys?: [number, string][]; only?: 'near' | 'world' | 'music'; lean?: [number, Partial<Lean>][]; thunder?: [at: number, distance: number, bearing: number, power: number][]; bells?: [at: number, bearing: number, key: number][]; glide?: (t: number) => [number, number, number, number] }
 
 /** How each mood is meant to lean the sound. */
-const PLACES: Record<string, Partial<Lean>> = {
-  amber: {},
-  teal: { wind: 0.7, snowfall: 1.35, air: 0.35, hum: 0.8, pitch: 2, buzz: 0.35, key: 2, warmth: -0.6, density: 0.75, tone: 0.3 },
-  red: { wind: 0.25, snowfall: 0.45, air: -0.8, hum: 1.25, pitch: -5, buzz: -0.6, key: -5, warmth: 0.5, density: 0.55, tone: -0.7 },
-  dark: { wind: 0.45, snowfall: 0.6, air: -0.45, hum: 0.55, pitch: -7, buzz: -0.8, key: -7, warmth: -0.9, density: 0.4, tone: -0.9 },
-  blue: { wind: 0.85, snowfall: 1.1, air: 0.15, hum: 1.1, pitch: 0, buzz: -0.25, key: 5, warmth: 0.8, density: 0.9, tone: -0.1 },
-};
+const PLACES: Record<string, Partial<Lean>> = Object.fromEntries(MOODS.map((m) => [m.name, m.sound]));
 
 const W = 'KeyW', RUN = 'ShiftLeft';
 const stride: [number, string][] = [[0.6, W], [9.5, `-${W}`]];
@@ -40,6 +35,7 @@ export const SCENARIOS: Record<string, Scenario> = {
   spent: { at: [0, 40, 0, 0], seconds: 40, only: 'near', keys: [[0.3, W], [0.3, RUN], [18, `-${W}`], [18, `-${RUN}`]] },
   // Over the hush, as it is heard: near, middling and far.
   thunder: { at: [0, 40, 0, 0], seconds: 100, only: 'world', thunder: [[4, 800, 0.8, 1], [36, 2500, -1.2, 1], [68, 5000, 2.5, 1]] },
+  bell: { at: [0, 40, 0, 0], seconds: 30, only: 'world', bells: [[2, 1.2, 0]] },
   // The strongest there is, over running, with music.
   storm: { at: [0, 40, 0, 0], seconds: 30, keys: [[0, 'KeyM'], [0.5, W], [0.5, RUN]], thunder: [[3, 800, 0.8, 1.5], [6, 800, -0.5, 1.5]] },
   ...Object.fromEntries(Object.entries(PLACES).flatMap(([name, lean]) => [
@@ -64,7 +60,7 @@ export async function listen(name: string, seed = 5, fps = 60): Promise<{ wav: s
   walker.place(...s.at);
   const who = { x: s.at[0], y: 1.62, z: s.at[1], yaw: s.at[2], pitch: s.at[3], speed: 0, breaths: 0, effort: 0, breathing: 0.2, depth: 0 }, steps: number[] = [];
   walker.onStep = (step: Step) => { steps.push(ctx.currentTime); scape.step(step, who); };
-  const keys = [...(s.keys ?? [])], leans = [...(s.lean ?? [])], claps = [...(s.thunder ?? [])];
+  const keys = [...(s.keys ?? [])], leans = [...(s.lean ?? [])], claps = [...(s.thunder ?? [])], bells = [...(s.bells ?? [])];
   let busy = 0, music = false;
   const frame = (t: number) => {
     while (keys.length && keys[0][0] <= t) {
@@ -73,6 +69,7 @@ export async function listen(name: string, seed = 5, fps = 60): Promise<{ wav: s
     }
     while (leans.length && leans[0][0] <= t) scape.lean(leans.shift()![1]);
     while (claps.length && claps[0][0] <= t) { const [, distance, bearing, power] = claps.shift()!; scape.thunder(distance, bearing, power); }
+    while (bells.length && bells[0][0] <= t) { const [, bearing, key] = bells.shift()!; scape.toll(bearing, key, who); }
     walker.update(1 / fps);
     if (s.glide) walker.place(...s.glide(t));
     Object.assign(who, { x: walker.position.x, z: walker.position.z, yaw: walker.yaw, pitch: walker.pitch, speed: Math.hypot(walker.velocity.x, walker.velocity.z), breaths: walker.body.breaths, effort: walker.body.effort, breathing: walker.body.breathing, depth: walker.body.depth() });

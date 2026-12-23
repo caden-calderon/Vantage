@@ -11,7 +11,8 @@ export function createView() {
     lens: uniform(new Vector2()),
     /** Half the drawing size in pixels. */
     pixels: uniform(new Vector2()),
-    time: uniform(0), frame: uniform(0),
+    /** The snow's clock, and everyone else's. */
+    time: uniform(0), clock: uniform(0), frame: uniform(0),
     /** How far the wind has blown so far, and how fast the walker is moving. */
     drift: uniform(new Vector3()), walk: uniform(new Vector3()),
     /** Extinction per metre in the first mood. */

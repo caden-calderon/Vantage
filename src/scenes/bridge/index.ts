@@ -33,9 +33,11 @@ export class BridgeScene {
   readonly ground: Ground = {
     height: (_x, z) => deckHeight(z),
     confine: (p: Vector3) => { p.x = Math.max(-HALF_WIDTH + 0.35, Math.min(HALF_WIDTH - 0.35, p.x)); },
-    wrap: (p: Vector3) => { if (Math.abs(p.z) > WRAP / 2) { const by = -Math.sign(p.z) * WRAP; p.z += by; this.view.moods.moved(by); this.strange.shift(by); } },
+    wrap: (p: Vector3) => { if (Math.abs(p.z) > WRAP / 2) { const by = -Math.sign(p.z) * WRAP; p.z += by; this.view.moods.moved(by); this.strange.shift(by); this.moved = true; } },
     sight,
   };
+  /** The world was moved under the walker: shade drawn before lies elsewhere now. */
+  private moved = false;
   private blown = { now: -1, time: -1, gust: 0 };
   private prints = new Footprints();
   private cloud = cloud();
@@ -81,7 +83,7 @@ export class BridgeScene {
     const glow = new Glow(drawn, deviceOf(this.renderer)), o = this.optics, [b0, b1, b2, b3] = o.breath.clouds;
     o.watch(glow.texture);
     const pipeline = new RenderPipeline(this.renderer, develop({ uv: screenUV, pixel: screenCoordinate.xy, hdr, smp: sampler(hdr), halo: glow.out, solid: solidTex, exposure, frame: v.frame, look: o.look, state: o.state,
-      eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, moved: o.moved, right0: o.right, up0: o.up, ahead0: o.ahead, feet: o.feet, glowing: moods.air, burn: moods.burn, shade: moods.shade, power, air, t: v.time, b0, b1, b2, b3, thickness: o.breath.thickness, ...sky }));
+      eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, moved: o.moved, right0: o.right, up0: o.up, ahead0: o.ahead, feet: o.feet, glowing: moods.air, burn: moods.burn, shade: moods.shade, power, air, t: v.clock, b0, b1, b2, b3, thickness: o.breath.thickness, ...sky }));
     pipeline.outputColorTransform = false;
     this.disposables.push(solids, fog, behind, sheet, drawn, glow, pipeline, clumpArt, tileArt, cloudArt);
     return pipeline;
@@ -110,17 +112,20 @@ export class BridgeScene {
     v.frame.value = frame;
     // Whatever lives goes on by `real`; the snow has a clock of its own, which can be held.
     const passed = now - this.blown.now, real = passed > 0 && passed < 0.5 ? passed : 0;
-    this.strange.update(real, this.camera.position, v.ahead.value, Math.hypot(velocity.x, velocity.z), v.storm.flash.value.b > 0);
+    c.updateMatrixWorld();
+    c.matrixWorld.extractBasis(v.right.value, v.up.value, v.ahead.value);
+    v.ahead.value.negate();
+    v.eye.value.setFromMatrixPosition(c.matrixWorld);
+    v.moods.update(real, v.eye.value.z);
+    v.storm.update(real);
+    this.strange.update(real, this.camera.position, v.ahead.value, Math.hypot(velocity.x, velocity.z), v.storm.flash.value.b > 0, v.moods.mood);
+    v.clock.value = now % 3600;
     const time = now - this.strange.behind, dt = time - this.blown.time, flow = this.strange.flow.value;
     v.time.value = time % 3600;
     // Gusts are part of the distance blown, never a changing speed times the clock; a mood's own wind is added up as it blows.
     const gust = time + 0.9 * Math.sin(time * 0.37) + 0.4 * Math.sin(time * 0.91 + 1);
     const w = v.wind.value;
     const gale = 1 + 0.9 * 0.37 * Math.cos(time * 0.37) + 0.4 * 0.91 * Math.cos(time * 0.91 + 1);
-    c.updateMatrixWorld();
-    v.eye.value.setFromMatrixPosition(c.matrixWorld);
-    v.moods.update(real, v.eye.value.z);
-    v.storm.update(real);
     const { haze, snowfall, wind, fall } = v.moods.now;
     if (dt > 0 && dt < 0.5) {
       const blow = (gust - this.blown.gust) * wind;
@@ -131,12 +136,12 @@ export class BridgeScene {
     v.air.value.x = v.thick.value * haze;
     v.snowfall.value = snowfall;
     v.walk.value.copy(velocity);
-    c.matrixWorld.extractBasis(v.right.value, v.up.value, v.ahead.value);
-    v.ahead.value.negate();
     this.optics.update(now, frame === 0, c, v.gale.value, velocity, visitor);
     this.solids.mirror = this.strange.above.value;
     this.solids.follow(v.eye.value, c);
     // Also before the first frame, so that no shader is left to be built when the first flash comes.
+    if (this.moved && v.storm.flash.value.b > 0) this.solids.shade.draw(this.renderer, v.eye.value, v.storm.base);
+    this.moved = false;
     if (v.storm.gathering) { v.storm.gathering = false; this.solids.shade.draw(this.renderer, v.eye.value, v.storm.base); this.strange.rise(v.eye.value, v.storm.base); }
     this.prints.follow(this.renderer, v.eye.value.z);
     const t = Math.tan((c.fov * Math.PI) / 360);

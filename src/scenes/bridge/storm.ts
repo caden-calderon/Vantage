@@ -74,11 +74,12 @@ export class Storm {
       const v = s.strength * (1 - Math.exp(-t / s.rise)) ** 2 * Math.exp(-t / s.fall);
       sum += v; aside += v * s.aside;
     }
+    const turn = sum ? aside / sum : 0;
     if (sum < 0.0015) sum = 0;
     // Snow takes the blue out of it with distance, but it stays far colder than any lamp here.
     sum *= BRIGHT;
     this.flash.value.setRGB(0.7 * sum, 0.8 * sum, 1.0 * sum);
-    const c = Math.cos(sum ? aside / sum : 0), s = Math.sin(sum ? aside / sum : 0), b = this.base;
+    const c = Math.cos(turn), s = Math.sin(turn), b = this.base;
     this.toward.value.set(b.x * c - b.z * s, b.y, b.x * s + b.z * c);
   }
 

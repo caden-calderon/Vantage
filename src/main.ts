@@ -56,6 +56,7 @@ async function main(): Promise<void> {
   walker.onStep = (s) => { scene.step(s); sound.step(s); };
   // Lightning counts to the right, the walker to the left.
   scene.view.storm.onThunder = (distance, bearing, power) => sound.thunder(distance, -bearing, power);
+  scene.strange.onHill = () => sound.toll(1.1, scene.view.moods.sound.key);
   scene.onFollowed = (s) => sound.follow(s);
   walker.look = look;
   addEventListener('keydown', (e) => {

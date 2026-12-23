@@ -4,9 +4,10 @@ import type { Step } from '../../core/walker';
 import { shader } from '../../core/shader';
 import type { Carvings } from './carvings';
 import { HALF_WIDTH, LAKE_Y } from './layout';
+import { MOODS } from './moods';
 
 /** Things that are not as they should be. All are off until asked for: the number keys, or ?strange=hush,company */
-export const ODDITIES = ['hush', 'company', 'colossus', 'wake', 'above'] as const;
+export const ODDITIES = ['hush', 'company', 'colossus', 'wake', 'above', 'bell'] as const;
 export type Oddity = (typeof ODDITIES)[number];
 
 /** Whose steps fall behind yours: how far back they keep, how close they let you come before they stand, and the length of one. */
@@ -69,7 +70,7 @@ fn awake(z: f32, wake: vec3f) -> f32 {
 }`);
 
 export class Strange {
-  readonly on: Record<Oddity, boolean> = { hush: false, company: false, colossus: false, wake: false, above: false };
+  readonly on: Record<Oddity, boolean> = { hush: false, company: false, colossus: false, wake: false, above: false, bell: false };
   /** How fast the snow's time runs. */
   readonly flow = uniform(1);
   /** Seconds the snow's clock is behind. */
@@ -80,6 +81,9 @@ export class Strange {
   /** Something out on the ice, a hundred metres tall. It has no light of its own and the haze hides it: only a lit cloud behind it shows its shape. */
   readonly colossus: Mesh;
   onStep: (s: Step) => void = () => {};
+  /** A new hill begins: which mood it has. */
+  onHill: (mood: number) => void = () => {};
+  private hill = NaN;
   private company = new Company();
   private still = 0;
   private shown = false;
@@ -114,7 +118,11 @@ export class Strange {
     c.position.set(eye.x + x * away, LAKE_Y - c.geometry.boundingBox!.min.y * k, eye.z + z * away);
   }
 
-  update(dt: number, eye: Vector3, ahead: Vector3, speed: number, lit: boolean): void {
+  update(dt: number, eye: Vector3, ahead: Vector3, speed: number, lit: boolean, mood: number): void {
+    // Half way through the melt; and not again for wavering about on the border.
+    if (Number.isNaN(this.hill)) this.hill = Math.round(mood);
+    const off = mood - this.hill, n = MOODS.length;
+    if (Math.abs(off - n * Math.round(off / n)) > 0.6) { this.hill = Math.round(mood); if (this.on.bell) this.onHill(this.hill); }
     this.still = speed > 0.12 ? 0 : this.still + dt;
     const goal = this.on.hush && this.still > 0.6 ? 0 : 1, f = this.flow;
     f.value += (goal - f.value) * (1 - Math.exp(-dt / (goal ? 0.45 : 1.5)));
