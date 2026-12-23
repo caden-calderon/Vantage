@@ -100,7 +100,7 @@ ${detail ? `
     let c = textureSampleLevel(grit, gritS, vec3f(q.z + q.y, (q.y - q.z) * 0.3, q.x) * ${COARSE.toFixed(1)}, max(0.0, lod - ${Math.log2(BLOCKS / COARSE).toFixed(3)})).rgb * 2.0 - 1.0;
     slope += 0.45 * smoothstep(0.4, 0.65, worn) * vec3f(c.z, c.x, c.x);
   }
-  tall = (g1.a - 0.5) + (g2.a - 0.5);
+  tall = (g1.a - 0.5) + select(0.45, 1.0, held.b > 0.5) * (g2.a - 0.5);
   // Where snow gives out it breaks along its own grain, not in a blur.
   let snow = smoothstep(0.42, 0.58, held.b + edge * tall * 1.3);` : `
   let tall = 0.0;
@@ -120,7 +120,7 @@ ${detail ? `
   let m = n;`}
   // Rime: it settles on whatever looks up, in patches, and thickly where the wind drove it.
   let patches = smoothstep(0.38, 0.72, 0.5 * worn + 0.5 * cloudy + 0.25 * fine + 0.7 * (place - 0.5));
-  let rime = (1.0 - snow) * clamp(smoothstep(0.1, 0.75, m.y + 0.9 * tall) * (0.35 + 0.65 * patches) + 0.3 * patches * smoothstep(-0.02, 0.09, tall + 0.2 * fine), 0.0, 1.0);
+  let rime = (1.0 - snow) * clamp(smoothstep(0.1, 0.75, m.y + 0.9 * tall) * (0.35 + 0.65 * patches) + (0.12 + 0.6 * patches) * smoothstep(0.0, 0.06, tall + 0.06 * fine), 0.0, 1.0);
   let albedo = mix(mix(marble, vec3f(0.80, 0.80, 0.79), 0.75 * rime), vec3f(0.9, 0.89, 0.87) * (0.96 + 0.1 * fine), snow);
   // The glow's own shading is gentle: deepen it so the carving reads, and let snow pass on the light it takes in.
   let glow = light.y * pow(light.y / 0.3 + 0.02, 0.9) * mix(1.0, 1.9 + 1.3 * clamp(n.y, 0.0, 1.0), snow);
@@ -143,7 +143,7 @@ ${detail ? `
   let hot = pow(max(dot(normalize(back.xy + 1e-4), down), 0.0), 24.0) * light.x;
   let flat = select(vec2f(q.y, q.z), vec2f(q.x, q.z), abs(n.y) > 0.6);
   let spark = select(0.0, glint(flat, v, px), px < 0.004) * (1.0 - smoothstep(0.002, 0.004, px)) * max(snow, 0.6 * rime);
-  shine = slick * graze * (air * bright * min(light.y / 0.3, 1.3) * ambient * 5.0 + lamp * hot * power * 3.0) * hollow + spark * (3.0 * air * light.y * ambient * 2.5 + 2.0 * lamp * light.x * power);` : ''}
+  shine = slick * graze * (air * bright * min(light.y / 0.3, 1.3) * ambient * 9.0 + lamp * hot * power * 5.0) * hollow + spark * (3.0 * air * light.y * ambient * 2.5 + 2.0 * lamp * light.x * power);` : ''}
   let stone = albedo * (lamp * light.x * turned.x * power * 3.2 + air * glow * turned.y * ambient * 2.5) + shine;
   // The drift along the railing's foot is the deck's own snow: it takes the deck's light where the two meet.
   let deck = vec3f(0.88, 0.87, 0.85) * (0.94 + 0.12 * worn) * air * ambient * power * deckLight(p.x, m, vec3f(1.0));
