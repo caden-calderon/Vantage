@@ -161,7 +161,8 @@ fn snowDeck(p: vec3f, eye: vec3f, sharp: texture_2d<f32>, smp: sampler, wide: te
   let bare = max(smoothstep(0.011, 0.002, deep + (g1.b - 0.5) * 0.012) * smoothstep(-0.3, 0.8, blotch) * (1.0 - bankside), swept * (1.0 - 0.6 * powder));
 
   let normal = normalize(vec3f(-slope.x, 1.0, -slope.y));
-  let light = deckLight(q, normal, rise, dx, dy, sides, sidesS);
+  var light = vec2f(0.0);
+  if (lamp.r + glow.b > 0.0) { light = deckLight(q, normal, rise, dx, dy, sides, sidesS); }
   // How much of the sky a spot sees past the snow round it; snow is so pale that light finds its way into hollows all the same.
   let c = 1.0 / sqrt(vec3f(1.0) + vec3f(rise, ends) * vec3f(rise, ends));
   let open = (0.35 * (c.x + c.y) + 0.3 * c.z);

@@ -63,10 +63,13 @@ export class Solids {
     const { moods, power, ambient } = v;
     // The lamps' colour, and the glowing air's, where a point stands.
     const mood = moodAt({ z: positionWorld.z, ...moods.place }), here = (row: number) => tint({ mood, row, ...moods.paints }).mul(awake({ z: positionWorld.z, wake }));
-    // Failing strips burn only in places.
-    const failing = ink4({ mood, row: INKS.indexOf('faint'), ...moods.paints }).a, lamp = varying((here(0) as never as Node<'vec3'>).mul(failing.oneMinus().add(failing.mul(alive({ z: positionWorld.z, side: positionWorld.x.sign() }))))), air = varying(here(INKS.indexOf('spill')));
+    // Worked out on corners, of which there are very many: two looks at the moods' picture say it all. Failing strips burn only in places.
+    const wakes = awake({ z: positionWorld.z, wake }), first = ink4({ mood, row: 0, ...moods.paints }).toVar(), second = ink4({ mood, row: INKS.indexOf('spill'), ...moods.paints }).toVar();
+    const burnt = shader<'vec3'>(`
+fn burnt(lamp: vec3f, failing: f32, z: f32, side: f32) -> vec3f { if (failing <= 0.0) { return lamp; } return lamp * mix(1.0, alive(z, side), failing); }`, [alive]);
+    const lamp = varying(burnt({ lamp: first.rgb, failing: second.a, z: positionWorld.z, side: positionWorld.x.sign() }).mul(wakes)), air = varying(second.rgb.mul(wakes));
     // Which mood it is, whether anything but the lamps lights it, and how much of its light is awake.
-    const other = varying(vec3(mood, ink4({ mood, row: 0, ...moods.paints }).a, awake({ z: positionWorld.z, wake }))), burning = fires.burning;
+    const other = varying(vec3(mood, first.a, wakes)), burning = fires.burning;
     const stone = this.solid(shader<'vec3'>(`
 fn stone(p: vec3f, n0: vec3f, kind: f32, lamp: vec3f, air: vec3f, power: f32, ambient: f32, outside: vec3f, below: vec3f) -> vec3f {
   if (kind > 1.5) { return lamp * power * 26.0; }
@@ -162,7 +165,8 @@ ${detail ? `
   var turned = vec2f(1.0);
   var shine = vec3f(0.0);
 ${detail ? `
-  if (close > 0.0) {
+  // Where the strips are out all of this comes to nothing.
+  if (close > 0.0 && lamp.r + air.b > 0.0) {
     // Baked light has no direction left in it, but the scene has: what the grain turns toward the light gains, what it turns away loses.
     let hollow = clamp(1.0 + mix(1.6, 1.1, snow) * tall, 0.45, 1.3);
     let down = normalize(vec2f(side * ${LAMP_X.toFixed(3)} - p.x, ${LAMP_Y.toFixed(3)} - q.y));
@@ -183,7 +187,7 @@ ${detail ? `
     shine *= close;
   }` : ''}
   var burns = lamp;
-  if (other.y > 0.0) { burns = mix(tint(other.x, ${ink('faint')}, inks, inkS) * other.z, lamp, smoothstep(0.03, 0.6, light.x)); }
+  if (other.y > 0.0 && lamp.g > 0.0) { burns = mix(tint(other.x, ${ink('faint')}, inks, inkS) * other.z, lamp, smoothstep(0.03, 0.6, light.x)); }
   var stone = albedo * (burns * light.x * turned.x * power * 3.2 + air * glow * turned.y * ambient * 2.5) + shine;
   if (other.y > 0.0) {
     // What else there is to see by on this hill, each light from its own place.
@@ -236,7 +240,8 @@ ${detail ? `
   let low = snow * smoothstep(3.37, 3.32, abs(p.x)) * smoothstep(0.24, 0.18, q.y);
   if (max(meet, low) <= 0.0) { return stone; }
   let worn = textureSampleLevel(noise, noiseS, q * 3.35 + 0.37, 0.0).r;
-  let deckE = deckLight(p.xz, m, vec2f(0.0), dx, dy, sides, sidesS);
+  var deckE = vec2f(0.0);
+  if (lamp.r + air.b > 0.0) { deckE = deckLight(p.xz, m, vec2f(0.0), dx, dy, sides, sidesS); }
   let ground = mix(vec3f(0.2, 0.19, 0.175), vec3f(0.88, 0.87, 0.85), smoothstep(0.0, 0.5, settled(p.xz, 0.0))) * (0.45 + 0.8 * worn);
   var falls = (lamp * deckE.x + air * ambient * deckE.y) * power;
   var rest = vec3f(0.0); var dusted = 1.0;

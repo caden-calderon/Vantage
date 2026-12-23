@@ -25,15 +25,15 @@ async function load(name: string, squeezer: Promise<Squeezer>): Promise<Carving>
   const picture = (file: string) => fetch(`${file}.avif`).then((r) => { if (!r.ok) throw new Error(`${file}: ${r.status}`); return r.blob(); })
     .then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }));
   const [shapes, image, second, press] = await Promise.all([loadStone(`${base}.stone`), picture(base), RAILS.includes(name) ? picture(`${base}_more`) : null, squeezer]);
-  const pack = (from: ImageBitmap, levels?: number) => {
+  const pack = (from: ImageBitmap, sharp: number, levels?: number) => {
     const squeezed = press.squeeze(from, levels), t = new ExternalTexture(squeezed);
     from.close();
     t.addEventListener('dispose', () => squeezed.destroy());
     t.minFilter = LinearMipmapLinearFilter;
-    t.anisotropy = 8;
+    t.anisotropy = sharp;
     return t;
   };
-  return { shapes, light: pack(image), more: second && pack(second, 4) };
+  return { shapes, light: pack(image, 8), more: second && pack(second, 2, 4) };
 }
 
 /** `device` may still be on its way: the files are fetched meanwhile. */
