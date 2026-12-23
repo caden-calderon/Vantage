@@ -13,6 +13,7 @@ import math
 import os
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import bpy
@@ -217,7 +218,38 @@ def reduce(high: bpy.types.Object, tris: int, name: str) -> bpy.types.Object:
     return ob
 
 
-def unwrap(ob: bpy.types.Object, size: int) -> None:
+def _spread(ob: bpy.types.Object, share: Callable[[np.ndarray], np.ndarray]) -> None:
+    """Makes each piece of the texture larger or smaller: `share` gives how fine points (n, 3) in the page's axes should be, 1 is full."""
+    me = ob.data
+    n, faces = len(me.loops), len(me.polygons)
+    uv, vert, co, first = np.empty(n * 2, np.float32), np.empty(n, np.int32), np.empty(len(me.vertices) * 3, np.float32), np.empty(faces, np.int32)
+    me.uv_layers.active.data.foreach_get("uv", uv)
+    me.loops.foreach_get("vertex_index", vert)
+    me.vertices.foreach_get("co", co)
+    me.polygons.foreach_get("loop_start", first)
+    uv, co = uv.reshape(-1, 2), co.reshape(-1, 3)
+    face = np.searchsorted(first, np.arange(n), side="right") - 1
+    # Corners at one place in the texture belong together, and so do the corners of a face.
+    _, at = np.unique(np.column_stack([vert, np.round(uv * 1e5).astype(np.int64)]), axis=0, return_inverse=True)
+    at = at.ravel()
+    piece = np.arange(faces)
+    while True:
+        low = np.full(at.max() + 1, faces)
+        np.minimum.at(low, at, piece[face])
+        new = piece.copy()
+        np.minimum.at(new, face, low[at])
+        if np.array_equal(new, piece):
+            break
+        piece = new
+    k = piece[face]
+    p = co[vert]
+    many = np.maximum(np.bincount(k, minlength=faces), 1)
+    fine = np.bincount(k, share(np.stack([p[:, 0], p[:, 2], -p[:, 1]], 1)), faces) / many
+    mid = np.stack([np.bincount(k, uv[:, i], faces) / many for i in (0, 1)], 1)
+    me.uv_layers.active.data.foreach_set("uv", (mid[k] + (uv - mid[k]) * fine[k][:, None]).astype(np.float32).ravel())
+
+
+def unwrap(ob: bpy.types.Object, size: int, share: Callable[[np.ndarray], np.ndarray] | None = None) -> None:
     bpy.ops.object.select_all(action="DESELECT")
     ob.select_set(True)
     bpy.context.view_layer.objects.active = ob
@@ -226,6 +258,12 @@ def unwrap(ob: bpy.types.Object, size: int) -> None:
     bpy.ops.uv.smart_project(angle_limit=math.radians(80), island_margin=0, area_weight=0.6)
     bpy.ops.uv.select_all(action="SELECT")
     bpy.ops.uv.average_islands_scale()
+    if share:
+        bpy.ops.object.mode_set(mode="OBJECT")
+        _spread(ob, share)
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.select_all(action="SELECT")
     bpy.ops.uv.pack_islands(margin=3.0 / size, rotate=True)
     bpy.ops.object.mode_set(mode="OBJECT")
 

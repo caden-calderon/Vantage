@@ -72,3 +72,19 @@ The goal was 6 ms with no spikes. Hero is 0.7 ms over it; the longest hero frame
 These were timed over two rounds each, before the last change, so they are rougher than the tables above.
 
 Measure with `scripts/bench.mjs`; the README says how.
+
+## Railing up close (later the same night)
+Six bays of 26,000 triangles close to and 6,000 in the middle, stone and snow with a grain, rime and gloss. Same method, two or three rounds, one run each.
+Now: hero 7.5 ms median and 9.0 at the 95th percentile, rail 6.1 and 7.4. Before, in the same run: 6.8 and 8.2, 5.5 and 6.5.
+
+| Added to a frame, ms | hero | rail |
+|---|---|---|
+| First version | 1.3 to 1.6 | 1.9 to 2.2 |
+| As it is now | 0.7 | 0.7 |
+| Of which the new shapes | 0.5 | 0.25 |
+
+- **Two reads of an uncompressed 128-texel solid texture (8 MB each) were nearly all of the shader's cost**: 0.8 ms at hero, 1.6 at rail.
+  Flat 512-texel tiles laid on whichever way the surface mostly faces look the same.
+- Light from the scene's own directions, gloss and glints together: 0.15 ms.
+- Skipping grain beyond the distance where it shows, and marble under snow, gained nothing measurable while the solid blocks were read.
+- Grain bent by noise to hide its repeat drew swirls like a fingerprint when the noise was fine; slow noise did not.

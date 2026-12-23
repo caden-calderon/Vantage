@@ -14,7 +14,7 @@ from clay import Clay, blur, mesh, rotation  # noqa: E402
 from lion import POSES, dusting, lion, seat, weather  # noqa: E402
 
 WIDTH, TOP = 0.36, 1.225        # the seat's width and the height of its top, metres
-NEAR, FAR = 14000, 1500
+NEAR, FAR = 22000, 1500
 
 a = sys.argv[sys.argv.index("--") + 1:]
 name, cell, size, samples = a[0], float(a[1]) if len(a) > 1 else 0.0045, int(a[2]) if len(a) > 2 else 1024, int(a[3]) if len(a) > 3 else 192

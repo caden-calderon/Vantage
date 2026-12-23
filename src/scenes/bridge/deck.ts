@@ -34,7 +34,7 @@ fn printAt(q: vec2f, lod: f32, far: f32, sharp: texture_2d<f32>, smp: sampler, w
   return vec2f(s.x * ${RANGE} - ${LOWEST}, s.y);
 }`);
 
-const glint = shader(`
+export const glint = shader(`
 fn glint(q: vec2f, v: vec3f, px: f32) -> f32 {
   let size = ${f(WRAP / 131072)};
   let g = q / size;

@@ -380,16 +380,7 @@ def snow(x: Array, y: Array, z: Array, part: str, seed: int) -> Array:
         return np.minimum(snow(x, y, z, "bay", seed), snow(x, y, z, "cornice", seed))
     if part == "bay":
         u = x - RAIL_X
-        # On the handrail: a cap that leans a little to the lee, thins, sheds small pieces and breaks in places.
-        thin = np.clip(1.15 + 0.9 * along(0.52, 4) + 0.35 * along(0.13, 5), 0.25, 1)
-        shed = np.clip(n(0.075, 19) + 0.45 * n(0.028, 20) - 0.18, 0, 1)
-        half = 0.114 + 0.010 * along(0.21, 6) + 0.006 * n(0.045, 7) + 0.003 * crumbs - 0.026 * (1 - thin) - 0.055 * shed
-        lean = 0.005 + 0.007 * along(0.6, 8)
-        for i, at in enumerate(np.random.default_rng(seed + 60).uniform(-0.78, 0.78, 1 + seed % 2)):       # knocked away, or slid off
-            from_ = np.abs(zc - at + 0.35 * u) + 0.030 * lumps + 0.022 * n(0.045, 21) + 0.008 * crumbs
-            thin = thin * step(0.045 + 0.03 * i, 0.105 + 0.03 * i, from_)
-        crown = TOP - 0.012 + 0.066 * thin + skin * (0.3 + 0.7 * thin) - 0.036 * np.abs((u - lean) / 0.115) ** 2.3
-        cap = bank(crown, [np.abs(u - lean) - half, w - SLAB - 0.012], 0.950 + 0.010 * n(0.05, 9) + 0.004 * crumbs, 0.030)
+        cap = _loaf(u, y, zc, along, lambda size, k: grain(x, y, z, size, seed * 17 + 300 + k), seed)
         # Between the vases, sheltered by the rail.
         foot = np.minimum(np.hypot(u, zc), np.hypot(u, w - STILE + 0.018)) - 0.08
         lay = LEDGE + 0.024 + 0.7 * skin + 0.020 * np.exp(-np.maximum(foot, 0) / 0.035) + 0.012 * np.exp(-np.maximum(STILE - w, 0) / 0.05) + 0.010 * u / 0.11
@@ -408,12 +399,76 @@ def snow(x: Array, y: Array, z: Array, part: str, seed: int) -> Array:
     return smax(sheet, gap - np.abs(x - LAMP_X), 0.030)
 
 
+@dataclass
+class Cap:
+    """How the snow lies on one handrail: depth over the crown, how much that varies, and what has happened to it since it fell."""
+    deep: float
+    vary: float
+    bites: int                          # pieces broken off its edges
+    gaps: tuple[tuple[float, float], ...] = ()       # knocked or wiped away right across: middle and length, metres from the bay's middle
+    slid: tuple[float, float] | None = None          # a stretch whose deck side has gone, from and to
+    slumps: int = 1                     # tongues that have crept down over the edge
+
+
+CAPS = {1: Cap(0.070, 0.020, 3), 2: Cap(0.056, 0.018, 3, gaps=((0.16, 0.27),), slumps=2), 3: Cap(0.032, 0.018, 5, gaps=((-0.52, 0.12), (0.63, 0.20))),
+        4: Cap(0.078, 0.022, 3, gaps=((-0.70, 0.10),), slumps=3), 5: Cap(0.062, 0.018, 2, slid=(-0.10, 0.62)), 6: Cap(0.044, 0.024, 4, gaps=((-0.18, 0.46),), slumps=0)}
+
+
+def crown(u: Array) -> Array:
+    """Height of the bare handrail, `u` from its middle."""
+    q = np.abs(u)
+    return np.maximum(0.928 + 0.072 * np.sqrt(np.clip(1 - (q / 0.092) ** 2, 0, 1)), 0.9115 + np.sqrt(np.clip(0.0525 ** 2 - (q - 0.0815) ** 2, 0, 1)))
+
+
+def _loaf(u: Array, y: Array, z: Array, along: Callable[[float, int], Array], g: Callable[[float, int], Array], seed: int) -> Array:
+    """Snow on the handrail stands like a loaf: round on top, steep at the sides, its lower edge clear of the stone. It breaks like cake, not cloth. z is from the bay's middle."""
+    c, rng = CAPS.get(seed, CAPS[1]), np.random.default_rng(seed + 60)
+    w = np.abs(z)
+    rough = 0.016 * g(0.085, 25) + 0.0065 * g(0.040, 19) + 0.0028 * g(0.019, 20)                     # a broken face
+    deep = c.deep + 1.2 * c.vary * along(0.55, 4) + 0.5 * c.vary * along(0.19, 5) + 0.0035 * grain(u, np.float32(0.37), z, 0.11, seed * 17 + 321) + 0.012 * np.exp(-np.maximum(SLAB - w, 0) / 0.04)
+    half, base = 0.117 + 0.009 * along(0.37, 6) + 0.005 * along(0.11, 7) + 0.003 * along(0.045, 26), 0.943 + 0.006 * along(0.16, 9) + 0.004 * along(0.06, 27) + 0.030 * np.clip(g(0.075, 28) + 0.4 * g(0.03, 29) - 0.25, 0, 0.6)
+    # The two edges have worn back each in its own way.
+    half = half + 0.011 * grain(np.where(u < 0, np.float32(0.21), np.float32(0.83)), np.float32(0.61), z, 0.19, seed * 17 + 330)
+    for _ in range(c.slumps):
+        at, wide, side = rng.uniform(-0.8, 0.8), rng.uniform(0.04, 0.10), rng.choice((-1, -1, 1))
+        bulge = np.exp(-(((z - at) / wide) ** 2)) * (u * side > 0)
+        half, base = half + 0.013 * bulge, base - 0.024 * bulge
+    lean = 0.003 + 0.005 * along(0.6, 8)
+    high = 1.0 + np.maximum(deep, 0.012) - base
+    rho = ((np.abs(u - lean) / half) ** 2.5 + (np.maximum(y - base, 0) / high) ** 2.5) ** (1 / 2.5)
+    d = (rho - 1) * np.minimum(high, half) * 0.9 + 0.0012 * g(0.03, 22)
+    d = smax(d, base + 0.35 * rough - y, 0.004)
+    d = np.maximum(d, w - SLAB - 0.012)
+    stone = rail_section(u, y)
+    # Broken away in blocks with faces of their own. A little always stays frozen to the stone, in patches.
+    left = np.clip(0.001 + 0.010 * g(0.07, 23) + 0.005 * g(0.025, 31), -0.01, 0.014)
+    gone, spots = np.float32(1), []
+    for i in range(c.bites):
+        at, long, side = rng.uniform(-0.85, 0.85), rng.uniform(0.04, 0.17), rng.choice((-1, -1, -1, 1))
+        face = rng.uniform(0.045, 0.095) - side * u - rng.uniform(-0.1, 0.7) * (y - 1.0) + rng.uniform(-0.35, 0.35) * (z - at)
+        gone = np.minimum(gone, np.maximum(face, np.abs(z - at + rng.uniform(-0.7, 0.7) * u) - long / 2 - 0.25 * (y - 1.0)))
+        spots += [(at + rng.normal() * long * 0.5, side * rng.uniform(0.06, 0.115)) for _ in range(5)]
+    for at, long in c.gaps:
+        gone = np.minimum(gone, np.abs(z - at + rng.uniform(-0.9, 0.9) * u + rough) - long / 2 - rng.uniform(0.5, 1.6) * (y - 1.0))
+        spots += [(at + rng.uniform(-0.5, 0.5) * long, rng.uniform(-0.11, 0.11)) for _ in range(int(8 + 40 * long))]
+    if c.slid:
+        a, b = c.slid
+        gone = np.minimum(gone, np.maximum(0.018 + 0.012 * along(0.23, 24) + u + 0.35 * (y - 1.0), np.maximum(a - z + 0.6 * u, z - b + 0.4 * u)))
+        spots += [(rng.uniform(a, b), rng.uniform(-0.115, -0.02)) for _ in range(22)]
+    d = smax(d, -np.maximum(gone + rough, left - stone), 0.003)
+    # Crumbs where it broke.
+    for at, v in spots:
+        r = 0.006 + 0.011 * rng.uniform() ** 2.5
+        d = np.minimum(d, np.sqrt((u - v) ** 2 + ((y - crown(np.float32(v)) - 0.35 * r) * 1.15) ** 2 + (z - at) ** 2) - r + 0.4 * rough)
+    return d
+
+
 def _crumble(x: Array, y: Array, z: Array, up: Array, seed: int) -> Array:
     """Snow is grains and clots, not a skin: soft where it fell, rough where it has broken. `up` is 1 on a level surface."""
     g = lambda size, k: grain(x, y, z, size, seed * 13 + 700 + k)
     raw = 1 - step(0.45, 0.85, up)
-    d = (0.0011 + 0.0030 * raw) * g(0.030, 1) + (0.0005 + 0.0007 * np.clip(g(0.11, 2) + 0.2, 0, 1) + 0.0012 * raw) * g(0.0105, 3)
-    return d + raw * (0.0055 * g(0.055, 5) + 0.010 * np.clip(g(0.018, 4) - 0.30, 0, 1))
+    d = (0.0008 + 0.0014 * raw) * g(0.030, 1) + (0.0004 + 0.0007 * np.clip(g(0.11, 2) + 0.2, 0, 1) + 0.0010 * raw) * g(0.0105, 3)
+    return d + raw * 0.007 * np.clip(g(0.018, 4) - 0.35, 0, 1)
 
 
 def _dust(pts: Array, quads: Array, flag: Array, seed: int) -> Array:
@@ -428,15 +483,16 @@ def _dust(pts: Array, quads: Array, flag: Array, seed: int) -> Array:
     up = up / np.maximum(size, 1e-12)
     x, y, z = pts.T
     g = lambda s, k: grain(x, y, z, s, seed * 13 + 800 + k)
-    cover = step(0.35, 0.95, up) * np.clip(0.62 + 0.8 * g(0.07, 1) + 0.7 * g(0.012, 2), 0, 1)
+    # How likely, not where: the page breaks it up by the grain of the snow.
+    cover = step(0.30, 0.95, up) * np.clip(0.60 + 0.35 * g(0.13, 1) + 0.25 * g(0.045, 2), 0, 1)
     warm = np.where(x > 3.61, step(0.035, 0.07, np.abs(x - LAMP_X)), 1.0)             # none on the lamp or just beside it
-    return np.maximum(flag, (0.85 * cover * warm).astype(np.float32))
+    return np.maximum(flag, (0.62 * cover * warm).astype(np.float32))
 
 
 # Assembly --------------------------------------------------------------------------------------------------------------
 
-BOX = {"post": ((3.25, -0.062, -0.17), (3.59, 1.045, 0.17)), "bay": ((3.02, -0.06, 0.0), (3.625, 1.085, BAY)), "cornice": ((3.575, -0.34, 0.0), (4.135, 0.085, BAY)),
-       "whole": ((3.02, -0.34, 0.0), (4.135, 1.085, BAY))}
+BOX = {"post": ((3.25, -0.062, -0.17), (3.59, 1.045, 0.17)), "bay": ((3.02, -0.06, 0.0), (3.625, 1.125, BAY)), "cornice": ((3.575, -0.34, 0.0), (4.135, 0.085, BAY)),
+       "whole": ((3.02, -0.34, 0.0), (4.135, 1.125, BAY))}
 
 
 def _nets(f: Array, first: tuple[int, int, int], full: tuple[int, ...]) -> tuple[Array, Array, Array]:
@@ -566,7 +622,7 @@ def _slice(part: str, seed: int, h: float, shape: tuple[int, ...], a: int, b: in
     return ids, pts, quads, np.clip((f[i] - both[i]) / (0.6 * h), 0, 1).astype(np.float32)
 
 
-def sculpt(part: str, seed: int = 1, h: float = FINE, snowy: bool = True, jobs: int = 4, soft: int = 0, span: tuple[float, float] | None = None) -> Sculpt:
+def sculpt(part: str, seed: int = 1, h: float = FINE, snowy: bool = True, jobs: int = 9, soft: int = 0, span: tuple[float, float] | None = None) -> Sculpt:
     """`part` is post, bay, cornice or whole. `h` is the cell size; BAY / h must be whole. `span` keeps only a stretch of z, for close looks.
     `soft` melts creases away, for a mesh that will be cut down to few triangles."""
     lo, hi = (np.array(v) for v in BOX[part])
@@ -597,7 +653,7 @@ def sculpt(part: str, seed: int = 1, h: float = FINE, snowy: bool = True, jobs: 
 
 # What the page draws ---------------------------------------------------------------------------------------------------
 
-NEAR, FAR = 9900, 1000                  # triangles
+NEAR, FAR = 26000, 1100                  # triangles
 
 
 def _spare(ob, tris: int, keep: Callable[[Array], Array]):
@@ -632,23 +688,23 @@ def build(seed: int, size: int, samples: int, out: Path) -> None:
     t0 = time.time()
     out.mkdir(parents=True, exist_ok=True)
     # The fine one runs on a little at both ends, so no ray at the join misses it.
-    fine, plain = sculpt("whole", seed, BAY / 816, span=(-POST - 0.02, BAY - POST + 0.02)), sculpt("whole", seed, BAY / 420, soft=2)
+    fine, plain = sculpt("whole", seed, BAY / 816, span=(-POST - 0.02, BAY - POST + 0.02)), sculpt("whole", seed, BAY / 640, soft=1)
     print(f"rail_{seed}: sculpt {time.time() - t0:.1f}s, {len(fine.quads)} quads", flush=True)
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
     matt = b.matt()
     # The light meshes are cut from a coarser sculpt of the same stone, the light is taken from the fine one.
     rough = b.add_mesh("rough", plain.pts, plain.quads)
-    low, far = b.reduce(rough, int(NEAR * 2.2), f"rail_{seed}_near"), b.reduce(rough, FAR, f"rail_{seed}_far")
+    low, far = b.reduce(rough, int(NEAR * 2.0), f"rail_{seed}_near"), b.reduce(rough, FAR, f"rail_{seed}_far")
     # The round vases need more than their share; the side toward the lake, which the walker hardly sees, less.
     _spare(low, int(NEAR * 1.3), _vases)
-    _spare(low, NEAR, lambda p: _vases(p) | (p[:, 0] < RAIL_X) | ((p[:, 1] > 0.94) & (p[:, 0] < 3.6)))
+    _spare(low, NEAR, lambda p: _vases(p) | (p[:, 0] < RAIL_X) | ((p[:, 1] > 0.9) & (p[:, 0] < 3.6)))
     middle = plain.pts[plain.quads, 2].mean(1)
     clear = b.add_mesh("clear", plain.pts, plain.quads[(middle > 0.021 - POST) & (middle < BAY - POST - 0.021)])
     around = b.reduce(clear, 40000, "around")
     bpy.data.objects.remove(clear)
     bpy.data.objects.remove(rough)
-    b.unwrap(low, size)
+    b.unwrap(low, size, lambda p: np.where((p[:, 0] > RAIL_X + 0.09) & (p[:, 1] < 0.9) | (p[:, 0] > 3.6), 0.5, np.where(p[:, 1] < 0.12, 0.7, 1.0)))
     high = b.add_mesh("high", fine.pts, fine.quads, fine.snow)
     for o in (high, around):
         o.data.materials.append(matt)

@@ -54,11 +54,11 @@ node scripts/bench.mjs look out/r01 out/a out/b             # A, B and their dif
 Lions, posts and railings are sculpted by code and their light is baked in, bounces included, so the page only draws it.
 ```sh
 LIONS="ball calm" tools/lions/all.sh                        # sculpt, light, export to baked/lions; all eight without LIONS
-tools/blender-gpu.sh -b --factory-startup -P tools/stone/rail.py -- 1 2048 48   # railing bay, variant 1 of 4, to baked/stone
+tools/blender-gpu.sh -b --factory-startup -P tools/stone/rail.py -- 1 2048 48   # railing bay, variant 1 of 6, to baked/stone
 ```
-After either, run `tools/blender-gpu.sh -b --factory-startup -P tools/mid.py -- 3600 FILE.glb ...` on the new files: it makes the
+After either, run `tools/blender-gpu.sh -b --factory-startup -P tools/mid.py -- 6000 FILE.glb ...` on the new files (4500 for lions): it makes the
 close and middle versions the page dissolves between. Then `node tools/pack.mjs [NAME ...]` packs them for the page, which loads only
-`public/carved` (10 MB; the sculpted originals are 62).
+`public/carved` (15 MB; the sculpted originals are 83).
 Last, `uv run tools/deck/light.py` works out what the stone and the air throw on the deck's snow (20 s, no Blender) and writes `src/scenes/bridge/deckmap.ts`.
 - Shapes: `tools/lions/lion.py` and `tools/stone/rail.py`, on the distance-field clay in `tools/lions/clay.py`. Light: `tools/lions/bake.py`.
 - `tools/blender-gpu.sh` runs one Blender at a time over every copy of the repo, on 4 threads at the lowest priority; others wait their turn.

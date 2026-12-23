@@ -1,20 +1,21 @@
 import { Box3, type BufferGeometry, ExternalTexture, Frustum, Group, InstancedMesh, LinearMipmapLinearFilter, Matrix4, type NodeMaterial, type PerspectiveCamera, type Texture, type Vector3 } from 'three/webgpu';
 import { Squeezer } from '../../core/squeeze';
 import { loadStone } from '../../core/stone';
-import { lionOf, postAt, railOf, standLion, standRail, toward } from './bays';
+import { RAIL_KINDS, lionOf, postAt, railOf, standLion, standRail, toward } from './bays';
+import { type Grit, makeGrit } from './grit';
 import { BAY, RAIL_X, deckHeight } from './layout';
 
 /** Sculpted stone from tools/, with its light baked in: close and middle versions drawn with a texture, distant ones coloured by vertex. */
 export interface Carving { shapes: Partial<Record<Level, BufferGeometry>>; light: Texture }
-export interface Carvings { lions: Carving[]; rails: Carving[] }
+export interface Carvings { lions: Carving[]; rails: Carving[]; grit: Grit }
 
 const LIONS = ['ball', 'pinned', 'climber', 'roar', 'rider', 'calm', 'pair', 'gazer'];
-const RAILS = ['rail_1', 'rail_2', 'rail_3', 'rail_4'];
+const RAILS = Array.from({ length: RAIL_KINDS }, (_, i) => `rail_${i + 1}`);
 /** Bays drawn either way. */
 const REACH = 62;
 /** Where each version dissolves in and out, in metres along the bridge from the eye: [in from, in by, out from, out by]. */
 export type Band = [number, number, number, number];
-const BANDS: Record<'near' | 'mid' | 'far' | 'speck', Band> = { near: [-2, -1, 6, 9], mid: [6, 9, 27, 36], far: [27, 36, 46, 58], speck: [46, 58, 900, 901] };
+const BANDS: Record<'near' | 'mid' | 'far' | 'speck', Band> = { near: [-2, -1, 5, 7.5], mid: [5, 7.5, 24, 32], far: [24, 32, 46, 58], speck: [46, 58, 900, 901] };
 type Level = keyof typeof BANDS;
 const LEVELS = Object.keys(BANDS) as Level[];
 
@@ -37,8 +38,8 @@ async function load(name: string, squeezer: Promise<Squeezer>): Promise<Carving>
 /** `device` may still be on its way: the files are fetched meanwhile. */
 export async function loadCarvings(device: Promise<GPUDevice>): Promise<Carvings> {
   const squeezer = device.then((d) => new Squeezer(d)), all = (names: string[]) => Promise.all(names.map((n) => load(n, squeezer)));
-  const [lions, rails] = await Promise.all([all(LIONS), all(RAILS)]);
-  return { lions, rails };
+  const [lions, rails, grit] = await Promise.all([all(LIONS), all(RAILS), device.then(makeGrit)]);
+  return { lions, rails, grit };
 }
 
 const NOWHERE = new Matrix4().makeScale(0, 0, 0);
