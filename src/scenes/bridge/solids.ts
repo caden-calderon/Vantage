@@ -1,5 +1,5 @@
-import { BufferAttribute, BufferGeometry, type Data3DTexture, DoubleSide, FrontSide, InterpolationSamplingMode, InterpolationSamplingType, Mesh, type Node, NodeMaterial, type PerspectiveCamera, Scene, type Side, type Vector3, Vector4 } from 'three/webgpu';
-import { attribute, cameraPosition, normalWorld, positionWorld, sampler, screenCoordinate, texture, texture3D, uniform, uv, varying, vec4 } from 'three/tsl';
+import { BufferAttribute, BufferGeometry, CustomBlending, type Data3DTexture, DoubleSide, FrontSide, InterpolationSamplingMode, InterpolationSamplingType, Mesh, type Node, NodeMaterial, OneFactor, type PerspectiveCamera, Scene, type Side, type Vector3, Vector4 } from 'three/webgpu';
+import { attribute, cameraPosition, normalWorld, positionWorld, sampler, screenCoordinate, texture, texture3D, uniform, uv, varying, vec2, vec4 } from 'three/tsl';
 import { shader } from '../../core/shader';
 import { Deck } from './deck';
 import type { PrintMaps } from './footprints';
@@ -8,9 +8,13 @@ import { deckH, deckLight, surfaceLight } from './light';
 import { Balustrade, type Carvings } from './carvings';
 import { moodAt, tint } from './moods';
 import { Shade, stormShade } from './shade';
+import { SHORE_TALL, SHORE_X, shoreLight, shoreMirror } from './shore';
 import { awake } from './strange';
 import { stormLight } from './storm';
 import type { View } from './view';
+
+/** Brightness of the lights across the lake, before the air between takes most of it. */
+const SHINE = 3.4;
 
 /** Value noise in 0..1. */
 export const grain = shader(`
@@ -135,15 +139,32 @@ fn relief(fine: vec3f, broad: vec3f) -> vec3f {
     ice.setIndex([0, 2, 1, 1, 2, 3]);
     this.owned.push(sides, ice);
     this.swell.push(this.add(sides, stone), this.add(ice, this.solid(shader<'vec3'>(`
-fn lake(p: vec3f, lamp: vec3f, air: vec3f, power: f32, ambient: f32) -> vec3f {
+fn lake(p: vec3f, eye: vec3f, lamp: vec3f, air: vec3f, power: f32, ambient: f32, noise: texture_3d<f32>, noiseS: sampler) -> vec3f {
   let out = max(0.0, abs(p.x) - 5.2);
   let arch = 0.5 + 0.5 * cos(p.z * ${((2 * Math.PI * 17) / SWELL).toFixed(6)});
   let through = pow(arch, 1.0 + 3.0 * exp(-out * 0.2)) * exp(-out * 0.16);
   // Black water with a skin of new ice: only thin rafts of it have caught any snow.
-  let rafts = smoothstep(0.52, 0.72, grain(p * 0.35) * 0.65 + grain(p * 1.7) * 0.35);
+  let rafts = smoothstep(0.52, 0.72, textureSampleLevel(noise, noiseS, p * 0.065, 0.0).x * 0.65 + textureSampleLevel(noise, noiseS, p * 0.335, 0.0).x * 0.35);
   let albedo = mix(vec3f(0.025), vec3f(0.3), rafts * 0.8);
-  return albedo * (lamp * through * power * 0.5 + air * ambient * 0.8 * exp(-out * 0.03));
-}`, [grain])({ p: positionWorld, lamp: here(0), air: here(1), power, ambient }), DoubleSide, 0.3)));
+  let ripple = vec2f(textureSampleLevel(noise, noiseS, p * 0.2, 0.0).x, textureSampleLevel(noise, noiseS, p * 0.5 + 0.4, 0.0).x) - 0.5;
+  return albedo * (lamp * through * power * 0.5 + air * ambient * 0.8 * exp(-out * 0.03)) + shoreMirror(p, eye, ripple) * (1.0 - 0.85 * rafts) * SHINE;
+}`.replace('SHINE', SHINE.toFixed(1)), [shoreMirror])({ p: positionWorld, eye: cameraPosition, lamp: here(0), air: here(1), power, ambient, noise, noiseS: sampler(noise as never) }), DoubleSide, 0.3)));
+
+    const shore: number[] = [], si: number[] = [];
+    for (const s of [-1, 1]) {
+      const a = shore.length / 3;
+      for (const z of [-L, L]) shore.push(s * SHORE_X, LAKE_Y, z, s * SHORE_X, LAKE_Y + SHORE_TALL, z);
+      si.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    const banks = new BufferGeometry(), lights = new NodeMaterial();
+    banks.setAttribute('position', new BufferAttribute(new Float32Array(shore), 3));
+    banks.setIndex(si);
+    // Added to the sky behind: what is dark there stays as open as it was.
+    lights.fragmentNode = vec4(shoreLight({ y: positionWorld.y.sub(LAKE_Y), z: positionWorld.z, side: positionWorld.x.sign(), soft: vec2(0.42, 0.34) }).mul(SHINE) as never, 0);
+    lights.side = DoubleSide; lights.transparent = true; lights.depthWrite = false;
+    lights.blending = CustomBlending; lights.blendSrc = lights.blendDst = OneFactor;
+    this.owned.push(banks, lights);
+    this.swell.push(this.add(banks, lights));
   }
 
   /** Colour, and in alpha how much light survives the air from here: it averages correctly at multisampled edges. */
