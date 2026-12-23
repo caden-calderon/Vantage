@@ -14,7 +14,9 @@ Every recording here is in the public domain under [CC0 1.0](https://creativecom
 | `breeze.ogg` | [a gentle breeze, wind 3](https://freesound.org/people/mario1298/sounds/181252/) | mario1298 | CC0 |
 | `cloth.ogg` | [Cloth Rubbing](https://freesound.org/people/LordForklift/sounds/448391/) | LordForklift | CC0 |
 | `cloth.ogg` | [Soft Fabric Rustle](https://freesound.org/people/IENBA/sounds/850705/) | IENBA | CC0 |
-| `breath.ogg` | [Long single breath through nose (male) 01](https://freesound.org/people/thomasXkiteXforXlife/sounds/410864/) | thomasXkiteXforXlife | CC0 |
+| `breath.ogg` | [Man breathing regularly then faster](https://freesound.org/people/exe2be/sounds/512741/) | exe2be | CC0 |
+| `thunder.ogg` | [230405 Thunder DRY rolling distant low rumbles](https://freesound.org/people/TRP/sounds/717845/) | TRP | CC0 |
+| `thunder.ogg` | [230823 Thunder, dry distant rolling](https://freesound.org/people/TRP/sounds/717890/) | TRP | CC0 |
 | `zither.ogg` | [VCSL: Dan Tranh](https://github.com/sgossner/VCSL/tree/master/Chordophones/Zithers/Dan%20Tranh) | Versilian Studios and contributors | CC0 |
 | `piano.ogg` | [VCSL: Upright Piano, Knight](https://github.com/sgossner/VCSL/tree/master/Chordophones/Zithers/Upright%20Piano%2C%20Knight) | Versilian Studios and contributors | CC0 |
 | `bowed.ogg` | [VCSL: Psaltery, Bowed and Plucked](https://github.com/sgossner/VCSL/tree/master/Chordophones/Zithers/Psaltery%2C%20Bowed%20and%20Plucked) | Versilian Studios and contributors | CC0 |

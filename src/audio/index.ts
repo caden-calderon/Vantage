@@ -1,5 +1,6 @@
 import type { Step, Walker } from '../core/walker';
 import type { Lamps } from './lamps';
+import type { Lean } from './lean';
 import { Music } from './music';
 import { AMBIENCE, MUSIC, Shelf } from './shelf';
 import { type Listener, Soundscape } from './soundscape';
@@ -15,8 +16,9 @@ export class Sound {
   private shelf = new Shelf();
   private ctx: AudioContext | null = null;
   private scape: Soundscape | null = null;
-  private listener: Listener = { x: 0, y: 1.6, z: 0, yaw: 0, pitch: 0, speed: 0, breaths: 0, effort: 0 };
+  private listener: Listener = { x: 0, y: 1.6, z: 0, yaw: 0, pitch: 0, speed: 0, breaths: 0, effort: 0, breathing: 0.2, depth: 0 };
   private wants = false;
+  private leaning: Partial<Lean> = {};
   private hall: Promise<void> | null = null;
   private sleep = 0;
   private events = new AbortController();
@@ -62,6 +64,7 @@ export class Sound {
       if (this.ctx !== ctx) return;
       const scape = new Soundscape(ctx, this.shelf, this.lamps);
       scape.out.gain.value = 0;
+      scape.lean(this.leaning);
       scape.fade(1, 4);
       this.scape = scape;
       if (this.wants) await this.music();
@@ -80,11 +83,18 @@ export class Sound {
 
   step(s: Step): void { if (this.ctx?.state === 'running') this.scape?.step(s, this.listener); }
 
-  /** Call every frame, before the steps of the next one. `gust` is the wind now against its mean. */
+  /** Thunder, from now on: whoever saw the flash waits for the sound to arrive. Metres off, 800 to 5000; the way it lies, counted as the walker's yaw is; its strength, 1 for an ordinary one. */
+  thunder(distance: number, bearing: number, power: number): void { if (this.ctx?.state === 'running') this.scape?.thunder(distance, bearing, power); }
+
+  /** Leans the sound towards the mood of a place; see Lean. May be called every frame, and before there is any sound. */
+  lean(to: Partial<Lean>): void { this.leaning = to; this.scape?.lean(to); }
+
+  /** Call every frame, before the steps of the next one. `gust` is the wind now against its mean in this place: about 0.3 to 1.7, whatever the mood's own wind. */
   update(walker: Walker, gust: number): void {
     const { listener: l } = this, { position: p, velocity: v } = walker;
     l.x = p.x; l.y = 1.62; l.z = p.z; l.yaw = walker.yaw; l.pitch = walker.pitch; l.speed = Math.hypot(v.x, v.z);
     l.breaths = walker.body.breaths; l.effort = walker.body.effort;
+    l.breathing = walker.body.breathing; l.depth = walker.body.depth();
     if (this.ctx?.state === 'running') this.scape?.update(l, gust);
   }
 
