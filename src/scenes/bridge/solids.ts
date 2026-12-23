@@ -11,15 +11,15 @@ import type { View } from './view';
 /** Value noise in 0..1. */
 export const grain = shader(`
 fn grain(p: vec3f) -> f32 {
-  let i = floor(p); let u = p - i; let w = u * u * (3.0 - 2.0 * u);
-  // Whole numbers mixed for the four corners of each face at once: sines, one for every corner, cost several times as much.
-  let a = bitcast<vec3u>(vec3i(i)) * vec3u(0x9e3779b1u, 0x85ebca77u, 0xc2b2ae3du);
-  let face = vec4u(a.x, a.x + 0x9e3779b1u, a.x, a.x + 0x9e3779b1u) + vec4u(a.y, a.y, a.y + 0x85ebca77u, a.y + 0x85ebca77u);
-  var h = face ^ vec4u(a.z); var k = face ^ vec4u(a.z + 0xc2b2ae3du);
-  h = (h ^ (h >> vec4u(15u))) * 0x2c1b3c6du; k = (k ^ (k >> vec4u(15u))) * 0x2c1b3c6du;
-  let q = mix(vec4f(h >> vec4u(16u)), vec4f(k >> vec4u(16u)), w.z);
-  let e = mix(q.xz, q.yw, w.x);
-  return mix(e.x, e.y, w.y) / 65535.0;
+  let i = floor(p); let u = fract(p); let w = u * u * (3.0 - 2.0 * u);
+  var s = 0.0;
+  for (var k = 0; k < 8; k++) {
+    let o = vec3f(f32(k & 1), f32((k >> 1) & 1), f32((k >> 2) & 1));
+    let h = fract(sin(dot(i + o, vec3f(127.1, 311.7, 74.7))) * 43758.5453);
+    let q = mix(1.0 - w, w, o);
+    s += h * q.x * q.y * q.z;
+  }
+  return s;
 }`);
 
 /** Stone, deck, ice: everything the snow falls on. */
