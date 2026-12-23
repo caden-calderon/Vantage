@@ -122,7 +122,12 @@ fn snowDeck(p: vec3f, eye: vec3f, sharp: texture_2d<f32>, smp: sampler, wide: te
   // Loose snow: two turned layers of each scale, so no tile shows. Trodden snow keeps less of it.
   const G1 = ${turned(GRAIN, 0.47)}; const G2 = ${turned(GRAIN * 1.7, 2.1)};
   const L1 = ${turned(LUMPS, 0.9)}; const L2 = ${turned(LUMPS * 2.63, 2.6)};
-  let g1 = textureSampleGrad(fine, tile, G1 * q, G1 * dx, G1 * dy); let g2 = textureSampleGrad(fine, tile, G2 * q, G2 * dx, G2 * dy);
+  // Grains are finer than a pixel some way off, and even out to their mean.
+  let grains = 1.0 - smoothstep(10.0, 15.0, away);
+  var g1 = vec4f(0.5); var g2 = vec4f(0.5);
+  if (grains > 0.0) {
+    g1 = mix(g1, textureSampleGrad(fine, tile, G1 * q, G1 * dx, G1 * dy), grains); g2 = mix(g2, textureSampleGrad(fine, tile, G2 * q, G2 * dx, G2 * dy), grains);
+  }
   let l_1 = textureSampleGrad(broad, tile, L1 * q, L1 * dx, L1 * dy); let l_2 = textureSampleGrad(broad, tile, L2 * q, L2 * dx, L2 * dy);
   let pressed = clamp(here.y, 0.0, 1.0);
   let bankside = smoothstep(${f(HALF_WIDTH - 0.75)}, ${f(HALF_WIDTH - 0.2)}, abs(p.x));

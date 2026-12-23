@@ -36,6 +36,7 @@ fn march(uv: vec2f, pixel: vec2f, clear: f32, eye: vec3f, right: vec3f, up: vec3
  */
 const veils = shader<'float'>(`
 fn veils(eye: vec3f, v: vec3f, far: f32, pixel: f32, drift: vec3f, air: vec3f, tile: texture_2d<f32>, tileS: sampler, cloud: texture_3d<f32>, cloudS: sampler) -> f32 {
+  if (far < 8.0) { return 0.0; }
   let flat = max(v.x * v.x + v.z * v.z, 0.1);
   var sum = 0.0;
   for (var axis = 0; axis < 2; axis++) {
@@ -74,14 +75,16 @@ fn compose(uv: vec2f, solid: vec4f, fog: texture_2d<f32>, lamp: vec3f, power: f3
   let base = floor(c + 0.5);
   var sum = vec2f(0.0); var total = 0.0;
   // Wide enough to average the march's dither; far less weight across a depth edge.
-  for (var y = -2; y <= 2; y++) { for (var x = -2; x <= 2; x++) {
-    let at = clamp(base + vec2f(f32(x), f32(y)), vec2f(0.0), size - 1.0);
-    let s = textureLoad(fog, vec2i(at), 0);
-    let o = at - c;
-    let gap = abs(s.z - far) / max(far, 1.0);
-    let w = exp(-dot(o, o) * 0.38) / (1.0 + 900.0 * gap * gap) + 1e-5;
-    sum += s.xy * w; total += w;
-  } }
+  let strict = 900.0 / (max(far, 1.0) * max(far, 1.0));
+  for (var y = -2; y <= 2; y++) {
+    let v0 = base.y + f32(y) - c.y; let row = exp(-0.38 * v0 * v0);
+    for (var x = -2; x <= 2; x++) {
+      let s = textureLoad(fog, vec2i(clamp(base + vec2f(f32(x), f32(y)), vec2f(0.0), size - 1.0)), 0);
+      let u0 = base.x + f32(x) - c.x; let gap = s.z - far;
+      let w = row * exp(-0.38 * u0 * u0) / (1.0 + strict * gap * gap) + 1e-5;
+      sum += s.xy * w; total += w;
+    }
+  }
   let haze = sum / total;
   let q = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0) * lens;
   let v = normalize(ahead + right * q.x + up * q.y);
