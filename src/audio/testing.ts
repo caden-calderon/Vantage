@@ -37,7 +37,7 @@ export async function listen(name: string, seed = 5, fps = 60): Promise<{ wav: s
   window.addEventListener('blur', (e) => e.stopImmediatePropagation(), true);
   const walker = new Walker(new PerspectiveCamera(), { height: () => 0, confine: (p: Vector3) => { p.x = Math.max(-HALF_WIDTH + 0.35, Math.min(HALF_WIDTH - 0.35, p.x)); } }, document.createElement('div'));
   walker.place(...s.at);
-  const who = { x: s.at[0], y: 1.62, z: s.at[1], yaw: s.at[2], pitch: s.at[3], speed: 0 }, steps: number[] = [];
+  const who = { x: s.at[0], y: 1.62, z: s.at[1], yaw: s.at[2], pitch: s.at[3], speed: 0, breaths: 0, effort: 0 }, steps: number[] = [];
   walker.onStep = (step: Step) => { steps.push(ctx.currentTime); scape.step(step, who); };
   const keys = [...(s.keys ?? [])];
   let busy = 0, music = false;
@@ -48,7 +48,7 @@ export async function listen(name: string, seed = 5, fps = 60): Promise<{ wav: s
     }
     walker.update(1 / fps);
     if (s.glide) walker.place(...s.glide(t));
-    Object.assign(who, { x: walker.position.x, z: walker.position.z, yaw: walker.yaw, pitch: walker.pitch, speed: Math.hypot(walker.velocity.x, walker.velocity.z) });
+    Object.assign(who, { x: walker.position.x, z: walker.position.z, yaw: walker.yaw, pitch: walker.pitch, speed: Math.hypot(walker.velocity.x, walker.velocity.z), breaths: walker.body.breaths, effort: walker.body.effort });
     // The scene's own gusts, as in BridgeScene.render.
     const time = 20 + t;
     scape.update(who, 1 + 0.9 * 0.37 * Math.cos(time * 0.37) + 0.4 * 0.91 * Math.cos(time * 0.91 + 1));

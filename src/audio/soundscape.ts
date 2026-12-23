@@ -7,7 +7,10 @@ import { Dial, type Shelf, clamp, db } from './shelf';
 import { Steps } from './steps';
 
 /** Whose ears these are: where they stand, which way they face, how fast they go. */
-export interface Listener { x: number; y: number; z: number; yaw: number; pitch: number; speed: number }
+export interface Listener { x: number; y: number; z: number; yaw: number; pitch: number; speed: number;
+  /** Breaths so far, drawn in up to Gait.INHALE of each, and how hard they come, 0 to 1: the same that fogs in front of the eyes. */
+  breaths: number; effort: number;
+}
 
 /** Seconds between adjustments of what sounds all the time. */
 const TICK = 1 / 15;

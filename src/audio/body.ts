@@ -1,4 +1,5 @@
-import { Deck, type Shelf, clamp, db, release, smooth } from './shelf';
+import { Gait } from '../core/gait';
+import { Deck, type Shelf, clamp, db, release } from './shelf';
 import type { Listener } from './soundscape';
 
 /** Your own coat and breath, at the edge of hearing. */
@@ -6,18 +7,14 @@ export class Body {
   private cloth: Deck<number>;
   private inhale: Deck<number>;
   private exhale: Deck<number>;
-  private effort = 0;
-  private next: number;
-  private drawing = true;
-  private last: number;
+  /** Half breaths so far, in and out. */
+  private halves = 0;
 
   constructor(private ctx: BaseAudioContext, private shelf: Shelf, private out: AudioNode, private random: () => number) {
     const breaths = shelf.cuts('breath').map((c, i) => [c.in, i] as const);
     this.cloth = new Deck(shelf.cuts('cloth').map((_, i) => i), random);
     this.inhale = new Deck(breaths.filter((b) => b[0]).map((b) => b[1]), random);
     this.exhale = new Deck(breaths.filter((b) => !b[0]).map((b) => b[1]), random);
-    this.last = ctx.currentTime;
-    this.next = this.last + 1.5;
   }
 
   private play(row: 'cloth' | 'breath', index: number, when: number, loud: number, rate: number, tone: number, side: number): number {
@@ -36,16 +33,15 @@ export class Body {
     this.play('cloth', this.cloth.draw(), this.ctx.currentTime + 0.1 * this.random(), db(-19 + 8 * pace + 4 * (this.random() - 0.5)), rate, 1500 + 1300 * pace, left ? 0.22 : -0.22);
   }
 
+  /** Heard as it is seen: in while the chest fills, out while it fogs the air ahead. */
   update(who: Listener): void {
-    const now = this.ctx.currentTime, dt = Math.min(0.5, now - this.last);
-    this.last = now;
-    // Out of breath after half a minute of hurrying, and slower to get it back.
-    const load = smooth(1.4, 2.7, who.speed) + 0.12 * smooth(0.3, 1.2, who.speed);
-    this.effort += (load - this.effort) * (1 - Math.exp(-dt / (load > this.effort ? 9 : 16)));
-    if (now < this.next) return;
-    const e = this.effort, index = (this.drawing ? this.inhale : this.exhale).draw();
-    const length = this.play('breath', index, now + 0.02, db((this.drawing ? -23 : -21) + 11 * e + 2 * (this.random() - 0.5)), 0.86 + 0.75 * e + 0.08 * this.random(), (this.drawing ? 1500 : 950) + 900 * e, 0);
-    this.next = now + length * (this.drawing ? 0.86 : 0.92) + (this.drawing ? 0.15 : 1.1 * (1 - e)) + 0.5 * this.random() * (1 - e);
-    this.drawing = !this.drawing;
+    const part = who.breaths % 1, out = part > Gait.INHALE, halves = Math.floor(who.breaths) * 2 + (out ? 1 : 0);
+    if (halves === this.halves) return;
+    this.halves = halves;
+    const e = who.effort, index = (out ? this.exhale : this.inhale).draw();
+    // Quick enough to be over before the next half begins.
+    const room = (out ? 1 - Gait.INHALE : Gait.INHALE) / (0.23 + 0.32 * e), whole = this.shelf.cuts('breath')[index].for;
+    const rate = Math.min(1.9, Math.max(0.86 + 0.75 * e + 0.08 * this.random(), (0.92 * whole) / room));
+    this.play('breath', index, this.ctx.currentTime + 0.02, db((out ? -21 : -23) + 11 * e + 2 * (this.random() - 0.5)), rate, (out ? 950 : 1500) + 900 * e, 0);
   }
 }

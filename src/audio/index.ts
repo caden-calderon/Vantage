@@ -15,7 +15,7 @@ export class Sound {
   private shelf = new Shelf();
   private ctx: AudioContext | null = null;
   private scape: Soundscape | null = null;
-  private listener: Listener = { x: 0, y: 1.6, z: 0, yaw: 0, pitch: 0, speed: 0 };
+  private listener: Listener = { x: 0, y: 1.6, z: 0, yaw: 0, pitch: 0, speed: 0, breaths: 0, effort: 0 };
   private wants = false;
   private hall: Promise<void> | null = null;
   private sleep = 0;
@@ -84,6 +84,7 @@ export class Sound {
   update(walker: Walker, gust: number): void {
     const { listener: l } = this, { position: p, velocity: v } = walker;
     l.x = p.x; l.y = 1.62; l.z = p.z; l.yaw = walker.yaw; l.pitch = walker.pitch; l.speed = Math.hypot(v.x, v.z);
+    l.breaths = walker.body.breaths; l.effort = walker.body.effort;
     if (this.ctx?.state === 'running') this.scape?.update(l, gust);
   }
 

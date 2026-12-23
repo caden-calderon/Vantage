@@ -1,5 +1,6 @@
 // Draws frames offscreen on the NVIDIA GPU in headless Chrome, all from one page load.
-// usage: node scripts/shoot.mjs OUT_DIR WIDTHxHEIGHT NAME=SECONDS[@VIEW[@WALK_SECONDS]] NAME=time[@VIEW] NAME=walk|side[@VIEW[@FRAMES]] ...
+// usage: node scripts/shoot.mjs OUT_DIR WIDTHxHEIGHT NAME=SECONDS[@VIEW[@WALK_SECONDS]] NAME=time[@VIEW[@MOVE]] NAME=MOVE[@VIEW[@FRAMES]] ...
+// MOVE is side, or a movement from src/core/moves.ts: walk, run, start, stop, turn and so on.
 // VIEW is a name from SHOTS or x,z,yaw,pitch. Page switches go in QUERY, for example QUERY="msaa=1&flakes=50000".
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -56,20 +57,22 @@ try {
   }
   if (!state.ready) throw new Error(`Not ready: ${JSON.stringify(state)} ${log.join(' | ').slice(0, 1500)}`);
   console.log(`${state.adapter}, built in ${((Date.now() - t0) / 1000).toFixed(1)} s; marks: ${await read("performance.getEntriesByType('mark').map((m) => m.name + ' ' + Math.round(m.startTime)).join(', ')")}`);
+  const moves = await read('vantage.moves') ?? ['walk'];
   for (const job of jobs) {
     const [name, spec] = job.split('='), [kind, where = name, extra = ''] = spec.split('@'), at = where.includes(',') ? `[${where}]` : `'${where}'`;
     const t1 = Date.now();
     if (kind === 'time') {
-      const r = await read(`vantage.time(${at}, ${w}, ${h}).then(JSON.stringify)`);
+      const r = await read(`vantage.time(${at}, ${w}, ${h}, '${extra || 'walk'}').then(JSON.stringify)`);
       const { median, p95 } = JSON.parse(r ?? '{}');
       console.log(`${name}: GPU ${median?.toFixed(1)} ms median, ${p95?.toFixed(1)} ms p95 at ${w}x${h}`);
-    } else if (kind === 'walk' || kind === 'side') {
+    } else if (kind === 'side' || moves.includes(kind)) {
       const n = Number(extra || 120), dir = join(out, name);
       mkdirSync(dir, { recursive: true });
       for (let i = 0; i < n; i++) writeFileSync(join(dir, `${String(i).padStart(4, '0')}.jpg`), Buffer.from((await read(`vantage.clip(${at}, '${kind}', ${i}, ${w}, ${h})`)).split(',')[1], 'base64'));
       console.log(`${name}: ${n} frames, ${Date.now() - t1} ms`);
     } else {
       const url = await read(`vantage.shoot(${at}, ${kind}, ${w}, ${h}, ${extra || 0})`);
+      if (process.env.METER) console.log(`${name}: exposure ${(await read('vantage.exposure()'))?.map((x) => x.toFixed(4)).join(' ')}`);
       if (!url) { failed = true; console.log(`${name}: nothing drawn`); } else writeFileSync(join(out, `${name}.png`), Buffer.from(url.split(',')[1], 'base64'));
       console.log(`${name}: ${Date.now() - t1} ms`);
     }
