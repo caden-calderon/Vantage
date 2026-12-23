@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-const [, , query = '', secs = '16', keys = 'KeyC,KeyL,KeyV,KeyV,Digit1,Digit1,Digit2,Digit3,Digit4,Digit4,Digit5,KeyL,KeyC,KeyM'] = process.argv;
+const [, , query = '', secs = '16', keys = 'KeyC,KeyL,KeyV,KeyV,Digit1,Digit1,Digit2,Digit3,Digit4,Digit4,Digit5,Digit6,Digit7,KeyL,KeyC,KeyM'] = process.argv;
 const profile = mkdtempSync(join(tmpdir(), 'vsmoke-')), port = 9850 + Math.floor(Math.random() * 100);
 const chrome = spawn('nvidia-offload', ['google-chrome-stable', '--headless=new', '--mute-audio', '--autoplay-policy=no-user-gesture-required', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--enable-gpu', '--enable-features=Vulkan', '--use-angle=vulkan', '--window-size=1680,945', 'about:blank'], { stdio: 'ignore', detached: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); const end = () => { try { process.kill(-chrome.pid); } catch {} }; process.on('exit', end);

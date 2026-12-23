@@ -7,7 +7,7 @@ import { HALF_WIDTH, LAKE_Y } from './layout';
 import { MOODS } from './moods';
 
 /** Things that are not as they should be. All are off until asked for: the number keys, or ?strange=hush,company */
-export const ODDITIES = ['hush', 'company', 'colossus', 'wake', 'above', 'bell'] as const;
+export const ODDITIES = ['hush', 'company', 'colossus', 'wake', 'above', 'bell', 'lions'] as const;
 export type Oddity = (typeof ODDITIES)[number];
 
 /** Whose steps fall behind yours: how far back they keep, how close they let you come before they stand, and the length of one. */
@@ -70,7 +70,7 @@ fn awake(z: f32, wake: vec3f) -> f32 {
 }`);
 
 export class Strange {
-  readonly on: Record<Oddity, boolean> = { hush: false, company: false, colossus: false, wake: false, above: false, bell: false };
+  readonly on: Record<Oddity, boolean> = { hush: false, company: false, colossus: false, wake: false, above: false, bell: false, lions: false };
   /** How fast the snow's time runs. */
   readonly flow = uniform(1);
   /** Seconds the snow's clock is behind. */

@@ -1,7 +1,7 @@
 import { Box3, type BufferGeometry, ExternalTexture, Frustum, Group, InstancedMesh, LinearMipmapLinearFilter, Matrix4, type NodeMaterial, type PerspectiveCamera, type Texture, type Vector3 } from 'three/webgpu';
 import { Squeezer } from '../../core/squeeze';
 import { loadStone } from '../../core/stone';
-import { lionOf, postAt, railOf, standLion, standRail } from './bays';
+import { lionOf, postAt, railOf, standLion, standRail, toward } from './bays';
 import { BAY, RAIL_X, deckHeight } from './layout';
 
 /** Sculpted stone from tools/, with its light baked in: close and middle versions drawn with a texture, distant ones coloured by vertex. */
@@ -139,8 +139,13 @@ export class Balustrade {
   private lions: Row;
   private rails: Row;
   private at = NaN;
+  private from = 0;
   /** Which bays are laid out, two sides to each: those in sight, and some to spare. */
   private laid = new Uint8Array(ORDER.length * 2);
+  /** Lions turn to whoever passes, but only while they are out of the picture. */
+  heedful = false;
+  /** How far round each lion stands that has turned, by bay and side. */
+  private turns = new Map<number, number>();
   private frustum = new Frustum();
   private wide = new Matrix4();
   private box = new Box3();
@@ -163,6 +168,11 @@ export class Balustrade {
     return this.frustum.intersectsBox(this.box);
   }
 
+  turned(b: number, side: number): number { return this.turns.get(b * 2 + (side > 0 ? 1 : 0)) ?? 0; }
+
+  /** The world was moved under the walker, by whole bays. */
+  shift(z: number): void { const by = Math.round(z / BAY) * 2; this.from += by / 2; this.at += by / 2; this.turns = new Map([...this.turns].map(([k, v]) => [k + by, v])); }
+
   follow(eye: Vector3, camera: PerspectiveCamera): void {
     const here = Math.floor(eye.z / BAY), look = (spare: number) => {
       const e = this.wide.copy(camera.projectionMatrix).elements;
@@ -178,14 +188,18 @@ export class Balustrade {
     this.at = here;
     look(SPARE);
     this.lions.start(); this.rails.start();
-    const m = new Matrix4();
+    const m = new Matrix4(), before = this.laid.slice(), moved = here - this.from;
+    this.from = here;
     for (let i = 0; i < this.laid.length; i++) {
       const b = here + ORDER[i >> 1], side = i & 1 ? 1 : -1;
+      // Where this bay lay in the last layout, which was counted from another bay.
+      const off = ORDER[i >> 1] + moved, was = Math.abs(off) <= REACH && before[(off < 0 ? -2 * off - 1 : 2 * off) * 2 + (i & 1)];
+      if (!was && (this.heedful || this.turns.size)) this.turns.set(b * 2 + (i & 1), this.heedful ? toward(b, side, eye.x, eye.z) : 0);
       if (!(this.laid[i] = Number(this.sees(b, side)))) continue;
       const at = postAt(b);
       // The eye is anywhere in its bay; a bay of railing runs from its post to the next.
       const gap = (a: number, e: number) => [Math.max(0, a - (here + 1) * BAY, here * BAY - e), Math.max(e - here * BAY, (here + 1) * BAY - a)] as const;
-      this.lions.put(lionOf(b, side), side, ...gap(at - 0.25, at + 0.25), standLion(b, side, m));
+      this.lions.put(lionOf(b, side), side, ...gap(at - 0.25, at + 0.25), standLion(b, side, m, this.turned(b, side)));
       this.rails.put(railOf(b, side), side, ...gap(at - 0.16, at + BAY), standRail(b, m));
     }
     this.lions.done(); this.rails.done();

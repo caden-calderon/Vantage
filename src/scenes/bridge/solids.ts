@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, CustomBlending, type Data3DTexture, DoubleSide, FrontSide, Group, InterpolationSamplingMode, InterpolationSamplingType, Mesh, type Node, NodeMaterial, OneFactor, type PerspectiveCamera, Scene, type Side, type Vector3, Vector4 } from 'three/webgpu';
+import { BufferAttribute, BufferGeometry, CustomBlending, type Data3DTexture, DoubleSide, FrontSide, Group, InterpolationSamplingMode, InterpolationSamplingType, Mesh, type Node, NodeMaterial, OneFactor, type PerspectiveCamera, Scene, type Side, type Vector3, Vector4, type WebGPURenderer } from 'three/webgpu';
 import { attribute, cameraPosition, normalWorld, positionWorld, sampler, screenCoordinate, texture, texture3D, uniform, uv, varying, vec2, vec4 } from 'three/tsl';
 import { shader } from '../../core/shader';
 import { Deck } from './deck';
@@ -218,6 +218,12 @@ fn lake(p: vec3f, eye: vec3f, lamp: vec3f, air: vec3f, power: f32, ambient: f32,
     this.owned.push(g);
     return g;
   }
+
+  /** The shade lightning is about to throw. */
+  gather(renderer: WebGPURenderer, eye: Vector3, toward: Vector3): void { this.shade.draw(renderer, eye, toward, (b, side) => this.balustrade.turned(b, side)); }
+
+  set heedful(on: boolean) { this.balustrade.heedful = on; }
+  shift(z: number): void { this.balustrade.shift(z); }
 
   /** Lay the repeating bridge out around the eye. */
   follow(eye: Vector3, camera: PerspectiveCamera): void {

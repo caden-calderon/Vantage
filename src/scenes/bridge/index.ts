@@ -33,7 +33,7 @@ export class BridgeScene {
   readonly ground: Ground = {
     height: (_x, z) => deckHeight(z),
     confine: (p: Vector3) => { p.x = Math.max(-HALF_WIDTH + 0.35, Math.min(HALF_WIDTH - 0.35, p.x)); },
-    wrap: (p: Vector3) => { if (Math.abs(p.z) > WRAP / 2) { const by = -Math.sign(p.z) * WRAP; p.z += by; this.view.moods.moved(by); this.strange.shift(by); this.moved = true; } },
+    wrap: (p: Vector3) => { if (Math.abs(p.z) > WRAP / 2) { const by = -Math.sign(p.z) * WRAP; p.z += by; this.view.moods.moved(by); this.strange.shift(by); this.solids.shift(by); this.moved = true; } },
     sight,
   };
   /** The world was moved under the walker: shade drawn before lies elsewhere now. */
@@ -137,12 +137,13 @@ export class BridgeScene {
     v.snowfall.value = snowfall;
     v.walk.value.copy(velocity);
     this.optics.update(now, frame === 0, c, v.gale.value, velocity, visitor);
+    this.solids.heedful = this.strange.on.lions;
     this.solids.mirror = this.strange.above.value;
     this.solids.follow(v.eye.value, c);
     // Also before the first frame, so that no shader is left to be built when the first flash comes.
-    if (this.moved && v.storm.flash.value.b > 0) this.solids.shade.draw(this.renderer, v.eye.value, v.storm.base);
+    if (this.moved && v.storm.flash.value.b > 0) this.solids.gather(this.renderer, v.eye.value, v.storm.base);
     this.moved = false;
-    if (v.storm.gathering) { v.storm.gathering = false; this.solids.shade.draw(this.renderer, v.eye.value, v.storm.base); this.strange.rise(v.eye.value, v.storm.base); }
+    if (v.storm.gathering) { v.storm.gathering = false; this.solids.gather(this.renderer, v.eye.value, v.storm.base); this.strange.rise(v.eye.value, v.storm.base); }
     this.prints.follow(this.renderer, v.eye.value.z);
     const t = Math.tan((c.fov * Math.PI) / 360);
     v.lens.value.set(t * c.aspect, t);

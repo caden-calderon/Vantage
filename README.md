@@ -23,6 +23,7 @@ Odd things, all off until asked for, on the number keys or as `?strange=hush,abo
 | 4 | `wake` | The lamps burn only where you are |
 | 5 | `above` | Another bridge comes down out of the dark, upside down |
 | 6 | `bell` | A bell across the lake, once, as each new hill begins |
+| 7 | `lions` | The lions turn to you, but never while you look |
 
 Use `pnpm play` on a laptop with two graphics chips. An ordinary `nvidia-offload` Chrome window loses the GPU here;
 [scripts/play.sh](scripts/play.sh) says why. Address switches: `?px=1.2` (megapixels drawn), `?flakes=`, `?steps=`, `?fog=`, `?msaa=`.

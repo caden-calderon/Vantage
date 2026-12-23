@@ -40,13 +40,13 @@ export class Shade {
 
   get place() { return { map: texture(this.target.texture), matrix: this.matrix, base: this.toward }; }
 
-  draw(renderer: WebGPURenderer, eye: Vector3, toward: Vector3): void {
+  draw(renderer: WebGPURenderer, eye: Vector3, toward: Vector3, turned: (b: number, side: number) => number): void {
     const { camera } = this, here = Math.floor(eye.z / BAY), m = new Matrix4();
     this.toward.value.copy(toward);
     for (const c of this.casts) c.mesh.count = 0;
     for (let b = here - REACH; b < here + REACH; b++) for (const side of [1, -1]) {
       const lion = lionOf(b, side) % this.carvings.lions.length, rail = railOf(b, side) % this.carvings.rails.length;
-      for (const c of this.casts) if (c.side === side && c.which === (c.lion ? lion : rail)) c.mesh.setMatrixAt(c.mesh.count++, c.lion ? standLion(b, side, m) : standRail(b, m));
+      for (const c of this.casts) if (c.side === side && c.which === (c.lion ? lion : rail)) c.mesh.setMatrixAt(c.mesh.count++, c.lion ? standLion(b, side, m, turned(b, side)) : standRail(b, m));
     }
     for (const c of this.casts) { c.mesh.visible = c.mesh.count > 0; c.mesh.instanceMatrix.needsUpdate = true; }
 
