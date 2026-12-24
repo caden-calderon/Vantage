@@ -16,7 +16,7 @@ bad = 0
 for name in sys.argv[sys.argv.index("--") + 1 :] or list(rooms.PRESETS):
     q = rooms.PRESETS[name]
     counts = []
-    for n, (w, d) in enumerate((q["size"][:2], *SPAN[q["kind"]])):
+    for n, (w, d) in enumerate((q["size"][:2], *(SPAN.get(q["kind"], ()) if "tale" not in q else ()))):
         for mirror in (False, True) if n == 1 else (False,):  # the other way round and the second making: once is enough
             h = q["size"][2] if n < 2 else min(2.33, q["size"][2])
             made = []

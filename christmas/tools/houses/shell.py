@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kit"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "rooms"))
 import itertools
 
+import sills
 from kit import PLAIN, Asset, Mesh, srgb
 
 Rect = tuple[float, float, float, float]
@@ -64,6 +65,8 @@ class House:
         self.holes: list[Rect] = []
         self.roofs: list = []
         self.strings = 0
+        self.windows = 0
+        self.claimed: list[tuple[str, np.ndarray, np.ndarray]] = []
         self.lip = 0.062 if fine else 0.045
         """how far into the wall a window's casing reaches; what stands behind begins there"""
         self.rooms = rooms
@@ -218,83 +221,141 @@ class House:
                 self.m.poly([(x0 + 0.045, -0.026, p), (x1 - 0.045, -0.026, p), (x1 - 0.045, -0.006, q), (x0 + 0.045, -0.006, q)], *paint)
 
     # --- What stands close behind the glass where nobody gets to look into a room
-    def behind(self, r: Rect, style: str, y: float = 0.13, much: float = 0.1, cloth: Tint | None = None, depth: float = 0.75, pad: tuple[float, float, float, float] = (0.3, 0.35, 0.3, 0.25), wall: Tint = ROOM,
-               lamp: str = "table", candles: int = 0, down: float = 0.5, color: Sequence[float] = (1, 0.42, 0.10), room: str = "", at: float | None = None, high: float = 0.45, gap: float = 0.0, lip: float | None = None) -> None:
-        """curtain (sheer, drawn), tied (two, held back), blind (slats), shade (roller, `down` of the way), open (nothing); add a lamp (`much`) in a shallow box, or none: dark."""
-        m, (x0, z0, x1, z1) = self.m, r
+    def behind(self, r: Rect, style: str, y: float = 0.13, much: float = 0.1, cloth: Tint | None = None, depth: float | None = None, pad: tuple[float, float, float, float] = (0.3, 0.35, 0.3, 0.25), wall: Tint | None = None,
+               lamp: str = "table", candles: int = 0, down: float = 0.5, color: Sequence[float] = (1, 0.42, 0.10), room: str = "", at: float | None = None, high: float = 0.45, gap: float = 0.0, lip: float | None = None,
+               look: str = "", thing: str | None = None, thing_at: float | None = None, part: str | None = None, paper: str = "", tilt: float | None = None, hem: str = "", faint: float = 0.006) -> None:
+        """Cloth, what stands on the sill, a slice of a room and a lamp in it, in a shallow box. style: curtain (drawn, see look), tied (two, held back), blind (slats, open by `tilt`), shade (roller, `down` of the
+        way), open (nothing); dark: open, or half drawn. much: the lamp; 0 is dark but for `faint`, what comes in from a landing.
+        look: how a curtain hangs: parted, sheer (thin, between drapes), cafe (lower half and a frill), aside (one pulled over, one not), drawn; thing: what stands on the sill, by its name in rooms/sills.py; part: a slice there.
+        What is left open is dealt out so that no two windows of a house are alike."""
+        m, fine, (x0, z0, x1, z1) = self.m, self.fine, r
+        w, n = x1 - x0, self.windows
+        slit = min(w, z1 - z0) < 0.45  # the panes beside and over a door: a scrap of cloth and nothing else
+        self.windows += not slit
+        k = zlib.crc32(self.a.name.encode()) % 97 + n
+        dark = much <= 0 and not candles
+        mat, tint = sills.PAPERS[paper or ("cream", "rose", "sage", "blue", "mustard", "white")[(k * 5 + 1) % 6]]
+        if wall:
+            mat, tint = "plaster", wall
+        if slit:
+            look, thing, part = "drawn", "", ""
+        if dark and not look:
+            look = ("parted", "aside")[k % 2]
+        look = look or ("parted" if gap else ("parted", "sheer", "aside", "drawn", "parted", "cafe" if z0 > 0 and z1 - z0 < 1.2 else "sheer")[k % 6])
+        if thing is None:
+            thing = "" if candles else ("poinsettia", "", "books", "vase", "", "jars", "spider", "bear", "", "globe", "violet", "tree", "clock", "", "rubber")[k * 4 % 15]
+        if part is None:
+            part = ("wardrobe", "gallery", "shelf", "poster", "door", "wardrobe", "coats")[k * 3 % 7] if not dark else ("door", "wardrobe", "door", "shelf")[k % 4]
+        depth = depth or (1.15 if not slit else 0.35)
         a, b, c, d = x0 - pad[0], z0 - pad[1], x1 + pad[2], z1 + pad[3]
         back = y + depth
+        if not slit:
+            self.claim(f"window {n} at {x0:.1f},{z0:.1f}", (a, y, b), (c, back, d))
         tunnel(m, r, lip or self.lip, y, "trim", WHITE)
-        dark = much <= 0 and not candles
-        if dark and style in ("dark", "blind", "curtain", "shade") and not self.fine:
-            back = y + 0.1
-        m.poly([(a, back, b), (c, back, b), (c, back, d), (a, back, d)], "plaster", wall)
-        m.poly([(a, y, b), (a, back, b), (a, back, d), (a, y, d)], "plaster", wall)
-        m.poly([(c, back, b), (c, y, b), (c, y, d), (c, back, d)], "plaster", wall)
+        m.poly([(a, back, b), (c, back, b), (c, back, d), (a, back, d)], mat, tint)
+        m.poly([(a, y, b), (a, back, b), (a, back, d), (a, y, d)], mat, tint)
+        m.poly([(c, back, b), (c, y, b), (c, y, d), (c, back, d)], mat, tint)
         m.poly([(a, y, b), (c, y, b), (c, back, b), (a, back, b)], "carpet")
-        m.poly([(a, back, d), (c, back, d), (c, y, d), (a, y, d)], "plaster", wall)
-        lay(m, b, [(a, d), (c, d)], [r], [(-1e9, -1e9, 1e9, 1e9, "plaster", wall)], y=y, flip=True)
-        t = cloth or hue("#efe4cb", "curtain")
-        e = 0.03
-        if style == "curtain":
-            if gap:
-                xm = (x0 + x1) / 2
-                self.drape(x0 - e, xm - gap / 2, z0 - 0.05, z1 + e, y + 0.05, t)
-                self.drape(xm + gap / 2, x1 + e, z0 - 0.05, z1 + e, y + 0.05, t)
-            else:
-                self.drape(x0 - e, x1 + e, z0 - 0.05, z1 + e, y + 0.05, t)
-        elif style == "tied":
-            xm = (x0 + x1) / 2
-            self.drape(x0 - e, xm + 0.02, z0 - 0.05, z1 + e, y + 0.05, t, tie=-1)
-            self.drape(xm - 0.02, x1 + e, z0 - 0.05, z1 + e, y + 0.065, t, tie=1)
-        elif style == "blind":
-            self.slats((x0 - 0.01, z0 + (z1 - z0) * (1 - max(down, 0.02)) if down < 0.98 else z0 + 0.01, x1 + 0.01, z1), y + 0.03, t)
-        elif style == "shade":
-            z = z1 - (z1 - z0) * down
-            m.poly([(x0 - 0.01, y + 0.03, z), (x1 + 0.01, y + 0.03, z), (x1 + 0.01, y + 0.03, z1), (x0 - 0.01, y + 0.03, z1)], "curtain", t)
-            m.box((x0, y + 0.024, z - 0.02), (x1, y + 0.036, z), "trim", t, skip="lr")
+        m.poly([(a, back, d), (c, back, d), (c, y, d), (a, y, d)], "plaster", ROOM)
+        lay(m, b, [(a, d), (c, d)], [r], [(-1e9, -1e9, 1e9, 1e9, "plaster", ROOM)], y=y, flip=True)
+        t = cloth or hue(("#efe4cb", "#d8b8a4", "#c8ceb0", "#e6d3a0", "#b9c4d2", "#e8e2d6")[k * 5 % 6], "curtain")
+        lace, drape = hue("#f0e9da", "curtain"), sills.dim(t, 0.8)
+        over = lambda q: min(0.12, q - 0.012) if q > 0.03 else 0.0
+        u0, u1, foot, top = x0 - over(pad[0]), x1 + over(pad[2]), z0 - 0.06, z1 + 0.05
+        yc, s = (y + 0.17 if not slit else y + 0.05), n * 3 + 1
+        if not slit:  # the board things stand on, and the cloth hangs behind it
+            m.box((x0 - 0.02, y - 0.01, z0 - 0.028), (x1 + 0.02, y + 0.135, z0), "trim", WHITE, skip="kb")
+        run = lambda p, q, t_, lo=foot, hi=top, dy=0.0, **o: sills.cloth(m, fine, p, q, lo, hi, yc + dy, t_, s, **o)
         xm = (x0 + x1) / 2
+        trim = hue(hem, "curtain") if hem else None
+        if style == "curtain" or (style == "dark" and look in ("parted", "aside")):
+            if look == "drawn":
+                run(u0, u1, t, hem=trim, fold=0.11)
+            elif look == "sheer":
+                run(u0, u1, lace, fold=0.055, deep=0.011)
+                for p, q in ((u0, x0 + w * 0.2), (x1 - w * 0.17, u1)):
+                    run(p, q, drape, dy=-0.045, fold=0.09, hem=trim)
+            elif look == "cafe":
+                mid = z0 + (z1 - z0) * 0.5
+                run(u0, u1, t, hi=mid, fold=0.07, deep=0.018, hem=trim)
+                m.tube([(u0, yc, mid + 0.012), (u1, yc, mid + 0.012)], 0.008, "metal", 5 if fine else 3, hue("#a87c34", "metal"), caps=False)
+                sills.valance(m, fine, u0, u1, top, (z1 - z0) * 0.2, yc, t, s, trim or hue("#a83a34", "curtain"))
+            elif look == "aside":
+                cut = x0 + w * (0.68 if k % 4 < 2 else 0.3)
+                run(u0, cut, t, hem=trim, fold=0.12 if cut > xm else 0.075)
+                run(cut + w * 0.16, u1, t, hem=trim, fold=0.075 if cut > xm else 0.12)
+            else:
+                g, cut = gap or 0.09 + 0.05 * (k % 3), xm + 0.09 * w * math.sin(k * 2.4) * (0 if gap else 1)
+                run(u0, cut - g / 2, t, hem=trim)
+                run(cut + g / 2, u1, t, hem=trim, fold=0.115)
+        elif style == "tied":
+            hold = (0.36, 0.3, 0.42)[k % 3]
+            run(u0, xm + 0.03, t, tie=-1, hem=trim, hold=hold, keep=0.62 - 0.06 * (k % 3))
+            run(xm - 0.03, u1, t, tie=1, hem=trim, hold=hold, keep=0.5 + 0.06 * (k % 3), dy=0.02)
+            if k % 2:
+                sills.valance(m, fine, u0, u1, top, (z1 - z0) * 0.13, yc - 0.045, t, s, trim)
+        elif style == "blind":
+            low = z0 + (z1 - z0) * (1 - max(down, 0.02)) if down < 0.98 else z0 + 0.012
+            sills.slats(m, fine, x0 + 0.012, x1 - 0.012, low, z1 - 0.004, y - 0.022, t, tilt if tilt is not None else (48, 62, 40)[k % 3], self.windows * 7 + k, lean=0.0 if down > 0.9 else 0.03)
+        elif style == "shade" or (style == "dark" and k % 2):
+            sills.roller(m, fine, x0 + 0.008, x1 - 0.008, z1 - (z1 - z0) * down, z1 - 0.003, y - 0.02, t)
+        if part:
+            sills.slice_of(m, fine, part, a, c, yc + 0.08, back, z0, d, k, tint)
+        if thing:
+            sx = thing_at if thing_at is not None else (0.0, 0.24, -0.26, 0.12, -0.14)[k % 5] * (w - 0.3)
+            with self.at((xm + sx, y + 0.07, z0)):
+                sills.stand(self.a, m, fine, thing, k, self.next_string)
         if candles == 3:  # an arch of three on one foot
             m.box((xm - 0.12, y - 0.045, z0 + 0.005), (xm + 0.12, y - 0.015, z0 + 0.03), "plastic", hue("#efe6cf", "plastic"), skip="b")
             for dx, up in ((-0.095, 0.02), (0, 0.075), (0.095, 0.02)):
                 self.candle(xm + dx, z0 + up, y - 0.03, 0.1)
         elif candles:
             self.candle(xm, z0, y - 0.03)
-        if much > 0 and self.fine:
-            self.a.lamp(lamp, (at if at is not None else (x0 + x1) / 2 + 0.12 * (x1 - x0), back - 0.25, z0 + (z1 - z0) * high), much, color, 0.06, room=room)
-            # Shadow rays do not get through cloth, but light does. For the snow outside and the air, a drawn window is a lamp of its own, as wide as it is; walls do not count it.
-            through = {"curtain": 0.9, "blind": 0.55, "shade": 0.5 * down}.get(style, 0.0)
-            for k in range(n := max(1, round((x1 - x0) / 0.9)) if through else 0):
-                self.a.lamp("window", (x0 + (x1 - x0) * (k + 0.5) / n, -0.35, (z0 + z1) / 2), much * through / n, color, 0.3)
+        if much > 0:
+            # The lamp is halfway into the box, so the cloth is brightest beside it and what stands between throws its shape on it.
+            lx = at if at is not None else xm + (0.24 if k % 2 else -0.22) * w * (0 if slit else 1)
+            lz, ly = z0 + (z1 - z0) * high, back - 0.25 if slit else yc + (back - yc) * 0.52
+            if not slit:
+                with self.at((lx, ly, lz)):
+                    sills.lampshade(m, fine, min(1.6, 7 * much), foot=max(0.12, lz - z0 + 0.05), hue="#ffb860" if color[0] >= color[2] else "#a8c0ff")
+            if fine:
+                self.a.lamp(lamp, (lx, ly, lz), much, color, 0.05, room=room)
+                # Shadow rays do not get through cloth, but light does. For the snow outside and the air, a drawn window is a lamp of its own, as wide as it is; walls do not count it.
+                through = {"curtain": 0.9, "blind": 0.55, "shade": 0.5 * down}.get(style, 0.0)
+                for q in range(n_ := max(1, round(w / 0.9)) if through else 0):
+                    self.a.lamp("window", (x0 + w * (q + 0.5) / n_, -0.35, (z0 + z1) / 2), much * through / n_, color, 0.3)
+        elif faint > 0 and fine and not slit and part == "door":
+            self.a.lamp("ceiling", (xm, back - 0.35, d - 0.12), faint, (1, 0.45, 0.14), 0.05, room=room)
+
+    def claim(self, what: str, lo: Sequence[float], hi: Sequence[float]) -> None:
+        """Rooms and boxes behind windows lie in one house: says so if two of them would stand in each other."""
+        if not self.fine:
+            return
+        q = np.array([self.m.world((x, y, z)) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+        p, r = q.min(0), q.max(0)
+        for other, u, v in self.claimed:
+            deep = np.minimum(r, v) - np.maximum(p, u)
+            if (deep > 0.02).all():
+                print(f"  IN EACH OTHER: {what} and {other}, by {np.round(deep, 2)}", flush=True)
+        self.claimed.append((what, p, r))
 
     def drape(self, x0: float, x1: float, z0: float, z1: float, y: float, tint: Tint, tie: int = 0, mat: str = "curtain") -> None:
         """Cloth hanging in folds. tie: -1 or 1, held back to that side."""
-        w = x1 - x0
-        folds = max(2, round(w / 0.11))
-        s = x0 * 7.7 + z0 * 3.1
+        sills.cloth(self.m, self.fine, x0, x1, z0, z1, y, tint, x0 * 3.2 + z0, tie=tie, mat=mat)
 
-        def at(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-            deep = 0.022 + 0.008 * np.sin(u * 9 + s)
-            x = x0 + u * w
-            if tie:
-                keep = 1 - 0.62 * np.exp(-(((v - 0.36) / 0.2) ** 2)) - 0.3 * smooth(0.36, 0.1, v)
-                x = np.where(tie < 0, x0 + u * w * keep, x1 - (1 - u) * w * keep)
-                deep = deep * 0.7
-            z = z0 + (z1 - z0) * v
-            return np.stack([x, y + deep * np.sin(u * folds * 2 * np.pi + s + 0.5 * np.sin(u * 13 + s)), z], -1)
+    def blind(self, r: Rect, down: float, tint: Tint = WHITE, tilt: float = 40, lean: float = 0.0, y: float = 0.108) -> None:
+        """Slats before a real room, let down so far."""
+        sills.slats(self.m, self.fine, r[0] + 0.012, r[2] - 0.012, r[3] - (r[3] - r[1]) * down, r[3] - 0.004, y, tint, tilt, 5, lean=lean)
 
-        if self.fine:
-            self.m.grid(at, folds * 4 if not tie else round(folds * 2.2), 5 if tie else 1, mat, tint)
-        else:
-            self.m.grid(at, 2, 3 if tie else 1, mat, tint)
-
-    def slats(self, r: Rect, y: float, tint: Tint) -> None:
-        x0, z0, x1, z1 = r
-        n = max(2, round((z1 - z0) / (0.036 if self.fine else 0.3)))
-        z = np.linspace(z1, z0, n + 1)
-        for k in range(n):
-            low = z[k + 1] - 0.003
-            self.m.poly([(x0, y, low), (x1, y, low), (x1, y + 0.018, z[k]), (x0, y + 0.018, z[k])], "curtain", tint)
+    def handprint(self, x: float, z: float, k: float = 0.5, y: float = 0.052) -> None:
+        """Flour, on the inside of the glass, small. Thin enough for the room's light to come through."""
+        if not self.fine:
+            return
+        t = hue("#f0e8d8", "curtain")
+        self.m.poly([(x + k * u, y, z + k * v) for u, v in ((-0.03, 0.0), (0.02, -0.008), (0.042, 0.02), (0.042, 0.062), (0.0, 0.074), (-0.038, 0.06), (-0.044, 0.025))], "curtain", t)
+        for u, v, a, long in ((-0.034, 0.068, 108, 0.045), (-0.01, 0.078, 96, 0.056), (0.013, 0.077, 84, 0.052), (0.036, 0.066, 70, 0.04), (0.046, 0.03, 28, 0.036)):
+            c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+            self.m.poly([(x + k * (u + c * p - s * q), y, z + k * (v + s * p + c * q)) for p, q in ((0.004, -0.0075), (long - 0.006, -0.0075), (long, 0.0), (long - 0.006, 0.0075), (0.004, 0.0075))], "curtain", t)
 
     def candle(self, x: float, z: float, y: float = 0.1, tall: float = 0.15) -> None:
         """An electric candle on the sill: ivory plastic, a drip, a C7."""
@@ -310,7 +371,7 @@ class House:
         return self.strings - 1
 
     # --- Rooms
-    def room(self, kind: str, x0: float, x1: float, deep: float, floor: float, ceil: float, windows: Sequence[Rect], seed: int = 0, y: float = 0.18, inside: tuple[str, Tint] = ("plaster", ROOM), preset: str = "", detail: int = 0, far: int = 1600,
+    def room(self, kind: str, x0: float, x1: float, deep: float, floor: float, ceil: float, windows: Sequence[Rect], seed: int = 0, y: float = 0.18, inside: tuple[str, Tint] = ("plaster", ROOM), preset: str = "", detail: int = 0, far: int = 3000,
              **options: object) -> None:
         """A real room behind windows of the wall being built, x0 to x1 along it. The window wall's inside and its reveals are ours, the rest is rooms.furnish's.
         detail: thin it to so many triangles even close by, for rooms nobody gets near."""
@@ -320,6 +381,8 @@ class House:
         from thin import thinned
 
         name = str(options.get("name", kind))
+        seen = np.array([[self.m.world((x, 0, z)) for x, z in ((a, b), (c, b), (c, d), (a, d))] for a, b, c, d in windows])
+        self.claim(f"room {name}", (x0, y, floor), (x1, y + deep, ceil))
         with self.at((x0, y, floor)):
             if self.fine:
                 from rooms import furnish, furnish_preset
@@ -338,9 +401,11 @@ class House:
                         del part[i:]
                     del m.verts[j:]
                     m.count = k
-                    thinned(m, self.rooms[name], detail)
+                    thinned(m, self.rooms[name], detail, seen, (2.5, 6.0, 12.0))
             else:
-                thinned(self.m, self.rooms[name], far)
+                n = self.m.triangles
+                thinned(self.m, self.rooms[name], far, seen)
+                print(f"  far {name}: {self.m.triangles - n} triangles", flush=True)
 
     # --- Doors
     def slab(self, r: Rect, y: float, panels: Sequence[Rect], mat: str, tint: Tint, depth: float = 0.012, edge: float = 0.0) -> None:

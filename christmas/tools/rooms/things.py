@@ -13,7 +13,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kit"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kit import PLAIN, Asset, Mesh, Tint, Vec, flat, srgb
+from pictures import paint
 
 Rng = np.random.Generator
 
@@ -462,60 +464,12 @@ def books(p: Mesh, x0: float, x1: float, rng: Rng, tall: float = 0.24, deep: flo
 
 
 def picture(p: Mesh, w: float, h: float, kind: str, rng: Rng, frame: str = "walnut", tint: Tint = PLAIN, border: float = 0.045) -> None:
-    """Hung on a wall at y 0, middle at the origin. kind: landscape, snow, sea, family, wreath, or a plain colour as #hex."""
+    """Hung on a wall at y 0, middle at the origin. kind: as pictures.paint takes them."""
     b = border
     if b:
         for x0, z0, x1, z1 in ((-w / 2, -h / 2, w / 2, -h / 2 + b), (-w / 2, h / 2 - b, w / 2, h / 2), (-w / 2, -h / 2 + b, -w / 2 + b, h / 2 - b), (w / 2 - b, -h / 2 + b, w / 2, h / 2 - b)):
             p.box((x0, -0.028, z0), (x1, 0, z1), frame, tint, skip="k")
-    a, c = w / 2 - b, h / 2 - b
-    paint(p, a, c, kind, rng, -0.01)
-
-
-def paint(p: Mesh, a: float, c: float, kind: str, rng: Rng, y: float = 0) -> None:
-    """The painting itself, half sizes a and c: a sky that fades, and a few plain shapes before it, for three metres of night air lie between. All our own."""
-    ink = lambda s: srgb(s, "paper")
-    if kind.startswith("#"):
-        quad(p, -a, -c, a, c, "paper", ink(kind), y)
-        return
-    if kind == "wreath":
-        kind = "snow"
-    low, high = {"landscape": ("#d8c08c", "#6f8a98"), "snow": ("#c4a8a4", "#44557e"), "sea": ("#e0c89c", "#5f86a0"), "family": ("#5a4a3c", "#857058")}[kind]
-    t = np.array([ink(low), ink(low), ink(high), ink(high)])
-    p.add(np.array([(-a, y, -c), (a, y, -c), (a, y, c), (-a, y, c)]), [range(4)], "paper", t)
-    n = 0
-
-    def shape(points: Sequence[tuple[float, float]], hue: str, k: float = 1.0) -> None:  # in halves of the picture, -1 to 1
-        nonlocal n
-        n += 1
-        p.poly([(u * a, y - 0.0007 * n, v * c) for u, v in points], "paper", dim(ink(hue), k))
-
-    def round_(u: float, v: float, r: float, hue: str, sides: int = 8) -> None:
-        shape([(u + r / a * c * math.cos(q), v + r * math.sin(q)) for q in np.arange(sides) / sides * 2 * math.pi], hue)
-
-    if kind == "family":  # best jumpers, a grey cloth behind them, one of them not looking
-        for u, top, r, jumper, hair in ((-0.42, 0.42, 0.2, "#24344f", "#2a1c12"), (0.4, 0.36, 0.19, "#7a2a2a", "#6a4424"), (0.0, -0.08, 0.17, "#3c5a3e", "#8a6030")):
-            w = r * 2.1 * c / a
-            shape([(u - w, -1), (u + w, -1), (u + w * 0.9, top - r * 1.9), (u + w * 0.35, top - r * 1.15), (u - w * 0.35, top - r * 1.15), (u - w * 0.9, top - r * 1.9)], jumper)
-            round_(u, top + r * 0.18, r * 1.12, hair)
-            round_(u + 0.01, top - r * 0.12, r * 0.92, "#c09070")
-        return
-    far, near = {"landscape": ("#59694e", "#3f4424"), "snow": ("#6d7d9c", "#c2c8d4"), "sea": ("#41707e", "#b79f70")}[kind]
-    wob = float(rng.uniform(-0.1, 0.1))
-    if kind == "sea":
-        shape([(-1, -1), (1, -1), (1, -0.05), (-1, -0.05)], far)
-        shape([(-1, -1), (1, -1), (1, -0.72), (0.2, -0.6), (-1, -0.42)], near)
-        shape([(-0.1, -0.16), (0.26, -0.16), (0.32, -0.04), (-0.18, -0.04)], "#4a2a1c")
-        shape([(0.06, 0.0), (0.3, 0.02), (0.08, 0.62)], "#e0d8c4")
-        shape([(0.02, 0.0), (0.03, 0.5), (-0.16, 0.02)], "#cfc4aa")
-        return
-    shape([(-1, -1), (1, -1), (1, 0.12), (0.62, 0.34 + wob), (0.2, 0.1), (-0.3, 0.42 - wob), (-0.7, 0.16), (-1, 0.26)], far)
-    shape([(-1, -1), (1, -1), (1, -0.34), (0.3, -0.12), (-0.4, -0.3), (-1, -0.14)], near)
-    shape([(-0.1, -1), (0.4, -1), (0.2, -0.45), (0.34, -0.2), (0.28, -0.2), (0.08, -0.5)], "#b3a87c" if kind == "landscape" else "#93a3bd")
-    shape([(0.34, -0.3), (0.62, -0.3), (0.62, -0.04), (0.34, -0.04)], "#7a3a28")
-    shape([(0.3, -0.06), (0.66, -0.06), (0.48, 0.16)], "#3a2a22" if kind == "landscape" else "#dde1e8")
-    shape([(0.43, -0.22), (0.53, -0.22), (0.53, -0.1), (0.43, -0.1)], "#e8b050")
-    for u, v, k in ((-0.72, -0.42, 0.62), (-0.5, -0.36, 0.46), (0.82, -0.4, 0.55)):
-        shape([(u - k * 0.26, v), (u + k * 0.26, v), (u, v + k * 1.5)], "#24381f" if kind == "landscape" else "#33474a", 1 + k * 0.2)
+    paint(p, w / 2 - b, h / 2 - b, kind, rng, -0.01)
 
 
 # --- Light
@@ -565,7 +519,7 @@ def candle(a: Asset, room: str, tall: float = 0.2, r: float = 0.011, tint: Tint 
 
 
 def television(a: Asset, room: str, w: float = 0.7, on: str = "snowman", wood: bool = False, much: float = 0.1) -> None:
-    """A tube in a box, w wide over all. on: static, snowman, tree, fire, blue (a stopped video recorder), or off."""
+    """A tube in a box, w wide over all. on: a programme, or off."""
     p = a.near
     h, d = w * 0.8, w * 0.62
     body, t = ("walnut", PLAIN) if wood else ("plastic", srgb("#26262a", "plastic"))
@@ -575,7 +529,7 @@ def television(a: Asset, room: str, w: float = 0.7, on: str = "snowman", wood: b
     sw, sh = (w - side) * 0.86, h * 0.76
     cx, cz = -side / 2, h * (0.53 if wood else 0.56)
     quad(p, cx - sw / 2 - 0.02, cz - sh / 2 - 0.02, cx + sw / 2 + 0.02, cz + sh / 2 + 0.02, "plastic", srgb("#0e0e10", "plastic"), -0.002)
-    nu, nv = 11, 9
+    nu, nv = (18, 14) if on not in ("off", "blue") else (11, 9)
     u, v = np.meshgrid(np.linspace(-1, 1, nu + 1), np.linspace(-1, 1, nv + 1))
     q = np.c_[cx + (u * sw / 2 * (1 - 0.035 * v**2)).ravel(), (-0.026 + 0.022 * (u**2 + v**2) / 2).ravel(), cz + (v * sh / 2 * (1 - 0.045 * u**2)).ravel()]
     n = nu + 1
@@ -584,7 +538,7 @@ def television(a: Asset, room: str, w: float = 0.7, on: str = "snowman", wood: b
         p.add(q, faces, "glass_dark", PLAIN, smooth=True)
     else:
         p.add(q, faces, "screen", programme(on, u, v).reshape(-1, 4), smooth=True)
-        a.lamp("tv", (cx, -0.12, cz), much, (0.63, 0.75, 1.0) if on != "fire" else (1, 0.5, 0.2), 0.14, room)
+        a.lamp("tv", (cx, -0.12, cz), much, TV_LIGHT[on], 0.14, room)
         a.sound("tv", (cx, 0, cz))
     if wood:
         x = w / 2 - side * 0.62
@@ -600,31 +554,72 @@ def television(a: Asset, room: str, w: float = 0.7, on: str = "snowman", wood: b
             quad(p, -w * 0.4, h * 0.065, -w * 0.385, h * 0.08, "lit", glow("#ff2010", 2), -0.004)
 
 
+TV_LIGHT = {"static": (0.62, 0.74, 1.0), "blue": (0.2, 0.36, 1.0), "snowman": (0.55, 0.72, 1.0), "tree": (0.6, 0.78, 0.8), "fire": (1.0, 0.45, 0.13), "carols": (1.0, 0.58, 0.28), "weather": (0.4, 0.75, 0.85),
+            "film": (0.72, 0.8, 1.0), "game": (0.45, 0.72, 1.0)}
+"""What the set throws into the room, linear, by what is on."""
+
+
 def programme(kind: str, u: np.ndarray, v: np.ndarray) -> np.ndarray:
-    """What is on: an old film about a snowman, in few and soft corners. (..., 4) with the strength in the last."""
+    """What is on, in few and soft corners; (..., 4) with the strength in the last. snowman: an old cartoon; tree; fire: the log that burns all night; carols: a choir by candlelight; weather: the map on which the
+    late news follows a sleigh; film: black and white, a lamp on a bridge; game: paused; static; blue: a recorder that has stopped."""
     s = np.zeros((*u.shape, 4))
     rng = np.random.default_rng(3)
     sky = np.array([0.05, 0.17, 0.85]) * (1.0 - 0.25 * v)[..., None]
     snow = np.array([0.24, 0.45, 1.0])
+    on = lambda rgb, where, c: np.where(where[..., None], np.array(c), rgb)
     if kind == "static":
         rgb = np.array([0.42, 0.55, 0.95]) * (0.72 + 0.55 * rng.random(u.shape))[..., None]
     elif kind == "blue":
-        rgb = np.tile(np.array([0.03, 0.09, 1.0]), (*u.shape, 1))
+        rgb = on(np.tile(np.array([0.03, 0.09, 1.0]), (*u.shape, 1)), (v > 0.62) & (v < 0.8) & (u < -0.4) & (u > -0.85), (0.8, 0.85, 1.0))
     elif kind == "fire":
         k = np.clip(1.1 - (u**2 * 1.6 + (v + 0.55) ** 2 * 1.1) + 0.25 * rng.standard_normal(u.shape), 0.04, 1)
         rgb = np.stack([k, 0.42 * k**1.6, 0.06 * k**2], -1)
+        rgb = on(rgb, (v < -0.42) & (v > -0.72) & (np.abs(u) < 0.75), (0.16, 0.03, 0.008))
+        rgb = on(rgb, (np.abs(u) > 0.88) | (v > 0.86), (0.1, 0.035, 0.015))
+    elif kind == "carols":
+        rgb = np.array([0.16, 0.055, 0.03]) * (1.2 - 0.5 * v)[..., None]
+        for row in range(3):  # robes, white collars, a light held before each
+            top = 0.1 - 0.42 * row
+            c = np.cos((u * 4.5 + 0.5 * row) * 2 * np.pi)
+            rgb = on(rgb, v < top - 0.12 - 0.1 * (c < -0.2), (0.62, 0.05, 0.035))
+            rgb = on(rgb, (c > 0.35) & (np.abs(v - top - 0.02) < 0.08), (0.85, 0.42, 0.24))
+            rgb = on(rgb, (c > 0.72) & (np.abs(v - top + 0.2) < 0.055), (1.0, 0.75, 0.3))
+        rgb = on(rgb, (np.abs(u) < 0.12 + 0.1 * (0.95 - v)) & (v > 0.42), (0.3, 0.2, 0.4))
+    elif kind == "weather":
+        rgb = np.array([0.03, 0.2, 0.55]) * (0.9 + 0.2 * v)[..., None]
+        rgb = on(rgb, (v > -0.45 + 0.25 * np.sin(u * 4)) & (v < 0.62 + 0.12 * np.sin(u * 5 + 1)) & (np.abs(u) < 0.86), (0.08, 0.5, 0.2))
+        rgb = on(rgb, np.abs(v - 0.22 - 0.3 * np.sin(u * 2.6 + 0.4)) < 0.06, (0.95, 0.9, 0.3))
+        rgb = on(rgb, ((u - 0.35) ** 2 + (v - 0.52) ** 2) < 0.02, (1.0, 0.12, 0.06))
+        rgb = on(rgb, v < -0.7, (0.55, 0.06, 0.08))
+        rgb = on(rgb, (np.abs(v + 0.84) < 0.07) & (u > -0.8) & (u < 0.45), (0.9, 0.9, 0.85))
+    elif kind == "film":
+        g = np.clip(0.2 + 0.16 * v + 0.55 * np.exp(-((u + 0.35) ** 2 + (v - 0.45) ** 2) / 0.09), 0, 1)
+        g = np.where(v < -0.35 - 0.2 * np.sqrt(np.clip(1 - (u - 0.2) ** 2, 0, 1)), 0.05, g)
+        g = np.where((np.abs(u + 0.35) < 0.05) & (v < 0.4), 0.03, g)
+        g = np.where((np.abs(v + 0.45) < 0.05) | ((np.abs(np.sin(u * 9)) < 0.25) & (v > -0.75) & (v < -0.45)), 0.5, g)
+        rgb = g[..., None] * np.array([0.85, 0.93, 1.1])
+    elif kind == "game":
+        rgb = np.tile(np.array([0.2, 0.48, 1.0]), (*u.shape, 1))
+        rgb = on(rgb, v < -0.35 + 0.22 * np.cos(u * 3.4) ** 2, (0.1, 0.5, 0.16))
+        rgb = on(rgb, v < -0.62, (0.5, 0.2, 0.05))
+        rgb = on(rgb, (np.abs(v - 0.1) < 0.08) & (np.abs(u - 0.4) < 0.3), (0.85, 0.42, 0.1))
+        rgb = on(rgb, ((u + 0.5) ** 2 / 0.05 + (v - 0.6) ** 2 / 0.015) < 1, (0.95, 0.95, 1.0))
+        rgb = on(rgb, (np.abs(u + 0.3) < 0.09) & (v > -0.62) & (v < -0.28), (0.85, 0.1, 0.1))
+        rgb = on(rgb, (np.abs(v - 0.02) < 0.16) & ((np.abs(u + 0.07) < 0.045) | (np.abs(u - 0.07) < 0.045)), (1.0, 1.0, 1.0))  # two bars: stopped in the air
     else:
         rgb = sky * 0.75
         rgb = np.where((v < -0.42 + 0.12 * np.sin(u * 3))[..., None], snow * 0.95, rgb)
         if kind == "tree":
             inside = (np.abs(u) < (0.78 - v) * 0.36) & (v > -0.62)
             rgb = np.where(inside[..., None], np.array([0.05, 0.34, 0.30]) * (0.7 + 0.8 * rng.random(u.shape))[..., None], rgb)
-            rgb = np.where(((np.abs(u) < 0.1) & (np.abs(v - 0.8) < 0.1))[..., None], np.array([1.0, 0.9, 0.5]), rgb)
+            rgb = on(rgb, (np.abs(u) < 0.1) & (np.abs(v - 0.8) < 0.1), (1.0, 0.9, 0.5))
         else:
             body = ((u - 0.15) ** 2 / 0.16 + (v + 0.35) ** 2 / 0.2 < 1) | ((u - 0.15) ** 2 / 0.055 + (v - 0.22) ** 2 / 0.075 < 1)
-            rgb = np.where(body[..., None], np.array([0.55, 0.75, 1.0]), rgb)
-            rgb = np.where(((np.abs(u - 0.15) < 0.2) & (v > 0.42) & (v < 0.75))[..., None], np.array([0.05, 0.06, 0.12]), rgb)
-            rgb = np.where(((np.abs(u - 0.15) < 0.24) & (np.abs(v - 0.02) < 0.1))[..., None], np.array([0.75, 0.12, 0.14]), rgb)
+            rgb = on(rgb, ((u + 0.62) ** 2 / 0.05 + (v + 0.25) ** 2 / 0.25 < 1), (0.04, 0.12, 0.3))
+            rgb = on(rgb, body, (0.55, 0.75, 1.0))
+            rgb = on(rgb, (np.abs(u - 0.15) < 0.2) & (v > 0.42) & (v < 0.75), (0.05, 0.06, 0.12))
+            rgb = on(rgb, (np.abs(u - 0.15) < 0.24) & (np.abs(v - 0.02) < 0.08), (0.75, 0.12, 0.14))
+            rgb = on(rgb, (np.abs(np.abs(u - 0.15) - 0.08) < 0.035) & (np.abs(v - 0.3) < 0.05), (0.02, 0.02, 0.05))
     s[..., :3] = np.clip(rgb, 0, 1)
     s[..., 3] = (0.75 if kind != "blue" else 0.5) / 8 * (1 - 0.35 * (u**2 + v**2) / 2)
     return s
