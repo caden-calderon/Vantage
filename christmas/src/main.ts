@@ -43,6 +43,9 @@ async function main(): Promise<void> {
     return;
   }
 
+  // Comes up out of the dark, once there is something to see.
+  const { style } = renderer.domElement;
+  style.opacity = '0'; style.transition = 'opacity 4.5s cubic-bezier(0.4, 0, 0.3, 1)';
   document.body.appendChild(renderer.domElement);
   const walker = new Walker(scene.camera, scene.ground, renderer.domElement);
   const sound = new Sound(renderer.domElement, { tile: world.head.tile, sources: world.head.sounds });
@@ -81,6 +84,7 @@ async function main(): Promise<void> {
     walker.update(dt);
     scene.render(clock, frame++, document.hidden ? still : walker.velocity, walker);
     sound.update(walker, scene.gust, scene.under(walker.position.x, walker.position.z), scene.cover(walker.position), (c) => scene.power.up[c] ?? 1);
+    if (frame === 8) style.opacity = '1';
     window.vantage = { frame, adapter: adapter.info.vendor, at: walker.position.toArray() };
   });
 }

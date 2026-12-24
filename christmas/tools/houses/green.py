@@ -35,28 +35,31 @@ def sprig(m: object, at: np.ndarray, way: np.ndarray, long: float, wide: float, 
     m.add(np.vstack([base, base[:1], at + way * long]), [(0, 1, 4), (1, 2, 4), (2, 3, 4)], "needles", tint, uv)  # type: ignore[attr-defined]
 
 
-def frond(m: object, root: np.ndarray, way: np.ndarray, out: np.ndarray, long: float, wide: float, tint: Tint, teeth: int = 3) -> None:
-    """A twig of needles cut like a saw-edged leaf, folded a little, its face turned `out`: dark where it starts, light at the tip."""
+def broom(m: object, root: np.ndarray, way: np.ndarray, out: np.ndarray, long: float, tint: Tint, rng: np.random.Generator, many: int = 5, wide: float = 0.017) -> None:
+    """A twig end: long needles fanning out of one place, their faces turned `out`, dark at the root and light at the points."""
     way = way / np.linalg.norm(way)
     side = np.cross(way, out)
     side /= max(np.linalg.norm(side), 1e-6)
     up = np.cross(side, way)
-    s = np.linspace(0, 1, teeth + 1)
-    spine = root + np.outer(s * long, way) - np.outer(s**2 * 0.1 * long, (0, 0, 1.0))
-    v, shade, faces = [*spine], [0.2 + 0.8 * k for k in s], []
-    for i in range(teeth):
-        reach = wide / 2 * (1 - 0.5 * s[i])
-        for sign in (-1, 1):
-            faces.append((i, len(v), i + 1) if sign < 0 else (i, i + 1, len(v)))
-            v.append(spine[i] * 0.35 + spine[i + 1] * 0.65 + way * long * 0.16 + side * sign * reach - up * reach * 0.3)
-            shade.append(0.55 + 0.6 * s[i])
-    t = np.minimum(np.array(shade)[:, None] * np.array(tint[:3]), 1)
-    a = np.array(v)
-    uv = np.stack([(a - root) @ side, (a - root) @ way], -1)
-    m.add(a, faces, "needles", np.c_[t, np.zeros(len(t))], uv, smooth=True)  # type: ignore[attr-defined]
+    v, uv, shade = [], [], []
+    for a in np.linspace(-0.85, 0.85, many) + rng.normal(0, 0.09, many):
+        d = way * math.cos(a) + side * math.sin(a) + up * rng.normal(0.08, 0.16)
+        q = side * math.cos(a) - way * math.sin(a)
+        r = long * (1 - 0.34 * abs(a)) * rng.uniform(0.8, 1.15)
+        b = root + d * r * 0.08
+        v += [b - q * wide / 2, b + q * wide / 2, root + d * r - np.array([0, 0, 0.09 * r])]
+        k = len(uv) * 0.4
+        uv += [(k, 0), (k + wide, 0), (k + wide / 2, r)]
+        light = rng.uniform(0.85, 1.2)
+        shade += [0.3, 0.3, light]
+    c = np.minimum(np.array(shade)[:, None] * np.array(tint[:3]), 1)
+    f = [(3 * k, 3 * k + 1, 3 * k + 2) for k in range(many)]
+    if np.dot(np.cross(v[1] - v[0], v[2] - v[0]), out) < 0:
+        f = [t[::-1] for t in f]
+    m.add(np.array(v), f, "needles", np.c_[c, np.zeros(len(c))], np.array(uv), smooth=True)  # type: ignore[attr-defined]
 
 
-def bush(h: House, x: float, y: float, w: float, d: float, tall: float, power: float = 2.4, snow: float = 0.1, cover: float = 0.0, lights: dict | None = None, seed: int = 0, solid: bool = True, shoots: float = 1.0, tint: Tint = NEEDLE) -> None:
+def bush(h: House, x: float, y: float, w: float, d: float, tall: float, power: float = 2.4, snow: float = 0.115, cover: float = 0.0, lights: dict | None = None, seed: int = 0, solid: bool = True, shoots: float = 1.0, tint: Tint = NEEDLE) -> None:
     """A foundation bush: a ragged mass of twigs under one soft sagging cap of snow that rolls over at its edge, runs down in tongues and lets a few twigs through.
     power: 2 a ball, 5 a clipped box, 1.5 pointed. cover: snow further down its sides (+) or less far. lights: kind, n, colors, space, spread (degrees either side of the front), low, high."""
     m, fine = h.m, h.fine
@@ -81,19 +84,19 @@ def bush(h: House, x: float, y: float, w: float, d: float, tall: float, power: f
 
     # Where the cap ends, all the way round: lobes, and tongues where it has begun to slide.
     f1, f2, f3 = rng.uniform(0, 6.28, 3)
-    tongues = [(a, rng.uniform(0.16, 0.42), rng.uniform(0.13, 0.24)) for a in rng.uniform(0, 6.28, 6)]
+    tongues = [(a, rng.uniform(0.1, 0.27), rng.uniform(0.3, 0.5)) for a in rng.uniform(0, 6.28, 5)]
     steep = math.radians(18 if power < 1.9 else 0)  # a pointed one keeps snow on its shoulders only
 
     def edge(phi: np.ndarray) -> np.ndarray:
-        e_ = 0.24 + steep - 0.6 * cover + 0.13 * np.sin(2 * phi + f1) + 0.1 * np.sin(3 * phi + f2) + 0.055 * np.sin(7 * phi + f3)
+        e_ = 0.3 + steep - 0.6 * cover + 0.13 * np.sin(2 * phi + f1) + 0.1 * np.sin(3 * phi + f2) + 0.05 * np.sin(6 * phi + f3)
         for a, deep, wide in tongues:
-            e_ = e_ - deep * np.exp(-((np.abs((phi - a + math.pi) % (2 * math.pi) - math.pi) / wide) ** 2))
+            e_ = e_ - deep * np.exp(-((np.abs((phi - a + math.pi) % (2 * math.pi) - math.pi) / wide) ** 4))
         return e_
 
     def deep(p: np.ndarray) -> np.ndarray:
         """How thick the cap is: swollen in soft lobes, thin in the creases between them."""
         q = lumps(p, 0.62, s + 4)
-        return snow * (1.22 - 0.5 * np.exp(-((q / 0.3) ** 2)) + 0.12 * lumps(p, 0.45, s + 6))
+        return snow * (1.25 - 0.58 * np.exp(-((q / 0.3) ** 2)) + 0.12 * lumps(p, 0.45, s + 6))
 
     # The string first: some of its bulbs lie under the snow and light it, some have come to rest on it.
     where = None
@@ -125,14 +128,14 @@ def bush(h: House, x: float, y: float, w: float, d: float, tall: float, power: f
         if not fine:
             p = p + normal(phi, el) * (0.035 * lumps(p, 0.22, s + 8))[..., None]
             p[:, -1] = p[:, 0]
-        shade = (0.16 if fine else 0.42) + 0.08 * lumps(p, 0.3, s + 5)[..., None]
+        shade = (0.12 if fine else 0.4) + (0.04 if fine else 0.1) * lumps(p, 0.3, s + 5)[..., None]
         green = np.concatenate([np.array(tint[:3]) * shade * 1.3, 0 * shade], -1).reshape(-1, 4)
         low = el < edge(phi) + 0.35
         faces = [(j * (nu + 1) + i, j * (nu + 1) + i + 1, (j + 1) * (nu + 1) + i + 1, (j + 1) * (nu + 1) + i) for j in range(nv) for i in range(nu) if low[j, i] or low[j, i + 1]]
         m.add(p.reshape(-1, 3), faces, "needles", green, np.stack([phi * ring / 6.28, el * size * 0.8], -1).reshape(-1, 2), smooth=True)
         area = ring * tall / 3.0
         if fine:
-            _twigs(h, x, y, body, normal, edge, deep, tint, round(215 * shoots * area**0.75))
+            _twigs(h, x, y, body, normal, edge, deep, tint, round(270 * shoots * area**0.65))
             if where:
                 _thrown(h, where, lights or {})
     if solid and fine:
@@ -172,23 +175,23 @@ def _cap(h: House, body: Shape, normal: Shape, edge: Callable, deep: Callable, r
 
 
 def _twigs(h: House, x: float, y: float, body: Shape, normal: Shape, edge: Callable, deep: Callable, tint: Tint, many: int) -> None:
-    """The green: twigs all over below the snow, longest under its edge, a few up through it, and pads of snow on some of them."""
+    """The green: twigs all over below the snow, longest under its edge, a few up through it."""
     m, rng = h.m, h.rand(f"twigs{x:.2f}")
     shut = lambda p: y + p[1] > -0.03 and y > -1.2  # against the wall nobody sees them
     done = 0
     for _ in range(many * 6):
         phi = rng.uniform(0, 2 * np.pi)
         el = rng.uniform(-0.72, float(edge(np.array(phi))) + 0.12)
-        p, n = body(np.array(phi), np.array(el), -0.07), normal(np.array(phi), np.array(el))
+        p, n = body(np.array(phi), np.array(el), -rng.uniform(0.02, 0.075)), normal(np.array(phi), np.array(el))
         if shut(p) or p[2] < 0.0:
             continue
         side = np.array([-n[1], n[0], 0.0])
-        way = n * rng.uniform(0.45, 1.0) + side * rng.normal(0, 0.55) + np.array([0, 0, rng.uniform(-0.25, 0.75)])
-        long = rng.uniform(0.12, 0.2)
+        way = n * rng.uniform(0.25, 0.75) + side * rng.normal(0, 0.6) + np.array([0, 0, rng.uniform(-0.35, 1.0)])
+        long = rng.uniform(0.11, 0.19)
         if p[2] + way[2] / np.linalg.norm(way) * long < 0.01:
             way[2] = 0.15
-        g = float(np.clip(rng.normal(1.0, 0.28), 0.45, 1.7))
-        frond(m, p, way, n + (0, 0, 0.45), long, rng.uniform(0.06, 0.095), (g * tint[0], g * tint[1], g * tint[2], 0))
+        g = float(np.clip(rng.normal(1.1, 0.35), 0.45, 1.9))
+        broom(m, p, way, n + (0, 0, 0.2), long, (g * tint[0], g * tint[1], g * tint[2], 0), rng, 5, rng.uniform(0.014, 0.022))
         done += 1
         if done >= many:
             break
@@ -199,24 +202,7 @@ def _twigs(h: House, x: float, y: float, body: Shape, normal: Shape, edge: Calla
         t = float(deep(p[None])[0])
         for _ in range(int(rng.integers(2, 4))):
             way = n + rng.normal(0, 0.32, 3) + (0, 0, 0.25)
-            frond(m, p + n * (t - 0.05) + rng.normal(0, 0.012, 3), way, np.array([rng.normal(0, 0.5), -1.0, 0.5]), rng.uniform(0.11, 0.17), rng.uniform(0.045, 0.065), (0.8 * tint[0], 0.8 * tint[1], 0.8 * tint[2], 0))
-    for _ in range(max(3, many // 45)):  # what slid off the cap and stayed on a branch
-        phi = rng.uniform(math.pi * 1.05, math.pi * 1.95)
-        el = float(edge(np.array(phi))) - rng.uniform(0.35, 0.7)
-        if el < -0.35:
-            continue
-        a, k = np.arange(10) / 10 * 2 * math.pi, 10
-        wide, high = rng.uniform(0.1, 0.17), rng.uniform(0.07, 0.11)
-        lob = 1 + 0.16 * np.sin(2 * a + rng.uniform(0, 6)) + 0.08 * np.sin(3 * a + rng.uniform(0, 6))
-        v, uv = [], []
-        for r, up in ((0.5, 0.98), (0.8, 0.74), (0.98, 0.4), (0.97, 0.12), (0.82, -0.3)):
-            f, u = phi + wide * r * lob * np.cos(a), el + high * r * lob * np.sin(a) - 0.03 * (r > 0.9) * (np.sin(a) < 0)
-            size = float(np.linalg.norm(body(np.array(phi + 0.1), np.array(el)) - body(np.array(phi), np.array(el)))) * 10
-            v.append(body(f, u, 0.02) + normal(f, u) * (0.055 * up))
-            uv.append(np.stack([r * np.cos(a), r * np.sin(a)], -1) * wide * size * (1 + 0.3 * (up < 0.2) + 0.3 * (up < 0)))
-        mid = body(np.array(phi), np.array(el), 0.02) + normal(np.array(phi), np.array(el)) * 0.062
-        faces = [(i, (i + 1) % k, 5 * k) for i in range(k)] + [((j + 1) * k + i, (j + 1) * k + (i + 1) % k, j * k + (i + 1) % k, j * k + i) for j in range(4) for i in range(k)]
-        m.add(np.vstack([*v, mid[None]]), faces, "snow", uv=np.vstack([*uv, [(0, 0)]]), smooth=True)
+            broom(m, p + n * (t - 0.03) + rng.normal(0, 0.012, 3), way, np.array([rng.normal(0, 0.5), -1.0, 0.5]), rng.uniform(0.09, 0.15), (0.8 * tint[0], 0.8 * tint[1], 0.8 * tint[2], 0), rng, 4, 0.013)
 
 
 def _thrown(h: House, where: tuple[np.ndarray, ...], o: dict) -> None:

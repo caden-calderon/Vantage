@@ -285,8 +285,7 @@ def lie(h: Heap, p: np.ndarray, r: np.ndarray, rng: np.random.Generator, level: 
         rows = np.stack([c + v * (x * ww)[:, None] + u * (y * w[k] * 0.97 + z * hh)[:, None] for x, y, z in prof], 1)
         # Round to the light, however few its corners.
         n_ = np.stack([v * x * 0.9 + u * max(0.2, 1 - abs(x) * 0.8) for x, _, _ in prof], 1)
-        # side = d x up, so across runs against it to face out.
-        h.put(rows[:, ::-1].reshape(-1, 3), quads(len(k), len(prof)), "snow", 0.5, None, unit(n_[:, ::-1].reshape(-1, 3)))
+        h.put(rows.reshape(-1, 3), quads(len(k), len(prof)), "snow", 0.5, None, unit(n_.reshape(-1, 3)))
 
 
 @dataclass
@@ -382,6 +381,8 @@ def build(s: Shape, near: Heap, far: Heap, speck: Heap, wood_tint: tuple[float, 
             if root and level == 0:
                 i = np.unique(np.r_[i, np.arange(min(7, len(p)))])
             p_, r_ = p[i], r[i]
+            if root and level == 0 and c[0] == 0:
+                k.drawn = p_, r_
             grades = [(0.13, 11, 5, 4), (0.06, 7, 3, 0), (0.03, 5, 3, 0), (0.0, 3, 0, 0)]
             start = 0
             while start < len(p_) - 1:
@@ -458,14 +459,13 @@ def foot(k: Skeleton, near: Heap, far: Heap) -> None:
                 n = 3 if k.r[j] > 0.06 else 2
                 for m in range(n):
                     size = min(0.17, float(k.r[j]) * 1.0 + 0.025) * (1.1 - 0.24 * m) * rng.uniform(0.85, 1.15)
-                    at = k.p[i] + along * (k.r[i] / max(0.35, float(np.linalg.norm(along[:2]))) + size * (0.25 + 0.8 * m)) + UP * k.r[j] * 0.8
+                    at = k.p[i] + along * (k.r[i] / max(0.35, float(np.linalg.norm(along[:2]))) + size * (0.25 + 0.8 * m)) + UP * k.r[j] * 1.1
                     dome(near, at, UP + out * 0.25 + rng.normal(0, 0.1, 3), size, size * 0.8, rng, 8, 2)
                     if m == 0 and k.r[j] > 0.05:
                         dome(far, at, UP + out * 0.25, size * 1.15, size * 0.95, rng, 5, 1)
     if s.trunk > 0.03 and s.scale == 1:
-        a = k.chains()[0]
-        a = [i for i in a if k.p[i][2] > -0.1]
-        blown(near, far, k.p[a], k.r[a], s.seed * 1.7, rng, min(0.75, 0.2 + s.trunk * 1.5), 7 if s.trunk > 0.1 else 3)
+        q, w = k.drawn
+        blown(near, far, q, w * 0.97, s.seed * 1.7, rng, min(0.75, 0.2 + s.trunk * 1.5), 7 if s.trunk > 0.1 else 3)
 
 
 def mini(k: Skeleton, near: Heap, far: Heap, a: Asset) -> None:

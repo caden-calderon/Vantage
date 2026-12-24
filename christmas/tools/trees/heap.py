@@ -56,7 +56,11 @@ class Heap(Mesh):
         f, c = f[keep], c[keep]
         if not len(f):
             return
-        if normal is None:
+        if normal is not None:
+            # The page takes a face's outside from the way its corners run: never let that and its normals disagree.
+            wrong = (c * np.asarray(normal, float)[f].sum(1)).sum(1) < 0
+            f[wrong] = f[wrong][:, ::-1]
+        else:
             normal = np.zeros_like(v)
             for k in range(3):
                 np.add.at(normal, f[:, k], c)
@@ -212,23 +216,29 @@ def ribbon(h: Heap, p: np.ndarray, wide: np.ndarray, side: np.ndarray, mat: str,
     k = np.arange(len(p) - 1) * 2
     f = np.concatenate([np.stack([k, k + 1, k + 3], -1), np.stack([k, k + 3, k + 2], -1)])
     t = np.asarray(tint, float)
+    if mat == "snow" and np.cross(v[f[0, 1]] - v[f[0, 0]], v[f[0, 2]] - v[f[0, 0]])[2] < 0:
+        f = f[:, ::-1]
     h.put(v, f, mat, np.repeat(t, 2, axis=0) if t.ndim == 2 else t)
 
 
 def pillow(h: Heap, p: np.ndarray, wide: np.ndarray, deep: np.ndarray, across: int, rng: np.random.Generator, sag: float = 0.3) -> None:
     """Snow lying along a twig or a limb: a soft roll over the points of `p`, round at both ends, its rims hanging a little below them. wide: half its width, deep: its height, for each point.
     Its normals are those of the round thing it stands for, so few corners look like many."""
+    # Rows stand closest at the ends, where it is round.
+    k = len(wide)
+    u = np.sin(np.linspace(-1, 1, k) * np.pi / 2) if k > 3 else np.array([-1.0, 0.0, 1.0])
+    was = np.linspace(-1, 1, len(p))
+    p = np.stack([np.interp(u, was, p[:, j]) for j in range(3)], -1)
     d = unit(np.gradient(p, axis=0))
     side = unit(np.cross(d, UP) + 1e-6)
     up = np.cross(side, d)
     x, y = {3: ([-1.0, 0.0, 1.0], [-sag, 1.0, -sag]), 4: ([-1.0, -0.5, 0.5, 1.0], [-sag, 0.86, 0.86, -sag]),
             5: ([-0.96, -0.76, 0.0, 0.76, 0.96], [-sag, 0.55, 1.0, 0.55, -sag]), 6: ([-0.95, -0.94, -0.42, 0.42, 0.94, 0.95], [-sag, 0.34, 0.93, 0.93, 0.34, -sag])}[across]
-    x, y, k = np.array(x), np.array(y), len(p)
-    u = np.linspace(-1, 1, k)
-    round_ = np.clip(1 - np.abs(u) ** 3.2, 0, 1) ** 0.5
-    w = wide * (0.34 + 0.66 * round_)
-    t = deep * (0.12 + 0.88 * round_)
-    jx, jy = 1 + rng.uniform(-0.2, 0.2, (k, len(x))), 1 + rng.uniform(-0.18, 0.18, (k, len(x)))
+    x, y = np.array(x), np.array(y)
+    round_ = np.clip(1 - np.abs(u) ** 3.5, 0, 1) ** 0.5
+    w = wide * (0.46 + 0.54 * round_)
+    t = deep * (0.2 + 0.8 * round_)
+    jx, jy = 1 + rng.uniform(-0.1, 0.1, (k, len(x))), 1 + rng.uniform(-0.18, 0.18, (k, len(x)))
     v = p[:, None] + side[:, None] * (w[:, None] * x * jx)[..., None] + up[:, None] * (t[:, None] * y * jy)[..., None]
     # The ends run out past the last point and bow down.
     v[0] -= d[0] * w[0] * (0.9 * (1 - x**2))[:, None]
@@ -274,13 +284,14 @@ def blown(near: Heap, far: Heap | None, trunk: np.ndarray, girth: np.ndarray, wi
             dome(far, at + out * r * 0.97, out + UP * 0.25, size * 1.15, thick * 1.1, rng, 5, 1, 1.3)
 
     r0 = float(np.interp(0.4, top, girth))
-    for _ in range(round(16 * min(1.6, 0.5 + r0 * 2))):
+    for _ in range(round(13 * min(1.6, 0.5 + r0 * 2))):
         # Broad at the ground, a tongue higher up.
-        t = rng.uniform() ** 1.6
-        lump(foot * t, wind + rng.normal(0, 0.75) * (1 - 0.7 * t), min(0.17, 0.03 + r0 * 0.42) * (1.15 - 0.65 * t) * rng.uniform(0.7, 1.2), min(0.07, 0.02 + r0 * 0.14) * (1.1 - 0.6 * t))
+        t = rng.uniform() ** 1.5
+        lump(foot * t, wind + rng.normal(0, 0.6) * (1 - 0.7 * t), min(0.2, 0.035 + r0 * 0.5) * (1.15 - 0.6 * t) * rng.uniform(0.75, 1.2), min(0.06, 0.016 + r0 * 0.11) * (1.1 - 0.5 * t))
     for _ in range(clots):
-        z, turn = rng.uniform(foot, min(6.5, top[-1])), wind + rng.normal(0, 0.45)
-        big = rng.uniform(0.5, 1.0)
+        # One patch, and smaller ones run together with it.
+        z, turn, big = rng.uniform(foot, min(6.5, top[-1])), wind + rng.normal(0, 0.45), rng.uniform(0.55, 1.0)
         r1 = float(np.interp(z, top, girth))
-        for _ in range(round(2 + 5 * big)):
-            lump(z + rng.normal(0, 0.17) * big, turn + rng.normal(0, 0.24), min(0.12, 0.015 + r1 * 0.34) * rng.uniform(0.45, 1.0) * big, min(0.05, 0.012 + r1 * 0.12) * rng.uniform(0.7, 1.1))
+        size = min(0.19, 0.02 + r1 * 0.52) * big
+        for i in range(round(2 + 4 * big)):
+            lump(z + (i > 0) * rng.normal(0, 1.1) * size, turn + (i > 0) * rng.normal(0, 0.45) * size / max(r1, 0.03), size * (1.0 if i == 0 else rng.uniform(0.45, 0.85)), min(0.045, 0.012 + r1 * 0.1) * rng.uniform(0.7, 1.0), 9 if i == 0 else 7)
