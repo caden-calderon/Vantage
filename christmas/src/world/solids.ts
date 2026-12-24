@@ -133,7 +133,7 @@ export class Solids {
   /** Glass: a faint picture of the night in it, and frost grown in from the corners where the house is old. */
   private glaze(m: Model, yaw: number, circuit: number): void {
     const part = m.parts.pane, g = shapeOf(m, 'pane'), n = new NodeMaterial(), v = this.view, spot = uniform(new Vector3()), lot = this.world.head.lots[circuit - 1] as { type: string } | undefined;
-    const p = varyingProperty('vec3', 'vPaneP'), nrm = varyingProperty('vec3', 'vPaneN'), at = varyingProperty('vec4', 'vPaneAt'), size = varyingProperty('vec4', 'vPaneSize'), old = part === m.parts.pane && !m.light.near ? 0.7 : /cape|ranch/.test(lot?.type ?? '') ? 1 : 0.45, c = f(Math.cos(yaw)), s = f(Math.sin(yaw));
+    const p = varyingProperty('vec3', 'vPaneP'), nrm = varyingProperty('vec3', 'vPaneN'), at = varyingProperty('vec4', 'vPaneAt'), size = varyingProperty('vec4', 'vPaneSize'), small = !m.light.near, old = small ? 0.45 : /cape|ranch/.test(lot?.type ?? '') ? 1 : 0.45, c = f(Math.cos(yaw)), s = f(Math.sin(yaw));
     const put = shader<'vec3'>(`
 fn putPane(place: vec4u, spot: vec3f) -> vec3f {
   let q = vec3f(place.xyz) / 65535.0 * vec3f(${part.lo.map((x, i) => f(part.hi[i] - x)).join(', ')}) + vec3f(${part.lo.map(f).join(', ')});
@@ -149,15 +149,15 @@ fn drawPane(p: vec3f, n0: vec3f, at: vec4f, size: vec4f, eye: vec3f, night: vec3
   let away = distance(p, eye); let v = (p - eye) / away; let n = normalize(n0);
   let r = reflect(v, n); let k = 0.06 + 0.94 * pow(1.0 - clamp(abs(dot(v, n)), 0.0, 1.0), 5.0);
   let near_ = airAt(p + n * 0.5, sodium, air3, mains, smooth_);
-  let mirror = k * (airAt(p + r * 7.0, sodium, air3, mains, smooth_) * 0.16 + heaven(r, night) * 1.6);
-  // How far in from the sash, in metres; frost creeps in from the lower corners first.
+  let mirror = k * (airAt(p + r * 7.0, sodium, air3, mains, smooth_) * ${small ? '0.015' : '0.16'} + heaven(r, night) * 1.6);
+  // How far in from the sash, in metres; frost creeps in from the lower corners first. A car's panes are small, and it would close over them.
   let wide = size.xy * 4.0; let q = at.zw * wide; let e = min(min(q.x, wide.x - q.x), min(q.y, (wide.y - q.y) * 1.8));
   let low = 1.0 - at.w; let side = 1.0 - min(at.z, 1.0 - at.z) * 2.0;
   let much = ${f(old)} * (0.35 + 0.65 * fract(size.b * 7.31)) * (0.32 + 0.8 * low * low) * (0.4 + 0.75 * side * side);
   // The ice's own picture, whose cracks and clouds pass for ferns.
   const layer = 22;
   let fern = textureSampleLevel(colour, smp, q * 1.7 + size.b * 3.0, layer, 0.0).g * 0.6 + textureSampleLevel(colour, smp, q.yx * 4.6 + size.b * 7.0, layer, 0.0).g * 0.4;
-  let frost = smoothstep(0.0, 0.55, much * 0.34 + 0.05 - e + (fern - 0.3) * 0.3 * much) * smoothstep(0.02, 0.5, fern + 0.35 - e * 2.0);
+  let frost = smoothstep(0.0, 0.55, much * 0.34 + ${small ? '0.0 - e * 2.6' : '0.05 - e'} + (fern - 0.3) * 0.3 * much) * smoothstep(0.02, 0.5, fern + 0.35 - e * 2.0);
   let cover = clamp(frost, 0.0, 0.86);
   // Lit from outside by what hangs round it, and from within.
   let white = (near_ * 0.12 + night * 0.25) * (0.7 + 0.6 * fern);
@@ -256,7 +256,7 @@ ${live ? `      if (all(tile >= vec2f(-0.001)) && all(tile <= vec2f(1.001))) {
         sum = up.a * mix(vec3f(0.004, 0.02, 0.2), on * (1.0 - 0.9 * dot(curve, curve)) + 0.004, step(0.5, film)) * 0.15;
       } else {` : '{'}
       // The picture is painted into the tint; reception is poor, a bar of brightness rolls through it, and now and then it is all snow.
-      let speck = fract(sin(dot(floor(uv.xy * 5200.0), vec2f(12.9898, 78.233)) + floor(t * 24.0) * 1.7) * 43758.5453); let lost = ${tv.on === 'static' ? '1.0' : tv.on === 'cuts' ? `step(0.86, fract(sin(floor(t * 0.07 + ${f((circuit * 0.71) % 1)}) * 91.7) * 43758.5453))` : '0.0'};
+      let speck = fract(sin(dot(floor(uv.xy * 5200.0), vec2f(12.9898, 78.233)) + floor(t * 24.0) * 1.7) * 43758.5453); let lost = ${tv.on === 'static' ? '1.0' : tv.on === 'cuts' ? `step(0.95, fract(sin(floor(t * 0.07 + ${f((circuit * 0.71) % 1)}) * 91.7) * 43758.5453))` : '0.0'};
       let roll = 0.86 + 0.14 * sin(uv.y * 160.0 - t * 2.1); let shown = tint.rgb * 1.3 * (0.8 + 0.4 * (speck - 0.5)) * roll;
       sum = up.a * mix(shown * (0.35 + 0.65 * flick), vec3f(0.62, 0.72, 0.85) * (0.25 + 0.75 * speck), lost) * max(tint.a, 0.15) * 0.16;
     } }

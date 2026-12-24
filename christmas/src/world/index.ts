@@ -77,7 +77,7 @@ export class Christmas {
     this.prints = new Prints(world.head);
     this.land = new GroundMesh(this.view, world, this.light, this.prints);
     this.solids = new Solids(this.view, world, this.light, this.power, this.optics.state, this.land.snow, this.optics.look);
-    this.trees = new Trees(this.view, world, this.light, this.land.snow.loose);
+    this.trees = new Trees(this.view, world, this.light, this.land.snow);
     this.bulbs = new Bulbs(this.view, world, this.power, this.land.ice, this.optics.state);
     this.moving = new Moving(this.view, world, this.light, this.power);
     this.blocks = new Obstacles(world.head.solids);
@@ -134,7 +134,7 @@ export class Christmas {
   }
   /** The camcorder's picture over the whole page, or 4:3 between dark bars. */
   set wide(full: boolean) { this.optics.full = full; }
-  set look(look: Look) { this.optics.set(look); this.resize(this.camera.aspect); }
+  set look(look: Look) { this.optics.set(look); this.view.open.value = look === 'video' ? 1 / 60 : 0.0075; this.resize(this.camera.aspect); }
 
   /** What a foot at that spot stands on. */
   surface(x: number, z: number): Surface { return this.floors.at(x, z)?.kind ?? 'snow'; }

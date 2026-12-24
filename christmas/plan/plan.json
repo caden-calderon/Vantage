@@ -1535,12 +1535,12 @@
   },
   {
    "asset": "engineer_signal",
-   "x": -57.975,
-   "z": -24.033,
+   "x": -52.541,
+   "z": -35.415,
    "yaw": 0.9888,
    "scale": 1.0,
    "lot": "engineer",
-   "y": 0.563
+   "y": 1.099
   },
   {
    "asset": "party_step",

@@ -1094,7 +1094,7 @@ def van() -> Asset:
             rail=(0.952, -0.99, -2.12), lids=[([(0.755, 0.62, 0.06), (0.755, 1.0, 0.1), (0.68, 1.625, 0.08)], "back"),
                   ([(-1.70, 0.80, 0.03), (-1.70, 0.93, 0.03), (-1.85, 0.93, 0.03), (-1.85, 0.80, 0.03)], "side"), ([(0.80, 1.44), (0.74, 1.9, 0.1), (0.66, 2.16, 0.1)], "top")],
             bumper=(0.36, 0.57, "#4d4e53"), moulding=(0.555, 0.07, "#48494d"), skirt=(0.50, "#54565b"), handles=([(0.30, 0.93), (0.02, 0.93)], "body"), mirror=(1.06, 1.085, "body"),
-            fire=1.36, dash=0.52, floor=0.42, driver=0.39, cloth="#a1959a", hard="#857f82", roofing="#d2cdc4", cards=[(0.2, 1.05, "crank")], seats=van_seats, things=van_things, swept=0.42, brushed=[(0.74, 0.55, 0.2, 0.5)])
+            fire=1.36, dash=0.52, floor=0.42, driver=0.39, cloth="#887e82", hard="#706b6d", roofing="#aba69e", cards=[(0.2, 1.05, "crank")], seats=van_seats, things=van_things, swept=0.42, brushed=[(0.74, 0.55, 0.2, 0.5)])
 
     def extra(m: Fine, far: bool, plan: Plan) -> None:
         bars(m, c, plan, level=[(0.658, -0.42, 0.42, 0.012), (0.688, -0.42, 0.42, 0.012), (0.718, -0.41, 0.41, 0.012)], mat="plastic", tint=plain("#3b3c40"), far=far)
@@ -1158,7 +1158,7 @@ def wagon() -> Asset:
                    [(0.075, 0.26, 0.04), (0.075, 1.385, 0.04), (-0.82, 1.39, 0.04), (-0.92, 0.95, 0.1), (-0.90, 0.72, 0.2), (-0.76, 0.40, 0.2), (-0.72, 0.26, 0.05)]],
             lids=[([(0.715, 0.56, 0.03), (0.735, 0.96, 0.1), (0.66, 1.375, 0.05)], "back"), ([(-1.72, 0.90, 0.02), (-1.85, 0.90, 0.02), (-1.85, 0.79, 0.02), (-1.72, 0.79, 0.02)], "side"), ([(0.80, 1.12), (0.80, 2.20, 0.05), (0.76, 2.31, 0.05)], "top")],
             bumper=(0.385, 0.52, "chrome"), chrome_edge=True, wood=[(2.18, 0.505, 0.03), (2.18, 0.745, 0.03), (1.1, 0.855, 0.1), (-2.28, 0.86, 0.03), (-2.28, 0.505, 0.03)], handles=([(0.22, 0.893), (-0.68, 0.893)], "chrome"),
-            mirror=(0.70, 0.985, "chrome"), fire=1.0, floor=0.32, dash=0.42, cloth="#8496b0", hard="#68778e", roofing="#c0c8d0", spokes=(-12, 192), cards=[(0.1, 0.85, "crank"), (-0.8, 0.0, "crank")], seats=bench_seats, things=wagon_things,
+            mirror=(0.70, 0.985, "chrome"), fire=1.0, floor=0.32, dash=0.42, cloth="#707e95", hard="#576578", roofing="#9ca2a8", spokes=(-12, 192), cards=[(0.1, 0.85, "crank"), (-0.8, 0.0, "crank")], seats=bench_seats, things=wagon_things,
             shelf=(-1.24, 0.62), brushed=[(0.72, 0.35, 0.18, 0.40)], swept=0.0)
 
     def extra(m: Fine, far: bool, plan: Plan) -> None:
@@ -1218,7 +1218,7 @@ OLD = Car(length=4.95, wide=0.90, color="#5f7690", wheel=0.315, axles=(1.52, -1.
                  [(0.005, 0.26, 0.04), (0.005, 1.365, 0.04), (-0.74, 1.365, 0.08), (-0.92, 1.2, 0.1), (-0.955, 0.94, 0.1), (-0.92, 0.72, 0.2), (-0.78, 0.40, 0.2), (-0.74, 0.26, 0.05)]],
           lids=[([(0.80, -1.60), (0.80, -2.30, 0.06), (0.74, -2.40, 0.06)], "top"), ([(0.80, 1.06), (0.80, 2.20, 0.05), (0.76, 2.31, 0.05)], "top"), ([(-1.82, 0.88, 0.02), (-1.95, 0.88, 0.02), (-1.95, 0.77, 0.02), (-1.82, 0.77, 0.02)], "side")],
           bumper=(0.385, 0.52, "chrome"), moulding=(0.57, 0.028, "chrome"), chrome_edge=True, vinyl="#27303c", handles=([(0.15, 0.875), (-0.76, 0.875)], "chrome"), mirror=(0.65, 0.98, "chrome"),
-          fire=0.94, floor=0.32, dash=0.40, cloth="#8a5f66", hard="#745257", roofing="#c8bcc0", spokes=(-12, 192), cards=[(0.05, 0.8, "crank"), (-0.85, -0.05, "crank")], seats=bench_seats, things=old_things, shelf=(-1.14, 0.93),
+          fire=0.94, floor=0.32, dash=0.40, cloth="#755056", hard="#624548", roofing="#a2989c", spokes=(-12, 192), cards=[(0.05, 0.8, "crank"), (-0.85, -0.05, "crank")], seats=bench_seats, things=old_things, shelf=(-1.14, 0.93),
           brushed=[(-0.70, 0.30, 0.18, 0.36)])
 
 
@@ -1269,7 +1269,7 @@ def sedan_new() -> Asset:
                    [(0.0, 0.26, 0.05), (0.005, 1.375, 0.05), (-0.42, 1.38, 0.5), (-0.88, 1.28, 0.5), (-1.20, 1.07, 0.06), (-1.10, 0.86, 0.2), (-0.92, 0.55, 0.3), (-0.74, 0.26, 0.05)]],
             lids=[([(-1.78, 0.93, 0.03), (-1.93, 0.93, 0.03), (-1.93, 0.80, 0.03), (-1.78, 0.80, 0.03)], "side"), ([(0.72, 1.20), (0.70, 1.8, 0.4), (0.48, 2.18, 0.1)], "top"), ([(0.68, 0.70, 0.02), (0.70, 1.1)], "back")],
             bumper=(0.33, 0.54, "body"), moulding=(0.525, 0.045, "#1a3f31"), handles=([(0.16, 0.865), (-0.80, 0.865)], "body"), mirror=(0.885, 1.005, "body"),
-            fire=1.12, floor=0.32, dash=0.50, cloth="#bdb09a", hard="#978b76", roofing="#d8d0c0", cards=[(0.06, 0.85, "switch"), (-0.95, -0.05, "switch")], seats=new_seats, things=new_things, shelf=(-1.10, 0.97), swept=0.42, brushed=[(0.55, 0.36, 0.26, 0.34)])
+            fire=1.12, floor=0.32, dash=0.50, cloth="#a09582", hard="#807663", roofing="#b0a89c", cards=[(0.06, 0.85, "switch"), (-0.95, -0.05, "switch")], seats=new_seats, things=new_things, shelf=(-1.10, 0.97), swept=0.42, brushed=[(0.55, 0.36, 0.26, 0.34)])
 
     def extra(m: Fine, far: bool, plan: Plan) -> None:
         bars(m, c, plan, level=[(0.632, -0.24, 0.24, 0.010), (0.654, -0.23, 0.23, 0.010)], mat="plastic", tint=plain("#303236"), far=far)
@@ -1311,7 +1311,7 @@ def pickup() -> Asset:
             lids=[([(0.775, 0.66, 0.02), (0.775, 1.4)], "back"), ([(0.86, 1.22), (0.86, 2.35, 0.05), (0.82, 2.46, 0.05)], "top"),
                   ([(-0.92, 1.04, 0.03), (-1.08, 1.04, 0.03), (-1.08, 0.90, 0.03), (-0.92, 0.90, 0.03)], "side")],
             bumper=(0.46, 0.62, "chrome"), moulding=(0.72, 0.034, "chrome"), skirt=(0.70, "#c8bea6"), chrome_edge=False, bed=(-2.50, -0.78, 0.72), handles=([(-0.28, 1.075)], "chrome"), mirror=(0.80, 1.215, "chrome"),
-            fire=1.08, rear=-0.56, floor=0.62, dash=0.42, driver=0.38, cloth="#a08a72", hard="#7e6e5e", roofing="#c4baaa", spokes=(-12, 192, 270), cards=[(-0.35, 0.85, "crank")], seats=pickup_seats, things=pickup_things, brushed=[(0.72, 0.62, 0.18, 0.36)])
+            fire=1.08, rear=-0.56, floor=0.62, dash=0.42, driver=0.38, cloth="#877560", hard="#6b5c4e", roofing="#9e978a", spokes=(-12, 192, 270), cards=[(-0.35, 0.85, "crank")], seats=pickup_seats, things=pickup_things, brushed=[(0.72, 0.62, 0.18, 0.36)])
 
     def extra(m: Fine, far: bool, plan: Plan) -> None:
         bars(m, c, plan, upright=[(s, 0.725, 0.965, 0.008) for s in np.arange(0.06, 0.5, 0.075)], level=[(0.843, -0.5, 0.5, 0.022)], far=far)

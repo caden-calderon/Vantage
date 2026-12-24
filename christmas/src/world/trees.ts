@@ -26,7 +26,7 @@ export class Trees {
   private shown = false;
   private order: { k: number; i: number; d: number }[] = [];
 
-  constructor(private view: View, private world: World, private light: Light, private loose: unknown) {
+  constructor(private view: View, private world: World, private light: Light, private snow: { loose: unknown; land: unknown }) {
     const list = world.crate.get('trees'), n = list.length / 6;
     world.trees.forEach((m, k) => {
       const spots = [], one = m.parts.near;
@@ -71,10 +71,12 @@ fn grow(place: vec4u, normal: vec4f, coords: vec4f, spot: vec4f, turn: vec4f, ey
     const metres = this.world.head.palette.map((q) => f(q[0])), needles = 16;
     const cut = `  let atx = dpdx(at); let aty = dpdy(at); let px = dpdx(p.xyz); let py = dpdy(p.xyz); let rim = vec3f(tint.b, dpdx(tint.b), dpdy(tint.b)) * 2.0;
   if (p.w > ${(this.world.head.palette.length - 1.5).toFixed(1)}) { cover &= sprigs(at, atx, aty, layer, relief, smp); }
-  if (p.w < 0.5 && tint.b < 0.498) { cover &= crumbles(p.xyz, px, py, normalize(n0.xyz), normalize(p.xyz - eye), rim, away / tele, loose, smp); }
+  // On the side of a trunk only grains hold, in the furrows: nothing there is well within a lump.
+  let upright = 1.0 - smoothstep(0.25, 0.6, abs(normalize(n0.xyz).y));
+  if (p.w < 0.5 && (tint.b < 0.498 || upright > 0.0)) { cover &= crumbles(p.xyz, px, py, normalize(n0.xyz), normalize(p.xyz - eye), rim * vec3f(1.0 - 0.62 * upright), away / tele, loose, smp); }
 `;
     m.fragmentNode = new Covered(shader(`
-fn drawTree(p: vec4f, face: f32, n0: vec4f, uv: vec2f, tint: vec4f, lit: vec3f, eye: vec3f, tele: f32, pixel: vec2f, night: vec3f, colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler, loose: texture_2d<f32>) -> vec4f {
+fn drawTree(p: vec4f, face: f32, n0: vec4f, uv: vec2f, tint: vec4f, lit: vec3f, eye: vec3f, tele: f32, pixel: vec2f, night: vec3f, colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler, loose: texture_2d<f32>, land: texture_2d<f32>) -> vec4f {
   let away = distance(p.xyz, eye);
   cover = melts(pixel, n0.w);
   let layer = i32(p.w + 0.5); let at = uv * vec2f(1.0, -1.0) / METRES[layer];
@@ -84,7 +86,13 @@ ${level === 0 ? cut : ''}  if (cover == 0u) { discard; }
   let paint = select(tint.rgb, tint.rgr, p.w < 0.5);
   var c = (1.0 + 2.1 * green) * ${level < 2 ? 'pow(textureSample(colour, smp, at, layer).rgb, vec3f(2.2))' : 'pow(textureSampleLevel(colour, smp, at, layer, 5.0).rgb, vec3f(2.2))'} * paint * 2.0;
   let snow = step(p.w, 0.5);${level === 0 ? ' c *= mix(1.0, mix(0.62, 1.0, smoothstep(0.02, 0.42, tint.b)), snow);' : ''}
-  // Twigs and sprigs are thin and seen from both sides; needles carry normals of their own, that are right either way.
+${level === 0 ? `  // Powder has blown up against the foot of the trunk and lies in the cracks of its bark, in no straight line.
+  if (p.w > 0.5 && away < 40.0 * tele) {
+    let foot = p.y - textureSampleLevel(land, smp, p.xz * vec2f(${f(1 / W)}, ${f(1 / D)}) + 0.5, 0.0).x;
+    let heap = textureSampleLevel(loose, smp, vec2f(p.x + p.z, p.x - p.z) / 2.6, 3.0).b - 0.5;
+    if (foot < 0.4) { c = mix(c, vec3f(0.8), 1.0 - smoothstep(-0.03, 0.05, foot - 0.015 - 0.2 * heap - 0.1 * (textureSampleLevel(loose, smp, vec2f(p.x - p.z, p.y * 2.0) / 0.7, 2.0).b - 0.5))); }
+  }
+` : ''}  // Twigs and sprigs are thin and seen from both sides; needles carry normals of their own, that are right either way.
   let n = normalize(n0.xyz) * mix(1.0, face, snow);
   // Alpha of a tree's tint is how open a spot is to the outside.
   let open = tint.a;
@@ -93,7 +101,7 @@ ${level === 0 ? cut : ''}  if (cover == 0u) { discard; }
   // Of the light that passes a spot from all round, a face gets about a third.
   let near_ = lit * mix(0.5, 0.4, snow) * (0.35 + 0.65 * open);
   return vec4f(c * 0.3183 * (sky + near_), exp(-${DISTANCE} * away));
-}`, [covering as never, melts, crumbles, sprigs, heaven, wgsl(`const METRES = array<f32, ${metres.length}>(${metres.join(', ')});`) as never])({ p, face: frontFacing.select(1, -1), n0: n, uv, tint, lit, eye: cameraPosition, tele: v.tele, pixel: screenCoordinate.xy, night: v.night, colour, relief: texture(this.world.stuff.relief), smp: sampler(colour), loose: this.loose })) as never;
+}`, [covering as never, melts, crumbles, sprigs, heaven, wgsl(`const METRES = array<f32, ${metres.length}>(${metres.join(', ')});`) as never])({ p, face: frontFacing.select(1, -1), n0: n, uv, tint, lit, eye: cameraPosition, tele: v.tele, pixel: screenCoordinate.xy, night: v.night, colour, relief: texture(this.world.stuff.relief), smp: sampler(colour), ...this.snow })) as never;
     m.side = DoubleSide;
     return m;
   }

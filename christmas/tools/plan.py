@@ -419,7 +419,7 @@ for t in trees:
 # What somebody put down a minute ago. After the trees, so that these all keep their places. A name ending in _step, _porch or _line is built in its house's axes and goes to 0, -0.5.
 for name, asset, lx, lz, yaw in (
     ("show", "show_chair", -0.9, 3.9, -0.3), ("show", "figure_boxes", 7.9, 0.85, 0.0), ("couple", "couple_step", 0, -0.5, 0), ("icicles", "icicles_step", 0, -0.5, 0), ("candles", "candles_porch", 0, -0.5, 0),
-    ("kids", "kids_treat", 2.3, 3.4, 0.25), ("kids", "tricycle", -2.6, 4.2, 0.9), ("blue", "blue_step", 0, -0.5, 0), ("blue", "shovel_left", 3.0, 2.2, 0.1), ("engineer", "engineer_signal", -2.9, 6.4, 0.12),
+    ("kids", "kids_treat", 2.3, 3.4, 0.25), ("kids", "tricycle", -2.6, 4.2, 0.9), ("blue", "blue_step", 0, -0.5, 0), ("blue", "shovel_left", 3.0, 2.2, 0.1), ("engineer", "engineer_signal", 9.3, 3.2, 0.12),
     ("party", "party_step", 0, -0.5, 0), ("grandmother", "grandmother_line", 0, -0.5, 0), ("grandmother", "workshop", -14.4, -2.0, 0.12), ("den", "den_step", 0, -0.5, 0), ("dinner", "dinner_step", 0, -0.5, 0),
     ("ladder", "tripod_stool", -1.9, 6.2, -2.85), ("den", "trash_bags", 1.0, 9.2, 0.1),
 ):

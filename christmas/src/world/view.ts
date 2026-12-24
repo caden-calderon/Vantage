@@ -21,6 +21,8 @@ export function createView() {
     air: uniform(new Vector3(0.0105, 0.7, 1.0)),
     /** Mean wind, and what it is blowing right now with its gusts, metres a second. */
     wind: uniform(new Vector3(-0.42, -1.05, 0.3)), gale: uniform(new Vector3()),
+    /** Seconds in which a falling flake leaves its streak: of an eye, or of the camcorder's shutter. */
+    open: uniform(0.0075),
     /** How much snow falls. */
     snowfall: uniform(1),
     /** Flakes: brightness, how far they hide what is behind, brightness of the far sheets, density of each flake. */

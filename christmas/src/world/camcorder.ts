@@ -17,17 +17,17 @@ const WIDE = 720, ROWS = 240;
 /** Middle against corners: how much the wide end of the zoom bends the picture. */
 const BARREL = 0.028;
 /** How bright it is set against what eyes make of the same light, and what it takes for black. */
-const SPEED = 1, FLOOR = 0.018;
+const SPEED = 1.38, FLOOR = 0.027;
 /** Half the lens' opening in metres: how fast things go soft for each dioptre out of focus. */
 const OPENING = 0.0014;
 /** Light a cell of the chip holds before it is full, against white, before colours are told apart. */
-const WELL = 1.7, SPILL = 8.5;
+const WELL = 1.7, SPILL = 4.2;
 /** What leaks from a lamp into its whole column while the charge is moved out, and the light that is not worth mentioning. */
 const LEAK = 0.005, FAINT = 3;
 /** Black of the tape, as the screen shows it: never quite black, a little brown. */
 const BLACK = [0.036, 0.035, 0.031];
 /** Noise of the gain at night: grain in the brightness, clouds in the colour. */
-const GRAIN = 0.046, CLOUDS = 0.043;
+const GRAIN = 0.046, CLOUDS = 0.035;
 /** Samples the colour comes late, and how far it runs to either side. */
 const LATE = 3.5, RUNS = 5.5;
 /** Lines of a field in which the heads change over. */
@@ -57,12 +57,16 @@ fn signal(light: vec3f, white: vec2f) -> vec3f {
   // A full cell spills no further than its neighbours: past this a lamp mostly looks larger, and keeps some colour at its rim.
   let much = max(max(light.r, light.g), max(light.b, 1e-5)) / ${SPILL}; let lamp = light * select(1.0, pow(max(much, 1.0), -0.76), much > 1.0);
   // The filters over the cells let a good deal of each other's light through. So a red lamp fills the green and blue cells too, in the end.
-  let cells = min(vec3f(dot(lamp, vec3f(0.9, 0.09, 0.01)), dot(lamp, vec3f(0.08, 0.85, 0.07)), dot(lamp, vec3f(0.03, 0.12, 0.85))), vec3f(${WELL}));
+  // Were it all so, every coloured bulb would come out white; they are what this tape was kept for, so two thirds of their colour is let past.
+  let all = vec3f(dot(lamp, vec3f(0.9, 0.09, 0.01)), dot(lamp, vec3f(0.08, 0.85, 0.07)), dot(lamp, vec3f(0.03, 0.12, 0.85)));
+  let cells = mix(min(all, vec3f(${WELL})), all / max(1.0, max(all.r, max(all.g, all.b)) / ${WELL}), 0.68);
   // Taken apart again, not all the way: at night the gain costs colour.
-  var c = max(vec3f(dot(cells, vec3f(1.13, -0.12, -0.01)), dot(cells, vec3f(-0.09, 1.17, -0.08)), dot(cells, vec3f(-0.03, -0.14, 1.17))), vec3f(0.0));
+  var c = max(vec3f(dot(cells, vec3f(1.13, -0.12, -0.01)), dot(cells, vec3f(-0.09, 1.31, -0.22)), dot(cells, vec3f(-0.03, -0.14, 1.17))), vec3f(0.0));
   // The chip is half blind to blue, and gives it all the more noise.
   c = max(c * vec3f(1.04 * exp(white.x), 0.95, 0.5 * exp(white.y)) - vec3f(${FLOOR}, ${FLOOR}, ${2 * FLOOR}), vec3f(0.0));
-  c = min(c, vec3f(0.66)) + 0.3 * (1.0 - exp(-max(c - 0.66, vec3f(0.0)) * 1.9));
+  // The knee, again with most of the colour of what is far too bright.
+  let top = max(c.r, max(c.g, c.b)); let knee = min(top, 0.66) + 0.3 * (1.0 - exp(-max(top - 0.66, 0.0) * 1.9));
+  c = mix(min(c, vec3f(0.66)) + 0.3 * (1.0 - exp(-max(c - 0.66, vec3f(0.0)) * 1.9)), c * knee / max(top, 1e-4), 0.65 * smoothstep(0.7, 1.3, top));
   c = min(c * 1.09, vec3f(1.0));
   return select(1.099 * pow(max(c, vec3f(1e-5)), vec3f(0.45)) - 0.099, c * 4.5, c < vec3f(0.018));
 }`);
@@ -134,10 +138,10 @@ fn drain(pixel: vec2f, cells: texture_2d<f32>) -> vec4f {
   return vec4f(max(sum / ${ROWS}.0 - 0.9, 0.0), 0.0, 0.0, 1.0);
 }`);
 
-/** Clouds of false colour: some fifteen samples wide, a few lines tall, slower than the fields because the camera averages them. */
+/** Clouds of false colour: some twenty-four samples wide, a few lines tall, slower than the fields because the camera averages them. */
 const clouds = shader<'vec2'>(`
 fn clouds(at: vec2f, time: f32) -> vec2f {
-  let g = at / vec2f(15.0, 3.0); let i = floor(g); let u = g - i; let f = u * u * (3.0 - 2.0 * u);
+  let g = at / vec2f(24.0, 4.5); let i = floor(g); let u = g - i; let f = u * u * (3.0 - 2.0 * u);
   let k = floor(time); let turn = time - k;
   var sum = vec2f(0.0);
   for (var j = 0; j < 4; j++) {
@@ -186,7 +190,7 @@ fn record(pixel: vec2f, cells: texture_2d<f32>, smp: sampler, state: texture_2d<
   hue = vec2f(mix(hue.x, max(hue.x, -1.8 * max(hue.y, 0.0)), faint), mix(hue.y, max(hue.y, -0.42 * max(hue.x, 0.0)), select(faint, dim, hue.x > 0.0)));
 
   // Gain: grain as wide as the band allows, one line tall, and clouds of colour under it. Both live in the dark.
-  let dark = 1.0 - smoothstep(0.02, 0.75, y); let g = pixel.x / 1.7; let f = fract(g);
+  let dark = 1.0 - smoothstep(0.02, 0.75, y); let g = pixel.x / 1.3; let f = fract(g);
   let grain = mix(dice(vec3f(floor(g), row, frame)).z, dice(vec3f(floor(g) + 1.0, row, frame)).z, f) - 0.5 + 0.55 * (dice(vec3f(floor(pixel.x / 3.6), row + 300.0, frame)).x - 0.5);
   y += grain * ${GRAIN} * 2.2 * (0.22 + 0.78 * dark) * sqrt(gain);
   hue += clouds(vec2f(pixel.x, row + odd * 0.5), frame / 5.0 + odd * 0.1) * vec2f(0.8, 1.0) * ${CLOUDS} * 1.6 * (0.2 + 0.8 * dark) * (0.35 + 0.65 * smoothstep(0.03, 0.2, y)) * sqrt(gain);

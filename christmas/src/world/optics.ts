@@ -60,7 +60,7 @@ fn meter(pixel: vec2f, halo: texture_2d<f32>, smp: sampler, solid: texture_2d<f3
   if (which == 1) {
     let c = max(sum / total, vec3f(1e-7));
     // It only believes in lamps between a cloudy window and a bulb at home, and goes four fifths of the way.
-    let found = vec2f(clamp(-0.8 * log(c.r / c.g), -0.3, 0.24), clamp(0.8 * log(c.g / c.b), -0.25, 0.62)) + mood;
+    let found = vec2f(clamp(-0.8 * log(c.r / c.g), -0.38, 0.24), clamp(0.85 * log(c.g / c.b), -0.25, 0.82)) + mood;
     if (dt <= 0.0) { return vec4f(found, found); }
     let goal = select(was.zw, found, length(found - was.zw) > 0.09);
     return vec4f(was.xy + (goal - was.xy) * (1.0 - exp(-dt / 2.6)), goal);
@@ -71,11 +71,11 @@ fn meter(pixel: vec2f, halo: texture_2d<f32>, smp: sampler, solid: texture_2d<f3
   let off = -log(max(level, 1e-6) / ${LEVEL});
   if (video) {
     // In the dark it turns its gain up as far as it goes, and shows more grain than picture: that is what one sees of a wood at night.
-    let found = clamp(off * 0.62, -0.75, 1.15);
+    let found = clamp(off * 0.66, -1.25, 1.15);
     if (dt <= 0.0) { return vec4f(found, 0.0, found, level); }
     let goal = select(was.z, found, abs(found - was.z) > 0.055);
     let speed = was.y + (12.0 * (goal - was.x) - 4.1 * was.y) * dt;
-    return vec4f(clamp(was.x + speed * dt, -1.0, 1.35), clamp(speed, -9.0, 9.0), goal, level);
+    return vec4f(clamp(was.x + speed * dt, -1.45, 1.35), clamp(speed, -9.0, 9.0), goal, level);
   }
   let found = clamp(off * 0.42, -0.7, 0.55);
   // A cut: already used to it.

@@ -46,7 +46,7 @@ export class Snowfall {
     // Each flake has a fixed home in the moving air, repeated every box. The box hangs in front of the eye, where it is
     // seen, and flakes fade by their distance alone, so walking and turning never make one appear.
     const flake = shader<'mat4'>(`
-fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec3f, t: f32, air: vec3f, seen: mat4x4f, tall: f32, screen: vec2f, amount: f32, night: vec3f, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler, roofs: texture_2d<f32>, cloud: texture_3d<f32>, cloudS: sampler) -> mat4x4f {
+fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec3f, t: f32, open: f32, air: vec3f, seen: mat4x4f, tall: f32, screen: vec2f, amount: f32, night: vec3f, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler, roofs: texture_2d<f32>, cloud: texture_3d<f32>, cloudS: sampler) -> mat4x4f {
   let nothing = mat4x4f(vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
   let layer = select(select(0, 1, id >= ${ends[0]}u), 2, id >= ${ends[1]}u);
   var h = vec4u(id, id ^ 0x9e3779b9u, id + 0x7f4a7c15u, id * 3u) * 1664525u + 1013904223u;
@@ -66,7 +66,7 @@ fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec
   if (layer == 2) { centre -= swirl(eye, t); }
   let home = seed.xyz * box + drift * pace;
   let base = centre + (fract((home - centre) / box + 0.5) - 0.5) * box;
-  let shutter = 0.0075 * mix(0.4, 1.0, smoothstep(0.4, 5.0, length(base - eye)));
+  let shutter = open * mix(0.4, 1.0, smoothstep(0.4, 5.0, length(base - eye)));
   let rough = seen * vec4f(base, 1.0);
   if (rough.w < -0.8 || abs(rough.x) > rough.w + 2.4 || abs(rough.y) > rough.w + 2.8) { return nothing; }
   let at = base + swirl(base, t) + sway * sin(t * beat + turn);
@@ -109,14 +109,16 @@ fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec
   // A little kinder to small ones than their area, as a camera's sharpening is.
   // Near the lens a flake is a soft ghost, there for a frame or two.
   let ghost = mix(0.5, 1.0, smoothstep(0.5, 2.2, d));
-  let cover = min(1.0, 1.25 * pow(real / r, 1.7)) * there * ghost * exp(-air.x * d) * (0.35 + 0.65 * r1);
+  let cover = min(1.0, 1.25 * pow(real / r, 1.7)) * there * ghost * exp(-air.x * d) * (0.35 + 0.65 * r1)
+    // The longer it is open the farther each is drawn out, and the thinner.
+    / (1.0 + half * smoothstep(0.008, 0.016, open));
   return mat4x4f(vec4f(0.5 * (pa + pb), dir), vec4f(light, cover, d, r), vec4f(half, seed.y, blur / r, hue), vec4f(f32(layer) + 1.0, 0.0, 0.0, 0.0));
 }`, [airAt, curtains, heaven, swirl]);
 
     const orders = storage(this.orders, 'uint').toAtomic(), list3 = storage(kept, 'vec4');
     this.sift = Fn(() => {
       const f = flake({
-        id: instanceIndex, eye: v.eye, ahead: v.ahead, drift: v.drift, gale: v.gale, walk: v.walk, t: v.time, air: v.air,
+        id: instanceIndex, eye: v.eye, ahead: v.ahead, drift: v.drift, gale: v.gale, walk: v.walk, t: v.time, open: v.open, air: v.air,
         seen: this.seen, tall: v.lens.y, screen: v.pixels, amount: v.snowfall, night: v.night, ...light.place, roofs: light.cover, cloud, cloudS: sampler(cloud as never),
       }).toVar() as unknown as { element(i: number): Node<'vec4'> };
       starts.forEach((start, i) => If(f.element(3).x.equal(i + 1), () => {
