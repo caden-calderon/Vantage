@@ -3,7 +3,7 @@
 # it cannot take over WebGPU's frames and the picture goes black. X11 is the backend that worked with that here.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-url=${VANTAGE_URL:-http://localhost:5220/}
+url=${VANTAGE_URL:-http://localhost:5230/}
 if ! curl -sf "$url" >/dev/null; then
   pnpm dev & server=$!
   trap 'kill $server 2>/dev/null || true' EXIT

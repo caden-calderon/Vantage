@@ -15,7 +15,7 @@ const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r) => { 
 let id = 0; const wait = new Map(); ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { wait.get(d.id)?.(d); wait.delete(d.id); } };
 const send = (method, params = {}) => new Promise((r) => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
 const read = async (e) => (await send('Runtime.evaluate', { expression: e, returnByValue: true, awaitPromise: true })).result?.result?.value;
-await send('Page.enable'); await send('Page.navigate', { url: `${process.env.VANTAGE_URL ?? 'http://localhost:5220/'}?test&${process.env.QUERY ?? ''}` });
+await send('Page.enable'); await send('Page.navigate', { url: `${process.env.VANTAGE_URL ?? 'http://localhost:5230/'}?test&${process.env.QUERY ?? ''}` });
 for (let i = 0; i < 150 && !(await read('window.vantage?.ready === true')); i++) await sleep(100);
 await read(`window.S = vantage.inside(); window.keep = new Map(); window.off = (l) => { for (const o of l) { keep.set(o, o.layers.mask); o.layers.mask = 0; } }; window.on = () => { for (const [o, m] of keep) o.layers.mask = m; keep.clear(); }; window.kids = (s) => s.children;`);
 const only = process.argv[5]?.split('+'); const parts = { all: '[]', ground: 'S.land.meshes', solids: 'kids(S.solids.scene)', trees: 'kids(S.trees.scene)', bulbs: '[S.bulbs.sparks, S.bulbs.glass]', flakes: 'kids(S.snow.scene).slice(1)', 'air and flakes': 'kids(S.snow.scene)', 'all solids': '[...S.land.meshes, ...kids(S.solids.scene), ...kids(S.trees.scene), S.bulbs.sparks, S.bulbs.glass]', 'all again': '[]' };

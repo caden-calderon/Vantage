@@ -6,7 +6,7 @@ Christmas Eve, very late, in a suburb of the 1990s or 2000s as someone who was e
 ## Run
 ```sh
 pnpm install
-pnpm play    # opens on the NVIDIA GPU, port 5220
+pnpm play    # opens on the NVIDIA GPU, port 5230
 ```
 Click to look around, WASD or arrows to walk, Shift for a brisker pace, M for music, Esc to let go of the mouse. Best with headphones.
 V changes between your own eyes and a camcorder of the time.

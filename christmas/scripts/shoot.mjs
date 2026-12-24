@@ -18,7 +18,7 @@ if (!process.env.VANTAGE_GPU) {
 
 const [, , out, size, ...jobs] = process.argv;
 const [w, h] = size.split('x').map(Number);
-const base = process.env.VANTAGE_URL ?? 'http://localhost:5220/';
+const base = process.env.VANTAGE_URL ?? 'http://localhost:5230/';
 mkdirSync(out, { recursive: true });
 const profile = mkdtempSync(join(tmpdir(), 'vantage-'));
 const port = 9400 + Math.floor(Math.random() * 400);

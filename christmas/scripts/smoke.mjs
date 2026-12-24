@@ -17,7 +17,7 @@ const send = (method, params = {}) => new Promise((r) => { wait.set(++id, r); ws
 const read = async (e) => (await send('Runtime.evaluate', { expression: e, returnByValue: true, awaitPromise: true, userGesture: true })).result?.result?.value;
 await send('Runtime.enable'); await send('Page.enable'); await send('Page.addScriptToEvaluateOnNewDocument', { source: `{ const P = GPUCanvasContext.prototype; let c, t; P.configure = function (d) { c = d; t = null; }; P.getConfiguration = () => c; P.unconfigure = () => {};
   P.getCurrentTexture = function () { const w = this.canvas.width, h = this.canvas.height; if (!t || t.width !== w || t.height !== h) t = c.device.createTexture({ size: [w, h], format: c.format, usage: 0x17 }); return t; }; }` });
-await send('Emulation.setDeviceMetricsOverride', { width: 1680, height: 945, deviceScaleFactor: 1, mobile: false }); await send('Page.navigate', { url: `${process.env.VANTAGE_URL ?? 'http://localhost:5220/'}?${query}` });
+await send('Emulation.setDeviceMetricsOverride', { width: 1680, height: 945, deviceScaleFactor: 1, mobile: false }); await send('Page.navigate', { url: `${process.env.VANTAGE_URL ?? 'http://localhost:5230/'}?${query}` });
 await sleep(4000);
 await read(`document.querySelector('canvas').click(); window.T = []; let l = performance.now(); window.late = []; window.did = 'start'; (function f(n) { T.push(n - l); if (n - l > 60) late.push(did + ' +' + ((n - began) / 1000).toFixed(1) + 's: ' + Math.round(n - l) + ' ms'); l = n; requestAnimationFrame(f); })(l); window.began = l; document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));`);
 const list = keys.split(',').filter(Boolean), gap = (Number(secs) * 1000) / (list.length + 1);
