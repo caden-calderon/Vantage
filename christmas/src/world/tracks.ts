@@ -114,6 +114,6 @@ export function earlier(world: Place): Stamp[] {
   const stop: [number, number][] = [at('grandmother', 5.5, 10.8), at('grandmother', 4.2, 9), at('grandmother', 4.0, 7.2)];
   walk(stop, 0.1, 0.12, boot(0.8), 0.55);
   // A way through the woods, gone over by one other person, some time ago.
-  (world.trails ?? []).forEach((t, i) => walk(t, 0.09, 0.4 + 0.1 * i));
+  (world.trails ?? []).forEach((t, i) => walk(t, 0.12, 0.2 + 0.1 * i));
   return out;
 }

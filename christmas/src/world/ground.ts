@@ -203,7 +203,8 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
   // White under coloured lamps is still seen as white: as on houses and trees.
   let seen_ = mix(electric, dot(electric, vec3f(0.45, 0.45, 0.1)) * vec3f(1.12, 0.86, 0.66), 0.3);
   let direct = (seen_ + lamp) * (0.72 * lean * shade + 0.28 * open);
-  let skylit = sky * open * (0.45 + 0.55 * n.y);
+  // Where nothing but the sky lights it, a hole is dark because it sees less of the sky, and that is all there is to see it by.
+  let skylit = sky * mix(open * open * 0.55, 1.0, open) * (0.45 + 0.55 * n.y);
   let edge = clamp((h - 0.25 * (r2 + l2 + f2 + b2)) / 0.02, 0.0, 1.0) * (1.0 - far.x);
   let lit = (direct * (1.0 + 0.3 * edge) + skylit) * nook;
 

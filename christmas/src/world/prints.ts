@@ -80,7 +80,7 @@ fn pressed(uv: vec2f, sort: vec4f, sheet: texture_2d<f32>, smp: sampler, soften:
   let blur = 0.0016 + fill * 0.009;
   let q = uv + (vec2f(sin(uv.y * 61.0 + sort.w * 40.0 + sort.y * 90.0), sin(uv.x * 83.0 + sort.y * 70.0)) * 0.0035);
   // A hole in powder has no sharp lip.
-  let bias = fill * soften + 1.4 * smoothstep(0.03, 0.09, sort.z);
+  let bias = fill * soften + 0.7 * smoothstep(0.03, 0.09, sort.z);
   let s = 0.25 * (textureSampleBias(sheet, smp, q + vec2f(blur, blur * 0.3), bias) + textureSampleBias(sheet, smp, q + vec2f(-blur * 0.3, blur), bias)
     + textureSampleBias(sheet, smp, q - vec2f(blur, blur * 0.3), bias) + textureSampleBias(sheet, smp, q - vec2f(-blur * 0.3, blur), bias));
   // Snow pushed aside by an arm or a body, not trodden: a smooth hollow.
