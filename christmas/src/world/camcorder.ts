@@ -45,8 +45,8 @@ fn dice(at: vec3f) -> vec3f {
   return vec3f(v & vec3u(0xffffffu)) / 16777215.0;
 }`);
 
-/** How much of the page the 4:3 picture takes, across and down. */
-const share = shader<'vec2'>('fn share(lens: vec2f) -> vec2f { return min(vec2f(1.0), vec2f(4.0 / 3.0 * lens.y / lens.x, 0.75 * lens.x / lens.y)); }');
+/** How much of the page the picture takes, across and down: 4:3 of it, or all as `wide` goes to 1. Either way the middle stays where it is, for the scene is always drawn for the whole page. */
+export const share = shader<'vec2'>('fn share(lens: vec2f, wide: f32) -> vec2f { return mix(min(vec2f(1.0), vec2f(4.0 / 3.0 * lens.y / lens.x, 0.75 * lens.x / lens.y)), vec2f(1.0), wide); }');
 
 /** The camera's electronics: full cells, colours told apart badly, white balance, knee, gamma. */
 const signal = shader<'vec3'>(`
@@ -67,14 +67,16 @@ fn signal(light: vec3f, white: vec2f) -> vec3f {
 /** Glass, chip and electronics: what the camera sends on for each cell of this field, and in alpha how much its cell runs over, in whites. */
 const sense = shader(`
 fn sense(pixel: vec2f, hdr: texture_2d<f32>, smp: sampler, halo: texture_2d<f32>, haze: texture_2d<f32>, columns: texture_2d<f32>, state: texture_2d<f32>, exposure: f32, odd: f32, frame: f32,
-  eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, lens: vec2f, moved: vec3f, right0: vec3f, up0: vec3f, ahead0: vec3f, feet: vec3f, night: vec3f, t: f32,
+  eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, lens: vec2f, wide: f32, moved: vec3f, right0: vec3f, up0: vec3f, ahead0: vec3f, feet: vec3f, night: vec3f, t: f32,
   b0: vec4f, b1: vec4f, b2: vec4f, b3: vec4f, thickness: vec4f, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler, cloud: texture_3d<f32>, cloudS: sampler) -> vec4f {
   let size = vec2f(textureDimensions(hdr));
-  let part = share(lens);
+  let part = share(lens, wide);
+  // How tall the picture is for its width: 0.75, or less when it is wide. The tape has as many samples a line as ever, only broader ones, as the 16:9 setting of such a camera did it.
+  let tall = part.y * lens.y / (part.x * lens.x);
   let seen = textureLoad(state, vec2i(0, 0), 0).x;
   let focus = textureLoad(state, vec2i(2, 0), 0);
   var c = vec2f(pixel.x / ${WIDE}.0, (floor(pixel.y) * 2.0 + odd + 0.5) / ${ROWS * 2}.0) - 0.5;
-  let r2 = dot(c * vec2f(1.0, 0.75), c * vec2f(1.0, 0.75)) / 0.390625;
+  let r2 = dot(c * vec2f(1.0, tall), c * vec2f(1.0, tall)) / (0.25 + 0.25 * tall * tall);
   // Corners stay where they are, so nothing beyond the drawn frame is asked for. Focusing moves the glass, and the picture swells with it.
   c *= (1.0 - ${BARREL} * (1.0 - r2)) * (1.0 - 0.006 * clamp(focus.x - 0.1, 0.0, 4.0));
   let at = 0.5 + c * part;
@@ -90,7 +92,7 @@ fn sense(pixel: vec2f, hdr: texture_2d<f32>, smp: sampler, halo: texture_2d<f32>
 
   // A cell sees a little more than its own place, and a line of a field two lines of the picture; out of focus, a disc.
   let disc = ${OPENING} * abs(1.0 / d - focus.x) / (2.0 * lens.y);
-  let reach = sqrt(vec2f(1.1 / ${WIDE}.0, 1.25 / ${ROWS * 2}.0) * vec2f(1.1 / ${WIDE}.0, 1.25 / ${ROWS * 2}.0) + vec2f(disc * 0.75, disc) * vec2f(disc * 0.75, disc) + r2 * r2 * 1.2e-6) * part;
+  let reach = sqrt(vec2f(1.1 / ${WIDE}.0, 1.25 / ${ROWS * 2}.0) * vec2f(1.1 / ${WIDE}.0, 1.25 / ${ROWS * 2}.0) + vec2f(disc * tall, disc) * vec2f(disc * tall, disc) + r2 * r2 * 1.2e-6) * part;
   let long = max(length(smear * size), length(reach * size) * 2.0);
   let blurred = length(reach * size) > 4.0;
   let taps = select(select(8, 16, long > 9.0), 32, long > 22.0 || blurred); let n = f32(taps);
@@ -194,9 +196,11 @@ fn record(pixel: vec2f, cells: texture_2d<f32>, smp: sampler, state: texture_2d<
 
 /** Both fields woven, in the middle of the page. Beside it there is nothing. */
 export const play = shader<'vec3'>(`
-fn play(uv: vec2f, whole: vec2f, lens: vec2f, even: texture_2d<f32>, uneven: texture_2d<f32>, tape: sampler) -> vec3f {
-  let part = share(lens); let p = (uv - 0.5) / part + 0.5; let tall = whole.y * part.y;
+fn play(uv: vec2f, whole: vec2f, lens: vec2f, wide: f32, even: texture_2d<f32>, uneven: texture_2d<f32>, tape: sampler) -> vec3f {
+  let part = share(lens, wide); var p = (uv - 0.5) / part + 0.5; let tall = whole.y * part.y;
   if (p.x <= 0.0 || p.x >= 1.0 || p.y <= 0.0 || p.y >= 1.0) { return vec3f(0.0); }
+  // The dark ends of the lines lie beyond the edge of a screen that is all picture.
+  p.x = 0.5 + (p.x - 0.5) * (1.0 - 0.016 * wide);
   // On most pages a line comes close to a whole number of pixels: then it is made just that, or the combing would beat.
   let near_ = max(1.0, round(tall / ${ROWS * 2}.0)); let fits = abs(tall / ${ROWS * 2}.0 / near_ - 1.0) < 0.06;
   let lines = select(${ROWS * 2}.0, tall / near_, fits);
@@ -230,7 +234,7 @@ export class Camcorder extends Node {
     const quad = (fragment: unknown) => { const m = new NodeMaterial(); m.fragmentNode = fragment as never; return new QuadMesh(m); };
     const cells = texture(this.cells.texture), columns = texture(this.columns.texture), pixel = screenCoordinate.xy, { odd, count: frame } = this, o = optics;
     this.chain = [
-      [quad(sense({ pixel, columns, odd, frame, state: o.state, moved: o.moved, right0: o.right, up0: o.up, ahead0: o.ahead, feet: o.feet, ...light })), () => this.cells],
+      [quad(sense({ pixel, columns, odd, frame, state: o.state, moved: o.moved, right0: o.right, up0: o.up, ahead0: o.ahead, feet: o.feet, wide: o.wide, ...light })), () => this.cells],
       [quad(drain({ pixel, cells })), () => this.columns],
       [quad(record({ pixel, cells, smp: sampler(cells), state: o.state, odd, frame })), () => this.fields[this.odd.value]],
     ];

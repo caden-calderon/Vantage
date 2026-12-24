@@ -102,13 +102,15 @@ export class Christmas {
     o.watch(glow.texture, solids.renderTarget.texture, v.lens);
     const flat = texture(drawn.renderTarget.texture), air = { night: v.night, t: v.clock, b0, b1, b2, b3, thickness: o.breath.thickness, ...place, ...sky };
     const tape = new Camcorder(o, glow, { hdr: flat, smp: sampler(flat), halo: texture(glow.texture), haze: texture(fog.value), exposure: v.exposure, ...see, ...air });
-    const pipeline = new RenderPipeline(this.renderer, develop({ uv: screenUV, pixel: screenCoordinate.xy, hdr, smp: sampler(hdr), halo: glow.out, solid: solidTex, exposure: v.exposure, frame: v.frame, look: o.look, state: o.state, ...see, feet: o.feet, ...air, ...tape.tape }));
+    const pipeline = new RenderPipeline(this.renderer, develop({ uv: screenUV, pixel: screenCoordinate.xy, hdr, smp: sampler(hdr), halo: glow.out, solid: solidTex, exposure: v.exposure, frame: v.frame, look: o.look, wide: o.wide, state: o.state, ...see, feet: o.feet, ...air, ...tape.tape }));
     pipeline.outputColorTransform = false;
     this.disposables.push(solids, fog, behind, sheet, drawn, glow, tape, pipeline, clumpArt, tileArt, this.cloud);
     return pipeline;
   }
 
   resize(aspect: number): void { this.camera.aspect = aspect; this.camera.fov = this.optics.look.value > 0.5 ? tallness(aspect) : 62; this.camera.updateProjectionMatrix(); }
+  /** The camcorder's picture over the whole page, or 4:3 between dark bars. */
+  set wide(full: boolean) { this.optics.full = full; }
   set look(look: Look) { this.optics.set(look); this.resize(this.camera.aspect); }
 
   step(s: Step): void {

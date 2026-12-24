@@ -9,7 +9,7 @@ pnpm install
 pnpm play    # opens on the NVIDIA GPU, port 5230
 ```
 Click to look around, WASD or arrows to walk, Shift for a brisker pace, M for music, Esc to let go of the mouse. Best with headphones.
-V changes between your own eyes and a camcorder of the time.
+V changes between your own eyes and a camcorder of the time. Shift+V makes the camcorder fill the screen, without its black bars, and back.
 
 You can go anywhere: up to the windows, over the pond, into the woods. Keep walking through the trees and see where you come out.
 
@@ -18,7 +18,7 @@ You can go anywhere: up to the windows, over the pond, into the woods. Keep walk
 | 1 | The power goes. It comes back, house by house |
 | 2 | Something passes over. It also does so by itself while the street is dark |
 
-Address switches: `?at=park` (or street, show, tree, woods, hill, lamp ...) to start elsewhere, `?look=video`, `?px=1.2` (megapixels drawn), `?flakes=`, `?steps=`, `?fog=`, `?msaa=`.
+Address switches: `?at=park` (or street, show, tree, woods, hill, lamp ...) to start elsewhere, `?look=video` (or `wide`), `?px=1.2` (megapixels drawn), `?flakes=`, `?steps=`, `?fog=`, `?msaa=`.
 
 ## The world is built, not drawn
 `public/world/` (about 70 MB) is made by the steps below. It is in git, so a fresh clone runs at once; since every new version stays in the history for good, commit it when a round of work is done and not after every try. After changing any of the parts:

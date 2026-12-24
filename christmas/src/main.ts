@@ -8,7 +8,7 @@ import { loadWorld } from './world/data';
 
 declare global { interface Window { vantage?: Record<string, unknown> } }
 
-/** ?px= megapixels drawn, ?flakes= ?fog= ?steps= ?msaa= quality, ?look=eyes|video (V switches), ?at= a named view to start from, ?test hands the page to scripts/shoot.mjs. */
+/** ?px= megapixels drawn, ?flakes= ?fog= ?steps= ?msaa= quality, ?look=eyes|video|wide (V and Shift+V switch), ?at= a named view to start from, ?test hands the page to scripts/shoot.mjs. */
 const query = new URLSearchParams(location.search);
 const num = (k: string, d: number) => (query.has(k) ? Number(query.get(k)) : d);
 
@@ -36,7 +36,8 @@ async function main(): Promise<void> {
   window.vantage = { stage: 'building' };
   const quality: Quality = { flakes: num('flakes', 300000), fogScale: num('fog', 0.5), fogSteps: num('steps', 20), samples: num('msaa', 4) };
   const scene = new Christmas(renderer, quality, world);
-  let look: Look = query.get('look') === 'video' ? 'video' : 'eyes';
+  let look: Look = /^(video|wide)$/.test(query.get('look') ?? '') ? 'video' : 'eyes', wide = query.get('look') === 'wide';
+  scene.wide = wide;
   scene.look = look;
   if (query.has('test')) {
     const { expose } = await import('./core/testing');
@@ -62,6 +63,9 @@ async function main(): Promise<void> {
     if (e.code === 'Digit1') scene.power.cut(Math.floor(performance.now()));
     if (e.code === 'Digit2') scene.omen.pass(scene.view.eye.value, walker.yaw);
     if (e.code !== 'KeyV') return;
+    // V takes the camcorder up, the way it was last held, and puts it down. With Shift it fills the page, or goes back between its bars.
+    if (e.shiftKey) scene.wide = wide = look === 'eyes' || !wide;
+    if (e.shiftKey && look === 'video') return;
     look = look === 'eyes' ? 'video' : 'eyes';
     scene.look = walker.look = look;
   });

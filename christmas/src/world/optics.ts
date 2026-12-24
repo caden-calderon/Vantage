@@ -4,6 +4,7 @@ import { Gait, wander } from '../core/gait';
 import type { Look } from '../core/gaze';
 import { shader } from '../core/shader';
 import { Breath } from './breath';
+import { share } from './camcorder';
 
 /** Whoever is looking: the scene shows their breath and the shade they cast. */
 export interface Visitor { position: Vector3; body: Gait }
@@ -25,9 +26,9 @@ const FLAKE = 26, THROW = 42;
  * Third its focus. x: dioptres it is set to, y: how fast that is changing, z: where it is heading, w: seconds it has been wrong.
  */
 const meter = shader(`
-fn meter(pixel: vec2f, halo: texture_2d<f32>, smp: sampler, solid: texture_2d<f32>, past: texture_2d<f32>, dt: f32, look: f32, lens: vec2f, kick: f32, mood: vec2f) -> vec4f {
+fn meter(pixel: vec2f, halo: texture_2d<f32>, smp: sampler, solid: texture_2d<f32>, past: texture_2d<f32>, dt: f32, look: f32, wide: f32, lens: vec2f, kick: f32, mood: vec2f) -> vec4f {
   let which = i32(pixel.x); let was = textureLoad(past, vec2i(which, 0), 0); let video = look > 0.5;
-  let part = select(vec2f(1.0), min(vec2f(1.0), vec2f(4.0 / 3.0 * lens.y / lens.x, 0.75 * lens.x / lens.y)), video);
+  let part = select(vec2f(1.0), share(lens, wide), video);
 
   if (which == 2) {
     // Whatever stands in the middle of the picture, nearest first.
@@ -80,11 +81,15 @@ fn meter(pixel: vec2f, halo: texture_2d<f32>, smp: sampler, solid: texture_2d<f3
   // Twice slowed, so it neither starts nor stops with a jerk.
   let trail = was.y + (found - was.y) * (1.0 - exp(-dt / 0.9));
   return vec4f(clamp(was.x + (trail - was.x) * (1.0 - exp(-dt / select(${OPEN.toFixed(1)}, ${CLOSE.toFixed(1)}, trail < was.x))), -1.0, 0.7), clamp(trail, -1.0, 0.7), found, level);
-}`);
+}`, [share]);
 
 /** What the looking adds to the scene: which look, exposure over time, the shutter, the visitor's breath and shade. */
 export class Optics {
   readonly look = uniform(0);
+  /** How far the camcorder's picture has opened from 4:3 to the whole page, 0 to 1. */
+  readonly wide = uniform(0);
+  /** Where that is heading. */
+  full = false;
   /** From where the eye was when the shutter opened to where it is now, and which way it looked then. */
   readonly moved = uniform(new Vector3());
   readonly right = uniform(new Vector3(1, 0, 0));
@@ -114,7 +119,7 @@ export class Optics {
   /** `halo` is the scene's own glow, blurred; `solid` keeps distance in its alpha. */
   watch(halo: Texture, solid: Texture, lens: unknown): void {
     const source = texture(halo);
-    (this.quad.material as NodeMaterial).fragmentNode = meter({ pixel: screenCoordinate.xy, halo: source, smp: sampler(source), solid: texture(solid), past: this.past, dt: this.dt, look: this.look, lens, kick: this.kick, mood: this.mood }) as never;
+    (this.quad.material as NodeMaterial).fragmentNode = meter({ pixel: screenCoordinate.xy, halo: source, smp: sampler(source), solid: texture(solid), past: this.past, dt: this.dt, look: this.look, wide: this.wide, lens, kick: this.kick, mood: this.mood }) as never;
   }
 
   set(look: Look): void { this.look.value = look === 'video' ? 1 : 0; this.time = -1; }
@@ -123,6 +128,8 @@ export class Optics {
     let dt = time - this.time;
     const { eye, facing, then, frame } = this, now = camera.position, cut = fresh || this.time < 0 || dt <= 0 || dt > 0.5;
     this.time = time; this.cut = cut;
+    const open_ = this.full ? 1 : 0, left = open_ - this.wide.value;
+    this.wide.value = cut || Math.abs(left) < 0.002 ? open_ : this.wide.value + left * (1 - Math.exp(-dt * 9));
     if (cut) { dt = 0; this.breath.clear(); eye.copy(now); facing.copy(camera.quaternion); }
 
     // One frame's movement, stretched or cut to the time the shutter is open.
