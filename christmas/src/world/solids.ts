@@ -2,6 +2,7 @@ import { Box3, BufferAttribute, BufferGeometry, CustomBlending, DoubleSide, type
 import { Fn as flow, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, sampler, screenCoordinate, texture, uniform, varyingProperty, wgsl } from 'three/tsl';
 import { shader } from '../core/shader';
 import type { Model, Part, World } from './data';
+import { Covered, covering, melts } from './cover';
 import { DISTANCE } from './haze';
 import { D, REACH, W, way } from './layout';
 import { type Light, airAt, heaven } from './light';
@@ -24,20 +25,8 @@ export function shapeOf(m: Model, level: string, instanced = false): BufferGeome
   return g;
 }
 
-/** Which of two levels draws a pixel while they change places. A hair of overlap: a pixel both leave out is a hole with a lamp behind it. */
-export const melts = shader<'float'>(`
-fn melts(pixel: vec2f, share: f32) -> f32 {
-  if (share >= 1.0) { return 1.0; }
-  let pick = fract(52.9829189 * fract(dot(floor(pixel), vec2f(0.06711056, 0.00583715))));
-  return select(step(pick, share + 0.04), step(-share - 0.04, pick), share < 0.0);
-}`);
-
 /** One look at any material in the palette: its colour and relief, laid on by its own coordinates. */
 const stuffAt = `
-// How solid a spray of needles is at a spot, read finer than its colour: the mean of needles and gaps would be neither, and boughs would turn to paddles a few steps off.
-fn sprigAt(at: vec2f, layer: i32, relief: texture_2d_array<f32>, smp: sampler) -> f32 {
-  let uv = at * vec2f(1.0, -1.0); return textureSampleGrad(relief, smp, uv, layer, dpdx(uv) * 0.3, dpdy(uv) * 0.3).b;
-}
 struct Stuff { albedo: vec3f, n: vec3f, rough: f32, kind: f32 };
 fn stuffAt(mat: f32, tile: vec2f, n0: vec3f, p: vec3f, tint: vec4f, colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler) -> Stuff {
   let layer = i32(mat + 0.5); let s = PALETTE[layer];
@@ -59,15 +48,33 @@ fn stuffAt(mat: f32, tile: vec2f, n0: vec3f, p: vec3f, tint: vec4f, colour: text
  * Whether a grain of snow is there: lumps end in crumbs, not in the edge of a polygon. inside: 0 at the rim of a lump, 1 well within it, as the builders painted it. Seen at a slant its outline crumbles too.
  * The needles' own picture, laid on in the world, is the noise: it has all sizes of blot in it.
  */
-export const crumbles = shader<'float'>(`
-fn crumbles(p: vec3f, n: vec3f, v: vec3f, inside: f32, away: f32, colour: texture_2d_array<f32>, smp: sampler) -> f32 {
-  let q = p.xz * 1.9 + p.yy * vec2f(1.3, 1.7);
-  let blot = textureSampleLevel(colour, smp, q, 16, 1.0).g * 0.6 + textureSampleLevel(colour, smp, q.yx * 3.3 + 0.37, 16, 1.0).g * 0.4;
-  let rough = clamp((blot - 0.12) * 4.2, 0.0, 1.0);
-  let whole = min(inside * 1.15, 0.25 + abs(dot(n, v)) * 2.6);
-  // Too far to make out grains, the rim just draws back a little.
-  return step(mix(rough, 0.3, smoothstep(7.0, 14.0, away)) * 0.95, whole);
-}`);
+export const crumbles = shader<'uint'>(`
+fn crumbles(p: vec3f, px: vec3f, py: vec3f, n: vec3f, v: vec3f, inside: vec3f, away: f32, colour: texture_2d_array<f32>, smp: sampler) -> u32 {
+  let slant = 0.25 + abs(dot(n, v)) * 2.6; let far = smoothstep(7.0, 14.0, away);
+  // Grains smaller than a sample are not there one by one.
+  let lod = max(1.0, log2(max(length(px), length(py)) * 1.9 * f32(textureDimensions(colour).x)) - 0.7);
+  var there = 0u;
+  for (var i = 0u; i < 4u; i++) {
+    let o = SPOTS[i]; let at = p + px * o.x + py * o.y;
+    let q = at.xz * 1.9 + at.yy * vec2f(1.3, 1.7);
+    let blot = textureSampleLevel(colour, smp, q, 16, lod).g * 0.6 + textureSampleLevel(colour, smp, q.yx * 3.3 + 0.37, 16, lod + 1.7).g * 0.4;
+    let rough = clamp((blot - 0.12) * 4.2, 0.0, 1.0);
+    // Too far to make out grains, the rim just draws back a little.
+    if (mix(rough, 0.3, far) * 0.95 <= min((inside.x + inside.y * o.x + inside.z * o.y) * 1.15, slant)) { there |= 1u << i; }
+  }
+  return there;
+}`, [covering as never]);
+
+/** Which samples of a pixel a spray of needles covers. Its picture is read finer than for its colour: the mean of needles and gaps would be neither, and boughs would turn to paddles a few steps off. */
+export const sprigs = shader<'uint'>(`
+fn sprigs(at: vec2f, dx: vec2f, dy: vec2f, layer: i32, relief: texture_2d_array<f32>, smp: sampler) -> u32 {
+  // Only at an edge do the four differ.
+  let mid = textureSampleGrad(relief, smp, at, layer, dx * 0.5, dy * 0.5).b;
+  if (mid > 0.97) { return 15u; } if (mid < 0.03) { return 0u; }
+  var there = 0u;
+  for (var i = 0u; i < 4u; i++) { let o = SPOTS[i]; if (textureSampleGrad(relief, smp, at + dx * o.x + dy * o.y, layer, dx * 0.3, dy * 0.3).b >= 0.5) { there |= 1u << i; } }
+  return there;
+}`, [covering as never]);
 
 /** What a shader needs to draw the palette's materials: code to include, and its inputs. */
 export function stuffOf(world: World): { code: unknown; inputs: Record<string, unknown> } {
@@ -170,18 +177,21 @@ fn putSolid(place: vec4u, spot: vec3f) -> vec4f {
     })();
     const [tl0, tl1, th0, th1] = part.tile, tile = [tl0, tl1, th0 - tl0, th1 - tl1].map(f);
     const pics = baked ? { a: texture(baked.a), b: texture(baked.b) } : null, own = texture(this.power.circuits);
-    m.fragmentNode = shader(`
+    m.fragmentNode = new Covered(shader(`
 fn drawSolid(p: vec4f, n0: vec3f, uv: vec4f, tint: vec4f, gl: vec4f, gl2: vec4f, eye: vec3f, pixel: vec2f, share: f32, night: vec3f, t: f32, own: texture_2d<f32>, ${pics ? 'a: texture_2d<f32>, b: texture_2d<f32>, aS: sampler, ' : ''}colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler) -> vec4f {
   let away = distance(p.xyz, eye); let v = (p.xyz - eye) / away;
-  if (share < 1.0) { if (melts(pixel, share) < 0.5) { discard; } }
+  cover = melts(pixel, share);
   let up = textureLoad(own, vec2i(${circuit}, 0), 0);
-  // Snow keeps the distance from its rim in its tint's blue.
+${close ? `  // Sprays of needles are cut out of their picture.
+  let at = (uv.xy * vec2f(${tile[2]}, ${tile[3]}) + vec2f(${tile[0]}, ${tile[1]})) * vec2f(1.0, -1.0); let atx = dpdx(at); let aty = dpdy(at);
+  if (PALETTE[i32(p.w + 0.5)].z > 4.5) { cover &= sprigs(at, atx, aty, i32(p.w + 0.5), relief, smp); }
+` : ''}  // Snow keeps the distance from its rim in its tint's blue.
   let paint = select(tint, vec4f(tint.r, tint.g, tint.r, tint.a), p.w < 0.5);
   let s = stuffAt(p.w, vec2f(${tile[0]}, ${tile[1]}) + uv.xy * vec2f(${tile[2]}, ${tile[3]}), normalize(n0), p.xyz, paint, colour, relief, smp);
-${close ? `  // Sprays of needles are cut out of their picture.
-  if (s.kind > 4.5 && sprigAt(uv.xy * vec2f(${tile[2]}, ${tile[3]}) + vec2f(${tile[0]}, ${tile[1]}), i32(p.w + 0.5), relief, smp) < 0.5) { discard; }
-` : ''}${close ? `  if (p.w < 0.5 && tint.b < 0.498 && ${pics || circuit > this.world.head.lots.length + 1 || crumbly ? 'true' : 'false'}) { if (crumbles(p.xyz, normalize(n0), v, tint.b * 2.0, away, colour, smp) < 0.5) { discard; } }
-` : ''}  var electric: vec3f; var sky: f32; var lamp: f32; var tv = 0.0;
+${close ? `  let px = dpdx(p.xyz); let py = dpdy(p.xyz); let rim = vec3f(tint.b, dpdx(tint.b), dpdy(tint.b)) * 2.0;
+  if (p.w < 0.5 && tint.b < 0.498 && ${pics || circuit > this.world.head.lots.length + 1 || crumbly ? 'true' : 'false'}) { cover &= crumbles(p.xyz, px, py, normalize(n0), v, rim, away, colour, smp); }
+` : ''}  if (cover == 0u) { discard; }
+  var electric: vec3f; var sky: f32; var lamp: f32; var tv = 0.0;
 ${pics ? `
   let ea = clamp(textureSample(a, aS, uv.zw).rgb, vec3f(0.0), vec3f(1.0)); let eb = clamp(textureSample(b, aS, uv.zw).rgb, vec3f(0.0), vec3f(1.0));
   electric = ea * ea * vec3f(${baked!.most.a.map(f).join(', ')}); let rest = eb * eb * vec3f(${baked!.most.b.map(f).join(', ')});
@@ -221,7 +231,7 @@ ${pics ? `
     sum += k * smoothstep(0.45, 0.85, shine) * (airAt(p.xyz + r * 2.5, sodium, air3, mains, smooth_) * 0.2 + heaven(r, night) * step(0.0, r.y));
   }
   return vec4f(max(sum, vec3f(0.0)), exp(-${DISTANCE} * away));
-}`, [melts, crumbles, airAt, heaven, this.code as never])({ p, n0: n, uv, tint, gl, gl2, eye: cameraPosition, pixel: screenCoordinate.xy, share, night: v.night, t: v.clock, own, ...(pics ? { ...pics, aS: sampler(pics.a) } : {}), ...this.stuff, ...this.light.place }) as never;
+}`, [covering as never, melts, crumbles, sprigs, airAt, heaven, this.code as never])({ p, n0: n, uv, tint, gl, gl2, eye: cameraPosition, pixel: screenCoordinate.xy, share, night: v.night, t: v.clock, own, ...(pics ? { ...pics, aS: sampler(pics.a) } : {}), ...this.stuff, ...this.light.place })) as never;
     return m;
   }
 

@@ -2,10 +2,11 @@ import { Box3, type BufferGeometry, DoubleSide, type Frustum, InstancedBufferAtt
 import { Fn as flow, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, frontFacing, sampler, screenCoordinate, texture, varyingProperty, wgsl } from 'three/tsl';
 import { shader } from '../core/shader';
 import type { Part, World } from './data';
+import { Covered, covering, melts } from './cover';
 import { DISTANCE } from './haze';
 import { D, REACH, W, way } from './layout';
 import { type Light, airAt, heaven } from './light';
-import { crumbles, melts, shapeOf } from './solids';
+import { crumbles, shapeOf, sprigs } from './solids';
 import type { View } from './view';
 
 const Fn = flow as unknown as (f: () => unknown) => () => never;
@@ -68,18 +69,19 @@ fn grow(place: vec4u, normal: vec4f, coords: vec4f, spot: vec4f, turn: vec4f, ey
       return cameraProjectionMatrix.mul(cameraViewMatrix).mul(g.element(0).xyz);
     })();
     const metres = this.world.head.palette.map((q) => f(q[0])), needles = 16;
-    // Needles are cut out of their picture, which is read finer for that than for its colour: the mean of needles and gaps would be neither.
-    const cut = `  let solid = textureSampleGrad(relief, smp, at, layer, dpdx(at) * 0.3, dpdy(at) * 0.3).b;
-  if (p.w > ${(this.world.head.palette.length - 1.5).toFixed(1)} && solid < 0.5) { discard; }
+    const cut = `  let atx = dpdx(at); let aty = dpdy(at); let px = dpdx(p.xyz); let py = dpdy(p.xyz); let rim = vec3f(tint.b, dpdx(tint.b), dpdy(tint.b)) * 2.0;
+  if (p.w > ${(this.world.head.palette.length - 1.5).toFixed(1)}) { cover &= sprigs(at, atx, aty, layer, relief, smp); }
+  if (p.w < 0.5 && tint.b < 0.498) { cover &= crumbles(p.xyz, px, py, normalize(n0.xyz), normalize(p.xyz - eye), rim, away, colour, smp); }
 `;
-    m.fragmentNode = shader(`
+    m.fragmentNode = new Covered(shader(`
 fn drawTree(p: vec4f, face: f32, n0: vec4f, uv: vec2f, tint: vec4f, lit: vec3f, eye: vec3f, pixel: vec2f, night: vec3f, colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler) -> vec4f {
   let away = distance(p.xyz, eye);
-  if (n0.w < 1.0) { if (melts(pixel, n0.w) < 0.5) { discard; } }
+  cover = melts(pixel, n0.w);
   let layer = i32(p.w + 0.5); let at = uv * vec2f(1.0, -1.0) / METRES[layer];
-${level === 0 ? cut : ''}  // Needles would be black at night to a camera; to eyes they are the darkest green there is.
+${level === 0 ? cut : ''}  if (cover == 0u) { discard; }
+  // Needles would be black at night to a camera; to eyes they are the darkest green there is.
   let green = step(abs(p.w - 14.0), 1.5) + step(abs(p.w - ${needles}.0), 0.5) + step(${(this.world.head.palette.length - 1.5).toFixed(1)}, p.w);
-${level === 0 ? '  if (p.w < 0.5 && tint.b < 0.498) { if (crumbles(p.xyz, normalize(n0.xyz), normalize(p.xyz - eye), tint.b * 2.0, away, colour, smp) < 0.5) { discard; } }\n' : ''}  let paint = select(tint.rgb, tint.rgr, p.w < 0.5);
+  let paint = select(tint.rgb, tint.rgr, p.w < 0.5);
   let c = (1.0 + 1.3 * green) * ${level < 2 ? 'pow(textureSample(colour, smp, at, layer).rgb, vec3f(2.2))' : 'pow(textureSampleLevel(colour, smp, at, layer, 5.0).rgb, vec3f(2.2))'} * paint * 2.0;
   let snow = step(p.w, 0.5);
   // Twigs and sprigs are thin and seen from both sides; needles carry normals of their own, that are right either way.
@@ -91,7 +93,7 @@ ${level === 0 ? '  if (p.w < 0.5 && tint.b < 0.498) { if (crumbles(p.xyz, normal
   // Of the light that passes a spot from all round, a face gets about a third.
   let near_ = lit * mix(0.5, 0.4, snow) * (0.35 + 0.65 * open);
   return vec4f(c * 0.3183 * (sky + near_), exp(-${DISTANCE} * away));
-}`, [melts, crumbles, heaven, wgsl(`const METRES = array<f32, ${metres.length}>(${metres.join(', ')});`) as never])({ p, face: frontFacing.select(1, -1), n0: n, uv, tint, lit, eye: cameraPosition, pixel: screenCoordinate.xy, night: v.night, colour, relief: texture(this.world.stuff.relief), smp: sampler(colour) }) as never;
+}`, [covering as never, melts, crumbles, sprigs, heaven, wgsl(`const METRES = array<f32, ${metres.length}>(${metres.join(', ')});`) as never])({ p, face: frontFacing.select(1, -1), n0: n, uv, tint, lit, eye: cameraPosition, pixel: screenCoordinate.xy, night: v.night, colour, relief: texture(this.world.stuff.relief), smp: sampler(colour) })) as never;
     m.side = DoubleSide;
     return m;
   }

@@ -28,7 +28,7 @@ export interface Quality { flakes: number; fogScale: number; fogSteps: number; s
 
 /** Named views: x, z, yaw, pitch. */
 export const SHOTS: Record<string, [number, number, number, number]> = {
-  hero: [31, 34.5, 1.15, 0.06], street: [-52, 24, -2.2, 0.05], show: [48, 22, -1.9, 0.08], window: [64.5, 15.5, -1.9, 0.02], park: [-31, 14, -1.5, 0.12], tree: [-3, 14, -1.1, 0.25], woods: [100, 9, 1.55, 0.02], back: [84, 5, 1.6, 0.05],
+  hero: [30, 36, 1.25, 0.03], street: [-52, 24, -2.2, 0.05], show: [48, 22, -1.9, 0.08], window: [64.5, 15.5, -1.9, 0.02], park: [-31, 14, -1.5, 0.12], tree: [-3, 14, -1.1, 0.25], woods: [100, 9, 1.55, 0.02], back: [84, 5, 1.6, 0.05],
   hill: [9, -9, 2.6, -0.05], down: [20, 33, 1.0, -0.7], lamp: [2, 41, 0.5, 0.2], dark: [-18, 40, 2.9, 0.05],
 };
 
