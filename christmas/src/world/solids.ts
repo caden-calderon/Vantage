@@ -214,7 +214,7 @@ ${pics ? `
   let fall = electric * up.rgb + sodium * (lamp * m.a) + about + night * (sky * ${picture ? '1.0' : '0.8'} + ${picture ? '0.22' : '0.34'} * clamp(0.75 - 0.45 * n0.y, 0.0, 1.0));
   // Televisions jump from shot to shot.
   let shot = floor(t * 0.31 + ${f((circuit * 0.37) % 1)}) * 1.618 + floor(t * 0.83) * 0.7071; let flick = 0.25 + 0.75 * fract(sin(shot * 12.9898) * 43758.5453);
-  let screen = vec3f(0.5, 0.68, 1.0) * flick * up.a;
+  let screen = vec3f(0.9, 1.25, 1.9) * flick * up.a;
   var sum = s.albedo * green * 0.3183 * (fall + screen * tv) * bend;
   if (s.kind > 1.5) {
     if (s.kind < 2.5) { sum = tint.rgb * tint.a * 8.0 * up.rgb * 0.02 * keen(state) + sum * 0.2; }

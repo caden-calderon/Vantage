@@ -44,6 +44,14 @@ def main() -> None:
         sc.collection.children.link(col)
         for o in col.objects:
             o.hide_render = o.name.endswith(".near" if "--far" in flags else ".far")
+            # Blue of snow is not colour: how far in from its rim.
+            tint, slot = np.empty(len(o.data.loops) * 4, np.float32), np.empty(len(o.data.polygons), np.int32)
+            o.data.color_attributes["tint"].data.foreach_get("color", tint)
+            o.data.polygons.foreach_get("material_index", slot)
+            white = np.repeat(np.isin(slot, [i for i, x in enumerate(o.data.materials) if x.name.startswith("snow")]), [p.loop_total for p in o.data.polygons])
+            tint = tint.reshape(-1, 4)
+            tint[white, 2] = tint[white, 0]
+            o.data.color_attributes["tint"].data.foreach_set("color", tint.ravel())
         info = json.loads((KIT / f"{name}.json").read_text())
         ground = Mesh()
         ground.box((-60, -60, -0.4), (60, 60, 0), "snow", skip="b")

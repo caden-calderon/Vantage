@@ -37,8 +37,11 @@ def gather(name: str, part: str) -> tuple[np.ndarray, ...]:
     me.loop_triangles.foreach_get("loops", l)
     me.loop_triangles.foreach_get("material_index", m)
     me.color_attributes["tint"].data.foreach_get("color", tint)
-    l = l.reshape(-1, 3)
-    return v.reshape(-1, 3)[t.reshape(-1, 3)], n.reshape(-1, 3)[l], tint.reshape(-1, 4)[l], m, [x.name.split(".")[0] for x in me.materials]
+    l, tint = l.reshape(-1, 3), tint.reshape(-1, 4)
+    # Blue of snow is not colour: how far in from its rim.
+    white = np.isin(m, [i for i, x in enumerate(me.materials) if x.name.startswith("snow")])
+    tint[l[white], 2] = tint[l[white], 0]
+    return v.reshape(-1, 3)[t.reshape(-1, 3)], n.reshape(-1, 3)[l], tint[l], m, [x.name.split(".")[0] for x in me.materials]
 
 
 def draw(p: np.ndarray, n: np.ndarray, tint: np.ndarray, mat: np.ndarray, names: list[str], eye: np.ndarray, at: np.ndarray, fov: float, w: int, h: int, night: bool) -> np.ndarray:

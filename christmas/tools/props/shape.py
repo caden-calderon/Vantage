@@ -303,6 +303,8 @@ class Coat(NamedTuple):
     """For a line much thinner than the faces: where its middle runs (a function that changes sign there, and one that is negative where that counts)."""
     tone: Fn | None = None
     """How much of its colour it has from place to place."""
+    tag: str = ""
+    """What `lay`'s wash knows it by."""
 
 
 def seam(line: Sequence[tuple[float, float]], half: float, axes: tuple[int, int], only: Fn, mat: str, rgb_: Sequence[float]) -> Coat:
@@ -321,9 +323,57 @@ def seam(line: Sequence[tuple[float, float]], half: float, axes: tuple[int, int]
 class Fine(Mesh):
     """The kit's mesh, which can also carry normals of its own (zero: worked out from the faces)."""
 
+    crumble = 0.035
+    """How far in from the rim of a lump of snow the page may break it up into grains, metres; 0: not at all."""
+
     def __init__(self) -> None:
         super().__init__()
         self.normals: list[Array] = []
+
+    def rims(self) -> None:
+        """Blue in the tint of snow says how far inside its lump a corner lies: 0 at the rim, 0.5 from `crumble` inward or, in a lump too small for that, at its middle (as in tools/trees/heap.py).
+        What has no rim, and slivers without an inner corner, stay 0.5: whole."""
+        some = [i for i, m in enumerate(self.mats) if m == "snow" and np.ptp(self.tints[i][:, 2]) < 1e-9 and self.tints[i][0, 2] >= 0.5 - 1e-6]
+        if not some or not self.crumble:
+            return
+        v = np.vstack(self.verts)
+        # Sheets that close on themselves have their seam twice in the list: corners are told apart by place.
+        corner = np.concatenate([self.faces[i] for i in some]).astype(int)
+        long = np.array([len(self.faces[i]) for i in some])
+        _, first, own = np.unique(np.round(v[corner], 5), axis=0, return_index=True, return_inverse=True)
+        own, place = own.reshape(-1), v[corner][first]
+        start = np.r_[0, np.cumsum(long)[:-1]]
+        a = own
+        b = own[np.arange(len(own)) + 1 - np.where(np.isin(np.arange(len(own)) + 1, start + long), np.repeat(long, long), 0)]
+        real = a != b
+        e, many = np.unique(np.sort(np.stack([a[real], b[real]], -1), 1), axis=0, return_counts=True)
+        rim = e[many == 1]
+        lump = np.arange(len(place))
+        while True:
+            least = np.minimum(lump[e[:, 0]], lump[e[:, 1]])
+            new = lump.copy()
+            np.minimum.at(new, e[:, 0], least)
+            np.minimum.at(new, e[:, 1], least)
+            if (new == lump).all():
+                break
+            lump = new
+        blue = np.full(len(place), 0.5)
+        for k in np.unique(lump[rim[:, 0]]) if len(rim) else []:
+            mine, r = np.flatnonzero(lump == k), rim[lump[rim[:, 0]] == k]
+            p0, ab = place[r[:, 0]], place[r[:, 1]] - place[r[:, 0]]
+            d = np.empty(len(mine))
+            for part in np.array_split(np.arange(len(mine)), len(mine) // 400 + 1):
+                ap = place[mine[part]][:, None] - p0
+                t = np.clip((ap * ab).sum(2) / np.maximum((ab**2).sum(1), 1e-12), 0, 1)
+                d[part] = np.linalg.norm(ap - t[..., None] * ab, axis=2).min(1)
+            if d.max() > 1e-4:
+                x = np.clip(d / min(self.crumble, d.max()), 0, 1)
+                blue[mine] = 0.5 * x * x * (3 - 2 * x)
+        got = blue[own]
+        for i, s, n in zip(some, start, long):
+            self.tints[i] = np.array(self.tints[i], float)
+            # The page reads blue only as this distance and takes the colour's own from red.
+            self.tints[i][:, 2] = got[s : s + n]
 
     def add(self, verts: Array, faces: Sequence[Sequence[int]], mat: str, tint: Sequence[float] | Array = (0.5, 0.5, 0.5, 0.0), uv: Array | None = None, smooth: bool = False) -> None:
         super().add(verts, faces, mat, tint, uv, smooth)
@@ -361,6 +411,8 @@ class Fine(Mesh):
         self.count += len(v)
 
     def object(self, name: str) -> bpy.types.Object:
+        if name.endswith(".near"):  # Further off the page breaks nothing up.
+            self.rims()
         ob = super().object(name)
         n = np.vstack(self.normals)
         if len(n) != len(ob.data.loops):
@@ -384,10 +436,12 @@ def painted(v: Array, f: Array, coats: Sequence[Coat]) -> Array:
 
 def lay(m: Fine, field: Field, triangles: int, mat: str = "snow", rgb: Sequence[float] = (0.5, 0.5, 0.5), coats: Sequence[Coat] = (), glow: Callable[[Array, Array], Array] | None = None,
         far: bool = False, wear: float = 0.0, drop: Fn | None = None, shade: Callable[[Array, Array], Array] | None = None, bend: Fn | None = None,
-        longest: float = 1e9) -> float:
+        longest: float = 1e9, wash: Callable[[Array, Array, Array, list[str]], Array] | None = None) -> float:
     """Puts a sculpture into a mesh, in about so many triangles. glow: strength of what is `lit`, from places and normals. drop: faces wholly inside this are left out. shade: multiplies the colour.
     longest: no edge longer than this, where light changes over a flat place.
-    bend: moves the surface out by this much, for relief finer than the grid. Returns the light given off (see `watts`)."""
+    bend: moves the surface out by this much, for relief finer than the grid.
+    wash: paint that runs from one colour into another, for each corner: gets places, normals, colours (all corners, 3) and the tag of the coat each lies in, gives colours.
+    Returns the light given off (see `watts`)."""
     used = [c for c in coats if c.far or not far]
     if used:
         # Painted while its faces are still fine, then thinned out with an eye to the paint.
@@ -425,6 +479,9 @@ def lay(m: Fine, field: Field, triangles: int, mat: str = "snow", rgb: Sequence[
     for i, c in enumerate(used):
         if c.tone is not None:
             tint[which == i, :, :3] *= c.tone(v)[f][which == i][..., None]
+    if wash is not None:
+        tags = ["", *(c.tag for c in used)]
+        tint[..., :3] = np.clip(wash(v[f].reshape(-1, 3), n[f].reshape(-1, 3), tint[..., :3].reshape(-1, 3), [tags[i + 1] for i in np.repeat(which, 3)]), 0, 1).reshape(-1, 3, 3)
     given = 0.0
     lit = np.array([x == "lit" for x in names], bool)
     if glow is not None and lit.any():
@@ -488,10 +545,10 @@ def soft(a: Array, passes: int) -> Array:
 
 
 def settled(field: Field, thick: float, h: float | None = None, round_: float | None = None, lip: float = 0.012, steep: float = 1.0, keep: Callable[[Array, Array, Array], Array] | None = None,
-            bumps: float = 0.08, size: float = 0.25, seed: int = 0, sink: float = 0.02, least: float = 0.0, blurs: int = 3) -> Field:
+            bumps: float = 0.08, size: float = 0.25, seed: int = 0, sink: float = 0.02, least: float = 0.0, blurs: int = 3, ragged: float = 0.0) -> Field:
     """A night's snow on a sculpture: thick where it looks up, rounded off at every edge and hanging a little over, gone where the ground under it is steeper than `steep`.
     keep(x, z, y): how much of the thickness stays, 0 to 1, for places where it slid off. round_: how far in from an edge it reaches its full thickness.
-    least: patches narrower than this do not hold snow."""
+    least: patches narrower than this do not hold snow. ragged: how far in its edge has broken off here and there, metres."""
     h = h or field.h
     lo = field.lo.copy()
     hi = lo + (np.array(field.f.shape) - 1) * field.h
@@ -525,6 +582,9 @@ def settled(field: Field, thick: float, h: float | None = None, round_: float | 
     e = np.where(on, in_ - 0.5, 0.5 - out_) * h + lip
     rng = np.random.default_rng(seed)
     lumps = clay.noise((len(x), len(z), 1), size, h, rng)[..., 0] + 0.45 * clay.noise((len(x), len(z), 1), size * 0.36, h, rng)[..., 0]
+    if ragged:
+        torn = clay.noise((len(x), len(z), 1), 0.34, h, rng)[..., 0] + 0.6 * clay.noise((len(x), len(z), 1), 0.11, h, rng)[..., 0]
+        e = e - ragged * np.clip(torn + 0.25, 0, 1.3)
     much = soft(much, 2)
     full = thick * much * (1 + bumps * lumps)
     rim = np.maximum(round_ or thick * 1.0, 1e-3) * np.clip(much, 0.35, 1)
@@ -553,9 +613,11 @@ def rough(shape: Sculpt, amount: float, cells: float, seed: int, low: float = -1
     shape.f = shape.f + n
 
 
-def both(a: Asset, draw: Callable[[Fine, bool], None]) -> Asset:
-    """Fills near and far with the same hand."""
+def both(a: Asset, draw: Callable[[Fine, bool], None], crumble: float | None = None) -> Asset:
+    """Fills near and far with the same hand. crumble: how far in from its rim snow may break up into grains; 0 keeps every outline."""
     a.near, a.far = Fine(), Fine()
+    if crumble is not None:
+        a.near.crumble = a.far.crumble = crumble
     draw(a.near, False)
     draw(a.far, True)
     return a

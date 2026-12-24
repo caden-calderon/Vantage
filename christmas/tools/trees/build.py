@@ -6,6 +6,7 @@ Each has three levels: NAME.near (to 14 m), NAME.far (14 to 40 m), NAME.speck (b
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -35,9 +36,9 @@ def spruce_tree(name: str) -> tuple[Asset, Heap | None]:
     s = spruce.SHAPES[name]
     if great:
         a.near.crumble = a.far.crumble = 0.06
-    spruce.build(s, a.near, a.far, speck)
+    spruce.build(s, a.near, a.far, speck, json.loads(spruce.STRUNG.read_text()) if great and spruce.STRUNG.exists() else ())
     if great:
-        spruce.wind(s, a, a.far)
+        spruce.wind(s, a)
         spruce.star(s, a, a.far)
     # Low boughs can be brushed past, not walked through.
     a.solid_circle((0, 0), 0.8 if s.first < 1.5 else round(s.trunk * 1.6 + 0.12, 2))

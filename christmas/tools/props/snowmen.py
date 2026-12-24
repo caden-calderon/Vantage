@@ -193,7 +193,7 @@ def snowman_a() -> Asset:
         if not far:
             m.lathe([(0.226, 0.018), (0.232, 0.034), (0.216, 0.05), (0.18, 0.058), (0.139, 0.054)], "snow", n)
         m.pop()
-    both(a, draw)
+    both(a, draw, 0)
     a.solid_circle((0, 0), 0.42, 1.6)
     return a
 
@@ -231,7 +231,7 @@ def snowman_b() -> Asset:
         t = np.linspace(-1.2, np.pi / 2, 3 if far else 7)
         m.lathe([(0.052 * np.cos(u), 0.262 + 0.05 * np.sin(u)) for u in t], "wool", 7 if far else 12, tint=white)
         m.pop()
-    both(a, draw)
+    both(a, draw, 0)
     a.solid_circle((0, 0), 0.45, 1.4)
     return a
 
@@ -268,7 +268,7 @@ def snowman_small() -> Asset:
         t = np.linspace(0, np.pi / 2, 3 if far else 6)
         m.lathe([(0.087 * np.cos(u) ** 0.6, 0.153 + 0.05 * np.sin(u)) for u in t], "snow", n)
         m.pop()
-    both(a, draw)
+    both(a, draw, 0)
     a.solid_circle((0, 0), 0.24, 0.72)
     return a
 
@@ -320,7 +320,7 @@ def snowman_watching() -> Asset:
         if not far:
             m.lathe([(0.248, 0.008), (0.254, 0.026), (0.235, 0.046), (0.19, 0.054), (0.145, 0.05)], "snow", n)
         m.pop()
-    both(a, draw)
+    both(a, draw, 0)
     a.solid_circle((0, 0), 0.38, 1.9)
     return a
 
@@ -371,7 +371,7 @@ def snowfort() -> Asset:
             m.tube([(0.035, 0, 0.0), (0.062, 0, 0.025), (0.068, 0, 0.05)], [0.017, 0.017, 0.009], "wool", 7, red)
         m.pop()
         m.pop()
-    both(a, draw)
+    both(a, draw, 0)
     for t0, t1 in ((-1.85, -1.2), (-1.2, -0.5), (-0.5, 0.5), (0.5, 1.2), (1.2, 1.85)):
         o = [(1.38 * np.sin(t) * k, -(1.0 * np.cos(t) * k - 0.15)) for t, k in ((t0, 1.13), (t1, 1.13), (t1, 0.87), (t0, 0.87))]
         a.solid_poly(o, 0.85)
@@ -442,7 +442,7 @@ def make_angel(name: str, size: float, seed: int) -> Asset:
         dark = 1 - 0.22 * np.clip(-sample(v3, d) / 0.04, 0, 1)
         tint = np.concatenate([np.repeat((0.5 * dark)[f3][..., None], 3, 2), np.zeros((len(f3), 3, 1))], -1)
         m.triangles_of(v3, f3, ["snow"] * len(f3), tint, normal)
-    both(a, draw)
+    both(a, draw, 0)
     return a
 
 

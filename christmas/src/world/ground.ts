@@ -52,7 +52,8 @@ export const dusty = shader<'float'>(`
 fn dusty(q: vec2f, kind: f32, broad: texture_2d<f32>, tile: sampler) -> f32 {
   let a = textureSampleLevel(broad, tile, ${turned(LUMPS, 0.9)} * q, 1.0).b; let b = textureSampleLevel(broad, tile, ${turned(LUMPS * 2.63, 2.6)} * q, 1.0).b;
   // Swept hours ago: snow has drifted back in from the edges, in tongues, and lies in a thin veil over the rest.
-  return clamp(0.05 + 0.35 * smoothstep(0.5, 0.75, a) + smoothstep(0.62, 0.86, a * 0.4 + b * 0.35 + 0.85 * (1.0 - kind)), 0.0, 0.95);
+  let c = textureSampleLevel(broad, tile, ${turned(LUMPS * 6.3, 0.35)} * q, 1.0).b;
+  return clamp(0.06 + 0.5 * smoothstep(0.35, 0.95, a * 0.45 + c * 0.6) + smoothstep(0.55, 1.0, a * 0.25 + b * 0.25 + c * 0.3 + 0.85 * (1.0 - kind)), 0.0, 0.95);
 }`);
 
 /** The snow everything stands on, and the ice. */
@@ -223,15 +224,17 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
   if (gloss > 0.002) { let r = reflect(v, normalize(vec3f(-slope.x * 0.3, 1.0, -slope.y * 0.3))); sum += gloss * airAt(p + r * 5.0, sodium, air3, mains, smooth_) * 0.2; }
 
   // Black ice under a dusting of snow.
+  // Its edge is where the wind left it, not where the plan drew it.
+  let icy = sort.g + (l_1.b + l_2.b + l_3.b - 1.5) * 0.55 * (1.0 - sort.g) * step(0.02, sort.g);
   if (sort.g > 0.02) {
-    let dust = dusty(p.xz, sort.g, broad, tile);
+    let dust = dusty(p.xz, icy, broad, tile);
     let bent = normalize(vec3f(-(l1s + l2s) * 0.08 - (g1s + g2s) * 0.012, 1.0).xzy);
     let r = reflect(v, bent); let f0 = 0.03 + 0.97 * pow(1.0 - clamp(-v.y, 0.0, 1.0), 5.0);
     // Lines skates have cut, white in the black.
     let cut = abs(fract(length(q - vec2f(-30.0, 2.0)) * 0.9 + 0.35 * sin(q.x * 0.9 + q.y * 0.4)) - 0.5); let cut2 = abs(fract(length(q - vec2f(-5.0, 21.0)) * 0.7 + 0.3 * sin(q.y * 1.1 - q.x * 0.6)) - 0.5);
     let scratch = (1.0 - smoothstep(0.0, 0.006 + long, min(cut, cut2))) * 0.006 / (0.006 + long) * 0.7;
     let black = vec3f(0.010, 0.013, 0.017) * lit * 0.3183 + f0 * (airAt(p + r * 7.0, sodium, air3, mains, smooth_) * 0.15 + heaven(r, night)) + albedo * 0.3183 * lit * scratch;
-    sum = mix(sum, mix(black, sum, dust), smoothstep(0.08, 0.5, sort.g));
+    sum = mix(sum, mix(black, sum, dust), smoothstep(0.12, 0.75, icy));
   }
   return vec4f(sum, exp(-${DISTANCE} * away));
 }`, [printAt, glint, airAt, heaven, dusty])({ p: place, eye: cameraPosition, land: lands, kind, dirs, sharp, middle, wide, smp: sampler(sharp), a, b, aS: sampler(a), fine, broad, tile: sampler(fine), night: v.night, ...light.place }) as never;

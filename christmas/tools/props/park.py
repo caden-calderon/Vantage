@@ -379,7 +379,7 @@ def seat(name: str, snowy: bool) -> Asset:
                 p[:, 2] += 0.105 * np.sqrt(np.clip(1 - (1 - np.clip(e, 0, 1)) ** 2, 0, 1)) * (1 + 0.08 * np.sin(u * 9)) - 0.006 * (e < 1e-6)
                 return p
             m.grid(loaf, 5 if far else 16, 4 if far else 9, "snow")
-    both(a, draw)
+    both(a, draw, 0)
     return a
 
 
@@ -636,7 +636,7 @@ def train_engine() -> Asset:
         m.lathe([(0.0135, -0.016), (0.0145, 0.004), (0.0125, 0.006)], "metal", 6 if far else 12, tint=brass)
         m.lathe([(0.0125, 0.0035), (0.0, 0.0045)], "lit", 6 if far else 12, tint=(1.0, 0.45, 0.12, 0.35))
         m.pop()
-    both(a, draw)
+    both(a, draw, 0)
     a.lamp("figure", (0, -0.17, RAIL + 0.146), 0.004, (1, 0.42, 0.1), 0.01)
     return a
 
@@ -669,7 +669,7 @@ def train_car() -> Asset:
             truck(m, y, 0.014, far)
         for s in (-1, 1):
             m.box((-0.004, min(s * 0.115, s * 0.135), z + 0.026), (0.004, max(s * 0.115, s * 0.135), z + 0.032), "metal", plain("#2a2a2c", "metal"))
-    both(a, draw)
+    both(a, draw, 0)
     return a
 
 

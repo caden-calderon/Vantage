@@ -24,7 +24,7 @@ LIT, SNOW, GLOW = list(PALETTE).index("lit"), list(PALETTE).index("snow"), 0.4
 """The star at the top is the one thing that gives light by itself: there alpha is strength over 8, as everywhere in the kit."""
 
 
-__all__ = ["ORDER", "PALETTE", "UP", "Asset", "Heap", "blown", "dome", "drift", "loaf", "pillow", "quads", "ribbon", "save", "sleeve", "smear", "tube", "unit"]
+__all__ = ["ORDER", "PALETTE", "UP", "Asset", "Heap", "blown", "crust", "dome", "drift", "loaf", "lumps", "pillow", "quads", "ribbon", "save", "sleeve", "smear", "tube", "unit"]
 
 
 def unit(v: np.ndarray) -> np.ndarray:
@@ -39,16 +39,26 @@ def quads(rows: int, across: int) -> np.ndarray:
     return np.concatenate([np.stack([a, a + 1, a + across + 1], -1), np.stack([a, a + across + 1, a + across], -1)])
 
 
+def lumps(p: np.ndarray, size: float, seed: int) -> np.ndarray:
+    """Noise in space, about -1 to 1, with lumps of about this size."""
+    rng = np.random.default_rng(seed)
+    k = rng.normal(size=(6, p.shape[-1]))
+    k *= (6.28 / size / np.linalg.norm(k, axis=1) * rng.uniform(0.75, 1.3, 6))[:, None]
+    return np.sin(p @ k.T + rng.uniform(0, 6.28, 6)).sum(-1) / 2.6
+
+
 class Heap(Mesh):
     def __init__(self) -> None:
         super().__init__()
+        self.inside: list[np.ndarray | None] = []
+        """For what was put in with its own: how far each corner is from being eaten away, see `rims`."""
         self.t: list[np.ndarray] = []
         self.tint: list[np.ndarray] = []
         self.normal: list[np.ndarray] = []
         self.uv: list[np.ndarray] = []
         self.mat: list[np.ndarray] = []
 
-    def put(self, verts: np.ndarray, faces: np.ndarray, mat: str, tint: np.ndarray | float = 0.5, uv: np.ndarray | None = None, normal: np.ndarray | None = None) -> None:
+    def put(self, verts: np.ndarray, faces: np.ndarray, mat: str, tint: np.ndarray | float = 0.5, uv: np.ndarray | None = None, normal: np.ndarray | None = None, inside: np.ndarray | None = None) -> None:
         """verts (n, 3), faces (m, 3) counterclockwise from outside. tint: a number, a colour, or one for each corner. uv: metres; left out, laid on from the side it faces most."""
         v, f = np.asarray(verts, float), np.asarray(faces, int)
         c = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
@@ -74,6 +84,7 @@ class Heap(Mesh):
         self.normal.append(unit(normal))
         self.uv.append(np.asarray(uv, float))
         self.mat.append(np.full(len(f), list(PALETTE).index(mat)))
+        self.inside.append(inside)
         self.count += len(v)
         self.faces.append(())  # `Asset.save` only asks whether there are any.
 
@@ -89,11 +100,15 @@ class Heap(Mesh):
 
     def rims(self) -> None:
         """Blue in the tint of snow says how far inside its lump a corner lies: 0 at the rim, 0.5 from `crumble` inward, or, in a lump too small for that, at its middle. What has no inner
-        corner at all (slivers for the distance) is 0.5 throughout, or nothing of it would be left."""
+        corner at all (slivers for the distance) is 0.5 throughout, or nothing of it would be left. Snow that comes with an `inside` of its own (0 to 1) keeps that: thin snow is painted low all over, and
+        the page breaks it up into a dusting."""
         at = 0
-        for v, f, mat, tint in zip(self.verts, self.t, self.mat, self.tint):
+        for v, f, mat, tint, own_ in zip(self.verts, self.t, self.mat, self.tint, self.inside):
             f, at = f - at, at + len(v)
             if mat[0] != SNOW:
+                continue
+            if own_ is not None:
+                tint[:, 2] = 0.5 * np.clip(own_, 0, 1)
                 continue
             edge = np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), axis=1)
             edge, many = np.unique(edge, axis=0, return_counts=True)
@@ -324,6 +339,58 @@ def pillow(h: Heap, p: np.ndarray, wide: np.ndarray, deep: np.ndarray, across: i
     v[-1] += d[-1] * w[-1] * (1.05 * (1 - x**2))[:, None]
     n = side[:, None] * (x * 0.95)[None, :, None] + up[:, None] * np.maximum(y, 0.12)[None, :, None] + d[:, None] * (np.sign(u) * np.abs(u) ** 5 * 1.1)[:, None, None]
     h.put(v.reshape(-1, 3), quads(k, len(x)), "snow", 0.5, None, unit(n).reshape(-1, 3))
+
+
+def crust(h: Heap, base: np.ndarray, up: np.ndarray, deep: np.ndarray, thin: float, tuck: float = 0.012, soft: float = 0.45, least: float = 0.0) -> None:
+    """Snow of any outline over a sheet of points: base and up (rows, across, 3), deep (rows, across) how much lies there, under 0 none. Cut off exactly where it runs out, its rim tucked in
+    below. thin: what is less deep than this is no longer whole, and the page crumbles it. soft: how much of its roundness comes from `up` instead of from its own lumps."""
+    rows, across = deep.shape
+    p, u, d = base.reshape(-1, 3), up.reshape(-1, 3), deep.ravel()
+    v = p + u * np.maximum(d, 0)[:, None]
+    j, i = np.meshgrid(np.arange(rows - 1), np.arange(across - 1), indexing="ij")
+    a = (j * across + i).ravel()
+    odd = ((i + j) % 2).ravel().astype(bool)
+    # Diagonals run now this way and now that, or every lump would have a grain.
+    one = np.where(odd[:, None], np.stack([a, a + 1, a + across], -1), np.stack([a, a + 1, a + across + 1], -1))
+    two = np.where(odd[:, None], np.stack([a + 1, a + across + 1, a + across], -1), np.stack([a, a + across + 1, a + across], -1))
+    f = np.concatenate([one, two])
+    on = d[f] > 0
+    many = on.sum(1)
+    out, more, rim, cut = [f[many == 3]], [], [], {}
+
+    def edge(i: int, j: int) -> int:
+        key = (min(i, j), max(i, j))
+        if key not in cut:
+            t = d[i] / (d[i] - d[j])
+            cut[key] = len(v) + len(more)
+            more.append(p[i] + (p[j] - p[i]) * t - u[i] * tuck)
+            rim.append(u[i] + (u[j] - u[i]) * t)
+        return cut[key]
+
+    part = []
+    for t, k in zip(f[(many > 0) & (many < 3)], on[(many > 0) & (many < 3)]):
+        if k.sum() == 1:
+            r = int(np.argmax(k))
+            x, y, z = (int(t[(r + q) % 3]) for q in range(3))
+            part.append((x, edge(x, y), edge(x, z)))
+        else:
+            r = int(np.argmin(k))
+            x, y, z = (int(t[(r + q) % 3]) for q in range(3))
+            part += [(y, z, edge(z, x)), (y, edge(z, x), edge(y, x))]
+    f = np.vstack([*out, np.array(part, int).reshape(-1, 3)])
+    if not len(f):
+        return
+    v, n = np.vstack([v, np.array(more).reshape(-1, 3)]), np.zeros((len(v) + len(more), 3))
+    c = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
+    for k in range(3):
+        np.add.at(n, f[:, k], c)
+    if (n * np.vstack([u, np.array(rim).reshape(-1, 3)])).sum() < 0:
+        n = -n
+    n = unit(unit(n) * (1 - soft) + np.vstack([u, np.array(rim).reshape(-1, 3)]) * soft)
+    whole = np.clip(np.r_[d, np.full(len(more), least)] / thin, 0, 1)
+    whole = np.maximum(whole, least)
+    used, f = np.unique(f, return_inverse=True)
+    h.put(v[used], f.reshape(-1, 3), "snow", 0.5, None, n[used], whole[used])
 
 
 SECTIONS = {
