@@ -324,7 +324,10 @@ def wash(c: Car) -> Callable[[Array, Array, Array, list[str]], Array]:
     def fn(p: Array, n: Array, tint: Array, tags: list[str]) -> Array:
         tag, up = np.array(tags), n[:, 1]
         out = tint.copy()
-        step = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
+
+        def step(a: float, b: float, x: Array) -> Array:
+            t = np.clip((x - a) / (b - a), 0, 1)
+            return t * t * (3 - 2 * t)
         world = 0.42 + 1.0 * step(0.02, -0.16, up) + 0.62 * step(0.05, 0.42, up)
         body = np.isin(tag, ("", "body"))
         out[body] *= (0.25 + 0.75 * world)[body, None] * 1.05
@@ -468,7 +471,7 @@ def wells(m: Fine, c: Car, x: float, z: float, far: bool, rng: np.random.Generat
         up = 0.062 + 0.05 * np.sin(a) ** 2
         rows.append(np.stack([x + rx * np.cos(a), -z + ry * np.sin(a), 0.018 + up * (1 - u) ** 1.7 + 0.012 * np.sin(4 * a + u * 5) * (u * (1 - u) * 4)], -1))
     k = n + 1
-    m.add(np.vstack(rows), [(i * k + j, (i + 1) * k + j, (i + 1) * k + j + 1, i * k + j + 1) for i in range(len(rings) - 1) for j in range(n)], "snow", (0.455, 0.455, 0.5, 0.0), smooth=True)
+    m.add(np.vstack(rows), [(i * k + j, (i + 1) * k + j, (i + 1) * k + j + 1, i * k + j + 1) for i in range(len(rings) - 1) for j in range(n)], "snow", (0.41, 0.41, 0.5, 0.0), smooth=True)
 
 
 def snowcap(m: Fine, lo: tuple[float, float, float], hi: tuple[float, float, float], thick: float) -> None:

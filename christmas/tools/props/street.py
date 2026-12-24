@@ -16,7 +16,7 @@ from shape import (
     settled,
     snowed,
 )
-from things import heap, icicle, line, log, ridge, wire
+from things import drift, heap, icicle, line, log, ridge, turned, wire
 
 SODIUM = (1.0, 0.26, 0.0)
 ORDER = ("red", "blue", "green", "orange", "amber")
@@ -139,16 +139,18 @@ def mailbox() -> Asset:
         box_body(m, far, tin)
         if not far:
             flag(m, 0.092)
-        # A loaf of snow, lapping over the door.
+        # A loaf of snow, thickest behind the ridge's middle, lapping over the door; down each side it thins out where it slid.
         def loaf(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-            t, y = np.pi * (0.06 + 0.88 * u), -0.268 + 0.525 * v
-            e = np.minimum(v, 1 - v) * 0.525 / 0.075
+            ease = lambda x: x + 0.13 * np.sin(2 * np.pi * x) * -1
+            u, v = ease(u), ease(v)
+            t, y = np.pi * (0.17 + 0.66 * u) + 0.05 * np.sin(v * 9), -0.262 + 0.51 * v + 0.012 * np.sin(u * 8)
+            e = np.minimum(np.minimum(v, 1 - v) * 0.51, np.minimum(u, 1 - u) * 0.19) / 0.062
             k = np.sqrt(np.clip(1 - (1 - np.clip(e, 0, 1)) ** 2, 0, 1))
-            deep = (0.004 + 0.1 * np.sin(t) ** 2.4 * k) * (1 + 0.07 * np.sin(y * 17 + 1))
-            r = 0.088 + deep
-            return np.stack([r * np.cos(t) * (0.99 - 0.05 * np.sin(t)), y, 0.14 + r * np.sin(t) - 0.002], -1)
-        m.grid(lambda u, v: loaf(1 - u, v), 5 if far else 12, 4 if far else 14, "snow")
+            r = 0.087 + (0.022 + 0.078 * np.sin(t) ** 3) * k * (1 + 0.13 * np.sin(y * 13 + 1) + 0.06 * np.sin(y * 31))
+            return np.stack([r * np.cos(t), y, 0.14 + r * np.sin(t) - 0.004 * (e < 1e-6)], -1)
+        m.grid(lambda u, v: loaf(1 - u, v), 4 if far else 11, 3 if far else 12, "snow")
         m.pop()
+        drift(m, (0.05, 0.06), 0.26, 0.12, far, 9, at=(0, 0.03, 0))
         # A red bow, tied on for the season.
         if not far:
             red = plain("#a01c1e", "cloth_plain")
@@ -185,9 +187,8 @@ def mailbox_brick() -> Asset:
             for lo, hi in (((-0.135, 0.505), (0.135, 0.52)), ((-0.135, 0.68), (0.135, 0.695)), ((-0.135, 0.52), (-0.12, 0.68)), ((0.12, 0.52), (0.135, 0.68))):
                 m.box((lo[0], -0.312, lo[1]), (hi[0], -0.3, hi[1]), "concrete", cast)
             ridge(m, line((-0.11, -0.302, 0.522), (0.11, -0.302, 0.522), 7), 0.03, 0.022, far, 4)
-        m.snow([(-0.335, -0.335, 1.32), (0.335, -0.335, 1.32), (0.335, 0.335, 1.32), (-0.335, 0.335, 1.32)], 0.135, 0.022, 0.4 if far else 0.09, 0.012, 6)
-        for i, (p, q) in enumerate((((-0.34, -0.33), (0.34, -0.33)), ((0.33, -0.34), (0.33, 0.34)), ((0.34, 0.33), (-0.34, 0.33)), ((-0.33, 0.34), (-0.33, -0.34)))):
-            ridge(m, line((*p, -0.03), (*q, -0.03), 5 if far else 9), 0.3, 0.13 + 0.03 * (i % 2), far, 20 + i, taper=False)
+        m.snow([(-0.335, -0.335, 1.32), (0.335, -0.335, 1.32), (0.335, 0.335, 1.32), (-0.335, 0.335, 1.32)], 0.125, 0.022, 0.4 if far else 0.085, 0.03, 6)
+        drift(m, 0.3, 0.34, 0.13, far, 20, 0.35)
     both(a, draw)
     a.solid_box(-0.32, -0.32, 0.32, 0.32, 1.4)
     return a
@@ -424,30 +425,54 @@ def cooler() -> Asset:
 
 
 def trashcan() -> Asset:
-    """Ribbed zinc, lid askew under its loaf of snow."""
+    """Ribbed zinc, kicked in twice, rust along the bottom; the lid sits askew under a load of snow that has begun to slide, its handle just showing."""
     a = Asset("trashcan")
 
     def draw(m: Fine, far: bool) -> None:
-        zinc = (0.52, 0.53, 0.55, 0.4)
-        n = 12 if far else 40
-        a_ = np.arange(n + 1) / n * 2 * np.pi
-        prof = [(0.225, -0.04), (0.23, 0.05), (0.236, 0.1), (0.262, 0.6), (0.268, 0.63), (0.275, 0.645)] if not far else [(0.225, -0.04), (0.272, 0.64)]
-        rows = []
-        for r, z in prof:
-            k = 0.004 * (0.08 < z < 0.61) * (not far)
-            rr = r + k * np.where(np.arange(n + 1) % 2, 1, -1)
-            rows.append(np.stack([rr * np.cos(a_), rr * np.sin(a_), np.full(n + 1, z)], -1))
-        k = n + 1
-        m.add(np.vstack(rows), [(i * k + j, i * k + j + 1, (i + 1) * k + j + 1, (i + 1) * k + j) for i in range(len(rows) - 1) for j in range(n)], "metal", zinc, smooth=True)
-        m.push((0.012, -0.008, 0.65), roll=4, pitch=-3)
-        m.lathe([(0.285, -0.035), (0.29, 0.0), (0.25, 0.03), (0.12, 0.065), (0.0, 0.07)] if not far else [(0.288, -0.03), (0.0, 0.07)], "metal", n // 2, tint=zinc)
+        rng = np.random.default_rng(6)
+        n = 9 if far else 44
+        spangle = rng.uniform(0.86, 1.12, n + 1)
+        spangle[-1] = spangle[0]
+
+        def dent(t: np.ndarray, z: np.ndarray) -> np.ndarray:
+            out = np.zeros(len(t))
+            for at, h, wide, tall, deep in ((-1.35, 0.33, 0.42, 0.17, 0.032), (0.5, 0.2, 0.3, 0.15, 0.024), (2.6, 0.45, 0.35, 0.16, 0.026), (-0.3, 0.62, 0.22, 0.05, 0.012)):
+                d = (t - at + np.pi) % (2 * np.pi) - np.pi
+                out -= deep * np.exp(-((d / wide) ** 2) - ((z - h) / tall) ** 2)
+            return out
+
+        def zinc(t: np.ndarray, z: np.ndarray, r: np.ndarray) -> np.ndarray:
+            i = np.round(t / (2 * np.pi) * n).astype(int)
+            k = 0.56 * spangle[i] * (0.72 + 0.28 * np.clip(z / 0.3, 0, 1))
+            valley = (i % 2 == 0) & (z > 0.07) & (z < 0.6)  # Dirt sits in the grooves.
+            k = np.where(valley, k * 0.5, k * 1.12)
+            rust = np.clip((0.13 - z) / 0.1 + 0.35 * np.sin(t * 9) * np.sin(t * 4), 0, 0.8) * (z < 0.2)
+            return k[:, None] * (1 - rust[:, None]) * (1, 1.01, 1.03) + np.array((0.3, 0.15, 0.08)) * rust[:, None]
+        if far:
+            turned(m, [(0.225, -0.04), (0.272, 0.64)], "metal", n, zinc)
+        else:
+            groove = lambda t, z: dent(t, z) + 0.0065 * np.where(np.round(t / (2 * np.pi) * n) % 2, 1, -1)
+            turned(m, [(0.228, -0.04), (0.236, 0.075), (0.228, 0.085)], "metal", 22, zinc, dent)
+            turned(m, [(0.232, 0.08), (0.246, 0.34), (0.262, 0.59)], "metal", n, zinc, groove, smooth=False)
+            turned(m, [(0.262, 0.585), (0.274, 0.6), (0.272, 0.655)], "metal", 22, zinc, dent)
+        m.push((0.014, -0.01, 0.652), roll=5, pitch=-4)
+        turned(m, [(0.288, -0.04), (0.0, 0.07)] if far else [(0.286, -0.042), (0.297, -0.034), (0.292, 0.004), (0.24, 0.032)], "metal", 9 if far else 22, lambda t, z, r: zinc(t, z + 0.7, r) * 1.05)
         if not far:
-            m.tube([(-0.06, 0, 0.065), (-0.055, 0, 0.1), (0.055, 0, 0.1), (0.06, 0, 0.065)], 0.008, "metal", 6, zinc)
-        heap(m, (0, 0, 0.0), 0.292, 0.17, far, 3)
+            m.tube([(-0.065, 0, 0.055), (-0.058, 0, 0.155), (0.058, 0, 0.158), (0.065, 0, 0.055)], 0.008, "metal", 5, (0.36, 0.36, 0.37, 0.3), caps=False)
+
+        def load(u: np.ndarray, v: np.ndarray) -> np.ndarray:
+            t, q = u * 2 * np.pi, 1 - v
+            # Slid a little toward the front, where it hangs over the edge.
+            r = q**0.75 * (0.272 + 0.028 * np.cos(t + 1.3) + 0.012 * np.sin(3 * t + 1) + 0.008 * np.sin(7 * t))
+            z = 0.018 + 0.125 * np.clip(1 - q**3, 0, 1) ** 0.6 * (1 + 0.16 * np.cos(t + 1.0) * q + 0.07 * np.sin(3 * t) * q) - 0.03 * np.clip(np.cos(t + 1.3), 0, 1) * q**6
+            return np.stack([r * np.cos(t), r * np.sin(t), z], -1)
+        m.grid(load, 8 if far else 20, 1 if far else 5, "snow")
         m.pop()
         if not far:
             for s in (-1, 1):
-                m.tube([(s * 0.258, -0.06, 0.47), (s * 0.3, -0.055, 0.46), (s * 0.3, 0.055, 0.46), (s * 0.258, 0.06, 0.47)], 0.007, "metal", 6, zinc)
+                m.box((min(s * 0.255, s * 0.268), -0.075, 0.46), (max(s * 0.255, s * 0.268), 0.075, 0.5), "metal", (0.3, 0.3, 0.31, 0.3), skip="bk")
+                m.tube([(s * 0.262, -0.055, 0.485), (s * 0.292, -0.05, 0.405), (s * 0.292, 0.05, 0.405), (s * 0.262, 0.055, 0.485)], 0.0065, "metal", 5, (0.36, 0.36, 0.37, 0.3), caps=False)
+        drift(m, 0.225, 0.26, 0.12, far, 5)
     both(a, draw)
     a.solid_circle((0, 0), 0.3, 0.8)
     return a
@@ -582,8 +607,9 @@ def bicycle() -> Asset:
         # The sheet: over the saddle and the back wheel, hanging to the ground, stiff.
         def tarp(u: np.ndarray, v: np.ndarray, lift: float = 0.0) -> np.ndarray:
             x = -0.80 + 0.86 * u + 0.05 * np.sin(v * 7)
-            s = (v - 0.5) * 2
-            crest = np.interp(x, (-0.85, -0.68, -0.44, -0.3, -0.18, 0.0, 0.08), (0.08, 0.36, 0.545, 0.65, 0.69, 0.60, 0.50))
+            # Its corners are rounded: two were tucked under against the wind.
+            s = (v - 0.5) * 2 * (1 - 0.40 * np.clip(1 - u / 0.3, 0, 1) ** 2 - 0.16 * np.clip((u - 0.8) / 0.2, 0, 1) ** 2)
+            crest = np.interp(x, (-0.85, -0.68, -0.44, -0.3, -0.18, 0.0, 0.08), (0.20, 0.42, 0.55, 0.64, 0.68, 0.60, 0.50))
             w = 0.055 + 0.03 * np.sin(x * 9)
             down = np.clip(np.abs(s) * 0.86 - w, 0, 1)
             fall = np.where(s < 0, 1.0, 0.72)
@@ -592,18 +618,24 @@ def bicycle() -> Asset:
             y = np.sign(s) * (np.minimum(np.abs(s) * 0.86, w) + np.minimum(down, run) * (0.24 + 0.09 * np.sin(x * 17 + 2 * np.sign(s))) + np.clip(down - run, 0, 1) * 0.8)
             return np.stack([x, y, z + lift + 0.012], -1)
         nu, nv = (6, 8) if far else (24, 30)
-        blue = plain("#2f5f8f", "plastic")
+        blue = plain("#5588b4", "plastic")
         m.grid(tarp, nu, nv, "plastic", blue)
         m.grid(lambda u, v: tarp(1 - u, v, -0.004), nu, nv, "plastic", blue)
 
         def white(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-            uu, vv = 0.05 + 0.86 * u, 0.5 + (v - 0.5) * (0.40 + 0.07 * np.sin(u * 8))
+            uu, vv = 0.09 + 0.80 * u + 0.02 * np.sin(v * 9), 0.5 + (v - 0.5) * (0.42 + 0.05 * np.sin(u * 8) + 0.03 * np.sin(u * 23))
             p = tarp(uu, vv)
+            # On the slopes it stands off to the side, or the sheet's folds would cut through it.
+            p[:, 1] += np.sign(v - 0.5) * 0.022 * np.clip(np.abs(v - 0.5) * 4, 0, 1)
             e = np.minimum(np.minimum(u, 1 - u) * 0.74, np.minimum(v, 1 - v) * 0.36) / 0.08
             k = np.sqrt(np.clip(1 - (1 - np.clip(e, 0, 1)) ** 2, 0, 1))
             p[:, 2] += 0.014 + (0.075 + 0.012 * np.sin(u * 11)) * k - 0.02 * (e < 1e-6)
             return p
-        m.grid(white, 6 if far else 16, 4 if far else 11, "snow")
+        m.grid(white, 6 if far else 14, 4 if far else 11, "snow")
+        if not far:
+            # A cord round it all, tied low.
+            v = np.linspace(0.12, 0.88, 8)
+            m.tube(tarp(0.52 + 0.03 * np.sin(v * 5), v) + (0, 0, 0.004), 0.006, "wool", 3, plain("#c9b98a", "wool"), caps=False)
         m.pop()
     both(a, draw)
     a.solid_poly([(-0.75, -0.3), (0.0, -0.3), (0.7, -0.1), (0.7, 0.1), (0.0, 0.25), (-0.75, 0.25)], 0.8)

@@ -22,42 +22,97 @@ from shape import (
     grown,
     inside,
     lay,
-    milk,
     np,
     plain,
     rgb,
     settled,
     snowed,
-    watts,
 )
 
 # What the lamp inside looks like through each paint (linear). Black and brown let next to nothing through: they are ordinary painted plastic.
 WHITE = WARM
-RED = (0.44, 0.012, 0.004)
-GREEN = (0.02, 0.13, 0.014)
+RED = (0.42, 0.022, 0.008)
+GREEN = (0.03, 0.12, 0.022)
 SKIN = (0.95, 0.27, 0.085)
 CHEEK = (0.85, 0.12, 0.045)
 GOLD = (0.8, 0.26, 0.02)
-BLUE = (0.05, 0.10, 0.16)
+BLUE = (0.045, 0.085, 0.15)
 BROWN = (0.24, 0.06, 0.012)
 TAN = (0.62, 0.22, 0.045)
 FLAME = (1.0, 0.40, 0.055)
 BLACK = rgb("#17171a")
 
 
+def hollow(field: Field, bulbs: list[tuple[Vec, float]], near: float, soak: float, side: int = 2) -> Fn:
+    """How bright each spot of a hollow shell is with one small bulb in its belly: hot in front of the bulb, a tenth of that at hands, feet and crown. Milky plastic is thick where it was pressed
+    into a crease and along the seam, thin where it was blown far out; and what turns away to the side is seen through more of it (side: the axis these figures are looked at along)."""
+    def fn(p: np.ndarray, n: np.ndarray) -> np.ndarray:
+        g = np.zeros(len(p))
+        for at, much in bulbs:
+            d = p - np.asarray(at, float)
+            r = np.linalg.norm(d, axis=1)
+            facing = np.clip(np.sum(d * n, 1) / np.maximum(r, 1e-6), 0, 1)
+            g += much * (0.3 + 0.7 * facing) / (1 + (r / near) ** 2) ** 1.25 * 2.6 + much * soak * np.exp(-r / 0.3)
+        # Relief at three sizes: a wrinkle, a fold, the hollow between arm and belly.
+        for deep, most in ((0.008, 0.45), (0.022, 0.55), (0.05, 0.4)):
+            open_ = np.clip(field.at(p + n * deep) / deep, 0, 1.0)
+            g = g * (1 - most + most * open_**1.5)
+        thin = np.clip(-field.at(p - n * 0.02) / 0.02, 0, 1)  # A ridge has little behind it and was drawn out thin.
+        g = g * (1.12 - 0.2 * thin)
+        g = g * (0.34 + 0.66 * np.abs(n[:, side]) ** 0.7)
+        return 0.85 * g**1.4  # Eyes and film even out what glows: here the bulb has to win.
+    return fn
+
+
+def airbrushed(base: tuple[float, ...], coats: list[Coat], glow: Fn, soft: float) -> Fn:
+    """Paint blown on through a mask, thirty winters ago: its edges run out over a few millimetres, it is thin and uneven, and right in front of the bulb the plastic shines through."""
+    lit = [c for c in coats if c.mat == "lit" and not c.spine]
+
+    def fn(p: np.ndarray, n: np.ndarray, tint: np.ndarray, tags: list[str]) -> np.ndarray:
+        out = np.tile(np.asarray(base[:3], float), (len(p), 1))
+        for c in lit:
+            s = min(soft, 0.45 * c.size)
+            a = np.clip(0.5 - c.fn(p) / (2 * s), 0, 1)[:, None]
+            a = a * a * (3 - 2 * a)
+            out = out * (1 - a) + np.asarray(c.rgb[:3], float) * a
+        worn = 0.5 + 0.5 * np.sin(p[:, 0] * 31 + 2 * np.sin(p[:, 1] * 23)) * np.cos(p[:, 1] * 27 + p[:, 2] * 19)
+        thin = np.clip(0.05 + 0.10 * worn + 0.16 * np.clip(glow(p, n) - 0.9, 0, 1.6), 0, 0.42)[:, None]
+        out = out * (1 - thin) + np.asarray(WHITE) * 0.8 * thin
+        solid = np.array([t == "solid" for t in tags])
+        out[solid] = tint[solid]
+        return out
+    return fn
+
+
 def show(m: Fine, field: Field, coats: list[Coat], bulbs: list[tuple[Vec, float]], far: bool, near_n: int, far_n: int, base: tuple[float, ...] = WHITE, snow: float = 0.0, seam: bool = True,
-         seed: int = 0, caps: int = 700, near: float = 0.11, soak: float = 0.08, **more: object) -> float:
-    """The figure, its seam and the snow on it. Returns the light it gives."""
-    glow = milk(field, [(at, much * 0.62) for at, much in bulbs], soak, near)
+         seed: int = 0, caps: int = 700, near: float = 0.11, soak: float = 0.05, soft: float = 0.007, **more: object) -> None:
+    """The figure, its seam and the snow on it. What it gives to the snow round it is set by hand below (`a.lamp`, 0.01 to 0.06 of a 60 W lamp): the skin is held down so that its colours stay colours."""
+    glow = hollow(field, bulbs, near, soak)
+    coats = [c._replace(tag="solid") if c.mat != "lit" else c for c in coats]
+    paint = airbrushed(base, coats, glow, soft)
     if seam and not far:
-        # Where the halves of the mould met: a thin ridge down each side, a little brighter where the plastic was scraped clean.
+        # Where the halves of the mould met: a ridge of thick plastic down each side.
         light = glow
-        coats = [Coat(lambda p: np.abs(p[:, 2]) - 0.0028, "lit", base, 9, False, [(lambda p: p[:, 2], None)]), *coats]
-        glow = lambda p, n: light(p, n) * np.where(np.abs(p[:, 2]) < 0.0035, 0.72, 1.0)
-    given = lay(m, field, far_n if far else near_n, "lit", base, coats, glow, far, longest=0.075)
+        coats = [*coats, Coat(lambda p: np.abs(p[:, 2]) - 0.0024, "lit", base, 9, False, [(lambda p: p[:, 2], None)], tag="seam")]
+        glow = lambda p, n: light(p, n) * (1 - 0.5 * np.exp(-((p[:, 2] / 0.008) ** 2)))
+    lay(m, field, far_n if far else near_n, "lit", base, coats, glow, far, longest=0.12 if far else 0.05, wash=paint)
     if snow:
-        snowed(m, field, caps // 6 if far else caps, settled(field, snow, round_=snow * 0.8, lip=0.006, seed=seed, least=0.05, **{"steep": 1.25, **more}), far)
-    return given
+        snowed(m, field, caps // 6 if far else caps, settled(field, snow, round_=snow * 0.8, lip=0.004, seed=seed, least=0.04, ragged=0.012, **{"steep": 0.9, **more}), far)
+
+
+def pleats(c: Sculpt, low: float, high: float, many: float, deep: float, seed: int, only: Fn | None = None) -> None:
+    """Folds hanging down a garment, pressed into the mould: deepest at the hem, none at `high`; they wander and join a little on their way."""
+    x, y, z = (np.broadcast_to(v, c.shape) for v in c.axes())
+    rng = np.random.default_rng(seed)
+    q = rng.uniform(0, 6.28, 4)
+    a = np.arctan2(x, z)
+    way = a * many + 0.9 * np.sin(y * 9 + q[0]) + 0.8 * np.sin(2 * a + q[1]) + 0.5 * np.sin(5 * a + q[2])
+    # Round on the ridges, sharp in the valleys, as cloth falls.
+    fold = 1 - np.abs(np.sin(way / 2)) ** 0.7
+    much = np.clip((high - y) / (high - low), 0, 1) ** 0.7 * (y > low - 0.05)
+    if only is not None:
+        much = much * np.clip(only(np.stack([x.ravel(), y.ravel(), z.ravel()], -1)).reshape(c.shape) / 0.02, 0, 1)
+    c.f = (c.f + deep * fold * much * (np.abs(c.f) < 0.06)).astype(np.float32)
 
 
 def dots(m: Fine, at: list[tuple[Vec, float]], color: str, far: bool, flat: float = 0.5) -> None:
@@ -92,6 +147,8 @@ def figure_santa() -> Asset:
     buckle = every(between(0, -0.036, 0.036), between(1, 0.473, 0.537), lambda p: 0.1 - p[:, 2])
     hole = every(between(0, -0.02, 0.02), between(1, 0.489, 0.521), lambda p: 0.1 - p[:, 2])
     c.block((0, 0.505, 0.193), (0.036, 0.032, 0.014), round_=0.007, k=0.004)
+    pleats(c, 0.33, 0.62, 9, 0.013, 5, lambda p: np.abs(p[:, 0]) - 0.03)
+    pleats(c, 0.12, 0.33, 7, 0.009, 6)
     front = every(between(0, -0.021, 0.021), between(1, 0.345, 0.7), lambda p: -p[:, 2])
     c.limb([(0, 0.35, 0.153, 0.02), (0, 0.45, 0.177, 0.018)], 0.008)
     c.limb([(0, 0.56, 0.182, 0.018), (0, 0.66, 0.155, 0.018)], 0.008)
@@ -124,17 +181,16 @@ def figure_santa() -> Asset:
              Coat(grown(mouth, 0.003), "lit", (0.3, 0.02, 0.01), 0.006, False),
              Coat(grown(either(*mitts), 0.003), "lit", GREEN, 0.016), Coat(every(grown(belt, 0.006), lambda p: np.abs(p[:, 1] - 0.505) - 0.027), "plastic", BLACK, 0.018),
              Coat(buckle, "lit", GOLD, 0.014), Coat(hole, "plastic", BLACK, 0.012, False), Coat(every(grown(either(*boots), 0.004), between(1, 0.022, 0.137)), "plastic", BLACK, 0.02)]
-    bulbs = [((0, 0.56, 0.03), 1.7), ((0, 0.24, 0.0), 0.45), ((0, 0.8, 0.02), 0.2)]
-    given = []
+    bulbs = [((0, 0.52, 0.05), 1.75), ((0, 0.76, 0.02), 0.13), ((0, 0.22, 0.0), 0.10)]
 
     def draw(m: Fine, far: bool) -> None:
         m.push((0, 0, -0.03), yaw=2, roll=1.2)
-        given.append(show(m, f, coats, bulbs, far, 4300, 560, RED, 0.04, seed=3, caps=700, keep=lambda x, z, y: (y > 0.79) | ((np.abs(x) < 0.2) & (y > 0.72))))
+        show(m, f, coats, bulbs, far, 5700, 720, RED, 0.03, seed=3, caps=500, near=0.13, keep=lambda x, z, y: (y > 0.93) * 1.0)
         dots(m, [((-0.027, 0.886, 0.089), 0.0095), ((0.027, 0.886, 0.089), 0.0095)], "#101014", far)
         m.pop()
         cord(m, [(0.05, 0.14, 0.03), (0.08, 0.3, 0.004), (0.32, 0.42, 0.006), (0.55, 0.36, -0.004), (0.8, 0.55, -0.012)], far=far)
     both(a, draw)
-    a.lamp("figure", (0, -0.03, 0.52), watts(given[0]), WARM, 0.05)
+    a.lamp("figure", (0, -0.03, 0.52), 0.0197, WARM, 0.05)
     a.solid_circle((0, 0), 0.24, 1.0)
     return a
 
@@ -167,17 +223,16 @@ def figure_snowman() -> Asset:
              Coat(every(grown(either(*scarf[1:]), 0.006), lambda p: np.abs(p[:, 1] - 0.495) - 0.006), "lit", RED, 0.014, False),
              Coat(grown(either(*mitts), 0.003), "lit", RED, 0.014), Coat(either(grown(brim, 0.003), every(grown(crown[0], 0.004), lambda p: 0.822 - p[:, 1])), "plastic", BLACK, 0.018),
              Coat(every(grown(crown[0], 0.006), band), "lit", RED, 0.018)]
-    bulbs = [((0, 0.27, 0.02), 1.9), ((0, 0.62, 0.01), 0.45)]
-    given = []
+    bulbs = [((0, 0.30, 0.03), 1.7), ((0, 0.62, 0.01), 0.16)]
 
     def draw(m: Fine, far: bool) -> None:
         m.push((0, 0, -0.03), yaw=-3, roll=-1)
-        given.append(show(m, f, coats, bulbs, far, 3900, 540, WHITE, 0.05, seed=5, caps=800, near=0.13, keep=lambda x, z, y: y > 0.8))
+        show(m, f, coats, bulbs, far, 5300, 700, WHITE, 0.035, seed=5, caps=600, near=0.14, keep=lambda x, z, y: (y > 0.8) * 1.0)
         dots(m, [((-0.041, 0.752, 0.125), 0.013), ((0.041, 0.752, 0.125), 0.013), ((0, 0.52, 0.163), 0.015), ((0, 0.45, 0.158), 0.015), ((0, 0.31, 0.184), 0.016)], "#101014", far, 0.6)
         m.pop()
         cord(m, [(-0.05, 0.18, 0.03), (-0.1, 0.33, 0.004), (0.1, 0.5, 0.006), (0.35, 0.44, -0.004), (0.6, 0.6, -0.012)], far=far)
     both(a, draw)
-    a.lamp("figure", (0, -0.02, 0.25), watts(given[0]), WARM, 0.05)
+    a.lamp("figure", (0, -0.02, 0.25), 0.0558, WARM, 0.05)
     a.solid_circle((0, 0), 0.26, 1.0)
     return a
 
@@ -206,17 +261,16 @@ def figure_candle() -> Asset:
     f = c.field()
     coats = [Coat(grown(either(*wax), 0.002), "lit", WHITE, 0.012), Coat(every(grown(flame[0], 0.004), lambda p: 0.762 - p[:, 1]), "lit", FLAME, 0.014),
              Coat(grown(either(*leaf), 0.003), "lit", GREEN, 0.011), Coat(grown(either(*berry), 0.001), "lit", (0.9, 0.05, 0.015), 0.008, False), Coat(between(1, -1, 0.03), "lit", GOLD, 0.03)]
-    given = []
 
     def draw(m: Fine, far: bool) -> None:
         m.push((0, 0, -0.03), roll=-1.5)
         # Two bulbs: one low in the column, one in the flame.
-        given.append(show(m, f, coats, [((0, 0.27, 0), 1.5), ((0, 0.845, 0), 1.0)], far, 3200, 420, RED, 0.0, near=0.09))
+        show(m, f, coats, [((0, 0.27, 0), 1.3), ((0, 0.835, 0), 0.9)], far, 4200, 540, RED, 0.0, near=0.1, soak=0.1)
         m.pop()
         cord(m, [(0, 0.08, 0.03), (0.03, 0.2, 0.004), (-0.2, 0.33, 0.006), (-0.5, 0.3, -0.012)], far=far)
         snow_patch(m, [(0.018, 0.045, 0.72)], far)
     both(a, draw)
-    a.lamp("figure", (0, 0, 0.5), watts(given[0]), WARM, 0.05)
+    a.lamp("figure", (0, 0, 0.5), 0.0101, WARM, 0.05)
     a.solid_circle((0, 0), 0.13, 0.95)
     return a
 
@@ -230,7 +284,6 @@ def snow_patch(m: Fine, at: list[tuple[float, float, float]], far: bool, r: floa
 
 def figure_cane() -> Asset:
     a = Asset("figure_cane")
-    given = []
 
     def draw(m: Fine, far: bool) -> None:
         t = np.linspace(0, np.pi * 1.06, 14)
@@ -249,7 +302,8 @@ def figure_cane() -> Asset:
         ang = np.array(turns)[None] * 2 * np.pi - run[:, None] / 0.17 * 2 * np.pi
         out = np.cos(ang)[..., None] * side[:, None] + np.sin(ang)[..., None] * np.array([0, 0, 1.0])
         p = path[:, None] + out * r[:, None, None]
-        glow = sum(much / (1 + ((p[..., 1] - y) / 0.17) ** 2) for y, much in ((0.27, 1.35), (0.62, 0.62))) + 0.05
+        glow = sum(much / (1 + ((p[..., 1] - y) / 0.12) ** 2) for y, much in ((0.27, 1.9), (0.64, 0.4))) + 0.04
+        glow *= 0.32 + 0.68 * np.abs(out[..., 2]) ** 0.7  # As in `hollow`: dim where it turns away.
         # Behind the bend no bulb shines straight in.
         glow *= np.where(p[..., 0] > 0.12, 0.6, 1) * (1 - 0.35 * np.exp(-((out[..., 2] / 0.12) ** 2)) * (out[..., 0] ** 2 > 0.9))
         m.push((-0.06, 0, -0.03), roll=3)
@@ -265,8 +319,6 @@ def figure_cane() -> Asset:
         order = [(k, (k + 1) % n, n) for k in range(n)]
         flip = np.dot(np.cross(end[1] - end[0], end[n] - end[0]), way[-1]) < 0
         m.add(blender(end), [o[::-1] if flip else o for o in order], "lit", (*WHITE, float(glow[-1].mean() / 8)))
-        lum = np.array([RED if x else WHITE for x in red[:n]]) @ (0.2126, 0.7152, 0.0722)
-        given.append(float((glow.mean(0) * lum).mean() * run[-1] * 2 * np.pi * 0.037))
         m.lathe([(0.075, -0.03), (0.075, 0.006), (0.066, 0.014), (0.03, 0.02)], "lit", 8 if far else 16, tint=(*WHITE, 0.05))
         bent = [(0.105 - 0.105 * np.cos(u), 0.79 + 0.115 * np.sin(u)) for u in np.linspace(0.55, 2.2, 5 if far else 10)]
         rr = np.sin(np.linspace(0.12, np.pi - 0.12, len(bent))) ** 0.6 * 0.034
@@ -274,7 +326,7 @@ def figure_cane() -> Asset:
         m.pop()
         cord(m, [(-0.06, 0.05, 0.02), (-0.05, 0.2, 0.004), (0.2, 0.33, 0.006), (0.5, 0.3, -0.012)], far=far)
     both(a, draw)
-    a.lamp("figure", (-0.06, 0, 0.4), watts(given[0]), WARM, 0.04)
+    a.lamp("figure", (-0.06, 0, 0.4), 0.0111, WARM, 0.04)
     a.solid_circle((-0.04, 0), 0.1, 0.9)
     return a
 
@@ -317,21 +369,20 @@ def figure_deer() -> Asset:
     saddle: Fn = lambda p: (0.535 + 0.03 * np.sin(p[:, 0] * 17) + np.clip(p[:, 0] - 0.17, 0, 1) * 1.2 + np.clip(p[:, 2], 0, 1) * 0.35 - p[:, 1])
     coats = [Coat(every(saddle, grown(tail, 9)), "lit", TAN, 0.03), Coat(either(*spots), "lit", WHITE, 0.011, False), Coat(grown(either(*horn), 0.004), "lit", BROWN, 0.012), Coat(grown(either(*inner), 0.0), "lit", CHEEK, 0.01, False),
              Coat(grown(nose, 0.002), "plastic", BLACK, 0.007, False), Coat(every(grown(either(*hoof), 0.004), between(1, -1, 0.055)), "plastic", rgb("#33211a"), 0.014)]
-    given = []
 
     def draw(m: Fine, far: bool) -> None:
         m.push((0, 0, -0.035), yaw=1)
-        given.append(show(m, f, coats, [((0.12, 0.55, 0), 1.35), ((-0.15, 0.54, 0), 0.9)], far, 4300, 620, WHITE, 0.05, near=0.1, caps=500, seed=8, keep=lambda x, z, y: x < 0.2))
+        show(m, f, coats, [((0.09, 0.54, 0), 1.5), ((-0.14, 0.53, 0), 0.4)], far, 5600, 800, WHITE, 0.034, near=0.12, caps=500, seed=8, soft=0.02, keep=lambda x, z, y: (x < 0.12) * 1.0)
         dots(m, [(p, r) for p, r in eyes], "#101014", far, 1.0)
         m.pop()
         cord(m, [(-0.2, 0.05, 0.3), (-0.26, 0.09, 0.12), (-0.3, 0.2, 0.004), (-0.5, 0.42, 0.006), (-0.9, 0.5, -0.012)], far=far)
     both(a, draw)
-    a.lamp("figure", (0.05, 0, 0.54), watts(given[0]), WARM, 0.05)
+    a.lamp("figure", (0.05, 0, 0.54), 0.0282, WARM, 0.05)
     a.solid_box(-0.3, -0.14, 0.32, 0.12, 0.9)
     return a
 
 
-def person(m: Fine, far: bool, tall: float, robe: tuple[float, ...], cloak: tuple[float, ...], kneel: bool, bow: float, beard: bool = False, staff: bool = False, seed: int = 0) -> float:
+def person(m: Fine, far: bool, tall: float, robe: tuple[float, ...], cloak: tuple[float, ...], kneel: bool, bow: float, beard: bool = False, staff: bool = False, seed: int = 0) -> None:
     """A praying figure in a cloak: one mould for all of them, near enough."""
     c = Sculpt((-0.24, -0.05, -0.26), (0.26, 0.86, 0.27), 0.005)
     c.push((0, 0, 0), None, tall / 0.8)
@@ -357,6 +408,8 @@ def person(m: Fine, far: bool, tall: float, robe: tuple[float, ...], cloak: tupl
         c.limb([(s * 0.105, 0.55 + y, 0, 0.056), (s * 0.135, 0.43 + y, 0.05, 0.052), (s * 0.055, 0.435 + y, 0.125, 0.042)], 0.02)
     hands = [c.limb([(s * 0.02, 0.44 + y, 0.145, 0.02), (s * 0.008, 0.5 + y, 0.155, 0.013)], 0.004) for s in (-1, 1)]
     # The cloak's folds hang from the shoulders.
+    # First the many small ones, then a few deep ones.
+    pleats(c, 0.02, (0.56 + y) * tall / 0.8, 9, 0.02 * tall / 0.8, seed)
     rng = np.random.default_rng(seed)
     low = 0.06
     for t in np.linspace(-2.6, 2.6, 13):
@@ -381,19 +434,17 @@ def person(m: Fine, far: bool, tall: float, robe: tuple[float, ...], cloak: tupl
     if pole:
         coats += [Coat(grown(pole, 0.003), "lit", BROWN, 0.012)]
     s = tall / 0.8
-    return show(m, f, coats, [((0, (0.3 + y * 0.6) * s, 0), 1.35), ((0, (0.52 + y) * s, 0), 0.35)], far, 1450, 200, cloak, 0.035, near=0.095, caps=260, seed=seed, seam=False)
+    show(m, f, coats, [((0, (0.33 + y * 0.7) * s, 0.03), 1.5), ((0, (0.60 + y) * s, 0.02), 0.34)], far, 1900, 200, cloak, 0.016, near=0.1, caps=170, seed=seed, seam=False, keep=lambda x, z, q: (q > (0.665 + y) * s) * 1.0)
 
 
 def figure_nativity() -> Asset:
     a = Asset("figure_nativity")
-    given = []
 
     def draw(m: Fine, far: bool) -> None:
-        total = 0.0
         for x, y, yaw, args in ((-0.42, 0.02, 32, (0.86, (0.9, 0.42, 0.16), BLUE, True, 0.75, False, False, 1)), (0.40, 0.12, -28, (0.8, TAN, (0.36, 0.045, 0.012), False, 0.5, True, True, 2)),
                                 (0.83, -0.16, -52, (0.72, WHITE, (0.09, 0.115, 0.018), True, 0.35, False, False, 3))):
             m.push((x, y, -0.03), yaw=yaw)
-            total += person(m, far, *args)
+            person(m, far, *args)
             m.pop()
         # The crib: a trough on crossed legs, straw, a child asleep.
         c = Sculpt((-0.25, -0.05, -0.17), (0.25, 0.4, 0.17), 0.0045)
@@ -410,14 +461,13 @@ def figure_nativity() -> Asset:
         halo = c.ring((-0.125, 0.29, 0), (0.05, 0.055), (0.011, 0.01), clay.rotation(roll=20), k=0.004)
         f = c.field()
         m.push((0, -0.1, -0.02), yaw=-6)
-        total += show(m, f, [Coat(grown(either(*straw), 0.003), "lit", GOLD, 0.018), Coat(grown(halo, 0.002), "lit", (1, 0.4, 0.05), 0.011), Coat(grown(child[0], 0.003), "lit", WHITE, 0.014), Coat(grown(head, 0.002), "lit", SKIN, 0.011)],
-                      [((0, 0.24, 0), 1.5)], far, 1000, 130, BROWN, 0.0, seam=False, near=0.09)
+        show(m, f, [Coat(grown(either(*straw), 0.003), "lit", GOLD, 0.018), Coat(grown(halo, 0.002), "lit", (1, 0.4, 0.05), 0.011), Coat(grown(child[0], 0.003), "lit", WHITE, 0.014), Coat(grown(head, 0.002), "lit", SKIN, 0.011)],
+                      [((0, 0.24, 0), 1.3)], far, 1300, 130, BROWN, 0.0, seam=False, near=0.1)
         m.pop()
-        given.append(total)
         cord(m, [(-0.42, 0.18, 0.02), (-0.3, 0.32, 0.004), (0.1, 0.25, 0.006), (0.35, 0.36, 0.004), (0.8, 0.3, 0.005), (1.2, 0.6, -0.012)], far=far)
     both(a, draw)
-    for x, y, z, part in ((-0.42, 0, 0.25, 0.3), (0.4, 0.1, 0.3, 0.3), (0.83, -0.16, 0.2, 0.25), (0, -0.1, 0.24, 0.15)):
-        a.lamp("figure", (x, y, z), round(watts(given[0]) * part, 4), WARM, 0.05)
+    for x, y, z, much in ((-0.42, 0, 0.25, 0.0082), (0.4, 0.1, 0.3, 0.0082), (0.83, -0.16, 0.2, 0.0068), (0, -0.1, 0.24, 0.0041)):
+        a.lamp("figure", (x, y, z), much, WARM, 0.05)
     for x, y, r in ((-0.42, 0.02, 0.2), (0.4, 0.12, 0.17), (0.83, -0.16, 0.17), (0, -0.1, 0.2)):
         a.solid_circle((x, y), r, 0.7)
     return a
@@ -436,16 +486,15 @@ def figure_star() -> Asset:
     f = c.field()
     core = ball((0, 1.42, 0), 0.105)
     rim: Fn = lambda p: -0.012 - flat(p)
-    given = []
 
     def draw(m: Fine, far: bool) -> None:
         m.push((0, 0, 0), roll=-2.5)
-        given.append(show(m, f, [Coat(rim, "lit", GOLD, 0.02, False), Coat(grown(core, 0), "lit", (1, 0.5, 0.18), 0.03, False)], [((0, 1.42, 0), 2.3)], far, 1800, 300, FLAME, 0.03, near=0.1, soak=0.26, caps=300, seam=False, steep=2.5))
+        show(m, f, [Coat(rim, "lit", GOLD, 0.02, False), Coat(grown(core, 0), "lit", (1, 0.5, 0.18), 0.03, False)], [((0, 1.42, 0), 1.9)], far, 2300, 380, FLAME, 0.03, near=0.13, soak=0.2, caps=300, seam=False, steep=2.5)
         m.tube([(0, 0.03, -0.2), (0, 0.03, 1.3)], 0.013, "wood_raw", 5 if far else 8)
         m.pop()
         cord(m, [(0.03, 0.05, 1.3), (0.06, 0.05, 1.05), (0.045, 0.052, 0.6), (0.06, 0.06, 0.2), (0.12, 0.13, 0.01), (0.35, 0.3, 0.005), (0.7, 0.35, -0.012)], far=far)
     both(a, draw)
-    a.lamp("figure", (0.06, 0, 1.42), watts(given[0]), WARM, 0.05)
+    a.lamp("figure", (0.06, 0, 1.42), 0.0356, WARM, 0.05)
     a.solid_circle((0, 0.03), 0.07, 1.8)
     return a
 

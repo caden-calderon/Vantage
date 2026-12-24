@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import bpy
 from kit import ROOT
@@ -26,6 +26,39 @@ def heap(m: Fine, at: Vec, r: float | tuple[float, float], tall: float, far: boo
         uv.append(v[-1][:, :2])
     k = n + 1
     m.add(np.vstack(v), [(i * k + j, i * k + j + 1, (i + 1) * k + j + 1, (i + 1) * k + j) for i in range(len(rows) - 1) for j in range(n)], "snow", uv=np.vstack(uv), smooth=True)
+
+
+def drift(m: Fine, r: float | tuple[float, float], wide: float, tall: float, far: bool = False, seed: int = 0, square: float = 1.0, at: Vec = (0, 0, 0)) -> None:
+    """The snow a thing stands in: hugs it (r: its half sizes) up to `tall`, uneven, higher on the lee side, and runs out under the ground's own snow, so that no edge shows."""
+    rx, ry = (r, r) if np.isscalar(r) else r
+    ph = np.random.default_rng(seed).uniform(0, 6.28, 4)
+    n = 6 if far else 18
+    a = np.arange(n + 1) / n * 2 * np.pi
+    c, s = np.cos(a), np.sin(a)
+    # As far as the corner of a square reaches, if it is one.
+    k = 1 / np.maximum(np.abs(c) ** (2 / square) + np.abs(s) ** (2 / square), 1e-9) ** (square / 2)
+    high = tall * (0.8 + 0.28 * np.sin(a + ph[0]) + 0.16 * np.sin(3 * a + ph[1]))
+    v = []
+    for u in (0.0, 1.0) if far else (0.0, 0.42, 1.0):
+        out = wide * u * (1 + 0.22 * np.sin(2 * a + ph[2]) + 0.1 * np.sin(5 * a + ph[3]))
+        v.append(np.stack([at[0] + c * (k * (rx - 0.04) + out), at[1] + s * (k * (ry - 0.04) + out), at[2] + high * (1 - u) ** 1.8 - 0.09 * u**2], -1))
+    p = np.vstack(v)
+    j = n + 1
+    m.add(p, [(i * j + q, (i + 1) * j + q, (i + 1) * j + q + 1, i * j + q + 1) for i in range(len(v) - 1) for q in range(n)], "snow", (0.45, 0.45, 0.5, 0.0), uv=p[:, :2], smooth=True)
+
+
+def turned(m: Fine, profile: Sequence[tuple[float, float]], mat: str, n: int, tint: Callable[[Array, Array, Array], Array], warp: Callable[[Array, Array], Array] | None = None, smooth: bool = True) -> None:
+    """As the kit's lathe, but worn: warp(angle, height) is how far out each corner has moved, tint(angle, height, radius) its colour (n, 3)."""
+    a = np.arange(n + 1) / n * 2 * np.pi
+    q = np.asarray(profile, float)
+    run = np.r_[0, np.cumsum(np.hypot(*np.diff(q, axis=0).T))]
+    A, r, z, s = np.tile(a, len(q)), *(np.repeat(x, n + 1) for x in (q[:, 0], q[:, 1], run))
+    if warp is not None:
+        r = r + warp(A, z)
+    j = n + 1
+    colour = np.c_[np.clip(tint(A, z, r), 0, 1), np.full(len(A), 0.3)]
+    m.add(np.stack([r * np.cos(A), r * np.sin(A), z], -1), [(i * j + k, i * j + k + 1, (i + 1) * j + k + 1, (i + 1) * j + k) for i in range(len(q) - 1) for k in range(n)], mat, colour,
+          np.stack([A * q[:, 0].max(), s], -1), smooth=smooth)
 
 
 def ridge(m: Fine, points: Sequence[Vec], wide: float | Array, tall: float, far: bool = False, seed: int = 0, taper: bool = True) -> None:
@@ -111,11 +144,11 @@ def scanned(name: str, triangles: int, tall: float, only: int = 0) -> tuple[Arra
 
 
 
-def wire(m: Fine, points: Sequence[Vec], r: float, far: bool, color: str = "#16301c", n: int = 0, sides: int = 5) -> Array:
+def wire(m: Fine, points: Sequence[Vec], r: float, far: bool, color: str = "#16301c", n: int = 0, sides: int = 5, mat: str = "rubber") -> Array:
     """A smooth cable; returns its line."""
     p = clay.smooth(points, n or (len(points) - 1) * (2 if far else 6) + 1)
-    m.tube(p, r, "rubber", 3 if far else sides, plain(color, "rubber"), caps=False)
+    m.tube(p, r, mat, 3 if far else sides, plain(color, mat), caps=False)
     return p
 
 
-__all__ = ["heap", "icicle", "line", "log", "ridge", "scanned", "wire"]
+__all__ = ["drift", "heap", "icicle", "line", "log", "ridge", "scanned", "turned", "wire"]

@@ -19,7 +19,7 @@ from shape import (
     settled,
     snowed,
 )
-from things import heap, icicle, line, log, ridge, scanned, wire
+from things import heap, icicle, line, log, ridge, scanned, turned, wire
 
 RED_BROWN = (0.66, 0.225, 0.15, 0.3)
 
@@ -413,7 +413,7 @@ def sled_wood() -> Asset:
                 m.tube([(s * 0.2, y - 0.05, 0.015), (s * 0.19, y, 0.14), (s * 0.2, y + 0.05, 0.015)], 0.0065, "metal", 3 if far else 5, red)
         # The bar to steer with.
         m.bevel_box((-0.29, -0.475, 0.176), (0.29, -0.425, 0.194), 0.006, "oak", (0.58, 0.46, 0.34, 0))
-        wire(m, [(-0.27, -0.45, 0.19), (-0.24, -0.6, 0.1), (-0.12, -0.82, 0.035), (0.05, -0.95, 0.03), (0.18, -0.8, 0.032), (0.23, -0.62, 0.09), (0.27, -0.45, 0.19)], 0.0055, far, "#8f7f60")
+        wire(m, [(-0.27, -0.45, 0.19), (-0.24, -0.6, 0.1), (-0.12, -0.82, 0.035), (0.05, -0.95, 0.03), (0.18, -0.8, 0.032), (0.23, -0.62, 0.09), (0.27, -0.45, 0.19)], 0.0055, far, "#8f7f60", mat="wool")
         # A dusting, thickest between the slats' ends.
         m.snow([(-0.21, 0.05, 0.172), (0.12, 0.02, 0.172), (0.17, 0.52, 0.172), (-0.2, 0.53, 0.172)], 0.05, 0.004, 0.2 if far else 0.09, 0.012, 4)
         if not far:
@@ -455,7 +455,7 @@ def sled_plastic() -> Asset:
             p[:, 2] += (0.075 + 0.012 * np.sin(t * 13 + x * 2)) * np.sqrt(np.clip(1 - (1 - np.clip(e, 0, 1)) ** 2, 0, 1)) - 0.004
             return p
         m.grid(snow, 5 if far else 14, 6 if far else 20, "snow")
-        wire(m, [(-0.09, -0.58, 0.19), (-0.13, -0.72, 0.07), (-0.05, -0.92, 0.012), (0.16, -0.98, 0.012), (0.2, -0.78, 0.03), (0.09, -0.58, 0.19)], 0.004, far, "#d6c640")
+        wire(m, [(-0.09, -0.58, 0.19), (-0.13, -0.72, 0.07), (-0.05, -0.92, 0.012), (0.16, -0.98, 0.012), (0.2, -0.78, 0.03), (0.09, -0.58, 0.19)], 0.004, far, "#c9b848", mat="wool")
     both(a, draw)
     return a
 
@@ -763,27 +763,47 @@ def hydrant() -> Asset:
 
 
 def birdbath() -> Asset:
-    """Cast stone, a bun of snow in the bowl, and the marks of one bird."""
+    """Cast stone, sixty winters old: a stepped foot, a fluted shaft thick enough to hold it up, a heavy bowl with a rolled rim that has lost some pieces; a cushion of snow, and the marks of one bird."""
     a = Asset("birdbath")
 
     def draw(m: Fine, far: bool) -> None:
-        n = 10 if far else 26
-        stone = (0.52, 0.5, 0.47, 0.5)
-        full = [(0.17, -0.06), (0.17, 0.05), (0.15, 0.075), (0.115, 0.09), (0.095, 0.13), (0.075, 0.22), (0.068, 0.36), (0.075, 0.5), (0.095, 0.56), (0.085, 0.585), (0.11, 0.6), (0.2, 0.635), (0.27, 0.69), (0.295, 0.725), (0.295, 0.745), (0.275, 0.75), (0.24, 0.72)]
-        m.lathe(full if not far else [full[i] for i in (0, 2, 4, 6, 8, 10, 12, 14, 16)], "concrete", n, tint=stone)
+        n = 9 if far else 24
+        foot = [(0.21, -0.06), (0.212, 0.035), (0.198, 0.05), (0.165, 0.056), (0.16, 0.085), (0.125, 0.105)]
+        shaft = [(0.104, 0.15), (0.092, 0.3), (0.09, 0.42), (0.104, 0.52)]
+        bowl = [(0.128, 0.55), (0.12, 0.575), (0.19, 0.61), (0.262, 0.665), (0.289, 0.70), (0.301, 0.725), (0.299, 0.75), (0.28, 0.762), (0.25, 0.74)]
+        many = [*foot, *shaft, *bowl]
+
+        def worn(t: np.ndarray, z: np.ndarray) -> np.ndarray:
+            out = 0.0035 * np.sin(3 * t + z * 11) + 0.0025 * np.sin(7 * t - z * 23)
+            out -= 0.009 * (0.5 + 0.5 * np.cos(t * 6)) * np.exp(-(((z - 0.34) / 0.17) ** 4))
+            for at, h, wide, deep in ((-1.15, 0.745, 0.12, 0.03), (-2.4, 0.73, 0.2, 0.017), (0.9, 0.75, 0.15, 0.024), (-0.7, 0.045, 0.16, 0.022), (2.2, 0.05, 0.3, 0.015)):
+                d = (t - at + np.pi) % (2 * np.pi) - np.pi
+                out -= deep * np.exp(-((d / wide) ** 4) - ((z - h) / 0.03) ** 4)
+            return out
+
+        def stone(t: np.ndarray, z: np.ndarray, r: np.ndarray) -> np.ndarray:
+            # Pale where rain washes it, black with moss under the bowl, in the flutes and near the ground; fresh stone in the breaks.
+            wet = np.exp(-(((z - 0.6) / 0.05) ** 2)) + 0.6 * np.exp(-(((z - 0.1) / 0.06) ** 2)) + 0.5 * (0.5 + 0.5 * np.cos(t * 6)) * (abs(z - 0.34) < 0.17)
+            run = np.clip(np.sin(t * 5 + 1) * np.sin(t * 11), 0, 1) * (z > 0.6)
+            k = 0.62 * (1 - 0.55 * np.clip(wet, 0, 1)) * (1 - 0.35 * run)
+            fresh = np.clip((-worn(t, z) - 0.012) / 0.012, 0, 1) * (abs(z - 0.34) > 0.2)
+            k = k * (1 - fresh) + 0.85 * fresh
+            return np.stack([k, k * 0.985, k * (0.9 - 0.08 * np.clip(wet, 0, 1))], -1)
+        turned(m, [many[i] for i in (0, 1, 4, 6, 9, 11, 13, 15, 17)] if far else many, "concrete", n, stone, worn)
         rng = np.random.default_rng(4)
 
         def bun(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-            t, r = u * 2 * np.pi, (1 - v) * 0.302
-            z = 0.735 + 0.15 * np.sqrt(np.clip(1 - (r / 0.304) ** 2.6, 0, 1)) * (1 + 0.05 * np.sin(2 * t + 1) * r / 0.3)
-            # Somebody small landed here.
+            t, q = u * 2 * np.pi, 1 - v
+            r = q**0.8 * (0.292 + 0.01 * np.sin(2 * t + 1) + 0.008 * np.sin(5 * t))
+            # Blown a little to one side; over the rim it bulges.
+            z = 0.735 + 0.142 * np.clip(1 - q**3.4, 0, 1) ** 0.55 * (1 + 0.09 * np.cos(t - 0.8) * q)
             for x, y in ((-0.05, -0.1), (-0.015, -0.055), (0.035, -0.02), (0.07, 0.04)):
                 z = z - 0.018 * np.exp(-(((r * np.cos(t) - x) / 0.016) ** 2 + ((r * np.sin(t) - y) / 0.02) ** 2))
             return np.stack([r * np.cos(t), r * np.sin(t), z], -1)
-        m.grid(bun, n, 4 if far else 12, "snow")
-        for _ in range(3 if far else 9):
+        m.grid(bun, 9 if far else 24, 4 if far else 10, "snow")
+        for _ in range(3 if far else 6):
             t = rng.uniform(0, 6.28)
-            icicle(m, (0.288 * np.cos(t), 0.288 * np.sin(t), 0.725), rng.uniform(0.03, 0.11), 0.007, 3 if far else 5)
+            icicle(m, (0.288 * np.cos(t), 0.288 * np.sin(t), 0.708), rng.uniform(0.02, 0.09), 0.006, 3 if far else 5)
     both(a, draw)
     a.solid_circle((0, 0), 0.26, 0.85)
     return a

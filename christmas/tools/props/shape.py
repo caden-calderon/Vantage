@@ -28,8 +28,6 @@ Array = np.ndarray
 Vec = Sequence[float]
 Fn = Callable[[Array], Array]
 """Points (n, 3) to distances (n), negative inside."""
-LIGHT = 26.0
-"""Watts Blender gives one table lamp (night.py)."""
 WARM = (1.0, 0.45, 0.13)
 """A C7 behind milky plastic."""
 
@@ -441,7 +439,7 @@ def lay(m: Fine, field: Field, triangles: int, mat: str = "snow", rgb: Sequence[
     longest: no edge longer than this, where light changes over a flat place.
     bend: moves the surface out by this much, for relief finer than the grid.
     wash: paint that runs from one colour into another, for each corner: gets places, normals, colours (all corners, 3) and the tag of the coat each lies in, gives colours.
-    Returns the light given off (see `watts`)."""
+    Returns the light given off."""
     used = [c for c in coats if c.far or not far]
     if used:
         # Painted while its faces are still fine, then thinned out with an eye to the paint.
@@ -493,28 +491,6 @@ def lay(m: Fine, field: Field, triangles: int, mat: str = "snow", rgb: Sequence[
     keep, f = np.unique(f, return_inverse=True)
     m.triangles_of(blender(v[keep]), f.reshape(-1, 3), names, tint, blender(n[keep]))
     return given
-
-
-def watts(given: float) -> float:
-    """The lamp, against one of 60 W, that stands for a glowing skin. Twice what the skin itself is painted to give: the skin is held down so that its colours stay colours,
-    the snow round it should get what two C7 bulbs behind milky plastic really send out (0.02 to 0.05)."""
-    return round(2 * math.pi * given / LIGHT, 4)
-
-
-def milk(field: Field, bulbs: Sequence[tuple[Vec, float]], soak: float = 0.16, near: float = 0.11, deep: float = 0.03) -> Callable[[Array, Array], Array]:
-    """How bright the skin of a hollow plastic figure is: a bulb's light falls off across the hollow, some of it wanders everywhere, and paint and plastic lie thick in the creases.
-    bulbs: place and strength. near: the distance at which a bulb counts in full."""
-    def fn(p: Array, n: Array) -> Array:
-        g = np.zeros(len(p))
-        for at, much in bulbs:
-            d = p - np.asarray(at, float)
-            r = np.linalg.norm(d, axis=1)
-            facing = np.clip(np.sum(d * n, 1) / np.maximum(r, 1e-6), 0, 1)
-            g += much * (0.45 + 0.55 * facing) / (1 + (r / near) ** 2) * 1.6 + much * soak * np.exp(-r / 0.45)
-        crease = np.clip(field.at(p + n * deep) / deep, 0, 1.25)
-        tight = np.clip(field.at(p + n * 0.01) / 0.01, 0, 1.1)
-        return g * (0.42 + 0.58 * crease) * (0.6 + 0.4 * tight)
-    return fn
 
 
 # --- Snow
@@ -661,7 +637,6 @@ __all__ = [
     "inside",
     "lay",
     "math",
-    "milk",
     "nearest",
     "np",
     "plain",
@@ -673,5 +648,4 @@ __all__ = [
     "soft",
     "srgb",
     "strand",
-    "watts",
 ]
