@@ -107,7 +107,7 @@ export class Solids {
     for (const level of levels) {
       const part = m.parts[level], g = shapeOf(m, level), box = new Box3();
       for (const x of [part.lo[0], part.hi[0]]) for (const z of [part.lo[2], part.hi[2]]) { const [a, b] = turned(x, z); box.expandByPoint(new Vector3(a, part.lo[1], b)); box.expandByPoint(new Vector3(a, part.hi[1], b)); }
-      const share = uniform(1), spot = uniform(new Vector3()), mesh = new Mesh(g, this.paint(part, m.swap > 20, m.light[level], yaw, circuit, share, spot, level === 'near'));
+      const share = uniform(1), spot = uniform(new Vector3()), mesh = new Mesh(g, this.paint(part, m.light[level], yaw, circuit, share, spot, level === 'near'));
       mesh.frustumCulled = false;
       mesh.renderOrder = level === 'near' ? 0 : 1;
       this.scene.add(mesh);
@@ -159,7 +159,7 @@ fn drawPane(p: vec3f, n0: vec3f, at: vec4f, size: vec4f, eye: vec3f, night: vec3
     this.owned.push(g, n);
   }
 
-  private paint(part: Part, crumbly: boolean, baked: { a: Texture; b: Texture; most: { a: number[]; b: number[] } } | undefined, yaw: number, circuit: number, share: unknown, spot: unknown, close: boolean): NodeMaterial {
+  private paint(part: Part, baked: { a: Texture; b: Texture; most: { a: number[]; b: number[] } } | undefined, yaw: number, circuit: number, share: unknown, spot: unknown, close: boolean): NodeMaterial {
     const v = this.view, m = new NodeMaterial(), glow = this.world.head.glow, picture = !!baked;
     const p = varyingProperty('vec4', 'vSolidP'), n = varyingProperty('vec3', 'vSolidN'), uv = varyingProperty('vec4', 'vSolidUv'), tint = varyingProperty('vec4', 'vSolidTint'), gl = varyingProperty('vec4', 'vSolidGlow'), gl2 = varyingProperty('vec4', 'vSolidGlow2');
     const span = (a: number[], b: number[]) => a.map((x, i) => f(b[i] - x)).join(', ');
@@ -190,7 +190,7 @@ ${close ? `  // Sprays of needles are cut out of their picture.
   let paint = select(tint, vec4f(tint.r, tint.g, tint.r, tint.a), p.w < 0.5);
   let s = stuffAt(p.w, vec2f(${tile[0]}, ${tile[1]}) + uv.xy * vec2f(${tile[2]}, ${tile[3]}), normalize(n0), p.xyz, paint, colour, relief, smp);
 ${close ? `  let px = dpdx(p.xyz); let py = dpdy(p.xyz); let rim = vec3f(tint.b, dpdx(tint.b), dpdy(tint.b)) * 2.0;
-  if (p.w < 0.5 && tint.b < 0.498 && ${pics || circuit > this.world.head.lots.length + 1 || crumbly ? 'true' : 'false'}) { cover &= crumbles(p.xyz, px, py, normalize(n0), v, rim, away, colour, smp); }
+  if (p.w < 0.5 && tint.b < 0.498) { cover &= crumbles(p.xyz, px, py, normalize(n0), v, rim, away, colour, smp); }
 ` : ''}  if (cover == 0u) { discard; }
   var electric: vec3f; var sky: f32; var lamp: f32; var tv = 0.0;
 ${pics ? `

@@ -487,7 +487,8 @@ class House:
         r = len(s)
         first = len(self.m.faces)
         self.m.add(v, [(c * r + i, (c + 1) * r + i, (c + 1) * r + i + 1, c * r + i + 1)[::-1] for c in range(k - 1) for i in range(r - 1)], "snow", PLAIN, smooth=True)
-        rimmed(self.m, first)
+        # What is only a hand wide has a rim of a finger, or crumbling would eat it whole and show the shade behind it.
+        rimmed(self.m, first, wide=min(0.04, 0.16 * w))
 
 
 def rimmed(m: Mesh, first: int, lowest: Sequence[tuple[int, int]] = (), wide: float = 0.04) -> None:
