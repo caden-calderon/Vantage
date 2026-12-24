@@ -231,7 +231,8 @@ class Mesh:
         me.polygons.foreach_set("material_index", [names.index(m) for m in self.mats])
         me.polygons.foreach_set("use_smooth", self.smooth)
         me.uv_layers.new(name="tile").data.foreach_set("uv", np.vstack(self.uvs).astype(np.float32).ravel())
-        me.color_attributes.new("tint", "BYTE_COLOR", "CORNER").data.foreach_set("color_srgb", np.clip(np.vstack(self.tints), 0, 1).astype(np.float32).ravel())
+        # As floats: Blender takes bytes for sRGB and would hand shaders something else than was painted.
+        me.color_attributes.new("tint", "FLOAT_COLOR", "CORNER").data.foreach_set("color", np.clip(np.vstack(self.tints), 0, 1).astype(np.float32).ravel())
         me.validate(clean_customdata=False)
         me.update()
         return bpy.data.objects.new(name, me)

@@ -1,0 +1,139 @@
+import { BufferGeometry, Float32BufferAttribute, Frustum, Matrix4, Mesh, NodeMaterial, PerspectiveCamera, RenderPipeline, Scene, type Vector3, type WebGPURenderer } from 'three/webgpu';
+import { pass, positionGeometry, rtt, sampler, screenCoordinate, screenUV, texture, texture3D, vec4 } from 'three/tsl';
+import type { Look } from '../core/gaze';
+import { Glow, deviceOf } from '../core/glow';
+import type { Ground, Step } from '../core/walker';
+import { Bulbs } from './bulbs';
+import type { World } from './data';
+import { cloud, clumps, veilTile } from './flurry';
+import { GroundMesh } from './ground';
+import { compose, march } from './haze';
+import { wrap } from './layout';
+import { develop } from './lens';
+import { createLight } from './light';
+import { Obstacles } from './obstacles';
+import { Optics, type Visitor } from './optics';
+import { Power } from './power';
+import { Prints } from './prints';
+import { Snowfall } from './snow';
+import { Solids } from './solids';
+import { Trees } from './trees';
+import { createView } from './view';
+
+export interface Quality { flakes: number; fogScale: number; fogSteps: number; samples: number }
+
+/** Named views: x, z, yaw, pitch. */
+export const SHOTS: Record<string, [number, number, number, number]> = {
+  hero: [31, 34.5, 1.15, 0.06], street: [-52, 24, -2.2, 0.05], show: [48, 22, -1.9, 0.08], window: [64.5, 15.5, -1.9, 0.02], park: [-31, 14, -1.5, 0.12], tree: [-3, 14, -1.1, 0.25], woods: [100, 9, 1.55, 0.02], back: [84, 5, 1.6, 0.05],
+  hill: [9, -9, 2.6, -0.05], down: [20, 33, 1.0, -0.7], lamp: [2, 41, 0.5, 0.2], dark: [-18, 40, 2.9, 0.05],
+};
+
+export class Christmas {
+  readonly camera = new PerspectiveCamera(62, 1, 0.06, 260);
+  readonly view = createView();
+  readonly optics = new Optics();
+  readonly power: Power;
+  readonly ground: Ground;
+  readonly scene = new Scene();
+  private land: GroundMesh;
+  private prints: Prints;
+  private solids: Solids;
+  private trees: Trees;
+  private bulbs: Bulbs;
+  private snow!: Snowfall;
+  private blocks: Obstacles;
+  private light;
+  private pipeline: RenderPipeline;
+  private cloud = cloud();
+  private blown = { now: -1, gust: 0 };
+  private frustum = new Frustum();
+  private all = new Matrix4();
+  private disposables: { dispose(): void }[] = [];
+
+  constructor(private renderer: WebGPURenderer, quality: Quality, world: World) {
+    this.power = new Power(world);
+    this.light = createLight(world, this.power);
+    this.prints = new Prints(world.head);
+    this.land = new GroundMesh(this.view, world, this.light, this.prints);
+    this.solids = new Solids(this.view, world, this.light, this.power);
+    this.trees = new Trees(this.view, world, this.light);
+    this.bulbs = new Bulbs(this.view, world, this.power);
+    this.blocks = new Obstacles(world.head.solids);
+    this.scene.add(this.solids.scene, this.trees.scene, ...this.land.meshes, this.bulbs.sparks, this.bulbs.glass);
+    this.ground = {
+      height: (x, z) => this.land.height(x, z) + 0.02 * this.land.under(x, z).packed,
+      confine: (p) => this.blocks.confine(p),
+      wrap: (p) => { const [x, z] = wrap(p); if (x || z) this.optics.shift(x, z); },
+      sight: (p, yaw, pitch) => this.blocks.sight(p, yaw, pitch),
+    };
+    this.pipeline = this.buildPipeline(quality);
+  }
+
+  private buildPipeline(q: Quality): RenderPipeline {
+    const v = this.view, { place } = this.light;
+    const solids = pass(this.scene, this.camera, { samples: q.samples, storeMultisampledColorBuffer: false, storeMultisampledDepthBuffer: false }), solidTex = solids.getTextureNode();
+    const clumpArt = clumps(), tileArt = veilTile(v.wind.value.x / v.wind.value.y, v.wind.value.z / v.wind.value.y), cloudTex = texture3D(this.cloud), tile = texture(tileArt), sky = { cloud: cloudTex, cloudS: sampler(cloudTex as never) };
+    const see = { eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens };
+    const fog = rtt(march(q.fogSteps)({ uv: screenUV, pixel: screenCoordinate.xy, clear: solidTex.a, ...see, air: v.air, night: v.night, drift: v.drift, frame: v.frame, ...place, ...sky }), null, null, { depthBuffer: false });
+    fog.setResolutionScale(q.fogScale);
+    const clear = texture(solids.renderTarget.texture, screenUV).a;
+    this.snow = new Snowfall(q.flakes, { ...v, clear }, this.light, clumpArt, cloudTex);
+    // The air covers the whole picture, then the flakes go over it, all in one pass.
+    const behind = new NodeMaterial();
+    behind.vertexNode = vec4(positionGeometry.xy, 0, 1);
+    behind.fragmentNode = compose({ uv: screenUV, solid: solidTex.sample(screenUV), fog, ...see, pixels: v.pixels, air: v.air, night: v.night, drift: v.drift, snow: v.snow, ...place, tile, tileS: sampler(tile), ...sky });
+    behind.depthTest = behind.depthWrite = false;
+    const sheet = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)), backdrop = new Mesh(sheet, behind);
+    backdrop.frustumCulled = false; backdrop.renderOrder = -2;
+    this.snow.scene.add(backdrop);
+    const drawn = pass(this.snow.scene, this.camera, { samples: 0, depthBuffer: false }), hdr = drawn.getTextureNode(), glow = new Glow(drawn, deviceOf(this.renderer)), o = this.optics, [b0, b1, b2, b3] = o.breath.clouds;
+    o.watch(glow.texture);
+    const pipeline = new RenderPipeline(this.renderer, develop({ uv: screenUV, pixel: screenCoordinate.xy, hdr, smp: sampler(hdr), halo: glow.out, solid: solidTex, exposure: v.exposure, frame: v.frame, look: o.look, state: o.state, ...see, night: v.night, feet: o.feet, t: v.clock, b0, b1, b2, b3, thickness: o.breath.thickness, ...place, ...sky }));
+    pipeline.outputColorTransform = false;
+    this.disposables.push(solids, fog, behind, sheet, drawn, glow, pipeline, clumpArt, tileArt, this.cloud);
+    return pipeline;
+  }
+
+  resize(aspect: number): void { this.camera.aspect = aspect; this.camera.updateProjectionMatrix(); }
+  set look(look: Look) { this.optics.set(look); this.camera.fov = look === 'video' ? 47 : 62; this.camera.updateProjectionMatrix(); }
+
+  step(s: Step): void {
+    const { packed, ice, deep } = this.land.under(s.x, s.z);
+    if (ice < 0.6) this.prints.add(s, 0.012 + 0.1 * deep * (1 - packed));
+  }
+  under(x: number, z: number) { return this.land.under(x, z); }
+
+  /** `now` runs on the scene's own clock, so a given moment always draws the same frame. */
+  render(now: number, frame: number, velocity: Vector3, visitor?: Visitor): void {
+    const v = this.view, c = this.camera, dt = now - this.blown.now;
+    v.frame.value = frame;
+    c.updateMatrixWorld();
+    c.matrixWorld.extractBasis(v.right.value, v.up.value, v.ahead.value);
+    v.ahead.value.negate();
+    v.eye.value.setFromMatrixPosition(c.matrixWorld);
+    v.clock.value = v.time.value = now % 3600;
+    this.power.update(dt > 0 && dt < 0.5 ? dt : 0);
+    // Gusts are part of the distance blown, never a changing speed times the clock.
+    const gust = now + 0.8 * Math.sin(now * 0.23) + 0.35 * Math.sin(now * 0.61 + 1), w = v.wind.value, gale = 1 + 0.8 * 0.23 * Math.cos(now * 0.23) + 0.35 * 0.61 * Math.cos(now * 0.61 + 1);
+    if (dt > 0 && dt < 0.5) { const blow = gust - this.blown.gust; v.drift.value.x += w.x * blow; v.drift.value.y += w.y * dt; v.drift.value.z += w.z * blow; } else if (dt) v.drift.value.set(w.x * gust, w.y * now, w.z * gust);
+    this.blown = { now, gust };
+    v.gale.value.set(w.x * gale, w.y, w.z * gale);
+    v.walk.value.copy(velocity);
+    this.optics.update(now, frame === 0, c, v.gale.value, velocity, visitor);
+    this.frustum.setFromProjectionMatrix(this.all.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse), c.coordinateSystem, c.reversedDepth);
+    this.land.follow(v.eye.value, this.frustum);
+    this.solids.follow(v.eye.value, this.frustum);
+    this.trees.follow(v.eye.value, this.frustum);
+    this.bulbs.follow(v.eye.value);
+    this.prints.follow(this.renderer, v.eye.value.x, v.eye.value.z);
+    const t = Math.tan((c.fov * Math.PI) / 360);
+    v.lens.value.set(t * c.aspect, t);
+    this.renderer.getDrawingBufferSize(v.pixels.value).multiplyScalar(0.5);
+    this.pipeline.render();
+    this.optics.expose(this.renderer);
+  }
+
+  get gust(): number { return this.view.gale.value.x / this.view.wind.value.x; }
+
+  dispose(): void { for (const d of [...this.disposables, this.power, this.light, this.optics, this.land, this.solids, this.trees, this.bulbs, this.snow, this.prints]) d.dispose(); }
+}

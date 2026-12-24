@@ -1,0 +1,492 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["numpy", "scipy", "pillow", "numba"]
+# ///
+"""Packs the plan, the assets and their light for the page.
+
+usage: uv run tools/pack.py [world] [assets] [textures] [NAME ...]      everything without arguments; a NAME packs that asset again
+
+Reads plan/, out/kit/*.npz (tools/kit/export.py), out/light/ (tools/light), out/kit/tex. Writes public/world/. What does not exist yet gets a stand-in, and is named.
+A .crate is gzip over: length of the head (u32), the head as JSON {name: [type, [shape], first byte]}, then the arrays, each starting on 4 bytes.
+"""
+
+from __future__ import annotations
+
+import gzip
+import json
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numba
+import numpy as np
+from PIL import Image
+from scipy import ndimage
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "kit"))
+from palette import BULB, NUMBER, PALETTE, SIZE, strength  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+KIT, LIGHT, OUT = ROOT / "out/kit", ROOT / "out/light", ROOT / "public/world"
+PLAN = json.loads((ROOT / "plan/plan.json").read_text())
+W, D = PLAN["tile"]
+KINDS, COLORS = list(SIZE), list(BULB)
+LOTS = [lot["name"] for lot in PLAN["lots"]]
+PARK = len(LOTS) + 1
+TYPES = {"uint8": "u8", "uint16": "u16", "uint32": "u32", "int8": "i8", "int16": "i16", "float32": "f32", "float16": "f16"}
+missing: list[str] = []
+
+
+def crate(path: Path, arrays: dict[str, np.ndarray], more: dict | None = None) -> None:
+    head: dict = {"": more} if more else {}
+    body, at = [], 0
+    for name, a in arrays.items():
+        a = np.ascontiguousarray(a)
+        head[name] = [TYPES[a.dtype.name], list(a.shape), at]
+        b = a.tobytes()
+        b += b"\0" * (-len(b) % 4)
+        body.append(b)
+        at += len(b)
+    h = json.dumps(head, separators=(",", ":"), allow_nan=False).encode()
+    h += b" " * (-len(h) % 4)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(gzip.compress(len(h).to_bytes(4, "little") + h + b"".join(body), 9, mtime=0))
+
+
+# --- Assets -----------------------------------------------------------------------------------------------------------------------------------------------------
+def stand_in(name: str) -> tuple[dict[str, dict[str, np.ndarray]], dict]:
+    """Something of about the right size where the real thing is still being made. Houses get walls, a roof under snow, lit windows and a string of bulbs."""
+    tris: list[np.ndarray] = []
+    mats: list[int] = []
+    tints: list[tuple] = []
+
+    def quad(a, b, c, d, mat, tint=(0.5, 0.5, 0.5, 0)):
+        for t in ([a, b, c], [a, c, d]):
+            t = np.array(t, float)
+            if np.linalg.norm(np.cross(t[1] - t[0], t[2] - t[0])) > 1e-9:
+                tris.append(t)
+                mats.append(NUMBER[mat])
+                tints.append(tint)
+
+    def box(lo, hi, mat, tint=(0.5, 0.5, 0.5, 0)):
+        (a, b, c), (d, e, f) = lo, hi
+        v = [(a, b, c), (d, b, c), (d, e, c), (a, e, c), (a, b, f), (d, b, f), (d, e, f), (a, e, f)]
+        for q in ((0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (4, 5, 6, 7)):
+            quad(*(v[i] for i in q), mat, tint)
+
+    info = {"name": name, "bulbs": [], "lamps": [], "solids": [], "sounds": [], "rooms": []}
+    if name in LOTS:
+        i = LOTS.index(name)
+        rng = np.random.default_rng(i)
+        w, d, h = 7.0, 8.2, (2.9, 4.1, 5.6)[i % 3]
+        box((-w, 0, 0), (w, d, h), ("siding", "brick", "siding_wide")[i % 3], (*rng.uniform(0.35, 0.6, 3), 0))
+        r = h + 2.0
+        for t, m in ((0.0, "shingle"), (0.16, "snow")):
+            a, b = (-w - 0.3, -0.5, h - 0.15 + t), (w + 0.3, -0.5, h - 0.15 + t)
+            c, e = (w + 0.3, d / 2, r + t), (-w - 0.3, d / 2, r + t)
+            f, g = (w + 0.3, d + 0.5, h - 0.15 + t), (-w - 0.3, d + 0.5, h - 0.15 + t)
+            quad(a, b, c, e, m)
+            quad(e, c, f, g, m)
+        quad((w, 0, h), (w, d, h), (w, d / 2, r), (w, d / 2, r), "siding")
+        quad((-w, d, h), (-w, 0, h), (-w, d / 2, r), (-w, d / 2, r), "siding")
+        if name != "dark":
+            for x in (-4.6, -1.0, 3.4):
+                quad((x - 0.6, -0.03, 0.9), (x + 0.6, -0.03, 0.9), (x + 0.6, -0.03, 2.2), (x - 0.6, -0.03, 2.2), "lit", (1.0, 0.42, 0.1, 0.06))
+                info["lamps"].append({"kind": "table", "at": [x, -0.4, 1.5], "color": [1, 0.42, 0.1], "much": 0.05, "size": 0.3, "room": ""})
+            order = ("blue",) if name == "blue" else ("red", "green") if name == "couple" else ("white",) if name in ("icicles", "candles") else ("red", "blue", "green", "orange", "amber")
+            for k, x in enumerate(np.arange(-w, w, 0.305)):
+                info["bulbs"].append({"kind": "c9", "color": order[k % len(order)], "at": [float(x), -0.55, h - 0.2 - 0.02 * abs(np.sin(x * 2.1))], "dir": [0.0, -0.3, -0.95], "string": 0, "dead": bool(rng.uniform() < 0.03), "blink": 0,
+                                      "buried": 0, "clear": False})
+        info["solids"].append({"poly": [[-w, 0], [w, 0], [w, d], [-w, d]], "top": 9})
+    elif name == "great_spruce" or name.split("_")[0] in ("spruce", "maple", "birch", "snag", "sapling"):
+        big = 15.0 if name == "great_spruce" else 10.0
+        if "spruce" in name:
+            for k in range(6):
+                z0, z1, r0 = big * (0.08 + 0.14 * k), big * (0.08 + 0.14 * k + 0.3), big * 0.24 * (1 - k / 6.6)
+                for s in range(9):
+                    a, b = s / 9 * 6.2832, (s + 1) / 9 * 6.2832
+                    quad((r0 * np.cos(a), r0 * np.sin(a), z0), (r0 * np.cos(b), r0 * np.sin(b), z0), (0, 0, z1), (0, 0, z1), "snow" if s % 3 else "needles")
+        else:
+            box((-0.16, -0.16, 0), (0.16, 0.16, big * 0.9), "bark_maple")
+        if name == "great_spruce":
+            rng = np.random.default_rng(9)
+            for k in range(620):
+                t = (k / 620) ** 0.8
+                a, z = k * 0.42, big * (0.1 + 0.85 * t)
+                r = big * 0.25 * (1 - t) + 0.15
+                info["bulbs"].append({"kind": "c9", "color": ("red", "blue", "green", "orange", "amber")[k % 5], "at": [float(r * np.cos(a)), float(r * np.sin(a)), float(z)], "dir": [0, 0, -1.0], "string": 0, "dead": False, "blink": 0,
+                                      "buried": float(rng.uniform() < 0.25) * 0.6, "clear": False})
+        info["solids"].append({"at": [0, 0], "r": 0.9 if "spruce" in name else 0.25, "top": 9})
+    elif name == "streetlamp":
+        box((-0.13, -0.13, 0), (0.13, 0.13, 8.2), "wood_raw")
+        box((-0.2, -2.2, 8.0), (0.2, -1.5, 8.2), "metal")
+        info["lamps"].append({"kind": "sodium", "at": [0, -1.9, 7.9], "color": [1, 0.26, 0], "much": 11.5, "size": 0.15, "room": ""})
+        info["solids"].append({"at": [0, 0], "r": 0.2, "top": 9})
+    else:
+        size = {"van": (0.95, 2.4, 1.7), "wagon": (0.9, 2.4, 1.4), "pickup": (0.95, 2.6, 1.7), "hut": (2, 1.5, 2.6)}.get(name, (0.9, 2.3, 1.4) if name.startswith("sedan") else (0.25, 0.2, 0.9))
+        box((-size[0], -size[1], 0), size, "paint")
+        info["solids"].append({"poly": [[-size[0], -size[1]], [size[0], -size[1]], [size[0], size[1]], [-size[0], size[1]]], "top": size[2]})
+    p = np.array(tris).reshape(-1, 3)
+    f = p.reshape(-1, 3, 3)
+    n = np.cross(f[:, 1] - f[:, 0], f[:, 2] - f[:, 0])
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+    up = np.where(np.abs(n[:, 2:3]) < 0.99, [[0, 0, 1.0]], [[0, 1.0, 0]])
+    u = np.cross(up, n)
+    u /= np.linalg.norm(u, axis=1, keepdims=True)
+    v = np.cross(n, u)
+    uv = np.stack([(f * u[:, None]).sum(-1), (f * v[:, None]).sum(-1)], -1).reshape(-1, 2)
+    part = {"pos": p.astype(np.float32), "nrm": np.repeat(n, 3, 0).astype(np.float32), "tile": uv.astype(np.float32), "tint": np.repeat(np.round(np.array(tints) * 255), 3, 0).astype(np.uint8),
+            "mat": np.repeat(np.array(mats), 3).astype(np.uint8), "index": np.arange(len(p), dtype=np.uint32).reshape(-1, 3), "corner": np.arange(len(p), dtype=np.uint32)}
+    missing.append(name)
+    return {"near": part, "far": part}, info
+
+
+cache: dict[str, tuple] = {}
+
+
+def asset(name: str) -> tuple[dict[str, dict[str, np.ndarray]], dict]:
+    if name not in cache:
+        f = KIT / f"{name}.npz"
+        if f.exists():
+            z = np.load(f)
+            parts: dict[str, dict[str, np.ndarray]] = {}
+            for k in z.files:
+                part, _, what = k.partition("_")
+                parts.setdefault(part, {})[what] = z[k]
+            cache[name] = parts, json.loads((KIT / f"{name}.json").read_text())
+        else:
+            cache[name] = stand_in(name)
+    return cache[name]
+
+
+def page(p: np.ndarray) -> np.ndarray:
+    """Blender's axes to the page's."""
+    return np.stack([p[..., 0], p[..., 2], -p[..., 1]], -1)
+
+
+def turn(yaw: float, scale: float = 1) -> np.ndarray:
+    c, s = np.cos(yaw), np.sin(yaw)
+    return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]]) * scale
+
+
+@numba.njit(cache=True)
+def tipsify(index: np.ndarray, count: int, room: int = 16) -> np.ndarray:
+    """Sander, Nehab and Barczak 2007: fans round one corner after another, preferring corners the card still remembers."""
+    tris = len(index) // 3
+    live = np.zeros(count, np.int32)
+    for v in index:
+        live[v] += 1
+    start = np.zeros(count + 1, np.int32)
+    start[1:] = np.cumsum(live)
+    fill, around = start[:-1].copy(), np.empty(len(index), np.int32)
+    for i, v in enumerate(index):
+        around[fill[v]] = i // 3
+        fill[v] += 1
+    stamp, done, out = np.zeros(count, np.int32), np.zeros(tris, np.bool_), np.empty_like(index)
+    dead, depth = np.empty(len(index) + 1, np.int32), 0
+    fan, time, cursor, n = 0, room + 1, 0, 0
+    while fan >= 0:
+        lo = depth
+        for k in range(start[fan], start[fan + 1]):
+            t = around[k]
+            if done[t]:
+                continue
+            done[t] = True
+            for v in index[t * 3 : t * 3 + 3]:
+                out[n] = v
+                n += 1
+                dead[depth] = v
+                depth += 1
+                live[v] -= 1
+                if time - stamp[v] > room:
+                    stamp[v] = time
+                    time += 1
+        best, most = -1, -1
+        for v in dead[lo:depth]:
+            if live[v] > 0:
+                rank = time - stamp[v] if time - stamp[v] + 2 * live[v] <= room else 0
+                if rank > most:
+                    best, most = v, rank
+        if best < 0:
+            while depth > 0 and best < 0:
+                depth -= 1
+                if live[dead[depth]] > 0:
+                    best = dead[depth]
+            while best < 0 and cursor < count:
+                if live[cursor] > 0:
+                    best = cursor
+                cursor += 1
+        fan = best
+    return out
+
+
+def order(index: np.ndarray, count: int) -> tuple[np.ndarray, np.ndarray]:
+    """Triangles in an order kind to the card, and corners in the order they are first needed: (index, which old corner each new one is)."""
+    flat = np.ascontiguousarray(index.reshape(-1), np.uint32)
+    out = tipsify(flat, count)
+    used, first = np.unique(out, return_index=True)
+    old = used[np.argsort(first)]
+    back = np.empty(count, np.uint32)
+    back[old] = np.arange(len(old), dtype=np.uint32)
+    return back[out], old
+
+
+def shape(parts: list[dict[str, np.ndarray]], name: str) -> tuple[dict[str, np.ndarray], dict]:
+    """One mesh for the page out of parts already in the page's axes. Positions, coordinates and light coordinates are whole numbers over their range."""
+    at, joined = 0, []
+    for p in parts:
+        joined.append(p["index"] + at)
+        at += len(p["pos"])
+    get = lambda k: np.concatenate([p[k] for p in parts])  # noqa: E731
+    index, old = order(np.concatenate(joined), at)
+    pos, tile = get("pos")[old], get("tile")[old]
+    lo, hi = pos.min(0), np.maximum(pos.max(0), pos.min(0) + 1e-3)
+    tl, th = tile.min(0), np.maximum(tile.max(0), tile.min(0) + 1e-3)
+    fit = lambda v, a, b: np.round((v - a) / (b - a) * 65535).astype(np.uint16)  # noqa: E731
+    place = np.zeros((len(old), 4), np.uint16)
+    place[:, :3], place[:, 3] = fit(pos, lo, hi), get("mat")[old]
+    uv = np.zeros((len(old), 4), np.uint16)
+    uv[:, :2] = fit(tile, tl, th)
+    if all("light" in p for p in parts):
+        uv[:, 2:] = np.round(np.clip(get("light")[old], 0, 1) * 65535)
+    nrm = np.zeros((len(old), 4), np.int8)
+    nrm[:, :3] = np.round(get("nrm")[old] * 127)
+    out = {f"{name}_place": place, f"{name}_uv": uv, f"{name}_nrm": nrm, f"{name}_tint": get("tint")[old], f"{name}_index": index.astype(np.uint32 if len(old) > 65535 else np.uint16)}
+    if all("glow" in p for p in parts):
+        g = get("glow")[old]
+        out[f"{name}_glow"], out[f"{name}_glow2"] = g[:, :4], np.pad(g[:, 4:], ((0, 0), (0, 4 - (g.shape[1] - 4))))
+    return out, {"lo": lo.round(4).tolist(), "hi": hi.round(4).tolist(), "tile": [*tl.round(4).tolist(), *th.round(4).tolist()], "triangles": len(index) // 3}
+
+
+GLOW = 4.0
+"""The most that light on a prop's corner can hold, in table lamps on a white surface a metre off; stored as a root in a byte."""
+
+
+def placed(part: dict[str, np.ndarray], m: np.ndarray, at: np.ndarray, glow: np.ndarray | None = None) -> dict[str, np.ndarray]:
+    out = dict(part)
+    out["pos"] = page(part["pos"].astype(np.float64)) @ m.T + at
+    r = m / np.linalg.norm(m[:, 0])
+    out["nrm"] = page(part["nrm"].astype(np.float64)) @ r.T
+    if glow is not None:
+        out["glow"] = glow
+    return out
+
+
+def nearest_lot(x: float, z: float) -> int:
+    return int(np.argmin([np.hypot(lot["x"] - x, lot["z"] - z) for lot in PLAN["lots"]]))
+
+
+def circuit(t: dict) -> int:
+    """Whose fuse box it hangs on: 1 to 13 the houses, 14 the park, 15 on the street lamps."""
+    if t["asset"] == "streetlamp":
+        return PARK + 1 + [o for o in PLAN["things"] if o["asset"] == "streetlamp"].index(t)
+    return LOTS.index(t["lot"]) + 1 if t.get("lot") else PARK
+
+
+def everything() -> list[tuple[dict, int, bool]]:
+    """All that is placed: (thing, circuit, whether it is drawn as a tree)."""
+    houses = [{"asset": lot["name"], "x": lot["x"], "y": lot["y"], "z": lot["z"], "yaw": lot["yaw"], "scale": 1.0, "lot": lot["name"]} for lot in PLAN["lots"]]
+    return [(t, circuit(t), False) for t in [*houses, *PLAN["things"]]] + [({**t, "asset": t["kind"]}, PARK, True) for t in PLAN["trees"]]
+
+
+def corner_light(i: int, name: str, part: str, corners: np.ndarray) -> np.ndarray:
+    """Light on a prop's corners as tools/light/things.py left it, or an even glow."""
+    f = LIGHT / "things" / f"{i:03d}_{name}.npz"
+    if f.exists():
+        z = np.load(f)
+        if part in z.files:
+            v = z[part][corners]
+            return np.round(np.sqrt(np.clip(v / np.array([GLOW, GLOW, GLOW, 1, GLOW]), 0, 1)) * 255).astype(np.uint8)
+    return np.tile(np.array([30, 18, 12, 200, 20], np.uint8), (len(corners), 1))
+
+
+def picture(path: Path, a: np.ndarray, quality: int) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(a).save(path, quality=quality, subsampling="4:4:4", speed=5)
+
+
+def assets(names: list[str]) -> None:
+    things = PLAN["things"]
+    # A house alone in its own axes, with its own pictures of light.
+    for k, lot in enumerate(PLAN["lots"]):
+        if names and lot["name"] not in names:
+            continue
+        parts, info = asset(lot["name"])
+        arrays, heads = {}, {}
+        for part, p in parts.items():
+            a, heads[part] = shape([placed(p, np.eye(3), np.zeros(3))], part)
+            arrays |= a
+        most = [[1, 1, 1], [1, 1, 1]]
+        look = {}
+        f = LIGHT / f"{lot['name']}.json"
+        baked = json.loads(f.read_text()) if f.exists() else None
+        for part in ("near", "far"):
+            for which in "ab":
+                src = LIGHT / f"{lot['name']}_{part}_{which}.png"
+                if baked and src.exists():
+                    im = np.asarray(Image.open(src))
+                    im = (im / 257 + 0.5).astype(np.uint8) if im.dtype != np.uint8 else im
+                    picture(OUT / f"{lot['name']}_{part}_{which}.avif", im[..., :3], 82)
+                    look[part] = True
+        crate(OUT / f"{lot['name']}.crate", arrays, {"parts": heads, "baked": baked if look else None, "most": most})
+    # Whatever stands about, gathered by the lot it stands on or nearest to: drawn in one go, since the light on each is its own anyway.
+    groups: dict[int, list[int]] = {}
+    for i, t in enumerate(things):
+        if t["asset"] in ("great_spruce", "sapling_lit"):
+            continue
+        groups.setdefault(LOTS.index(t["lot"]) if t.get("lot") else nearest_lot(t["x"], t["z"]) if t["asset"] in ("streetlamp", "hydrant") else len(LOTS), []).append(i)
+    for g, members in groups.items():
+        if names and not any(things[i]["asset"] in names for i in members):
+            continue
+        origin = np.array([PLAN["lots"][g]["x"], 0, PLAN["lots"][g]["z"]]) if g < len(LOTS) else np.zeros(3)
+        arrays, heads = {}, {}
+        for part in ("near", "far"):
+            some = []
+            for i in members:
+                t = things[i]
+                parts, _ = asset(t["asset"])
+                p = parts.get(part, parts["near"])
+                some.append(placed(p, turn(t["yaw"], t["scale"]), np.array([t["x"], t["y"], t["z"]]) - origin, corner_light(i, t["asset"], part, p["corner"])))
+            a, heads[part] = shape(some, part)
+            arrays |= a
+        crate(OUT / f"yard_{g}.crate", arrays, {"parts": heads, "origin": origin.tolist()})
+    for name in sorted({t["kind"] for t in PLAN["trees"]} | {"great_spruce", "sapling_lit"}):
+        if names and name not in names:
+            continue
+        parts, _ = asset(name)
+        arrays, heads = {}, {}
+        for part, p in parts.items():
+            a, heads[part] = shape([placed(p, np.eye(3), np.zeros(3))], part)
+            arrays |= a
+        crate(OUT / f"{name}.crate", arrays, {"parts": heads})
+
+
+# --- The world --------------------------------------------------------------------------------------------------------------------------------------------------
+def rough_light(bulbs: np.ndarray, power: np.ndarray, lamps: list, height: np.ndarray) -> dict[str, np.ndarray]:
+    """Until tools/light/air.py has been: every light straight and without shade, on 1 m."""
+    x, z = np.meshgrid(np.arange(256) + 0.5 - W / 2, np.arange(224) + 0.5 - D / 2)
+    g = ndimage.zoom(height, 0.25, order=1)
+    ground, air = np.zeros((224, 256, 5), np.float32), np.zeros((32, 224, 256, 4), np.float32)
+    ground[..., 3] = 1
+    flat = [(b, p, False) for b, p in zip(bulbs, power)] + [(np.array(at), np.array(p), s) for at, p, s in lamps]
+    share = np.zeros((224, 256, PARK + 8), np.float32)
+    for at, p, sodium in flat:
+        r = 40 if sodium else 22
+        i, j = int(at[0] + W / 2), int(at[2] + D / 2)
+        ii, jj = np.arange(i - r, i + r + 1) % 256, np.arange(j - r, j + r + 1) % 224
+        s = np.ix_(jj, ii)
+        dx, dz = (x[s] - at[0] + W / 2) % W - W / 2, (z[s] - at[2] + D / 2) % D - D / 2
+        dy = at[1] - g[s]
+        d2 = dx * dx + dz * dz + dy * dy + 0.15
+        e = np.clip(dy, 0.02, None) / d2**1.5 / (4 * np.pi) * np.clip(1 - (dx * dx + dz * dz) / r**2, 0, 1)
+        if sodium:
+            ground[s + (4,)] += e * p.max()
+        else:
+            ground[s] += np.concatenate([e[..., None] * p, np.zeros((*e.shape, 2))], -1)
+        for k in range(32):
+            dy = at[1] - (-1.2 + (k + 0.5) * 0.6)
+            f = 1 / (dx * dx + dz * dz + dy * dy + 0.6) / (4 * np.pi) * np.clip(1 - (dx * dx + dz * dz) / r**2, 0, 1)
+            if sodium:
+                f = f * np.clip(0.15 + 1.2 * dy / np.sqrt(dx * dx + dz * dz + dy * dy + 0.1), 0, 1)
+                air[k][s + (3,)] += f * p.max()
+            else:
+                air[k][s] += np.concatenate([f[..., None] * p, np.zeros((*f.shape, 1))], -1)
+    del share
+    missing.append("ground and air light")
+    return {"ground": np.repeat(np.repeat(ground, 8, 0), 8, 1), "air": air}
+
+
+def world() -> None:
+    height = np.load(ROOT / "plan/ground.npy")
+    kind = np.load(ROOT / "plan/kind.npy")
+    bulbs, power, looks, solids, sounds, lamps, screens = [], [], [], [], [], [], []
+    for t, c, tree in everything():
+        if tree and "scale" in t and not (KIT / f"{t['asset']}.npz").exists() and t["where"] == "woods":
+            solids.append({"at": [t["x"], t["z"]], "r": round(0.3 * t["scale"], 2), "top": 9})
+            continue
+        _, info = asset(t["asset"])
+        m, at = turn(t["yaw"], t["scale"]), np.array([t["x"], t["y"], t["z"]])
+        put = lambda p: page(np.array(p, float)) @ m.T + at  # noqa: E731, B023
+        for b in info["bulbs"]:
+            bulbs.append(put(b["at"]))
+            way = page(np.array(b["dir"], float)) @ (m / t["scale"]).T
+            looks.append([*way, KINDS.index(b["kind"]), COLORS.index(b["color"]), c, b["blink"], b["dead"], b["buried"], b["clear"], b["string"]])
+            power.append((0, 0, 0) if b["dead"] else strength(b["kind"], b["color"]))
+        for lamp in info["lamps"]:
+            y = 0.2126 * lamp["color"][0] + 0.7152 * lamp["color"][1] + 0.0722 * lamp["color"][2]
+            rgb = [v / y * lamp["much"] for v in lamp["color"]]
+            lamps.append((put(lamp["at"]), rgb, lamp["kind"] == "sodium", lamp["kind"], c, lamp["size"], lamp.get("room", "")))
+        for s in info["solids"]:
+            if "poly" in s:
+                solids.append({"poly": [[round(float(v[0]), 3), round(float(v[2]), 3)] for v in (put([*q, 0]) for q in s["poly"])], "top": s.get("top", 9)})
+            else:
+                v = put([*s["at"], 0])
+                solids.append({"at": [round(float(v[0]), 3), round(float(v[2]), 3)], "r": round(s["r"] * t["scale"], 3), "top": s.get("top", 9)})
+        for s in info["sounds"]:
+            v = put(s["at"])
+            sounds.append({"kind": s["kind"], "x": round(float(v[0]), 2), "y": round(float(v[1]), 2), "z": round(float(v[2]), 2), "circuit": c})
+    bulbs, looks, power = np.array(bulbs, np.float32), np.array(looks, np.float32), np.array(power, np.float32)
+    outside = [(at, rgb, s) for at, rgb, s, k, *_ in lamps if s or k in ("porch", "figure", "table")]
+    arrays: dict[str, np.ndarray] = {"height": np.round(height * 1000).astype(np.int16), "kind": kind}
+    light = LIGHT / "ground.npz"
+    baked = dict(np.load(light)) if light.exists() else rough_light(bulbs, power, outside, height)
+    if (LIGHT / "air.npz").exists():
+        baked |= dict(np.load(LIGHT / "air.npz"))
+    g = baked["ground"].astype(np.float32)
+    most = [float(max(np.percentile(g[..., k], 99.95), 1e-3)) for k in range(5)]
+    most[:3] = [max(most[:3])] * 3
+    most[3] = 1.0
+    root = np.round(np.sqrt(np.clip(g / np.array(most), 0, 1)) * 255).astype(np.uint8)
+    picture(OUT / "ground_a.avif", root[..., :3], 88)
+    picture(OUT / "ground_b.avif", np.stack([root[..., 3], root[..., 4], root[..., 4]], -1), 88)
+    arrays["air"] = baked["air"].astype(np.float16)
+    if "toward" in baked:
+        t = baked["toward"].astype(np.float32)
+        level = np.stack([t[..., 0] * (1 - t[..., 3]), t[..., 1] * (1 - t[..., 3]), t[..., 4] * (1 - t[..., 7]), t[..., 5] * (1 - t[..., 7])], -1)
+        arrays["toward"] = np.round(np.clip(level, -1, 1) * 127).astype(np.int8)
+    if "shares" in baked:
+        arrays["shares"] = baked["shares"].astype(np.uint8)
+    else:
+        x, z = np.meshgrid(np.arange(256) + 0.5 - W / 2, np.arange(224) + 0.5 - D / 2)
+        d = np.stack([np.hypot(x - lot["x"], z - lot["z"]) for lot in PLAN["lots"]] + [np.hypot(x - 8, z - 8) + 4])
+        o = np.argsort(d, 0)
+        a, b = (np.take_along_axis(d, o[k : k + 1], 0)[0] for k in (0, 1))
+        arrays["shares"] = np.stack([o[0] + 1, o[1] + 1, np.round(255 * b**4 / (a**4 + b**4))], -1).astype(np.uint8)
+    if "cover" in baked:
+        arrays["cover"] = np.nan_to_num(baked["cover"], nan=0, posinf=0).astype(np.float16)
+    arrays["bulb_at"], arrays["bulb_look"] = bulbs, looks
+    arrays["lamp"] = np.array([[*at, *rgb, c, size, ["porch", "table", "ceiling", "candle", "fire", "tv", "figure", "sodium"].index(k)] for at, rgb, _, k, c, size, _ in lamps], np.float32)
+    kinds = sorted({t["kind"] for t in PLAN["trees"]} | {"great_spruce", "sapling_lit"})
+    trees = [[kinds.index(t["kind"]), t["x"], t["y"], t["z"], t["yaw"], t["scale"]] for t in PLAN["trees"]]
+    trees += [[kinds.index(t["asset"]), t["x"], t["y"], t["z"], t["yaw"], t["scale"]] for t in PLAN["things"] if t["asset"] in ("great_spruce", "sapling_lit")]
+    arrays["trees"] = np.array(trees, np.float32)
+    head = {"tile": [W, D], "lots": PLAN["lots"], "pond": PLAN["pond"], "road": PLAN["road"], "kinds": kinds, "most": [round(v, 5) for v in most], "solids": solids, "sounds": sounds,
+            "things": [{k: t[k] for k in ("asset", "x", "y", "z", "yaw")} for t in PLAN["things"]], "yards": sorted(int(f.stem.split("_")[1]) for f in OUT.glob("yard_*.crate")),
+            "bulbs": {"kinds": KINDS, "size": [SIZE[k] for k in KINDS], "colors": [BULB[c][0] for c in COLORS], "strength": [[strength(k, c) for c in COLORS] for k in KINDS]},
+            "palette": [[s.metres, s.rough, ["matt", "snow", "lit", "screen", "cloth"].index(s.kind)] for s in PALETTE.values()], "glow": GLOW}
+    crate(OUT / "world.crate", arrays, head)
+    print(f"world: {len(bulbs)} bulbs, {len(lamps)} lamps, {len(solids)} solids, {len(trees)} trees, {len(sounds)} sounds; ground light up to {most}")
+
+
+SIDE = 512
+
+
+def textures() -> None:
+    """Every material's colour and relief, one picture each, all of a size: the page stacks them."""
+    def one(job: tuple[int, str, str]) -> None:
+        i, name, kind = job
+        im = Image.open(KIT / f"tex/{name}_{kind}.png").convert("RGB").resize((SIDE, SIDE), Image.LANCZOS)
+        picture(OUT / f"tex/{i:02d}_{kind}.avif", np.asarray(im), 80 if kind == "c" else 86)
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(one, [(i, n, k) for i, n in enumerate(PALETTE) for k in "cn"]))
+
+
+args = sys.argv[1:]
+names = [a for a in args if a not in ("world", "assets", "textures")]
+if not args or "textures" in args:
+    textures()
+if not args or "assets" in args or names:
+    assets(names)
+if not args or "world" in args or names:
+    world()
+print(f"{sum(f.stat().st_size for f in OUT.rglob('*') if f.is_file()) / 1e6:.1f} MB in {OUT}" + (f"; stand-ins: {', '.join(sorted(set(missing)))}" if missing else ""))

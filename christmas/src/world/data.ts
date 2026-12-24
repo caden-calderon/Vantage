@@ -1,0 +1,51 @@
+import { ExternalTexture, LinearMipmapLinearFilter, RepeatWrapping, type Texture } from 'three/webgpu';
+import { Squeezer } from '../core/squeeze';
+import { type Crate, openCrate } from './crate';
+
+export interface Lot { name: string; type: string; x: number; y: number; z: number; yaw: number; drive: number; wide: number }
+export interface Solid { poly?: [number, number][]; at?: [number, number]; r?: number; top: number }
+export interface Source { kind: string; x: number; y: number; z: number; circuit: number }
+export interface Part { lo: number[]; hi: number[]; tile: number[]; triangles: number }
+export interface Baked { near: { a: number[]; b: number[] }; far: { a: number[]; b: number[] } }
+export interface Head {
+  tile: [number, number]; lots: Lot[]; pond: { x: number; z: number; a: number; b: number; y: number }; road: { half: number; line: [number, number][] }; kinds: string[]; most: number[]; solids: Solid[]; sounds: Source[];
+  things: { asset: string; x: number; y: number; z: number; yaw: number }[]; yards: number[]; palette: [number, number, number][]; glow: number;
+  bulbs: { kinds: string[]; size: [number, number][]; colors: number[][]; strength: number[][][] };
+}
+/** A house, a yard or a tree: its shapes by level of detail, and for houses the light on them. */
+export interface Model { crate: Crate; parts: Record<string, Part>; origin: [number, number, number]; light: Partial<Record<'near' | 'far', { a: Texture; b: Texture; most: { a: number[]; b: number[] } }>> }
+export interface World { head: Head; crate: Crate; houses: Model[]; yards: Map<number, Model>; trees: Model[]; ground: { a: Texture; b: Texture }; stuff: { colour: Texture; relief: Texture } }
+
+const base = `${import.meta.env.BASE_URL}world/`;
+const picture = (file: string) => fetch(base + file).then((r) => { if (!r.ok || !/image/.test(r.headers.get('content-type') ?? '')) throw new Error(`${file}: ${r.status}`); return r.blob(); })
+  .then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }));
+
+/** `device` may still be on its way: the files are fetched meanwhile. */
+export async function loadWorld(device: Promise<GPUDevice>): Promise<World> {
+  const squeezer = device.then((d) => new Squeezer(d));
+  const pack = async (images: Promise<ImageBitmap>[], kind: 'halve' | 'light', sharp: number, repeat: boolean): Promise<Texture> => {
+    const [press, ...all] = await Promise.all([squeezer, ...images]), small = press.squeeze(all, kind), t = new ExternalTexture(small);
+    for (const i of all) i.close();
+    t.addEventListener('dispose', () => small.destroy());
+    t.minFilter = LinearMipmapLinearFilter; t.anisotropy = sharp;
+    if (repeat) t.wrapS = t.wrapT = RepeatWrapping;
+    (t as { isArrayTexture: boolean }).isArrayTexture = all.length > 1;
+    return t;
+  };
+  const crate = await openCrate(`${base}world.crate`), head = crate.head as unknown as Head;
+  const model = async (name: string, lit = false): Promise<Model> => {
+    const c = await openCrate(`${base}${name}.crate`), h = c.head as unknown as { parts: Record<string, Part>; origin?: [number, number, number]; baked: Baked | null }, light: Model['light'] = {};
+    if (lit && h.baked) await Promise.all((['near', 'far'] as const).map(async (part) => {
+      const [a, b] = await Promise.all([pack([picture(`${name}_${part}_a.avif`)], 'light', 4, false), pack([picture(`${name}_${part}_b.avif`)], 'light', 2, false)]);
+      light[part] = { a, b, most: h.baked![part] };
+    }));
+    return { crate: c, parts: h.parts, origin: h.origin ?? [0, 0, 0], light };
+  };
+  const layers = head.palette.map((_, i) => String(i).padStart(2, '0'));
+  const [houses, yards, trees, a, b, colour, relief] = await Promise.all([
+    Promise.all(head.lots.map((l) => model(l.name, true))), Promise.all(head.yards.map((i) => model(`yard_${i}`))), Promise.all(head.kinds.map((k) => model(k))),
+    pack([picture('ground_a.avif')], 'light', 8, true), pack([picture('ground_b.avif')], 'light', 8, true),
+    pack(layers.map((i) => picture(`tex/${i}_c.avif`)), 'halve', 8, true), pack(layers.map((i) => picture(`tex/${i}_n.avif`)), 'halve', 4, true),
+  ]);
+  return { head, crate, houses, yards: new Map(head.yards.map((n, i) => [n, yards[i]])), trees, ground: { a, b }, stuff: { colour, relief } };
+}

@@ -1,0 +1,152 @@
+import { Box3, BufferAttribute, BufferGeometry, type Frustum, InstancedBufferGeometry, Mesh, NodeMaterial, Scene, type Texture, Vector3 } from 'three/webgpu';
+import { Fn as flow, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, sampler, screenCoordinate, texture, uniform, varyingProperty, wgsl } from 'three/tsl';
+import { shader } from '../core/shader';
+import type { Model, Part, World } from './data';
+import { DISTANCE } from './haze';
+import { D, REACH, W, way } from './layout';
+import { type Light, airAt, heaven } from './light';
+import type { Power } from './power';
+import type { View } from './view';
+
+const Fn = flow as unknown as (f: () => unknown) => () => never;
+const f = (n: number) => n.toFixed(6);
+/** Where the near version of a house or a yard gives way to the far one, and over how many metres they dissolve. */
+const SWAP = 17, MELT = 3;
+
+/** The shapes of one level of a model, as the card wants them. */
+export function shapeOf(m: Model, level: string, instanced = false): BufferGeometry {
+  const g = instanced ? new InstancedBufferGeometry() : new BufferGeometry(), c = m.crate, put = (name: string, key: string, normalized: boolean) => g.setAttribute(name, new BufferAttribute(c.get<Uint16Array>(`${level}_${key}`), 4, normalized));
+  put('place', 'place', false); put('coords', 'uv', true); put('normal', 'nrm', true); put('tint', 'tint', true);
+  if (c.has(`${level}_glow`)) { put('glow', 'glow', true); put('glow2', 'glow2', true); }
+  g.setIndex(new BufferAttribute(c.get<Uint16Array>(`${level}_index`), 1));
+  // three asks every shape for this one, though nothing here reads it.
+  g.setAttribute('position', g.getAttribute('place'));
+  return g;
+}
+
+/** Which of two levels draws a pixel while they change places. A hair of overlap: a pixel both leave out is a hole with a lamp behind it. */
+export const melts = shader<'float'>(`
+fn melts(pixel: vec2f, share: f32) -> f32 {
+  if (share >= 1.0) { return 1.0; }
+  let pick = fract(52.9829189 * fract(dot(floor(pixel), vec2f(0.06711056, 0.00583715))));
+  return select(step(pick, share + 0.04), step(-share - 0.04, pick), share < 0.0);
+}`);
+
+/** One look at any material in the palette: its colour and relief, laid on by its own coordinates. */
+const stuffAt = `
+struct Stuff { albedo: vec3f, n: vec3f, rough: f32, kind: f32 };
+fn stuffAt(mat: f32, tile: vec2f, n0: vec3f, p: vec3f, tint: vec4f, colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler) -> Stuff {
+  let layer = i32(mat + 0.5); let s = PALETTE[layer];
+  let uv = tile / s.x; let dx = dpdx(uv); let dy = dpdy(uv);
+  let c = textureSampleGrad(colour, smp, uv, layer, dx, dy).rgb; let r = textureSampleGrad(relief, smp, uv, layer, dx, dy).rgb;
+  // The surface's own two ways, from how its coordinates run over it.
+  let px = dpdx(p); let py = dpdy(p); let across = cross(py, n0) * dx.x + cross(n0, px) * dy.x; let along = cross(py, n0) * dx.y + cross(n0, px) * dy.y;
+  let k = inverseSqrt(max(max(dot(across, across), dot(along, along)), 1e-20));
+  let o = r.xy * 2.0 - 1.0;
+  let n = normalize(n0 * sqrt(max(0.05, 1.0 - dot(o, o))) + across * k * o.x + along * k * o.y);
+  // The pictures are sRGB, packed as they are.
+  return Stuff(pow(c, vec3f(2.2)) * tint.rgb * 2.0, n, r.b, s.z);
+}`;
+
+/** Everything whose light was worked out beforehand: houses, rooms, cars, snowmen, what stands in the yards. */
+export class Solids {
+  readonly scene = new Scene();
+  private things: { mesh: Mesh; box: Box3; mid: Vector3; at: Vector3; turn: number; level: 'near' | 'far'; share: { value: number }; spot: { value: Vector3 }; only: boolean }[] = [];
+  private owned: { dispose(): void }[] = [];
+  private box = new Box3();
+  private stuff: Record<string, unknown>;
+  /** What the page knows of each material, and how it is laid on: code every solid's shader starts with. */
+  private code: unknown;
+
+  constructor(private view: View, private world: World, private light: Light, private power: Power) {
+    this.code = wgsl(`const PALETTE = array<vec3f, ${world.head.palette.length}>(${world.head.palette.map((p) => `vec3f(${p.map(f).join(', ')})`).join(', ')});\n${stuffAt}`);
+    const colour = texture(world.stuff.colour), relief = texture(world.stuff.relief);
+    this.stuff = { colour, relief, smp: sampler(colour) };
+    world.head.lots.forEach((l, i) => this.stand(world.houses[i], new Vector3(l.x, l.y, l.z), l.yaw, i + 1));
+    for (const [i, yard] of world.yards) this.stand(yard, new Vector3(...yard.origin), 0, i < world.head.lots.length ? i + 1 : world.head.lots.length + 1);
+  }
+
+  private stand(m: Model, at: Vector3, yaw: number, circuit: number): void {
+    const c = Math.cos(yaw), s = Math.sin(yaw), turned = (x: number, z: number) => [x * c + z * s, -x * s + z * c], levels = (['near', 'far'] as const).filter((l) => m.parts[l]);
+    for (const level of levels) {
+      const part = m.parts[level], g = shapeOf(m, level), box = new Box3();
+      for (const x of [part.lo[0], part.hi[0]]) for (const z of [part.lo[2], part.hi[2]]) { const [a, b] = turned(x, z); box.expandByPoint(new Vector3(a, part.lo[1], b)); box.expandByPoint(new Vector3(a, part.hi[1], b)); }
+      const share = uniform(1), spot = uniform(new Vector3()), mesh = new Mesh(g, this.paint(part, m.light[level], yaw, circuit, share, spot, level === 'near'));
+      mesh.frustumCulled = false;
+      mesh.renderOrder = level === 'near' ? 0 : 1;
+      this.scene.add(mesh);
+      this.things.push({ mesh, box, mid: box.getCenter(new Vector3()), at, turn: yaw, level, share, spot, only: levels.length === 1 });
+      this.owned.push(g, mesh.material as NodeMaterial);
+    }
+  }
+
+  private paint(part: Part, baked: { a: Texture; b: Texture; most: { a: number[]; b: number[] } } | undefined, yaw: number, circuit: number, share: unknown, spot: unknown, close: boolean): NodeMaterial {
+    const v = this.view, m = new NodeMaterial(), glow = this.world.head.glow, picture = !!baked;
+    const p = varyingProperty('vec4', 'vSolidP'), n = varyingProperty('vec3', 'vSolidN'), uv = varyingProperty('vec4', 'vSolidUv'), tint = varyingProperty('vec4', 'vSolidTint'), gl = varyingProperty('vec4', 'vSolidGlow'), gl2 = varyingProperty('vec4', 'vSolidGlow2');
+    const span = (a: number[], b: number[]) => a.map((x, i) => f(b[i] - x)).join(', ');
+    const put = shader(`
+fn putSolid(place: vec4u, spot: vec3f) -> vec4f {
+  let q = vec3f(place.xyz) / 65535.0 * vec3f(${span(part.lo, part.hi)}) + vec3f(${part.lo.map(f).join(', ')});
+  return vec4f(vec3f(q.x * ${f(Math.cos(yaw))} + q.z * ${f(Math.sin(yaw))}, q.y, q.z * ${f(Math.cos(yaw))} - q.x * ${f(Math.sin(yaw))}) + spot, f32(place.w));
+}`), face = shader<'vec3'>(`fn faceSolid(n: vec4f) -> vec3f { return vec3f(n.x * ${f(Math.cos(yaw))} + n.z * ${f(Math.sin(yaw))}, n.y, n.z * ${f(Math.cos(yaw))} - n.x * ${f(Math.sin(yaw))}); }`);
+    m.vertexNode = Fn(() => {
+      const q = put({ place: attribute('place', 'uvec4'), spot }).toVar() as unknown as { xyz: never };
+      p.assign(q as never);
+      n.assign(face({ n: attribute('normal', 'vec4') }));
+      uv.assign(attribute('coords', 'vec4')); tint.assign(attribute('tint', 'vec4'));
+      if (!picture) { gl.assign(part && this.has(part) ? attribute('glow', 'vec4') : (0 as never)); gl2.assign(this.has(part) ? attribute('glow2', 'vec4') : (0 as never)); }
+      return cameraProjectionMatrix.mul(cameraViewMatrix).mul((q as unknown as { xyz: never }).xyz as never);
+    })();
+    const [tl0, tl1, th0, th1] = part.tile, tile = [tl0, tl1, th0 - tl0, th1 - tl1].map(f);
+    const pics = baked ? { a: texture(baked.a), b: texture(baked.b) } : null, own = texture(this.power.circuits);
+    m.fragmentNode = shader(`
+fn drawSolid(p: vec4f, n0: vec3f, uv: vec4f, tint: vec4f, gl: vec4f, gl2: vec4f, eye: vec3f, pixel: vec2f, share: f32, night: vec3f, t: f32, own: texture_2d<f32>, ${pics ? 'a: texture_2d<f32>, b: texture_2d<f32>, aS: sampler, ' : ''}colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler) -> vec4f {
+  let away = distance(p.xyz, eye); let v = (p.xyz - eye) / away;
+  if (share < 1.0) { if (melts(pixel, share) < 0.5) { discard; } }
+  let up = textureLoad(own, vec2i(${circuit}, 0), 0);
+  let s = stuffAt(p.w, vec2f(${tile[0]}, ${tile[1]}) + uv.xy * vec2f(${tile[2]}, ${tile[3]}), normalize(n0), p.xyz, tint, colour, relief, smp);
+  var electric: vec3f; var sky: f32; var lamp: f32; var tv = 0.0;
+${pics ? `
+  let ea = clamp(textureSample(a, aS, uv.zw).rgb, vec3f(0.0), vec3f(1.0)); let eb = clamp(textureSample(b, aS, uv.zw).rgb, vec3f(0.0), vec3f(1.0));
+  electric = ea * ea * vec3f(${baked!.most.a.map(f).join(', ')}); let rest = eb * eb * vec3f(${baked!.most.b.map(f).join(', ')});
+  sky = rest.x; lamp = rest.y; tv = rest.z;` : `
+  let g = clamp(gl, vec4f(0.0), vec4f(1.0)); let g2 = clamp(gl2.x, 0.0, 1.0);
+  electric = g.rgb * g.rgb * ${f(glow)}; sky = g.a * g.a; lamp = g2 * g2 * ${f(glow)};`}
+  let m = textureSampleLevel(mains, smooth_, p.xz * vec2f(${f(1 / W)}, ${f(1 / D)}) + 0.5, 0.0);
+  // Relief finer than the baked light: as if most of it came from out in front and above.
+  let bend = clamp(0.72 + 0.55 * dot(s.n, normalize(n0 + vec3f(0.0, 0.35, 0.0))) - 0.27 * dot(n0, normalize(n0 + vec3f(0.0, 0.35, 0.0))), 0.35, 1.3);
+  let fall = electric * up.rgb + sodium * (lamp * m.a) + night * sky;
+  // Televisions jump from shot to shot.
+  let shot = floor(t * 0.31 + ${f((circuit * 0.37) % 1)}) * 1.618 + floor(t * 0.83) * 0.7071; let flick = 0.25 + 0.75 * fract(sin(shot * 12.9898) * 43758.5453);
+  let screen = vec3f(0.5, 0.68, 1.0) * flick * up.a;
+  var sum = s.albedo * 0.3183 * (fall + screen * tv) * bend;
+  if (s.kind > 1.5) {
+    if (s.kind < 2.5) { sum = tint.rgb * tint.a * 8.0 * up.rgb * 0.02 + sum * 0.2; }
+    else if (s.kind < 3.5) { sum = screen * (0.55 + 0.45 * fract(sin(dot(floor(uv.xy * 900.0), vec2f(12.9898, 78.233)) + floor(t * 24.0)) * 43758.5453)) * tint.a * 0.16; }
+  }
+  // What is smooth mirrors the bright air round it, and the sky.
+  let shine = 1.0 - s.rough;
+  if (shine > 0.45 && s.kind < 0.5${close ? '' : ' && away < 40.0'}) {
+    let r = reflect(v, s.n); let k = 0.04 + 0.6 * pow(1.0 - clamp(dot(-v, s.n), 0.0, 1.0), 5.0);
+    sum += k * smoothstep(0.45, 0.85, shine) * (airAt(p.xyz + r * 2.5, sodium, air3, mains, smooth_) * 0.2 + heaven(r, night) * step(0.0, r.y));
+  }
+  return vec4f(max(sum, vec3f(0.0)), exp(-${DISTANCE} * away));
+}`, [melts, airAt, heaven, this.code as never])({ p, n0: n, uv, tint, gl, gl2, eye: cameraPosition, pixel: screenCoordinate.xy, share, night: v.night, t: v.clock, own, ...(pics ? { ...pics, aS: sampler(pics.a) } : {}), ...this.stuff, ...this.light.place }) as never;
+    return m;
+  }
+
+  private has(part: Part): boolean { return [...this.world.yards.values()].some((y) => Object.values(y.parts).includes(part)); }
+
+  /** Shows what is in the picture, each at its nearest copy, near or far version or both while they change places. */
+  follow(eye: Vector3, sight: Frustum): void {
+    for (const o of this.things) {
+      const x = eye.x + way(eye.x, o.at.x + o.mid.x, W) - o.mid.x, z = eye.z + way(eye.z, o.at.z + o.mid.z, D) - o.mid.z;
+      this.box.copy(o.box).translate(o.spot.value.set(x, o.at.y, z));
+      const d = this.box.distanceToPoint(eye), k = (SWAP + MELT / 2 - d) / MELT;
+      o.share.value = o.only ? 1 : o.level === 'near' ? Math.min(1, k) : k <= 0 ? 1 : k >= 1 ? 0 : -k;
+      o.mesh.visible = (o.level === 'near' || o.only ? k > 0 || o.only : k < 1) && d < REACH && sight.intersectsBox(this.box);
+    }
+  }
+
+  dispose(): void { for (const d of this.owned) d.dispose(); }
+}

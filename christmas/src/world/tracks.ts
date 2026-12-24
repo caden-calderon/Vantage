@@ -1,0 +1,88 @@
+import { seeded } from '../core/random';
+import { CELLS } from './boots';
+import { mod } from './layout';
+
+/** heading: which way it points, as the walker's yaw. mirror: -1 for a left foot. fill: how far it has snowed in, 0 to 1. wide: how much wider than long it is stretched. */
+export interface Stamp { x: number; z: number; heading: number; size: number; mirror: number; cell: number; fill: number; depth: number; wide?: number; born?: number }
+
+interface Place { road: { line: [number, number][] }; lots: { name: string; x: number; y: number; z: number; yaw: number; drive: number }[]; pond: { x: number; z: number; a: number; b: number } }
+
+/** Everyone and everything that went before you tonight. Each line of prints means something; nobody who made one is to be seen. */
+export function earlier(world: Place): Stamp[] {
+  const rand = seeded(1224), out: Stamp[] = [], normal = () => (rand() + rand() + rand() + rand() - 2) * 1.73;
+  const boot = (small = 1) => ({ cell: 2 + Math.floor(rand() * 4), size: small * (0.94 + rand() * 0.14), toes: 0.06 + rand() * 0.14, stance: 0.07 + rand() * 0.04 });
+
+  /** Walks along the points, one foot after the other. `deep` in metres. */
+  const walk = (points: [number, number][], deep: number, fill: number, shoe = boot(), pace = 0.68, until = 1) => {
+    const run = [0];
+    for (let i = 1; i < points.length; i++) run.push(run[i - 1] + Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]));
+    const long = run[run.length - 1] * until, k = pace * shoe.size, a = rand() * 6, b = rand() * 6;
+    for (let s = 0, n = 0; s < long; s += k * (0.94 + 0.12 * rand()), n++) {
+      let i = 1;
+      while (i < run.length - 1 && run[i] < s) i++;
+      const t = (s - run[i - 1]) / Math.max(1e-6, run[i] - run[i - 1]), dx = points[i][0] - points[i - 1][0], dz = points[i][1] - points[i - 1][1], heading = Math.atan2(-dx, -dz), left = n % 2 === 0;
+      const sway = 0.12 * Math.sin(s * 0.23 + a) + 0.05 * Math.sin(s * 0.7 + b), side = (left ? -shoe.stance : shoe.stance) + sway + normal() * 0.012;
+      out.push({ x: points[i - 1][0] + dx * t + Math.cos(heading) * side, z: points[i - 1][1] + dz * t - Math.sin(heading) * side, heading: heading + (left ? shoe.toes : -shoe.toes) + normal() * 0.05, size: shoe.size * (1 + deep), mirror: left ? -1 : 1, cell: shoe.cell,
+        fill: Math.min(0.92, Math.max(0, fill + normal() * 0.03)), depth: deep * (0.9 + 0.2 * rand()) });
+      if (deep > 0.06) out.push({ x: points[i - 1][0] + dx * t + Math.cos(heading) * side - Math.sin(heading) * 0.12, z: points[i - 1][1] + dz * t - Math.sin(heading) * side - Math.cos(heading) * 0.12, heading, size: 0.75 * shoe.size, mirror: 1, cell: CELLS.scuff, fill, depth: deep * 0.4 });
+    }
+  };
+  /** A pair of tyres along the points, about 1.45 m apart. */
+  const drive = (points: [number, number][], fill: number, depth: number, closed = false) => {
+    for (let i = 0; i < points.length - (closed ? 0 : 1); i++) {
+      const [x0, z0] = points[i], [x1, z1] = points[(i + 1) % points.length], long = Math.hypot(x1 - x0, z1 - z0), heading = Math.atan2(-(x1 - x0), -(z1 - z0));
+      for (let s = 0; s < long; s += 0.38) for (const side of [-0.73, 0.73]) {
+        const x = x0 + ((x1 - x0) * s) / long, z = z0 + ((z1 - z0) * s) / long;
+        out.push({ x: x + Math.cos(heading) * side, z: z - Math.sin(heading) * side, heading, size: 1, mirror: 1, cell: CELLS.tyre, fill: Math.min(0.9, Math.max(0, fill + 0.12 * Math.sin(s * 0.7 + i) * rand())), depth });
+      }
+    }
+  };
+  const { line } = world.road, n = line.length;
+  /** The road's middle moved to its right by `off`, from one point of it to another. */
+  const lane = (off: number, from = 0, many = n): [number, number][] => Array.from({ length: many }, (_, i) => {
+    const [x, z] = line[mod(from + i, n)], [a, b] = line[mod(from + i + 1, n)], [c, d] = line[mod(from + i - 1, n)], l = Math.hypot(a - c, b - d), wander = off + 0.25 * Math.sin(i * 0.23) + 0.12 * Math.sin(i * 0.61 + off);
+    return [x + (-(b - d) / l) * wander, z + ((a - c) / l) * wander];
+  });
+  // Cars came home hours ago, in the two ruts everyone keeps to, and one or two since.
+  drive(lane(1.55), 0.72, 0.045, true); drive(lane(-1.5), 0.76, 0.045, true);
+  drive(lane(1.3), 0.5, 0.04, true); drive(lane(-1.75, 40, 70), 0.55, 0.04);
+  // Someone has walked a dog round the block, on the road.
+  walk([...lane(2.9), lane(2.9)[0]], 0.03, 0.62);
+
+  const lot = (name: string) => world.lots.find((l) => l.name === name)!;
+  /** From a lot's own metres (x as seen in the plan, z toward the street) to the world's. */
+  const at = (name: string, x: number, z: number): [number, number] => { const l = lot(name), c = Math.cos(l.yaw), s = Math.sin(l.yaw); return [l.x + x * c + z * s, l.z - x * s + z * c]; };
+  for (const l of world.lots) {
+    if (l.name === 'dark') continue;
+    // Into the drive and out of it, and from the car to the door.
+    drive([at(l.name, l.drive, 4), at(l.name, l.drive, 11), at(l.name, l.drive + 0.3, 13)], 0.45 + 0.3 * rand(), 0.04);
+    walk([at(l.name, l.drive, 3.5), at(l.name, l.drive * 0.5, 2.1), at(l.name, 0.2, 1.9)], 0.035, 0.4 + 0.3 * rand());
+    if (rand() < 0.6) walk([at(l.name, 0.1, 1.9), at(l.name, l.drive * 0.6, 2.2), at(l.name, l.drive + 1.4, 6), at(l.name, l.drive + 1.8, 10.6)], 0.05, 0.3 + 0.4 * rand());
+  }
+  // Children: all over their own lawn, round the fort, and to and from the angels.
+  for (let k = 0; k < 15; k++) {
+    const small = boot(0.68 + 0.12 * rand()), p: [number, number][] = [];
+    let x = -3 + 9 * rand(), z = 3 + 6 * rand(), a = rand() * 6.3;
+    for (let i = 0; i < 7; i++) { p.push(at('kids', x, z)); a += normal() * 0.8; x = Math.min(8, Math.max(-4, x + Math.sin(a) * 1.7)); z = Math.min(10.5, Math.max(2.4, z + Math.cos(a) * 1.7)); }
+    walk(p, 0.11, 0.25 + 0.4 * rand(), small, 0.5);
+  }
+  // The one who was putting up lights: door, box, ladder, box, ladder; and no prints leading away.
+  walk([at('ladder', 0.2, 1.9), at('ladder', -1.6, 2.3), at('ladder', -2.5, 1.9)], 0.1, 0.1);
+  walk([at('ladder', -2.5, 1.7), at('ladder', -3.3, 1.5), at('ladder', -3.6, 1.05)], 0.1, 0.08);
+  walk([at('ladder', -3.5, 1.2), at('ladder', -2.8, 2.0)], 0.1, 0.06);
+  // Someone came down the couple's walk, looked at the street, and went in again.
+  walk([at('couple', 0.2, 2), at('couple', 0.4, 10.6), at('couple', 0.9, 10.9)], 0.09, 0.35); walk([at('couple', 1.0, 10.6), at('couple', 0.9, 6), at('couple', 0.5, 2)], 0.09, 0.33);
+  // The park: in from the south to the tree and round it, over to the pond, up through the gap to the sled hill.
+  const shoes = [boot(), boot(0.95), boot(0.75), boot(0.7)];
+  shoes.forEach((s, i) => walk([[2 + i * 0.6, 33], [3 + i * 0.5, 24], [5 + i * 0.3, 15 + i * 0.3], [9 + i * 0.2, 13.8 + i * 0.3], [13.8 + 0.2 * i, 8.5], [10, 2.6 - 0.3 * i], [3.5 - 0.2 * i, 4.5], [-1.8, 9 + i * 0.4], [-3.4, 12]], 0.1, 0.42 + 0.05 * i, s, 0.62));
+  for (let k = 0; k < 7; k++) walk([[-4.4 + normal() * 0.5, 1], [-4.5 + normal() * 0.3, -8.5], [-2 + normal(), -15], [4 + normal(), -13.5], [9 + normal() * 0.6, -9.2]], 0.1, 0.3 + 0.4 * rand(), boot(0.7 + 0.3 * rand()), 0.58);
+  // One line out of the trees behind the blue house, across the road and to the swings, where it ends.
+  walk([[-78, -4], [-70, -3], at('blue', -9.5, -4), at('blue', -9.5, 9), [-50, 2], [-46, -8], [-30, -19], [-8, -21], [10, -21.5], [20.4, -19.7]], 0.09, 0.18, boot(0.9), 0.66);
+  // And one that stops in the middle of a lawn: two feet side by side.
+  const stop: [number, number][] = [at('grandmother', 5.5, 10.8), at('grandmother', 4.2, 9), at('grandmother', 4.0, 7.2)];
+  walk(stop, 0.1, 0.12, boot(0.8), 0.55);
+  // A way through the woods, gone over by one other person, some time ago.
+  walk([[86, 6], [100, 9], [114, 3], [128, 7], [142, 5], [156, 9], [170, 4]], 0.09, 0.4);
+  walk([[-20, 82], [-15, 94], [-22, 106], [-16, 118], [-21, 130], [-17, 140]], 0.09, 0.5);
+  return out;
+}

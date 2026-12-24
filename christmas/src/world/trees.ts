@@ -1,0 +1,122 @@
+import { Box3, type BufferGeometry, type Frustum, InstancedBufferAttribute, type InstancedBufferGeometry, Mesh, NodeMaterial, Scene, type Vector3 } from 'three/webgpu';
+import { Fn as flow, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, sampler, screenCoordinate, texture, varyingProperty, wgsl } from 'three/tsl';
+import { shader } from '../core/shader';
+import type { Part, World } from './data';
+import { DISTANCE } from './haze';
+import { D, REACH, W, way } from './layout';
+import { type Light, airAt, heaven } from './light';
+import { melts, shapeOf } from './solids';
+import type { View } from './view';
+
+const Fn = flow as unknown as (f: () => unknown) => () => never;
+const f = (n: number) => n.toFixed(6);
+const LEVELS = ['near', 'far', 'speck'] as const;
+/** Where each version gives way to the next, and over how many metres. The great tree keeps its best for longer. */
+const SWAPS = [13, 38], MELT = 3, GREAT = 2.2;
+
+interface Kind { levels: { mesh: Mesh; spot: InstancedBufferAttribute; turn: InstancedBufferAttribute; many: number }[]; spots: { x: number; y: number; z: number; yaw: number; scale: number }[]; box: Box3; wide: number; far: number }
+
+/** Trees, each kind drawn many times over. Their light is not baked: it is whatever passes through the air where they stand. */
+export class Trees {
+  readonly scene = new Scene();
+  private kinds: Kind[] = [];
+  private owned: { dispose(): void }[] = [];
+  private box = new Box3();
+  private order: { k: number; i: number; d: number }[] = [];
+
+  constructor(private view: View, private world: World, private light: Light) {
+    const list = world.crate.get('trees'), n = list.length / 6;
+    world.trees.forEach((m, k) => {
+      const spots = [], one = m.parts.near;
+      for (let i = 0; i < n; i++) if (list[i * 6] === k) spots.push({ x: list[i * 6 + 1], y: list[i * 6 + 2], z: list[i * 6 + 3], yaw: list[i * 6 + 4], scale: list[i * 6 + 5] });
+      const great = world.head.kinds[k] === 'great_spruce', reach = Math.max(...[one.lo[0], one.hi[0], one.lo[2], one.hi[2]].map(Math.abs));
+      const levels = LEVELS.filter((l) => m.parts[l]).map((level, i) => {
+        const g = shapeOf(m, level, true) as InstancedBufferGeometry, spot = new InstancedBufferAttribute(new Float32Array(Math.max(1, spots.length) * 4), 4), turn = new InstancedBufferAttribute(new Float32Array(Math.max(1, spots.length) * 4), 4);
+        g.setAttribute('spot', spot); g.setAttribute('turn', turn);
+        const mesh = new Mesh(g as BufferGeometry, this.paint(m.parts[level], i));
+        mesh.frustumCulled = false; mesh.renderOrder = 1 + i * 0.1;
+        this.scene.add(mesh);
+        this.owned.push(g, mesh.material as NodeMaterial);
+        return { mesh, spot, turn, many: 0 };
+      });
+      this.kinds.push({ levels, spots, box: new Box3(), wide: reach, far: great ? GREAT : 1 });
+      this.kinds[k].box.min.set(-reach, one.lo[1], -reach); this.kinds[k].box.max.set(reach, one.hi[1], reach);
+    });
+  }
+
+  private paint(part: Part, level: number): NodeMaterial {
+    const v = this.view, m = new NodeMaterial(), p = varyingProperty('vec4', 'vTreeP'), n = varyingProperty('vec4', 'vTreeN'), uv = varyingProperty('vec2', 'vTreeUv'), tint = varyingProperty('vec4', 'vTreeTint'), lit = varyingProperty('vec3', 'vTreeLit');
+    const colour = texture(this.world.stuff.colour), span = part.lo.map((x, i) => f(part.hi[i] - x)).join(', ');
+    const grow = shader<'mat4'>(`
+fn grow(place: vec4u, normal: vec4f, coords: vec4f, spot: vec4f, turn: vec4f, eye: vec3f, t: f32, gale: vec3f, night: vec3f, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler) -> mat4x4f {
+  var q = (vec3f(place.xyz) / 65535.0 * vec3f(${span}) + vec3f(${part.lo.map(f).join(', ')})) * spot.w;
+  // Barely a breath: the tops lean, twigs and boughs stir each in its own time.
+  let high = q.y * 0.1; let out = length(q.xz);
+  let a = turn.w * 6.28;
+  let sway = vec3f(sin(t * 0.7 + a), 0.0, cos(t * 0.57 + a * 1.7)) * high * high * 0.012 + vec3f(sin(t * 1.9 + q.y * 1.3 + a), 0.6 * sin(t * 1.5 + q.x + q.z + a), cos(t * 1.7 + q.x * 1.1)) * 0.006 * min(out, 3.0);
+  q += sway * (0.6 + 0.5 * length(gale.xz));
+  let w = vec3f(q.x * turn.x + q.z * turn.y, q.y, q.z * turn.x - q.x * turn.y) + spot.xyz;
+  let n = vec3f(normal.x * turn.x + normal.z * turn.y, normal.y, normal.z * turn.x - normal.x * turn.y);
+  // The air a little way off along the face: that is the side it is lit from.
+  let l = airAt(w + n * 0.9, sodium, air3, mains, smooth_);
+  return mat4x4f(vec4f(w, f32(place.w)), vec4f(n, turn.z), vec4f(l, 0.0), vec4f(vec2f(${f(part.tile[0])}, ${f(part.tile[1])}) + coords.xy * vec2f(${f(part.tile[2] - part.tile[0])}, ${f(part.tile[3] - part.tile[1])}), 0.0, 0.0));
+}`, [airAt]);
+    m.vertexNode = Fn(() => {
+      const g = grow({ place: attribute('place', 'uvec4'), normal: attribute('normal', 'vec4'), coords: attribute('coords', 'vec4'), spot: attribute('spot', 'vec4'), turn: attribute('turn', 'vec4'), eye: cameraPosition, t: v.clock, gale: v.gale, night: v.night, ...this.light.place }).toVar() as unknown as { element(i: number): { xyz: never; xy: never } };
+      p.assign(g.element(0) as never); n.assign(g.element(1) as never); lit.assign(g.element(2).xyz); uv.assign(g.element(3).xy); tint.assign(attribute('tint', 'vec4'));
+      return cameraProjectionMatrix.mul(cameraViewMatrix).mul(g.element(0).xyz);
+    })();
+    const metres = this.world.head.palette.map((q) => f(q[0]));
+    m.fragmentNode = shader(`
+fn drawTree(p: vec4f, n0: vec4f, uv: vec2f, tint: vec4f, lit: vec3f, eye: vec3f, pixel: vec2f, night: vec3f, colour: texture_2d_array<f32>, smp: sampler) -> vec4f {
+  let away = distance(p.xyz, eye);
+  if (n0.w < 1.0) { if (melts(pixel, n0.w) < 0.5) { discard; } }
+  let layer = i32(p.w + 0.5); let at = uv / METRES[layer];
+  let c = ${level < 2 ? 'pow(textureSample(colour, smp, at, layer).rgb, vec3f(2.2))' : 'pow(textureSampleLevel(colour, smp, at, layer, 5.0).rgb, vec3f(2.2))'} * tint.rgb * 2.0;
+  let n = normalize(n0.xyz); let snow = step(p.w, 0.5);
+  // Alpha of a tree's tint is how open a spot is to the outside.
+  let open = tint.a;
+  let sky = night * (0.35 + 0.65 * clamp(n.y * 0.6 + 0.4, 0.0, 1.0)) * open;
+  // Of the light that passes a spot from all round, a face gets about a third.
+  let near_ = lit * 0.36 * (0.35 + 0.65 * open) * mix(1.0, 1.15, snow);
+  return vec4f(c * 0.3183 * (sky + near_), exp(-${DISTANCE} * away));
+}`, [melts, heaven, wgsl(`const METRES = array<f32, ${metres.length}>(${metres.join(', ')});`) as never])({ p, n0: n, uv, tint, lit, eye: cameraPosition, pixel: screenCoordinate.xy, night: v.night, colour, smp: sampler(colour) }) as never;
+    return m;
+  }
+
+  /** Lays out what is in the picture, nearest first. */
+  follow(eye: Vector3, sight: Frustum): void {
+    this.order.length = 0;
+    for (const k of this.kinds) for (const l of k.levels) l.many = 0;
+    this.kinds.forEach((k, ki) => k.spots.forEach((s, i) => {
+      const x = eye.x + way(eye.x, s.x, W), z = eye.z + way(eye.z, s.z, D), d = Math.hypot(x - eye.x, z - eye.z);
+      if (d > REACH) return;
+      this.box.copy(k.box);
+      this.box.min.multiplyScalar(s.scale); this.box.max.multiplyScalar(s.scale);
+      this.box.min.x += x; this.box.max.x += x; this.box.min.y += s.y; this.box.max.y += s.y; this.box.min.z += z; this.box.max.z += z;
+      if (sight.intersectsBox(this.box)) this.order.push({ k: ki, i, d });
+    }));
+    this.order.sort((a, b) => a.d - b.d);
+    for (const { k: ki, i, d } of this.order) {
+      const k = this.kinds[ki], s = k.spots[i], x = eye.x + way(eye.x, s.x, W), z = eye.z + way(eye.z, s.z, D), last = k.levels.length - 1;
+      const put = (level: number, share: number) => {
+        const l = k.levels[level], n = l.many++ * 4, a = l.spot.array as Float32Array, b = l.turn.array as Float32Array;
+        a[n] = x; a[n + 1] = s.y; a[n + 2] = z; a[n + 3] = s.scale;
+        b[n] = Math.cos(s.yaw); b[n + 1] = Math.sin(s.yaw); b[n + 2] = share; b[n + 3] = (i * 0.618) % 1;
+      };
+      let level = 0;
+      while (level < last && d > SWAPS[level] * k.far + MELT / 2) level++;
+      // Coming to the end of this one, the next is already there.
+      const share = level < last ? (SWAPS[level] * k.far + MELT / 2 - d) / MELT : 1;
+      put(level, Math.min(1, share));
+      if (share < 1) put(level + 1, -Math.max(0.001, share));
+    }
+    for (const k of this.kinds) for (const { mesh, spot, turn, many } of k.levels) {
+      mesh.visible = many > 0;
+      (mesh.geometry as InstancedBufferGeometry).instanceCount = many;
+      if (many) for (const a of [spot, turn]) { a.clearUpdateRanges(); a.addUpdateRange(0, many * 4); a.needsUpdate = true; }
+    }
+  }
+
+  dispose(): void { for (const d of this.owned) d.dispose(); }
+}

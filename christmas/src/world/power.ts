@@ -1,0 +1,119 @@
+import { DataTexture, DataUtils, HalfFloatType, LinearFilter, RGBAFormat, RepeatWrapping, Vector3 } from 'three/webgpu';
+import { uniform } from 'three/tsl';
+import { seeded } from '../core/random';
+import type { World } from './data';
+import { D, W } from './layout';
+
+/** Circuits: 1 to 13 are the houses, then the park, then the street lamps. 0 is nothing. */
+export const MOST = 24;
+/** Seconds a sodium lamp stays dark before it strikes again, and how long it takes to come up. Really minutes; the walker is not kept that long. */
+const RESTRIKE = 16, RUN_UP = 55;
+
+const mix = (a: number, b: number, t: number) => a + (b - a) * t, ease = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/**
+ * The mains: how much voltage each circuit has, and what its lamps make of it. A hot wire answers in a hundredth of a second, so whatever is seen to swell or sink is the voltage itself. As it
+ * drops, blue and green go first and red stays longest.
+ */
+export class Power {
+  /** What each square metre's electric light has left, in colour; alpha the sodium lamps'. */
+  readonly mains: DataTexture;
+  readonly sodium = uniform(new Vector3(1, 0.26, 0));
+  /** By circuit: colour of what is left of its light, and in w how far up it is. In a picture 1 texel high. */
+  readonly circuits: DataTexture;
+  /** 0 to 1, by circuit. */
+  readonly up = new Float32Array(MOST).fill(1);
+  onCut: () => void = () => {};
+  onBack: (circuit: number) => void = () => {};
+  /** Lamps that burn on in the ice while the street is dark. */
+  readonly houses: number;
+  private park: number;
+  private shares: Uint8Array;
+  private since = -1;
+  private back = new Float32Array(MOST);
+  private waver = new Float32Array(MOST);
+  private told = new Set<number>();
+  private colour = new Float32Array(MOST * 4).fill(1);
+  private last = '';
+
+  constructor(world: World) {
+    this.houses = world.head.lots.length;
+    this.park = this.houses + 1;
+    this.shares = world.crate.get<Uint8Array>('shares');
+    const make = (w: number, h: number) => { const t = new DataTexture(new Uint16Array(w * h * 4).fill(DataUtils.toHalfFloat(1)), w, h, RGBAFormat, HalfFloatType); t.wrapS = t.wrapT = RepeatWrapping; t.needsUpdate = true; return t; };
+    this.mains = make(W, D);
+    this.mains.minFilter = this.mains.magFilter = LinearFilter;
+    this.circuits = make(MOST, 1);
+  }
+
+  get dark(): boolean { return this.since >= 0; }
+
+  /** The whole street at once, and back house by house: one alone at first, then a few together, the great tree among the last. */
+  cut(seed = 0): void {
+    if (this.since >= 0) return;
+    this.since = 0;
+    this.told.clear();
+    const rand = seeded(900 + seed), order = Array.from({ length: this.houses }, (_, i) => i + 1).sort(() => rand() - 0.5);
+    let t = 21;
+    order.forEach((c, i) => { this.back[c] = t; this.waver[c] = 0.5 + rand() * 1.4; t += i === 0 ? 6.5 : 0.5 + 2.6 * rand() * rand() + (i === 4 ? 2.5 : 0); });
+    this.back[this.park] = t - 1.5; this.waver[this.park] = 2.4;
+    for (let c = this.park + 1; c < MOST; c++) this.back[c] = this.back[order[5]] + rand() * 1.5;
+    this.back[0] = 0;
+    this.onCut();
+  }
+
+  /** Volts, 1 is what there should be. */
+  private volts(c: number, t: number): number {
+    if (t < 0.28) return t < 0.05 ? mix(1, 0.62, t / 0.05) : t < 0.16 ? mix(0.62, 0.86, (t - 0.05) / 0.11) : mix(0.86, 0, (t - 0.16) / 0.12);
+    const s = t - this.back[c], w = this.waver[c];
+    if (s < 0) return 0;
+    if (s < 0.1) return s * 5.6;
+    if (s < w) return 0.56 + 0.05 * Math.sin(s * 23 + c) * Math.sin(s * 7.1) + 0.1 * ease(0, w, s);
+    return mix(0.9, 1, ease(w, w + 2.2, s));
+  }
+
+  update(dt: number): void {
+    if (this.since < 0) { if (this.last !== 'full') { this.last = 'full'; this.up.fill(1); this.colour.fill(1); this.sodium.value.set(1, 0.26, 0); this.write(); } return; }
+    this.last = '';
+    this.since += dt;
+    const t = this.since;
+    let rest = 0;
+    for (let c = 1; c < MOST; c++) {
+      const lamp = c > this.park, o = c * 4;
+      if (lamp) {
+        // Dark, then a cold blue flicker, then sodium's yellow, then its old orange.
+        const s = t - this.back[c] - RESTRIKE, run = s / RUN_UP, k = t < 0.2 ? 1 - t / 0.2 : s < 0 ? 0 : s < 2 ? 0.012 * (Math.sin(s * 31) > -0.3 ? 1 : 0.2) : mix(0.03, 1, ease(0.05, 1, run) ** 1.3);
+        this.up[c] = this.colour[o + 3] = k;
+        rest = Math.max(rest, this.back[c] + RESTRIKE + RUN_UP);
+        if (c === this.park + 1) this.sodium.value.set(run < 0 && t > 0.2 ? 0.7 : 1, run < 0 && t > 0.2 ? 0.8 : mix(0.8, 0.26, ease(0.02, 0.6, run)) + (t <= 0.2 ? -0.54 : 0), run < 0 && t > 0.2 ? 1 : t <= 0.2 ? 0 : mix(0.9, 0, ease(0.02, 0.22, run)));
+        continue;
+      }
+      const v = this.volts(c, t), x = v ** 0.38;
+      // Light of a wire at x of its full heat, by what passes red, green and blue glass.
+      const at = (wave: number) => (x < 0.3 ? 0 : Math.exp((14388 / (wave * 2450)) * (1 - 1 / x)));
+      this.colour[o] = at(0.62); this.colour[o + 1] = at(0.545); this.colour[o + 2] = at(0.46);
+      this.up[c] = this.colour[o + 3] = v;
+      if (t > this.back[c] && !this.told.has(c)) { this.told.add(c); this.onBack(c); }
+      rest = Math.max(rest, this.back[c] + this.waver[c] + 2.5);
+    }
+    if (t > rest) this.since = -1;
+    this.write();
+  }
+
+  private write(): void {
+    const half = DataUtils.toHalfFloat, c = this.colour, own = this.circuits.image.data as unknown as Uint16Array, out = this.mains.image.data as unknown as Uint16Array, s = this.shares;
+    for (let i = 0; i < c.length; i++) own[i] = half(c[i]);
+    this.circuits.needsUpdate = true;
+    let lamps = 0, n = 0;
+    for (let k = this.park + 1; k < this.park + 6; k++) { lamps += c[k * 4 + 3]; n++; }
+    const sodium = half(lamps / n);
+    for (let i = 0, a = 0; a < s.length; a += 3, i += 4) {
+      const p = s[a] * 4, q = s[a + 1] * 4, f = s[a + 2] / 255;
+      for (let k = 0; k < 3; k++) out[i + k] = half(c[p + k] * f + c[q + k] * (1 - f));
+      out[i + 3] = sodium;
+    }
+    this.mains.needsUpdate = true;
+  }
+
+  dispose(): void { this.mains.dispose(); this.circuits.dispose(); }
+}
