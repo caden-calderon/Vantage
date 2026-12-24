@@ -262,6 +262,10 @@ class House:
             self.candle(xm, z0, y - 0.03)
         if much > 0 and self.fine:
             self.a.lamp(lamp, (at if at is not None else (x0 + x1) / 2 + 0.12 * (x1 - x0), back - 0.25, z0 + (z1 - z0) * high), much, color, 0.06, room=room)
+            # Shadow rays do not get through cloth, but light does. For the snow outside and the air, a drawn window is a lamp of its own, as wide as it is; walls do not count it.
+            through = {"curtain": 0.9, "blind": 0.55, "shade": 0.5 * down}.get(style, 0.0)
+            for k in range(n := max(1, round((x1 - x0) / 0.9)) if through else 0):
+                self.a.lamp("window", (x0 + (x1 - x0) * (k + 0.5) / n, -0.35, (z0 + z1) / 2), much * through / n, color, 0.3)
 
     def drape(self, x0: float, x1: float, z0: float, z1: float, y: float, tint: Tint, tie: int = 0, mat: str = "curtain") -> None:
         """Cloth hanging in folds. tie: -1 or 1, held back to that side."""

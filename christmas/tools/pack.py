@@ -507,6 +507,8 @@ def world() -> None:
             looks.append([*way, KINDS.index(b["kind"]), COLORS.index(b["color"]), c, b["blink"], b["dead"], b["buried"], b["clear"], b["string"]])
             power.append((0, 0, 0) if b["dead"] else strength(b["kind"], b["color"]))
         for lamp in info["lamps"]:
+            if lamp["kind"] == "window":  # only for tools/light
+                continue
             y = 0.2126 * lamp["color"][0] + 0.7152 * lamp["color"][1] + 0.0722 * lamp["color"][2]
             rgb = [v / y * lamp["much"] for v in lamp["color"]]
             if lamp["kind"] == "sodium":

@@ -410,7 +410,8 @@ class Street:
 
     def __init__(self, swap: dict[str, str]) -> None:
         self.placed = everything(swap=swap)
-        self.lamps = lights(self.placed)
+        # What a drawn window sends out is meant for the snow: its own wall never sees it.
+        self.lamps = [one for one in lights(self.placed) if one.kind != "window"]
         g, a = np.load(LIGHT / "ground.npz"), np.load(LIGHT / "air.npz")
         e = g["ground"].astype(np.float32)
         self.outside = [wp.array(e[..., [0, 1, 2, 4]], dtype=wp.vec4, device=CARD), wp.array(e[..., 3], dtype=float, device=CARD), texture(a["air"]), texture(a["sky"] / 255.0)]
