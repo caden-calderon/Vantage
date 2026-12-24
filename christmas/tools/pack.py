@@ -448,6 +448,10 @@ def assets(names: list[str]) -> None:
                 some.append(placed(p, turn(t["yaw"], t["scale"]), np.array([t["x"], t["y"], t["z"]]) - origin, corner_light(i, t["asset"], part, p["corner"])))
             a, heads[part] = shape(some, part)
             arrays |= a
+        glass = [glazed(placed(asset(t["asset"])[0]["pane"], turn(t["yaw"], t["scale"]), np.array([t["x"], t["y"], t["z"]]) - origin)) for t in (things[i] for i in members) if "pane" in asset(t["asset"])[0]]
+        if glass:
+            a, heads["pane"] = shape(glass, "pane")
+            arrays |= a
         crate(OUT / f"yard_{g}.crate", arrays, {"parts": heads, "origin": origin.tolist(), "swap": 34 if g > len(LOTS) else 17})
     for name in sorted({t["kind"] for t in PLAN["trees"]} | {m for m in MOVING if (KIT / f"{m}.npz").exists()}):
         if names and name not in names:

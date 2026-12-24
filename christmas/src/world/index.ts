@@ -56,6 +56,7 @@ export class Christmas {
   inside = 0;
   private light;
   private pipeline: RenderPipeline;
+  private tape!: Camcorder;
   private solidPass!: Scaled;
   private drawnPass!: Scaled;
   private fogPass!: Scaled;
@@ -75,7 +76,7 @@ export class Christmas {
     this.light = createLight(world, this.power);
     this.prints = new Prints(world.head);
     this.land = new GroundMesh(this.view, world, this.light, this.prints);
-    this.solids = new Solids(this.view, world, this.light, this.power, this.optics.state, this.land.snow);
+    this.solids = new Solids(this.view, world, this.light, this.power, this.optics.state, this.land.snow, this.optics.look);
     this.trees = new Trees(this.view, world, this.light, this.land.snow.loose);
     this.bulbs = new Bulbs(this.view, world, this.power, this.land.ice, this.optics.state);
     this.moving = new Moving(this.view, world, this.light, this.power);
@@ -115,7 +116,7 @@ export class Christmas {
     const drawn = pass(this.snow.scene, this.camera, { samples: 0, depthBuffer: false }), hdr = drawn.getTextureNode(), glow = new Glow((this.drawnPass = drawn), deviceOf(this.renderer)), o = this.optics, [b0, b1, b2, b3] = o.breath.clouds;
     o.watch(glow.texture, solids.renderTarget.texture, v.lens);
     const flat = texture(drawn.renderTarget.texture), air = { night: v.night, t: v.clock, b0, b1, b2, b3, thickness: o.breath.thickness, ...place, ...sky };
-    const tape = new Camcorder(o, glow, { hdr: flat, smp: sampler(flat), halo: texture(glow.texture), haze: texture(fog.value), exposure: v.exposure, ...see, ...air });
+    const tape = this.tape = new Camcorder(o, glow, { hdr: flat, smp: sampler(flat), halo: texture(glow.texture), haze: texture(fog.value), exposure: v.exposure, ...see, ...air });
     const pipeline = new RenderPipeline(this.renderer, develop({ uv: screenUV, pixel: screenCoordinate.xy, hdr, smp: sampler(hdr), halo: glow.out, solid: solidTex, exposure: v.exposure, frame: v.frame, look: o.look, wide: o.wide, page: v.page, state: o.state, ...see, feet: o.feet, ...air, ...tape.tape }));
     pipeline.outputColorTransform = false;
     this.disposables.push(solids, fog, behind, sheet, drawn, glow, tape, pipeline, clumpArt, tileArt, this.cloud);
@@ -182,6 +183,7 @@ export class Christmas {
     this.prints.follow(this.renderer, v.eye.value.x, v.eye.value.z);
     const t = Math.tan((c.fov * Math.PI) / 360);
     v.lens.value.set(t * c.aspect, t);
+    this.solids.live.value = this.tape.last;
     this.pipeline.render();
     this.omen.rest();
     this.optics.expose(this.renderer);

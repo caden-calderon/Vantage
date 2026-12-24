@@ -264,6 +264,9 @@ export class Camcorder extends Node {
   /** What `play` needs besides the place. */
   readonly tape: { even: TextureNode; uneven: TextureNode; tape: unknown };
 
+  /** The field that was written last. */
+  get last() { return this.fields[this.odd.value].texture; }
+
   override setup(): Node { return this.tape.even as unknown as Node; }
 
   override updateBefore(frame: NodeFrame): undefined {
