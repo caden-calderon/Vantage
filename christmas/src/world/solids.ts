@@ -110,7 +110,8 @@ fn drawPane(p: vec3f, n0: vec3f, at: vec4f, size: vec4f, eye: vec3f, night: vec3
   let wide = size.xy * 4.0; let q = at.zw * wide; let e = min(min(q.x, wide.x - q.x), min(q.y, (wide.y - q.y) * 1.8));
   let low = 1.0 - at.w; let side = 1.0 - min(at.z, 1.0 - at.z) * 2.0;
   let much = ${f(old)} * (0.35 + 0.65 * fract(size.b * 7.31)) * (0.25 + 0.75 * low * low) * (0.35 + 0.65 * side * side);
-  let layer = ${this.world.head.palette.length > 21 ? 21 : 0};
+  // The ice's own picture, whose cracks and clouds pass for ferns.
+  const layer = 22;
   let fern = textureSampleLevel(colour, smp, q * 1.7 + size.b * 3.0, layer, 0.0).g * 0.6 + textureSampleLevel(colour, smp, q.yx * 4.6 + size.b * 7.0, layer, 0.0).g * 0.4;
   let frost = smoothstep(0.0, 0.55, much * 0.34 + 0.05 - e + (fern - 0.3) * 0.3 * much) * smoothstep(0.02, 0.5, fern + 0.35 - e * 2.0);
   let cover = clamp(frost, 0.0, 0.86);
@@ -170,7 +171,12 @@ ${pics ? `
   var sum = s.albedo * 0.3183 * (fall + screen * tv) * bend;
   if (s.kind > 1.5) {
     if (s.kind < 2.5) { sum = tint.rgb * tint.a * 8.0 * up.rgb * 0.02 + sum * 0.2; }
-    else if (s.kind < 3.5) { sum = screen * (0.55 + 0.45 * fract(sin(dot(floor(uv.xy * 900.0), vec2f(12.9898, 78.233)) + floor(t * 24.0)) * 43758.5453)) * tint.a * 0.16; }
+    else if (s.kind < 3.5) {
+      // The picture is painted into the tint; reception is poor, a bar of brightness rolls through it, and now and then it is all snow.
+      let speck = fract(sin(dot(floor(uv.xy * 5200.0), vec2f(12.9898, 78.233)) + floor(t * 24.0) * 1.7) * 43758.5453); let lost = step(0.86, fract(sin(floor(t * 0.07 + ${f((circuit * 0.71) % 1)}) * 91.7) * 43758.5453));
+      let roll = 0.86 + 0.14 * sin(uv.y * 160.0 - t * 2.1); let shown = tint.rgb * 1.3 * (0.8 + 0.4 * (speck - 0.5)) * roll;
+      sum = up.a * mix(shown * (0.35 + 0.65 * flick), vec3f(0.62, 0.72, 0.85) * (0.25 + 0.75 * speck), lost) * max(tint.a, 0.15) * 0.16;
+    }
   }
   // What is smooth mirrors the bright air round it, and the sky.
   let shine = 1.0 - s.rough;

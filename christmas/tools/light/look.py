@@ -4,9 +4,9 @@
 # ///
 """Puts the worked-out light together as the page would, colour x (electric + sky + sodium), and looks at it; beside the same view by Cycles if asked, with numbers.
 
-usage: ~/.cache/vantage-agents/gpu uv run tools/light/look.py VIEW ... [--cycles] [--as LOT=ASSET] [--size 960x540] [--samples 64] [--gain 6] [--stand-ins] [--no-bulbs] [--white]
+usage: ~/.cache/vantage-agents/gpu uv run tools/light/look.py VIEW ... [--cycles] [--as LOT=ASSET] [--size 960x540] [--samples 64] [--gain 6] [--stand-ins] [--no-bulbs] [--white] [--far]
 VIEW: street, yard, door, park, woods, above, or x,y,z>x,y,z@FOV in the page's axes, or LOT:x,y,z>x,y,z@FOV in a lot's own (x right as the house looks at the street, y up, z toward it).
-Writes out/light/look/VIEW.png; with --cycles VIEW_both.png, ours on the left, and how far the two are apart, by what is seen. Bulbs are left out of that comparison. --white: everything as white as snow, to see the light alone.
+Writes out/light/look/VIEW.png; with --cycles VIEW_both.png, ours on the left, and how far the two are apart, by what is seen. Bulbs are left out of that comparison. --white: everything as white as snow, to see the light alone. --far: beside the shapes for beyond 14 m.
 """
 
 from __future__ import annotations
@@ -117,7 +117,7 @@ class Scene:
         self.ground, self.air, self.airsky = g["ground"].astype(np.float32), a["air"].astype(np.float32), a["sky"].astype(np.float32) / 255
         self.placed, self.parts, self.unlit = [], [], []
         cols: dict[str, list] = {k: [] for k in ("pos", "nrm", "tile", "light", "tint", "mat", "lit", "index", "owner")}
-        pos, index = land(1, 0.0)
+        pos, index = land(1)
         n = len(pos)
         for k, v in (("pos", pos), ("nrm", np.tile([0.0, 1, 0], (n, 1))), ("tile", pos[:, [0, 2]]), ("light", np.zeros((n, 2))), ("tint", np.full((n, 4), 0.5)), ("mat", np.zeros(n, int)), ("lit", np.zeros((n, 5))), ("index", index), ("owner", np.zeros(n, int))):
             cols[k].append(v)
@@ -244,7 +244,7 @@ def bulbs(img: np.ndarray, far: np.ndarray, lamps: list, a: np.ndarray, axes: np
 def reference(name: str, scene: Scene, lamps: list, a: np.ndarray, b: np.ndarray, fov: float, size: tuple[int, int], samples: int) -> np.ndarray:
     folder = LIGHT / "work/look"
     folder.mkdir(parents=True, exist_ok=True)
-    pos, index = land(1, 0.0)
+    pos, index = land(1)
     q = pos[index[:, 0]]
     index = index[np.maximum(np.abs(q[:, 0] - a[0]), np.abs(q[:, 2] - a[2])) < 80]
     used, back = np.unique(index, return_inverse=True)
@@ -263,7 +263,7 @@ def reference(name: str, scene: Scene, lamps: list, a: np.ndarray, b: np.ndarray
     return np.load(folder / f"{name}.npy")
 
 
-def compare(ours: np.ndarray, theirs: np.ndarray, what: np.ndarray, block: int = 12) -> None:
+def compare(ours: np.ndarray, theirs: np.ndarray, what: np.ndarray, block: int = 12, whose: str = "Cycles") -> None:
     h, w = (n // block * block for n in ours.shape[:2])
     cut = lambda v: v[:h, :w].reshape(h // block, block, w // block, block, -1)
     for k, name in ((1, "ground"), (2, "houses"), (3, "things"), (4, "trees, by the air")):
@@ -276,7 +276,7 @@ def compare(ours: np.ndarray, theirs: np.ndarray, what: np.ndarray, block: int =
         ya, yb = a.mean(1), b.mean(1)
         r = ya / np.maximum(yb, 1e-9)
         hue = np.abs(a / ya[:, None] - b / np.maximum(yb, 1e-9)[:, None]).max(1)
-        print(f"  {name}: {good.sum()} patches; whole {ya.sum() / yb.sum():.2f} of Cycles, rgb {(a.sum(0) / b.sum(0)).round(2)}; patch by patch {np.percentile(r, [10, 50, 90]).round(2)}, within 15%: {(np.abs(r - 1) < 0.15).mean():.0%};"
+        print(f"  {name}: {good.sum()} patches; whole {ya.sum() / yb.sum():.2f} of {whose}, rgb {(a.sum(0) / b.sum(0)).round(2)}; patch by patch {np.percentile(r, [10, 50, 90]).round(2)}, within 15%: {(np.abs(r - 1) < 0.15).mean():.0%};"
               f" colour off by {np.median(hue):.2f} (median)", flush=True)
 
 
@@ -310,6 +310,14 @@ def main() -> None:
         half = lambda x: x.reshape(h, 2, w, 2, -1).mean((1, 3))
         ours, far, what = half(out), half(far)[..., 0], what.reshape(h * 2, w * 2)[::2, ::2]
         print(f"{name}: from {a.round(2)}, {time.time() - t0:.0f} s" + (f"; no light worked out yet for {', '.join(sorted(set(scene.unlit)))}" if scene.unlit else ""), flush=True)
+        if "--far" in flags:  # The same with everything as from afar, against ours: what one would see change at 14 m.
+            other = Scene(placed, a, switch=-99)
+            other.white = scene.white
+            distant, _, _ = other.shade(a, dirs)
+            distant = half(distant)
+            print("  as from afar, against near:")
+            compare(distant, ours, what, 24, "near")
+            Image.fromarray(np.concatenate([eye(ours, gain), eye(distant, gain)], 1)).save(LIGHT / f"look/{name}_far.png")
         if "--cycles" in flags:
             theirs = reference(name, scene, lamps, a, b, fov, (w, h), int(opt["--samples"]))
             compare(ours, theirs, what)

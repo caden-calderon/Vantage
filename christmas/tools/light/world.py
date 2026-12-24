@@ -147,12 +147,17 @@ def heights() -> np.ndarray:
     return np.load(PLAN / "ground.npy").astype(np.float32)
 
 
-def land(step: int = 4, sink: float = 0.04) -> tuple[np.ndarray, np.ndarray]:
-    """The ground as triangles over exactly one tile, `step` of the plan's cells wide. Coarse and sunk a little for shade: rays to far lights skim the ground, and on the plan's own
-    1.8 million triangles they took ten times as long."""
-    h, near = heights(), range(1 - step // 2, step // 2 + 1) if step > 1 else range(2)
-    v = sum(np.roll(h, (a, b), (0, 1)) for a in near for b in near)[::step, ::step] / len(near) ** 2
-    v = np.pad(v, ((0, 1), (0, 1)), mode="wrap") - sink
+def land(step: int = 4) -> tuple[np.ndarray, np.ndarray]:
+    """The ground as triangles over exactly one tile, `step` of the plan's cells wide. Coarse for shade: rays to far lights skim the ground, and on the plan's own 1.8 million triangles
+    they took ten times as long. A coarse ground lies nowhere above the fine one, or the feet of the snow banks would be in the dark."""
+    h = heights()
+    if step > 1:
+        from scipy import ndimage
+        # Corner k lies between cells k - 1 and k: with `step` cells either way, all that its triangles cover.
+        v = ndimage.minimum_filter(h, size=2 * step, origin=0, mode="wrap")[::step, ::step] - 0.01
+    else:
+        v = (h + np.roll(h, 1, 0) + np.roll(h, 1, 1) + np.roll(h, (1, 1), (0, 1))) / 4
+    v = np.pad(v, ((0, 1), (0, 1)), mode="wrap")
     nz, nx = v.shape
     x, z = np.meshgrid(np.linspace(-W / 2, W / 2, nx), np.linspace(-D / 2, D / 2, nz))
     i = np.arange(nz * nx).reshape(nz, nx)

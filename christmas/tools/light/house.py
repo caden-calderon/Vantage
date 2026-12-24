@@ -279,7 +279,7 @@ def job(placed: list, lamps: list, me, asset: str, quick: bool, folder: Path) ->
     yaw = float(np.arctan2(me.turn[0, 2], me.turn[0, 0]))
     for part in ("near", "far"):
         things.append({"asset": asset, "part": part, "x": me.at[0], "y": me.at[1], "z": me.at[2], "yaw": yaw, "scale": 1.0, "bake": part})
-    pos, index = land(2, 0.0)
+    pos, index = land(1)
     q = pos[index[:, 0]]
     index = index[np.maximum(np.abs(q[:, 0] - me.at[0]), np.abs(q[:, 2] - me.at[2])) < 34]
     used, back = np.unique(index, return_inverse=True)
