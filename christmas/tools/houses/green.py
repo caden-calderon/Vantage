@@ -10,9 +10,6 @@ import numpy as np
 from lights import FACTORY, GREEN_WIRE, REACH, pick, socket
 from shell import House, Tint, hue
 
-NEEDLE = (0.46, 0.62, 0.48, 0.0)
-Shape = Callable[..., np.ndarray]
-
 
 def lumps(p: np.ndarray, size: float, seed: int) -> np.ndarray:
     """Noise in space, about -1 to 1, with lumps of about this size."""
@@ -22,231 +19,278 @@ def lumps(p: np.ndarray, size: float, seed: int) -> np.ndarray:
     return np.sin(p @ k.T + rng.uniform(0, 6.28, 6)).sum(-1) / 2.6
 
 
-def sprig(m: object, at: np.ndarray, way: np.ndarray, long: float, wide: float, tint: Tint, turn: float) -> None:
-    """A shoot: three narrow faces to a point."""
-    way = way / np.linalg.norm(way)
-    u = np.cross(way, (0.3, 0.2, 1.0))
-    u /= np.linalg.norm(u)
-    w = np.cross(way, u)
-    a = turn + np.arange(3) * 2.0944
-    base = at + wide * (np.cos(a)[:, None] * u + np.sin(a)[:, None] * w)
-    t = math.pi / 2 + (np.arange(4) - 1.5) * wide * 1.7 / long
-    uv = np.vstack([np.stack([np.cos(t), np.sin(t)], -1) * long, [(0, 0)]])  # the three laid out as a fan
-    m.add(np.vstack([base, base[:1], at + way * long]), [(0, 1, 4), (1, 2, 4), (2, 3, 4)], "needles", tint, uv)  # type: ignore[attr-defined]
+PICTURES = {"small": (0.29, 0.71, 0.73, 0.94, 0.855), "middle": (0.075, 0.895, 0.39, 0.69, 0.6), "large": (0.04, 0.93, 0.02, 0.36, 0.2)}
+"""The three sprays on the `sprig` picture: u from tip to stem, v from edge to edge, and the v their stem lies at."""
 
 
-def broom(m: object, root: np.ndarray, way: np.ndarray, out: np.ndarray, long: float, tint: Tint, rng: np.random.Generator, many: int = 5, wide: float = 0.017) -> None:
-    """A twig end: long needles fanning out of one place, their faces turned `out`, dark at the root and light at the points."""
-    way = way / np.linalg.norm(way)
-    side = np.cross(way, out)
-    side /= max(np.linalg.norm(side), 1e-6)
-    up = np.cross(side, way)
-    angles = np.linspace(-0.85, 0.85, many) + rng.normal(0, 0.09, many)
-    # The needles share their feet, so that a twig is one piece on the map of light.
-    v = [root + side * wide * (k - many / 2) * 0.8 + way * long * 0.03 for k in range(many + 1)]
-    uv, shade = [(k * wide * 0.8, 0.0) for k in range(many + 1)], [0.3] * (many + 1)
-    for k, a in enumerate(angles):
-        d = way * math.cos(a) + side * math.sin(a) + up * rng.normal(0.08, 0.16)
-        r = long * (1 - 0.34 * abs(a)) * rng.uniform(0.8, 1.15)
-        v.append(root + d * r - np.array([0, 0, 0.09 * r]))
-        uv.append(((k + 0.5) * wide * 0.8, r))
-        shade.append(rng.uniform(0.85, 1.2))
-    c = np.minimum(np.array(shade)[:, None] * np.array(tint[:3]), 1)
-    f = [(k, k + 1, many + 1 + k) for k in range(many)]
-    if np.dot(np.cross(v[1] - v[0], v[many + 1] - v[0]), out) < 0:
-        f = [t[::-1] for t in f]
-    m.add(np.array(v), f, "needles", np.c_[c, np.zeros(len(c))], np.array(uv), smooth=True)  # type: ignore[attr-defined]
+def spray(m: object, root: np.ndarray, way: np.ndarray, face: np.ndarray, long: float, tint: Tint, rng: np.random.Generator, kind: str = "", droop: float = 0.2, both: bool = False, bends: int = 1, deep: float = 0.6) -> None:
+    """A twig as a card with a picture on it, from its stem along `way`, bowed at the tip, its front turned toward `face`; both: a back as well, for the page draws only fronts."""
+    way = way / max(np.linalg.norm(way), 1e-9)
+    side = np.cross(way, face)
+    side /= max(np.linalg.norm(side), 1e-9)
+    u0, u1, v0, v1, stem = PICTURES[kind or ("small", "middle", "large")[int(rng.choice(3, p=(0.3, 0.35, 0.35)))]]
+    scale, s = long / (u1 - u0), np.linspace(0, 1, bends + 1)
+    line = root + np.outer(s * long, way) - np.outer(s**2 * droop * long, (0, 0, 1.0))
+    if rng.random() < 0.5:  # the same twig the other way up
+        v0, v1 = v1, v0
+    a, b = line + side * (v0 - stem) * scale * 1.15, line + side * (v1 - stem) * scale * 1.15
+    u = u1 + (u0 - u1) * s
+    uv = np.vstack([np.c_[u, np.full(len(s), v0)], np.c_[u, np.full(len(s), v1)]])
+    shade = np.r_[deep + (1.05 - deep) * s, deep + (1.05 - deep) * s]
+    c = np.c_[np.minimum(shade[:, None] * np.array(tint[:3]), 1), np.zeros(len(shade))]
+    k, v = bends + 1, np.vstack([a, b])
+    faces = [(i, i + 1, k + i + 1, k + i) for i in range(bends)]
+    if np.cross(v[1] - v[0], v[k] - v[0]) @ face < 0:
+        faces = [f[::-1] for f in faces]
+    m.add(v, faces, "sprig", c, uv, smooth=True)  # type: ignore[attr-defined]
+    if both:  # corners of its own: two faces on the same four would be taken for one
+        m.add(v - face / max(np.linalg.norm(face), 1e-9) * 0.002, [f[::-1] for f in faces], "sprig", c * (0.9, 0.9, 0.9, 1), uv, smooth=True)  # type: ignore[attr-defined]
 
 
-def bush(h: House, x: float, y: float, w: float, d: float, tall: float, power: float = 2.4, snow: float = 0.125, cover: float = 0.0, lights: dict | None = None, seed: int = 0, solid: bool = True, shoots: float = 1.0, tint: Tint = NEEDLE) -> None:
-    """A foundation bush: a ragged mass of twigs under one soft sagging cap of snow that rolls over at its edge, runs down in tongues and lets a few twigs through.
-    power: 2 a ball, 5 a clipped box, 1.5 pointed. cover: snow further down its sides (+) or less far. lights: kind, n, colors, space, spread (degrees either side of the front), low, high."""
-    m, fine = h.m, h.fine
-    e, zc = 2 / power, tall * 0.42
-    s = seed * 13 + int(abs(x) * 100)
-    size = min(w, d, tall)
-    rng = h.rand(f"shape{x:.2f}")
-    ring = 1.6 * (w + d)
+def geodesic(f: int) -> tuple[np.ndarray, np.ndarray]:
+    """A ball of even triangles: directions, and faces counterclockwise from outside. f: how often each edge of an icosahedron is parted."""
+    g = (1 + math.sqrt(5)) / 2
+    ico = np.array([(-1, g, 0), (1, g, 0), (-1, -g, 0), (1, -g, 0), (0, -1, g), (0, 1, g), (0, -1, -g), (0, 1, -g), (g, 0, -1), (g, 0, 1), (-g, 0, -1), (-g, 0, 1)])
+    tri = [(0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11), (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8), (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9), (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1)]
+    index: dict[tuple, int] = {}
+    points, faces = [], []
 
-    def body(phi: np.ndarray, el: np.ndarray, grow: float = 0.0) -> np.ndarray:
-        """The outline, at an angle round and an angle up. grow: metres further out."""
-        q = lambda v: np.sign(v) * np.abs(v) ** e
-        r, up = q(np.cos(el)), q(np.sin(el))
-        p = np.stack([(w / 2 + grow) * r * q(np.cos(phi)), (d / 2 + grow) * r * q(np.sin(phi)), zc + np.where(up > 0, (tall - zc + grow) * up, zc * 1.75 * up)], -1)
-        out = np.stack([np.cos(el) * np.cos(phi), np.cos(el) * np.sin(phi), np.sin(el)], -1)
-        return p + out * (0.07 * lumps(p, 0.7, s) * min(1, size))[..., None]
+    def corner(p: np.ndarray) -> int:
+        key = tuple(np.round(p, 6))
+        if key not in index:
+            index[key] = len(points)
+            points.append(p / np.linalg.norm(p))
+        return index[key]
 
-    def normal(phi: np.ndarray, el: np.ndarray) -> np.ndarray:
-        p = body(phi, el) - (0, 0, zc)
-        g = np.sign(p) * np.abs(p / (w / 2, d / 2, tall - zc)) ** min(power - 1, 2.0) / (w / 2, d / 2, tall - zc)
+    for a, b, c in tri:
+        at = lambda i, k, a=a, b=b, c=c: corner(ico[a] + (ico[b] - ico[a]) * i / f + (ico[c] - ico[a]) * k / f)
+        for i in range(f):
+            for k in range(f - i):
+                faces.append((at(i, k), at(i + 1, k), at(i, k + 1)))
+                if i + k < f - 1:
+                    faces.append((at(i + 1, k), at(i + 1, k + 1), at(i, k + 1)))
+    return np.array(points), np.array(faces)
+
+
+class Shrub:
+    """The shape of one bush, asked by direction from its heart: where its outline is, and how much snow lies there. Snow is six to twelve pillows, no two of a size, that have grown into one another;
+    down the sides they lie along the boughs, broader than high."""
+
+    def __init__(self, w: float, d: float, tall: float, power: float, snow: float, cover: float, seed: int, rng: np.random.Generator) -> None:
+        self.half, self.heart, self.tall, self.power, self.seed = np.array([w / 2, d / 2, tall * 0.58]), np.array([0, 0, tall * 0.42]), tall, power, seed
+        self.size, self.pits = min(w, d, tall), np.empty((0, 3))
+        pointed = power < 1.9
+        scale = math.sqrt(w * d) / 1.1
+        sizes = np.array([0.33, 0.25, 0.22, 0.2, 0.17, 0.15, 0.13, 0.115, 0.1, 0.09, 0.08, 0.075]) * scale
+        if pointed:
+            sizes = np.array([0.24, 0.24, 0.22, 0.21, 0.19, 0.18, 0.16, 0.15, 0.14, 0.12, 0.12, 0.11, 0.1, 0.1]) * scale * 1.1
+        # Many places, best first: the large ones want the top, small ones the shoulders and the front.
+        way = rng.normal(size=(900, 3))
+        way /= np.linalg.norm(way, axis=1, keepdims=True)
+        way = way[(way[:, 2] > (-0.35 if pointed else -0.12 - 0.3 * cover)) & (way[:, 1] < 0.75)]
+        at, up = self.skin(way), self.normal(way)[:, 2]
+        self.at, self.r, self.tight = np.empty((0, 3)), np.empty(0), np.empty(0)
+        for k, r in enumerate(sizes):
+            t = k / len(sizes)
+            aim = (0.95 - 1.15 * t) if pointed else (0.9 - 0.75 * t)
+            score = -np.abs((at[:, 2] / tall * 2 - 1 if pointed else up) - aim) - 0.35 * np.maximum(at[:, 1] / d, 0) + rng.uniform(0, 0.25, len(at))
+            if len(self.at):
+                gap = (np.linalg.norm(at[:, None] - self.at[None], axis=2) / (self.r + r)[None]).min(1)
+                score -= 6 * np.maximum((1.0 if pointed else 0.9) - gap, 0) + 0.5 * np.maximum(gap - 1.2, 0)
+            best = int(np.argmax(score))
+            self.at, self.r = np.vstack([self.at, at[best]]), np.r_[self.r, r * rng.uniform(0.9, 1.12)]
+            self.tight = np.r_[self.tight, 1 + 1.25 * (1 - max(up[best], 0.0)) ** 1.5]
+        self.high = snow * (0.5 + 2.4 * self.r) * rng.uniform(0.75, 1.25, len(self.r)) * (0.72 if pointed else 1.0)
+
+    def skin(self, way: np.ndarray, grow: float = 0.0) -> np.ndarray:
+        """The outline of the green, `grow` metres further out."""
+        half = np.where(way[..., 2:] < 0, self.half * (1, 1, 0.42 / 0.58 * 2.0), self.half)
+        r = (np.abs(way / half) ** self.power).sum(-1) ** (-1 / self.power)
+        p = way * r[..., None]
+        return self.heart + p + way * (0.075 * lumps(p, 0.55, self.seed) * min(1, self.size) + grow)[..., None]
+
+    def normal(self, way: np.ndarray) -> np.ndarray:
+        g = np.sign(way) * np.abs(way / self.half) ** min(self.power - 1, 2.0) / self.half
         return g / np.maximum(np.linalg.norm(g, axis=-1, keepdims=True), 1e-9)
 
-    # Where the cap ends, all the way round: lobes, and tongues where it has begun to slide.
-    f1, f2, f3 = rng.uniform(0, 6.28, 3)
-    tongues = [(a, rng.uniform(0.1, 0.27), rng.uniform(0.3, 0.5)) for a in rng.uniform(0, 6.28, 5)]
-    pointed = power < 1.9  # keeps a cap on its tip only, and shelves of snow on the boughs below
+    def snow(self, p: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """At places on the outline: how far inside the snow's edge (under 0: none), and how thick it is."""
+        gap = p[:, None] - self.at[None]
+        far = np.sqrt(gap[..., 0] ** 2 + gap[..., 1] ** 2 + (gap[..., 2] * self.tight) ** 2) / self.r
+        # Its edge is torn, finely below and hardly on top.
+        torn = 1 + 0.17 * lumps(p, 0.26, self.seed + 2) + 0.16 * lumps(p, 0.14, self.seed + 3)
+        g = 1 - (far * torn[:, None]) ** 2
+        inside = g.max(1)
+        for q in self.pits:  # a warm bulb has sunk into it
+            inside = inside - 1.0 * np.exp(-((p - q) ** 2).sum(1) / 0.0042)
+        thick = ((np.maximum(g, 0) ** 1.3 * self.high**3).sum(1)) ** (1 / 3) * np.clip(inside / np.maximum(g.max(1), 1e-6), 0, 1) ** 0.5
+        # Below, where it hangs, it thins out before it ends; on top it ends round.
+        hang = np.clip((self.heart[2] + 0.62 * (self.tall - self.heart[2]) - p[:, 2]) / (0.3 * self.tall), 0, 1)
+        thick = thick * np.clip(inside / 0.55, 0, 1) ** (0.55 * hang)
+        return inside, thick * (1 + 0.14 * lumps(p, 0.2, self.seed + 5))
 
-    def edge(phi: np.ndarray) -> np.ndarray:
-        e_ = (0.98 if pointed else 0.34) - 0.6 * cover + (0.05 if pointed else 0.11) * np.sin(2 * phi + f1) + (0.05 if pointed else 0.09) * np.sin(3 * phi + f2) + 0.05 * np.sin(6 * phi + f3)
-        for a, deep, wide in tongues:
-            e_ = e_ - deep * (0.5 if pointed else 1) * np.exp(-((np.abs((phi - a + math.pi) % (2 * math.pi) - math.pi) / wide) ** 4))
-        return e_
 
-    def deep(p: np.ndarray) -> np.ndarray:
-        """How thick the cap is: swollen in soft lobes, thin in the creases between them."""
-        q = lumps(p, 0.52, s + 4)
-        return snow * (1.36 - 0.88 * np.exp(-((q / 0.34) ** 2)) + 0.12 * lumps(p, 0.45, s + 6))
+LEAF = (0.6, 0.94, 0.58, 0.0)
 
-    # The string first: some of its bulbs lie under the snow and light it, some have come to rest on it.
+
+def bush(h: House, x: float, y: float, w: float, d: float, tall: float, power: float = 2.4, snow: float = 0.125, cover: float = 0.0, lights: dict | None = None, seed: int = 0, solid: bool = True, shoots: float = 1.0, tint: Tint = LEAF) -> None:
+    """A foundation bush: dense sprays round a dark heart, and snow in soft pillows on its boughs with the twigs coming out between and from under them.
+    power: 2 a ball, 5 a clipped box, 1.5 pointed. cover: snow further down its sides (+) or less far. lights: kind, n, colors, space, spread (degrees either side of the front), low, high."""
+    fine = h.fine
+    s, rng = seed * 13 + int(abs(x) * 100), h.rand(f"shape{x:.2f}")
+    b = Shrub(w, d, tall, power, snow, cover, s, rng)
     where = None
     if lights:
-        _kind, n, space = lights.get("kind", "c9"), lights.get("n", 25), lights.get("space", 0.28)
-        spread = math.radians(lights.get("spread", 105))
+        kind, n, space = lights.get("kind", "c9"), lights.get("n", 25), lights.get("space", 0.28)
+        spread, low, high = math.radians(lights.get("spread", 105)), lights.get("low", -14), lights.get("high", 72)
         sweeps = max(2, round(n * space / (spread * max(w, d) * 0.62)))
         t = np.linspace(0, 1, 60 * sweeps)
         leg = t * sweeps
-        k = np.floor(leg)
-        f = leg - k
-        phi = -math.pi / 2 + spread * (2 * np.where(k % 2 == 0, f, 1 - f) - 1)
-        el = np.radians(lights.get("low", -14) + (lights.get("high", 72) - lights.get("low", -14)) * t ** 0.9) + 0.16 * np.sin(leg * 5.1 + s) + 0.1 * np.sin(leg * 11.7 + s)
-        line = body(phi, el)
+        f = leg - np.floor(leg)
+        phi = -math.pi / 2 + spread * (2 * np.where(np.floor(leg) % 2 == 0, f, 1 - f) - 1)
+        el = np.radians(low + (high - low) * t**0.9) + 0.16 * np.sin(leg * 5.1 + s) + 0.1 * np.sin(leg * 11.7 + s)
+        way = np.stack([np.cos(el) * np.cos(phi), np.cos(el) * np.sin(phi), np.sin(el)], -1)
+        line = b.skin(way)
         run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
         put = np.cumsum(space * rng.uniform(0.75, 1.2, n))
         put = put[put < run[-1]]
-        phi, el = np.interp(put, run, phi), np.interp(put, run, el)
-        p, nn = body(phi, el), normal(phi, el)
-        thick = np.where(el > edge(phi) - 0.05, deep(p), 0.0)
-        where = (p, nn, thick, (thick > 0) & (rng.random(len(p)) < 0.5))
-
+        way = np.stack([np.interp(put, run, way[:, k]) for k in range(3)], -1)
+        way /= np.linalg.norm(way, axis=1, keepdims=True)
+        p = b.skin(way)
+        inside, _ = b.snow(p)
+        under = (inside > 0.25) & (rng.random(len(p)) < 0.45)
+        if kind != "mini":
+            b.pits = p[(inside > 0) & ~under]
+        where = (p, b.normal(way), b.snow(p)[1] * (b.snow(p)[0] > 0), under)
+    hides = lambda p: (y + p[..., 1] > -0.02) | ((y > -1.2) & (p[..., 1] > 0.26 * d))  # against the wall nobody looks
     with h.at((x, y, 0)):
-        _cap(h, body, normal, edge, deep, ring, snow)
-        # The dark inside, smaller than the outline: twigs make the outline.
-        nu, nv = (max(12, round(ring / 0.3)), 6) if fine else (13, 6)
-        phi, el = np.meshgrid(np.linspace(0, 2 * np.pi, nu + 1), np.linspace(-0.75, 1.0, nv + 1))
-        p = body(phi, el, -0.075 if fine else -0.03)
-        if not fine:
-            p = p + normal(phi, el) * (0.035 * lumps(p, 0.22, s + 8))[..., None]
-            p[:, -1] = p[:, 0]
-        shade = (0.12 if fine else 0.27) + (0.04 if fine else 0.1) * lumps(p, 0.3, s + 5)[..., None]
-        green = np.concatenate([np.array(tint[:3]) * shade * 1.3, 0 * shade], -1).reshape(-1, 4)
-        low = el < edge(phi) + (0.35 if fine else 0.12)
-        faces = [(j * (nu + 1) + i, j * (nu + 1) + i + 1, (j + 1) * (nu + 1) + i + 1, (j + 1) * (nu + 1) + i) for j in range(nv) for i in range(nu) if low[j, i] or low[j, i + 1]]
-        m.add(p.reshape(-1, 3), faces, "needles", green, np.stack([phi * ring / 6.28, el * size * 0.8], -1).reshape(-1, 2), smooth=True)
-        area = ring * tall / 3.0
-        if pointed:
-            _shelves(h, x, body, normal, max(4, round(3.1 * tall)))
-        if fine:
-            _twigs(h, x, y, e, body, normal, edge, deep, tint, round(270 * shoots * area**0.65))
-            if where:
-                _thrown(h, where, lights or {})
+        _heart(h, b, hides)
+        _pillows(h, b, hides)
+        _boughs(h, b, x, hides, tint, shoots)
+        _skirt(h, b, hides, tint, h.rand(f"skirt{x:.2f}"))
+        if where and fine:
+            _thrown(h, where, lights or {})
     if solid and fine:
         h.a.solid_circle((x, y), min(w, d) / 2 * 0.9 if max(w, d) < 1.4 * min(w, d) else min(w, d) / 2, 2.0)
         if max(w, d) >= 1.4 * min(w, d):
             h.a.solid_box(x - w / 2 + 0.05, y - d / 2 + 0.05, x + w / 2 - 0.05, y + d / 2 - 0.05, 2.0)
 
 
-def _cap(h: House, body: Shape, normal: Shape, edge: Callable, deep: Callable, ring: float, snow: float) -> None:
-    """One sheet from the middle of the top out to the edge, round it and back in under: laid out like the rays of a wheel, so no facet can show."""
-    n = max(30, min(56, round(ring / 0.085))) if h.fine else 16
-    rows = np.linspace(0, 1, 9 if h.fine else 4)[1:] ** 0.85
-    roll = np.radians((32, 62, 92, 125, 165) if h.fine else (90, 170))
-    phi = np.arange(n) / n * 2 * math.pi
-    end = edge(phi)
-    for _ in range(2 if h.fine else 0):  # no tongue ends in a point
-        end = (np.roll(end, 1) + 2 * end + np.roll(end, -1)) / 4
-    top = np.array([0.0, 0, 0]) + body(np.array(0.0), np.array(math.pi / 2 - 1e-3))
-    v = [top[None] + (0, 0, float(deep(top[None])[0]))]
-    for t in rows:
-        el = math.pi / 2 - (math.pi / 2 - end) * t
-        p, nn = body(phi, el), normal(phi, el)
-        v.append(p + nn * (deep(p) * (1 - 0.22 * t**3))[:, None])
-    p, nn, thick = body(phi, end), normal(phi, end), deep(body(phi, end)) * 0.78
-    down = body(phi, end - 0.05) - p
-    down /= np.maximum(np.linalg.norm(down, axis=1, keepdims=True), 1e-9)
-    for q in roll:  # half a circle from the top of the snow round to the twigs under it
-        v.append(p + nn * (thick * (0.5 + 0.5 * np.cos(q)) - 0.03 * (q > 2.5))[:, None] + down * (thick * 0.62 * np.sin(q))[:, None])
-    r = len(v) - 1
-    run = np.zeros(n)
-    uv = [np.zeros((1, 2))]
-    for a, b in itertools.pairwise(v):
-        run = run + np.linalg.norm(b - a, axis=1).mean()
-        uv.append(np.stack([run * np.cos(phi), run * np.sin(phi)], -1))
-    ix = lambda k, i: 1 + (k - 1) * n + i % n
-    faces: list[tuple] = [(ix(1, i), ix(1, i + 1), 0) for i in range(n)]
-    faces += [(ix(k + 1, i), ix(k + 1, i + 1), ix(k, i + 1), ix(k, i)) for k in range(1, r) for i in range(n)]
-    h.m.add(np.vstack(v), faces, "snow", uv=np.vstack(uv), smooth=True)
+def _heart(h: House, b: Shrub, hides: Callable) -> None:
+    """The dark one sees between twigs: well inside the outline, so that it is never the outline."""
+    way, faces = geodesic(3 if h.fine else 2)
+    p = b.skin(way, -0.13 if h.fine else -0.1)
+    p[:, :2] *= 1 - 0.38 * np.clip(1 - p[:, 2:] / (0.4 * b.tall), 0, 1)  # drawn in toward its foot, where nothing hides it
+    keep = [tuple(f) for f in faces if p[f, 2].max() > -0.02 and not hides(p[f]).all()]
+    shade = 0.22 + 0.1 * lumps(p, 0.25, b.seed + 9)[:, None]
+    top = np.arccos(np.clip(way[:, 2], -1, 1))[:, None] * way[:, :2] / np.maximum(np.linalg.norm(way[:, :2], axis=1, keepdims=True), 1e-9)
+    h.m.add(p, keep, "needles", np.c_[np.clip(shade, 0.08, 0.4) * (0.8, 1.05, 0.8), np.zeros(len(p))], top * b.size * 0.5, smooth=True)
 
 
-def _shelves(h: House, x: float, body: Shape, normal: Shape, many: int) -> None:
-    """Snow on the boughs of an upright bush: long drapes, one above another out of step, thin above, scalloped and rolled over below, sagging toward their ends."""
-    rng = h.rand(f"shelves{x:.2f}")
-    k = 15 if h.fine else 5
-    t = np.linspace(-1, 1, k)
-    section = ((1.0, -0.12), (0.6, 0.5), (0.1, 0.95), (-0.5, 1.0), (-0.95, 0.62), (-1.0, 0.18), (-0.7, -0.3)) if h.fine else ((1.0, -0.12), (-0.1, 1.0), (-1.0, 0.1))
-    levels = np.linspace(0.93, -0.12, many)
-    for row, high in enumerate(levels):
-        for side in (-1, 1):
-            phi0 = 1.5 * math.pi + (side * 0.85 + (0.42 if row % 2 else -0.42)) + rng.normal(0, 0.1)
-            el0 = math.asin(float(np.clip(high + rng.normal(0, 0.05), -0.3, 0.97)))
-            if rng.random() < 0.12:
-                continue
-            step = float(np.linalg.norm(body(np.array(phi0 + 0.05), np.array(el0)) - body(np.array(phi0 - 0.05), np.array(el0)))) * 10
-            lift = float(np.linalg.norm(body(np.array(phi0), np.array(el0 + 0.05)) - body(np.array(phi0), np.array(el0 - 0.05)))) * 10
-            half = min(rng.uniform(0.17, 0.27) / max(step, 0.12), 0.8)
-            tall, thick = rng.uniform(0.045, 0.065), rng.uniform(0.045, 0.06)
-            full = np.sqrt(np.clip(1 - np.abs(t) ** 2.4, 0.0, 1))
-            wave = 1 + 0.4 * np.sin(t * rng.uniform(4, 6.5) + rng.uniform(0, 6)) + 0.2 * np.sin(t * 11 + rng.uniform(0, 6))
-            sag = -0.045 * t**2 + 0.012 * np.sin(t * 5 + rng.uniform(0, 6))
-            v, uv, run = [], [], 0.0
-            for up, out in section:
-                drop = np.where(up < 0, up * tall * wave * 1.25, up * tall) * full + sag
-                el = np.clip(el0 + drop / max(lift, 0.15), -0.7, 1.45)
-                phi = phi0 + half * t
-                v.append(body(phi, el) + normal(phi, el) * (thick * out * full + 0.008)[:, None])
-                uv.append(np.stack([t * half * step, np.full(k, -run)], -1))
-                run += tall * 0.6
-            n = len(v)
-            faces = [((j + 1) * k + i, (j + 1) * k + i + 1, j * k + i + 1, j * k + i) for j in range(n - 1) for i in range(k - 1)]
-            h.m.add(np.vstack(v), faces, "snow", uv=np.vstack(uv), smooth=True)
+def _pillows(h: House, b: Shrub, hides: Callable) -> None:
+    """The snow as one soft sheet over all the pillows, cut off exactly where it runs out."""
+    span = float(np.linalg.norm(b.half))
+    way, faces = geodesic(int(np.clip(round(span * 1.12 / 0.062), 9, 20)) if h.fine else 6)
+    p = b.skin(way)
+    g, thick = b.snow(p)
+    n = b.normal(way) + (0, 0, 0.55)
+    n /= np.linalg.norm(n, axis=1, keepdims=True)
+    q = p + n * thick[:, None]
+    turn = np.arccos(np.clip(way[:, 2], -1, 1))[:, None] * way[:, :2] / np.maximum(np.linalg.norm(way[:, :2], axis=1, keepdims=True), 1e-9) * span
+    v, uv, cut, out = list(q), list(turn), {}, []
 
+    def rim(i: int, j: int) -> int:
+        """Where the edge crosses from a corner under snow to one without: tucked in among the twigs."""
+        key = (min(i, j), max(i, j))
+        if key not in cut:
+            t = float(g[i] / (g[i] - g[j]))
+            cut[key] = len(v)
+            v.append(p[i] + (p[j] - p[i]) * t - n[i] * 0.012 - np.array([0, 0, 0.012]))
+            uv.append(turn[i] + (turn[j] - turn[i]) * t)
+        return cut[key]
 
-def _twigs(h: House, x: float, y: float, e: float, body: Shape, normal: Shape, edge: Callable, deep: Callable, tint: Tint, many: int) -> None:
-    """The green: twigs all over below the snow, longest under its edge, a few up through it."""
-    m, rng = h.m, h.rand(f"twigs{x:.2f}")
-    shut = lambda p: y + p[1] > -0.03 or (y > -1.2 and p[1] > 0.12 and rng.random() < 0.85)  # against the wall nobody sees them
-    done = 0
-    for _ in range(many * 14):
-        # Evenly over the shape as it is, not over the angles it is made from: those leave its middle bare.
-        a, u = rng.uniform(0, 2 * np.pi), rng.uniform(-0.72, 0.85)
-        bent = lambda v: math.copysign(abs(v) ** (1 / e), v)
-        phi, el = math.atan2(bent(math.sin(a)), bent(math.cos(a))), math.asin(bent(u))
-        if el > float(edge(np.array(phi))) + 0.12:
+    for f in faces:
+        on = [k for k in range(3) if g[f[k]] > 0]
+        if not on or hides(p[f]).all():
             continue
-        p, n = body(np.array(phi), np.array(el), -rng.uniform(0.02, 0.075)), normal(np.array(phi), np.array(el))
-        if shut(p) or p[2] < 0.0:
+        if len(on) == 3:
+            out.append(tuple(f))
+        elif len(on) == 1:
+            a, c, e = (int(f[(on[0] + k) % 3]) for k in range(3))
+            out.append((a, rim(a, c), rim(a, e)))
+        else:
+            off = next(k for k in range(3) if k not in on)
+            a, c, e = (int(f[(off + k) % 3]) for k in range(3))
+            out += [(c, e, rim(e, a)), (c, rim(e, a), rim(c, a))]
+    used = sorted({i for f in out for i in f})
+    index = {i: k for k, i in enumerate(used)}
+    h.m.add(np.array(v)[used], [tuple(index[i] for i in f) for f in out], "snow", uv=np.array(uv)[used], smooth=True)
+
+
+def _boughs(h: House, b: Shrub, x: float, hides: Callable, tint: Tint, shoots: float) -> None:
+    """Sprays all over where there is no snow, thickest along its lower edges; a few up through the dents; and crumbs of snow left on some."""
+    m, rng = h.m, h.rand(f"boughs{x:.2f}")
+    way = rng.normal(size=(5000, 3))
+    way /= np.linalg.norm(way, axis=1, keepdims=True)
+    way = way[way[:, 2] > -0.8]
+    p = b.skin(way)
+    # As dense in one place as in another, whatever the shape.
+    near = np.linalg.norm(p - b.heart, axis=1)
+    keep = (rng.random(len(p)) < (near / near.max()) ** 2) & (p[:, 2] > 0.02) & ~hides(p)
+    way, p = way[keep], p[keep]
+    g, _ = b.snow(p)
+    n = b.normal(way)
+    want = np.where(g < -0.35, 0.75, np.where(g < 0.22, 1.0, 0.05)) * np.where(p[:, 2] < 0.3 * b.tall, 1.25, 0.85)
+    pick_ = rng.random(len(p)) < want
+    way, p, n, g = way[pick_], p[pick_], n[pick_], g[pick_]
+    area = 2 * (b.half[0] + b.half[1]) * b.tall * 1.6
+    many = min(len(p), round((84 * area**0.7 if h.fine else 26 * area**0.6) * shoots**0.5))
+    long = 0.27 if h.fine else 0.42
+    for k in range(many):
+        side = np.array([-n[k][1], n[k][0], 0.0])
+        go = n[k] * rng.uniform(0.5, 1.0) + side * rng.normal(0, 0.6) + np.array([0, 0, rng.uniform(-0.15, 0.8) if g[k] < 0.15 else 0.9])
+        size = long * rng.uniform(0.7, 1.3) * min(1.0, 0.55 + 0.5 * b.size)
+        root = p[k] - go / np.linalg.norm(go) * size * (0.42 if g[k] < 0 else 0.2)
+        face = n[k] * 0.7 + np.array([0, -0.6, 0.45]) + rng.normal(0, 0.3, 3)
+        if root[2] + (go / np.linalg.norm(go))[2] * size < 0.03:
+            go[2] = 0.12
+        green = float(np.clip(rng.normal(1.0, 0.2), 0.6, 1.5))
+        t = (green * tint[0] * rng.uniform(0.9, 1.15), green * tint[1], green * tint[2], 0)
+        spray(m, root, go, face, size, t, rng, droop=rng.uniform(0.1, 0.35), both=h.fine and abs(n[k][1]) < 0.75)
+        if h.fine and rng.random() < 0.45:  # crossed by another, so that it has a body from every side
+            spray(m, root, go + side * rng.normal(0, 0.35), np.cross(go, face) * rng.choice((-1, 1)) + np.array([0, -0.3, 0.3]), size * 0.85, t, rng, droop=0.2, both=True)
+        if h.fine and g[k] < 0 and rng.random() < 0.11:
+            crumb(m, root + go / np.linalg.norm(go) * size * rng.uniform(0.55, 0.85) + np.array([0, -0.004, 0.004]), 0.011 + 0.034 * rng.random() ** 2, rng)
+
+
+def _skirt(h: House, b: Shrub, hides: Callable, tint: Tint, rng: np.random.Generator) -> None:
+    """The lowest boughs, lying out over the snow, so that nobody sees what it stands on."""
+    n = round((9 if h.fine else 5) * math.sqrt(b.half[0] + b.half[1]) * 1.6)
+    for a in (np.arange(n) + rng.uniform(-0.3, 0.3, n)) / n * 2 * math.pi:
+        out = np.array([math.cos(a), math.sin(a), 0.0])
+        root = np.array([*(b.half[:2] * 0.5 * out[:2]), rng.uniform(0.09, 0.2)])
+        if hides(root + out * 0.15):
             continue
-        side = np.array([-n[1], n[0], 0.0])
-        way = n * rng.uniform(0.25, 0.75) + side * rng.normal(0, 0.6) + np.array([0, 0, rng.uniform(-0.35, 1.0)])
-        long = rng.uniform(0.11, 0.19)
-        if p[2] + way[2] / np.linalg.norm(way) * long < 0.01:
-            way[2] = 0.15
-        g = float(np.clip(rng.normal(1.1, 0.35), 0.45, 1.9))
-        broom(m, p, way, n + (0, 0, 0.2), long, (g * tint[0], g * tint[1], g * tint[2], 0), rng, 5, rng.uniform(0.014, 0.022))
-        done += 1
-        if done >= many:
-            break
-    for _ in range(max(5, many // 18)):  # through the snow
-        phi = rng.uniform(math.pi, 2 * math.pi)
-        el = rng.uniform(float(edge(np.array(phi))) + 0.12, 1.35)
-        p, n = body(np.array(phi), np.array(el)), normal(np.array(phi), np.array(el))
-        t = float(deep(p[None])[0])
-        for _ in range(int(rng.integers(2, 4))):
-            way = n + rng.normal(0, 0.32, 3) + (0, 0, 0.25)
-            broom(m, p + n * (t - 0.03) + rng.normal(0, 0.012, 3), way, np.array([rng.normal(0, 0.5), -1.0, 0.5]), rng.uniform(0.09, 0.15), (0.8 * tint[0], 0.8 * tint[1], 0.8 * tint[2], 0), rng, 4, 0.013)
+        g = float(np.clip(rng.normal(0.85, 0.15), 0.5, 1.2))
+        long = min(b.half[0], b.half[1]) * rng.uniform(0.75, 1.0)
+        spray(h.m, root, out + (0, 0, 0.05), np.array([0, -0.5, 0.9]) + out * 0.5, long, (g * tint[0], g * tint[1], g * tint[2], 0), rng, droop=0.22)
+
+
+def crumb(m: object, at: np.ndarray, r: float, rng: np.random.Generator) -> None:
+    """A bit of snow caught in the needles."""
+    k = 6
+    a = (np.arange(k) + rng.uniform(-0.2, 0.2, k)) / k * 2 * math.pi
+    out = r * rng.uniform(0.75, 1.3, k)
+    low = np.stack([out * np.cos(a), out * np.sin(a) * 0.8, np.full(k, -0.35 * r)], -1)
+    mid = np.stack([out * 0.8 * np.cos(a), out * 0.65 * np.sin(a), np.full(k, 0.3 * r)], -1)
+    v = np.vstack([low, mid, [(0, 0, 0.62 * r)]]) + at
+    f = [(i, (i + 1) % k, k + (i + 1) % k, k + i) for i in range(k)] + [(k + i, k + (i + 1) % k, 2 * k) for i in range(k)]
+    uv = np.vstack([low[:, :2] * 1.5, mid[:, :2], [(0, 0)]])
+    m.add(v, f, "snow", uv=uv, smooth=True)  # type: ignore[attr-defined]
 
 
 def _thrown(h: House, where: tuple[np.ndarray, ...], o: dict) -> None:
-    """A string thrown over a bush: bulbs at all angles, the cord in and out of the snow."""
+    """A string thrown over a bush: bulbs at all angles among the twigs, sunk in pits of their own, or under the snow, which they light from inside."""
     p, n, thick, under = where
     kind, colors = o.get("kind", "c9"), o.get("colors", FACTORY)
     rng = h.rand(f"thrown{p[0][0]:.3f}{p[0][1]:.3f}")
@@ -256,12 +300,11 @@ def _thrown(h: House, where: tuple[np.ndarray, ...], o: dict) -> None:
     for k in range(len(p)):
         if k and k % (50 if mini else 25) == 0:
             sid = h.next_string()
-        way = n[k] + rng.normal(0, 0.45, 3) + (0, 0, 0.15 if thick[k] > 0 else -0.25)
-        if thick[k] > 0:  # lying down, on the snow or in it
-            way = way - n[k] * (way @ n[k]) * 0.7
+        way = n[k] * 0.7 + rng.normal(0, 0.5, 3) + (0, 0, -0.35)
+        if under[k]:
+            way = way - n[k] * (way @ n[k]) * 0.8
         way /= np.linalg.norm(way)
-        # Under the snow; sunk half into it; or out among the ends of the twigs.
-        lift = 0.012 if under[k] else thick[k] - 0.004 if thick[k] > 0 else 0.035
+        lift = 0.012 if under[k] else 0.05 + thick[k] * 0.55
         base = p[k] + n[k] * lift
         color, dead = pick(rng, colors, k, o.get("wrong", 0.12), o.get("dead", 0.03))
         socket(h, base, way, kind, GREEN_WIRE)
@@ -273,7 +316,7 @@ def _thrown(h: House, where: tuple[np.ndarray, ...], o: dict) -> None:
             line = []
             continue
         if line and not mini:
-            line.append((line[-1] + base) / 2 + n[k] * 0.02 - (0, 0, 0.012))
+            line.append((line[-1] + base) / 2 - n[k] * 0.015 - (0, 0, 0.02))
         line.append(base)
     if len(line) > 1:
         h.m.tube(line, 0.0022 if mini else 0.0042, "plastic", 3, GREEN_WIRE, caps=False)
@@ -288,13 +331,13 @@ def wreath(h: House, x: float, z: float, y: float = -0.04, r: float = 0.25, bow:
     m.add(np.vstack(ring), [(i * (k + 1) + j, i * (k + 1) + j + 1, (i + 1) * (k + 1) + j + 1, (i + 1) * (k + 1) + j) for i in range(n) for j in range(k)], "needles", (0.36, 0.36, 0.36, 0), smooth=True)
     rng = h.rand(f"wreath{x:.2f}{z:.2f}")
     if h.fine:
-        for t in np.linspace(0, 2 * np.pi, round(340 * r), endpoint=False):
+        for t in np.linspace(0, 2 * np.pi, round(150 * r), endpoint=False):
             f = rng.uniform(-0.6, 3.7)
             c = np.array([x + r * math.cos(t), y - thick * 0.6, z + r * math.sin(t)])
             out = np.array([math.cos(t) * math.cos(f), -abs(math.sin(f)) - 0.15, math.sin(t) * math.cos(f)])
             along = np.array([-math.sin(t), 0, math.cos(t)])
-            g = float(np.clip(rng.normal(0.5, 0.13), 0.2, 0.85))
-            sprig(m, c + out * thick * 0.6, out + along * rng.uniform(0.3, 0.9), rng.uniform(0.045, 0.075), 0.011, (g, g, g, 0), rng.uniform(0, 6))
+            g = float(np.clip(rng.normal(0.95, 0.2), 0.55, 1.4))
+            spray(m, c + out * thick * 0.2 - along * 0.04, out * 0.8 + along * rng.uniform(0.7, 1.4), np.array([0, -1.0, 0]) + out * 0.4, rng.uniform(0.11, 0.16) * (0.6 + 1.6 * r), (g * LEAF[0], g * LEAF[1], g * LEAF[2], 0), rng, droop=0, deep=0.7)
         for t in rng.uniform(0, 2 * np.pi, 9):  # berries
             c = (x + r * math.cos(t), y - thick * 1.45, z + r * math.sin(t))
             m.lathe([(0, -0.011), (0.011, 0), (0, 0.011)], "plastic", 5, c, hue("#a51015", "plastic"))
@@ -340,15 +383,15 @@ def garland(h: House, path: Sequence[Sequence[float]], r: float = 0.045, sag: fl
     d = np.gradient(q, axis=0)
     d /= np.linalg.norm(d, axis=1, keepdims=True)
     run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]
-    for s in np.arange(0, run[-1], 0.034):
+    for s in np.arange(0, run[-1], 0.062):
         c = np.array([np.interp(s, run, q[:, k]) for k in range(3)])
         t = np.array([np.interp(s, run, d[:, k]) for k in range(3)])
         way = np.cross(t, rng.normal(size=3))
         way /= max(np.linalg.norm(way), 1e-6)
         if way[1] > 0.5:
             way[1] *= -1
-        g = float(np.clip(rng.normal(0.5, 0.13), 0.2, 0.85))
-        sprig(h.m, c + way * r * 0.5, way + t * 0.5, rng.uniform(0.04, 0.07), 0.011, (g, g, g, 0), rng.uniform(0, 6))
+        g = float(np.clip(rng.normal(0.95, 0.2), 0.55, 1.4))
+        spray(h.m, c + way * r * 0.1, way * 0.8 + t * 0.9, np.array([0, -1.0, 0.2]) + way * 0.5, rng.uniform(0.1, 0.15) * r / 0.045, (g * LEAF[0], g * LEAF[1], g * LEAF[2], 0), rng, droop=0.1, deep=0.7)
 
 
 def little_tree(h: House, x: float, y: float, z: float, tall: float, lights: Sequence[tuple[str, int, Sequence[str]]] = (), star: bool = True) -> None:
@@ -365,11 +408,11 @@ def little_tree(h: House, x: float, y: float, z: float, tall: float, lights: Seq
     if not h.fine:
         return
     rng = h.rand(f"little{x:.2f}")
-    for _ in range(170):
+    for _ in range(95):
         t, f = rng.uniform(0.1, 0.97) ** 1.3, rng.uniform(0, 2 * np.pi)
         out = np.array([math.cos(f), math.sin(f), 0])
-        g = float(np.clip(rng.normal(0.55, 0.15), 0.25, 0.95))
-        sprig(m, np.array([x, y, z + tall * t]) + out * r * (1 - t) * 0.86, out + (0, 0, 0.25) + rng.normal(0, 0.25, 3), rng.uniform(0.04, 0.075), 0.011, (g, g, g, 0), rng.uniform(0, 6))
+        g = float(np.clip(rng.normal(1.0, 0.2), 0.6, 1.5))
+        spray(m, np.array([x, y, z + tall * t]) + out * r * (1 - t) * 0.45, out + (0, 0, 0.15) + rng.normal(0, 0.2, 3), out * 0.6 + (0, -0.6, 0.5), 0.07 + r * (1 - t) * 0.62, (g * LEAF[0], g * LEAF[1], g * LEAF[2], 0), rng, droop=0.25, both=out[1] > -0.3)
     for kind, count, colors in lights:
         sid = h.next_string()
         for k in range(count):

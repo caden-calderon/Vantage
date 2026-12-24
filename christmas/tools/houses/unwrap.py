@@ -8,7 +8,7 @@ import math
 import bpy
 import numpy as np
 
-WORTH = {"shingle": 0.25, "carpet": 0.6, "needles": 0.75, "metal": 0.8, "plastic": 0.8, "glass_dark": 0.3, "rubber": 0.4, "ice": 0.6, "concrete": 0.7}
+WORTH = {"shingle": 0.25, "carpet": 0.6, "needles": 0.5, "sprig": 0.42, "metal": 0.8, "plastic": 0.8, "glass_dark": 0.3, "rubber": 0.4, "ice": 0.6, "concrete": 0.7}
 """Texels along a metre against the rest, by material."""
 
 

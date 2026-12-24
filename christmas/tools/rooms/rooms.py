@@ -530,7 +530,7 @@ def living(c: Room) -> None:
             coffee_things(c, 1.1, 0.42)
         with c.on("left", d * 0.62, 1.55):
             put(p, borrow("mirror"), (0, -0.02, -0.35))
-        with c.on("back", w * 0.42, 2.12):
+        with c.on("back", w * 0.42, min(c.h - 0.13, 2.28)):
             cards(c, 1.9, 11)
         for s, what in ((-1, "family"), (1, "family")):
             with c.on("back", w * 0.42 + s * 0.72, 1.6):

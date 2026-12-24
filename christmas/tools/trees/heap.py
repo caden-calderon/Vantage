@@ -264,11 +264,13 @@ def loaf(h: Heap, p: np.ndarray, wide: float, deep: float, rows: int, across: in
     wander = (wave(0.18) - 1) * body
     x = np.linspace(-1, 1, across)
     x = np.sign(x) * np.abs(x) ** 0.85
+    # No rim is a straight line: here it sags between the twigs, there it has drawn back.
+    sag = [np.clip(0.35 + 0.8 * np.sin(u * waves * 1.7 + a) + 0.5 * np.sin(u * waves * 3.9 + b), 0, 1.5) * body for a, b in rng.uniform(0, 6.28, (2, 2))] if across > 4 else [0 * u, 0 * u]
     v = np.empty((rows, across, 3))
     for k, c in enumerate(x):
         w = wide * (np.where(c < 0, left, right) * c + wander * (1 - abs(c)))
         t = deep * (np.sqrt(max(0.0, 1 - abs(c) ** 2.2)) * (0.12 + 0.88 * body) * wave(0.16) * rng.uniform(0.95, 1.05, rows) - (0.22 if abs(c) > 0.99 else 0))
-        v[:, k] = q + side * w[:, None] + up * t[:, None] - UP * (hang * np.abs(w) ** 1.5 * 1.6)[:, None]
+        v[:, k] = q + side * w[:, None] + up * t[:, None] - UP * (hang * np.abs(w) ** 1.5 * 1.6 + deep * 0.55 * sag[int(c > 0)] * max(0.0, abs(c) - 0.35) / 0.65)[:, None]
     f = quads(rows, across)
     flat = v.reshape(-1, 3)
     c = np.cross(flat[f[:, 1]] - flat[f[:, 0]], flat[f[:, 2]] - flat[f[:, 0]])

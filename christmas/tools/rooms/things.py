@@ -314,8 +314,6 @@ def sofa(p: Mesh, rng: Rng, cloth: str = "floral", seats: int = 3, wide: float =
                 return np.array([x, deep / 2 - 0.2 - 0.128 * math.cos(lean) + z * math.sin(lean), seat - 0.02 + z * math.cos(lean)]), np.array([0, -math.cos(lean), 0.16])
             if k < 0.75:
                 return np.array([x, -deep / 2 + 0.05 + v * 0.45, seat + 0.012]), np.array([0, 0, 1.0])
-            if k < 0.88:
-                return np.array([x, -deep / 2 + 0.047 - 0.052 + (0.004 if v > 0.5 else 0.052), 0.3 + v * 0.1 if v > 0.5 else 0.08 + v * 0.3]), np.array([0, -1.0, 0])
             s = 1 if rng.random() < 0.5 else -1
             ang = rng.uniform(0.4, 2.7)
             return np.array([s * (wide / 2 - arm / 2 + 0.02) + 0.117 * math.cos(ang), -deep / 2 + 0.05 + v * 0.6, 0.555 + 0.117 * math.sin(ang)]), np.array([math.cos(ang), 0, math.sin(ang)])

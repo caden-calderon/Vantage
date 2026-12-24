@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import collections
+import os
 import sys
 import time
 from pathlib import Path
@@ -18,6 +19,8 @@ from shell import House
 from unwrap import unwrap
 
 kit.unwrap = unwrap
+if "HOUSES_OUT" in os.environ:  # to try something without touching what others are using
+    kit.KIT = Path(os.environ["HOUSES_OUT"])
 
 
 def build(name: str, far: bool = True) -> None:

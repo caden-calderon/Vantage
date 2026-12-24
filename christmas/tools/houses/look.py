@@ -15,8 +15,12 @@ import bpy
 from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kit"))
-from kit import KIT, ROOT, Mesh, fresh, load
+import kit
+from kit import ROOT, Mesh, fresh, load
 from night import lights
+
+if "HOUSES_OUT" in os.environ:
+    kit.KIT = Path(os.environ["HOUSES_OUT"])
 
 
 def main() -> None:
@@ -40,7 +44,7 @@ def main() -> None:
     sc.collection.children.link(col)
     for o in col.objects:
         o.hide_render = o.name.endswith(".pane") or o.name.endswith(".near" if far else ".far")
-    info = json.loads((KIT / f"{name}.json").read_text())
+    info = json.loads((kit.KIT / f"{name}.json").read_text())
     before = set(sc.collection.objects)
     lights(info)
     if not night:

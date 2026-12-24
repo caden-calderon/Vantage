@@ -10,7 +10,7 @@ from shell import BLACK, WHITE, House, Tint, hue
 
 FACTORY = ("red", "blue", "green", "orange", "amber")
 GREEN_WIRE, WHITE_WIRE = hue("#0d1a10", "plastic"), hue("#c9c5b8", "plastic")
-ORANGE_CORD = hue("#c8500e", "plastic")
+ORANGE_CORD = hue("#9c5524", "plastic")
 REACH = {"c9": 0.042, "c7": 0.036, "mini": 0.018, "icicle": 0.018}
 """From the cord to where the glass begins"""
 EAVE = 0.46
@@ -175,9 +175,24 @@ def spiral(h: House, a: Sequence[float], b: Sequence[float], r: float, pitch: fl
     string(h, path, kind, space, colors, neat=0.75, dead=dead, wrong=0, tail=0, tag="spiral" + tag, per=50, slump=0)
 
 
-def cord(h: House, path: Sequence[Sequence[float]], tint: Tint = ORANGE_CORD) -> None:
-    if h.fine:
-        h.m.tube(path, 0.0045, "plastic", 4, tint, caps=False)
+def cord(h: House, path: Sequence[Sequence[float]], tint: Tint = ORANGE_CORD, lie: float = 0.0) -> None:
+    """An extension cord. lie: how far, in metres, it strays from the path where it lies in the snow: thrown out in loose bends, sinking under for a stretch and coming up again."""
+    if not h.fine:
+        return
+    if lie:
+        rng, p = h.rand("lie"), np.asarray(path, float)
+        run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
+        s = np.linspace(0, run[-1], round(run[-1] / 0.085))
+        q = np.stack([np.interp(s, run, p[:, k]) for k in range(3)], -1)
+        for _ in range(10):  # no corners in rubber
+            q[1:-1] = (q[:-2] + 2 * q[1:-1] + q[2:]) / 4
+        a, b, c = rng.uniform(0, 6.28, 3)
+        down = np.clip((0.12 - q[:, 2]) / 0.1, 0, 1)
+        q[:, 1] += down * lie * (np.sin(s * 1.5 + a) + 0.6 * np.sin(s * 3.4 + b))
+        q[:, 0] += down * lie * 0.9 * np.sin(s * 2.3 + c)
+        q[:, 2] += down * (0.017 * np.sin(s * 2.7 + b) + 0.008 * np.sin(s * 6.1 + a) - 0.004)
+        path = q
+    h.m.tube(path, 0.0045, "plastic", 3 if lie else 4, tint, caps=False)
 
 
 def outlet(h: House, x: float, z: float) -> None:

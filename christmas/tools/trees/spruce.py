@@ -309,7 +309,7 @@ def lay(b: Bough, h: Heap, fine: int) -> None:
     for w in twigs:
         p = w.line(b, np.array([0.0, 1.0]))
         d = unit(p[-1] - p[0])
-        got = frond(p, unit(np.cross(d, UP) + 1e-6), (0.13 + 0.05 * b.age) * min(1.0, 0.65 + 0.3 * b.long), rng, green)
+        got = frond(p, unit(np.cross(d, UP) + 1e-6), (0.105 + 0.04 * b.age) * min(1.0, 0.65 + 0.3 * b.long), rng, green)
         for a, c in zip((vs, ts, ns), got):
             a += c
     h.put(np.array(vs), np.arange(len(vs)).reshape(-1, 3), "needles", np.array(ts), None, np.array(ns))
@@ -327,7 +327,7 @@ def fan(b: Bough, h: Heap, full: int, fine: int) -> None:
     half = b.wide * b.long * 0.4
     mid = b.stem(np.array([0.0, 0.5, 0.9])) - UP * 0.05
     h.put(np.array([mid[0], mid[1] + side * half - UP * half * 0.5, mid[2], mid[1] - side * half - UP * half * 0.5]), np.array([(0, 1, 2), (0, 2, 3)]), "needles", green * 0.62, None, np.tile(UP, (4, 1)))
-    broad = (0.17 + 0.06 * b.age) * min(1.0, 0.6 + 0.35 * b.long)
+    broad = (0.14 + 0.05 * b.age) * min(1.0, 0.6 + 0.35 * b.long)
     vs, ts, ns = [], [], []
     for i, w in enumerate(twigs):
         last = i == len(twigs) - 1
@@ -341,7 +341,7 @@ def fan(b: Bough, h: Heap, full: int, fine: int) -> None:
             a += c
     h.put(np.array(vs), np.arange(len(vs)).reshape(-1, 3), "needles", np.array(ts), None, np.array(ns))
     size = lambda w: w.wide * float(np.linalg.norm(w.line[-1] - w.line[0]))
-    for w in sorted(rolls(b, twigs, fine), key=size)[::-1][: 1 + full]:
+    for w in sorted(rolls(b, twigs, fine), key=size)[::-1][: 1 + full + int(b.load > 0.8)]:
         loaf(h, w.line + UP * 0.02, w.wide * 1.1, w.deep, 3, 3, rng, w.hang)
 
 
@@ -469,9 +469,9 @@ def wind(s: Shape, a: Asset, far: Heap, count: int = 700) -> None:
         if b["buried"] > 0:
             p, deep = np.array(b["at"]), b["buried"] * 0.085
             out, wide = unit(p * [1, 1, 0] + 1e-6), 0.06 + deep * 0.6
-            along = unit(np.array([-out[1], out[0], 0]) + out * rng.uniform(-1, 1) - UP * 0.25) * wide * rng.uniform(1.1, 1.6)
-            for h, rows, across_ in ((a.near, 6, 6), (far, 3, 3)):
-                loaf(h, p - UP * 0.012 + np.linspace(-1, 1, 5)[:, None] * along, wide, 0.03 + deep * 0.75, rows, across_, rng, 0.5)
+            along = unit(out + np.array([-out[1], out[0], 0]) * rng.uniform(-0.6, 0.6) - UP * 0.4) * wide * rng.uniform(1.1, 1.6)
+            for h, rows, across_ in ((a.near, 7, 7), (far, 3, 3)):
+                loaf(h, p - UP * 0.012 + np.linspace(-1, 1, 5)[:, None] * along, wide, 0.03 + deep * 0.75, rows, across_, rng, 0.9)
     wire = np.array([b["at"] for b in a.bulbs])
     for k in range(0, len(wire) - 1, 25):
         w = wire[k : k + 26]
@@ -486,6 +486,7 @@ def melt(s: Shape, h: Heap, bulbs: list[dict]) -> None:
     v, f, _, m = h.whole()
     f = f[m == list(PALETTE).index("snow")]
     free = [np.array(b["at"]) + np.array(b["dir"]) * 0.03 for b in bulbs if b["buried"] == 0]
+    was = v[:, 2].copy()
     for turn in range(7):
         tree, down, hid = BVHTree.FromPolygons(v.tolist(), f.tolist()), np.zeros(len(v)), 0
         for c in free:
@@ -500,7 +501,8 @@ def melt(s: Shape, h: Heap, bulbs: list[dict]) -> None:
         if turn in (0, 6):
             print(f"    {hid} of {len(free)} open bulbs have snow before them")
         if turn < 6:
-            v[:, 2] -= down
+            # No deeper than a hand is wide, or a corner would be drawn out into a spike.
+            v[:, 2] = np.maximum(v[:, 2] - down, was - 0.09)
     ends = np.cumsum([len(q) for q in h.verts])[:-1]
     h.verts = np.split(v, ends)
 
