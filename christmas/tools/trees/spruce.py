@@ -212,8 +212,8 @@ def loads(b: Bough, twigs: list[Twig], fine: int) -> list[Load]:
     It never reaches as far as the needles do."""
     rng = np.random.default_rng(b.seed + 2)
     great, out = b.great, []
-    heavy = min(b.load, 1.15) if not great else float(np.clip(b.load / 0.4 * (0.35 + 0.80 * b.age), 0.2, 1.1))
-    waves = lambda x, much, f: 1 + much * (np.sin(x * 9 + f[0]) + 0.6 * np.sin(x * 17 + f[1]) + 0.4 * np.sin(x * 31 + f[2]))
+    heavy = min(b.load, 1.15) if not great else float(np.clip(b.load / 0.4 * (0.42 + 0.76 * b.age), 0.2, 1.1))
+    waves = lambda x, much, f: 1 + much * (np.sin(x * 9 + f[0]) + 0.6 * np.sin(x * 17 + f[1]) + 0.45 * np.sin(x * 29 + f[2]))
     if heavy > 0.42:
         ends = [(rng.uniform(0.05, 0.18), 1.0 - rng.uniform(0.0, 0.10))]
         for _ in range(int(rng.uniform() < 1.25 - heavy) + int(b.long > 2.5 and rng.uniform() < 0.5)):
@@ -229,8 +229,8 @@ def loads(b: Bough, twigs: list[Twig], fine: int) -> list[Load]:
         s = np.linspace(lo, hi, max(9, int((hi - lo) * b.long / 0.04)))
         x, f = s * b.long, rng.uniform(0, 6.28, (4, 3))
         needles = np.sin(np.pi * np.clip(s, 0.03, 1) ** 0.85) ** 0.7 * b.wide * b.long
-        half = np.minimum(0.025 + 0.40 * needles, 0.19 if great else 0.15) * (0.6 + 0.45 * heavy) * (1.0 if fine == 2 or great else 0.85)
-        left, right = half * waves(x, 0.15, f[0]), half * waves(x, 0.15, f[1])
+        half = np.minimum(0.025 + (0.56 if great else 0.43) * needles, 0.27 if great else 0.15) * (0.6 + 0.45 * heavy) * (1.0 if fine == 2 or great else 0.85)
+        left, right = half * waves(x, 0.21, f[0]), half * waves(x, 0.21, f[1])
         deep = np.minimum((0.055 + 0.045 * heavy) * waves(x, 0.13, f[2]) * (1.0 if b.long > 1 else 0.75), half * 0.95 + 0.008)
         side = np.array([-np.sin(b.way), np.cos(b.way), 0])
         out.append(Load(b.stem(s) + side * (half * 0.18 * np.sin(x * 5 + f[3, 0]))[:, None], left, right, deep, True))
@@ -238,9 +238,9 @@ def loads(b: Bough, twigs: list[Twig], fine: int) -> list[Load]:
     for w in twigs[:-1]:
         size = float(np.hypot(w.reach, w.ahead * b.long))
         lot = rng.uniform(0, 1, 5)
-        if size < 0.18 or lot[0] > (0.20 + 0.62 * heavy) * (1.0 if fine == 2 or great else 0.75) or not any(lo - 0.01 < w.root < hi + 0.01 for lo, hi in kept):
+        if size < 0.18 or lot[0] > (0.14 + (0.62 if great else 0.44) * heavy) * (1.0 if fine == 2 or great else 0.75) or not any(lo - 0.01 < w.root < hi + 0.01 for lo, hi in kept):
             continue
-        a = np.linspace(0, 0.45 + 0.42 * lot[1], 12)
+        a = np.linspace(0, 0.28 + 0.55 * lot[1] ** 1.6, 12)
         p = w.line(b, a)
         # Where a twig hangs too steeply it has slid off.
         fall = -unit(np.gradient(p, axis=0))[:, 2]
@@ -248,8 +248,9 @@ def loads(b: Bough, twigs: list[Twig], fine: int) -> list[Load]:
         if n < 5:
             continue
         x, f = a[:n] * size, lot[2:5] * 6.28
-        half = (0.034 + 0.030 * lot[2]) * (0.7 + 0.35 * heavy) * (1.2 if great else 1.0) * waves(x, 0.12, f)
-        out.append(Load(p[:n], half, half * waves(x, 0.08, f[::-1]), np.minimum(0.034 + 0.026 * lot[3], half * 0.95), False))
+        # Broad where it leaves the load, so that both are one.
+        half = (0.036 + 0.034 * lot[2]) * np.linspace(1.75, 0.8, 12)[:n] * (0.7 + 0.35 * heavy) * (1.35 if great else 1.0) * waves(x, 0.14, f)
+        out.append(Load(p[:n], half, half * waves(x, 0.08, f[::-1]), np.minimum(0.036 + 0.026 * lot[3], half * 0.9), False))
     return out
 
 
@@ -310,7 +311,7 @@ def bear(b: Bough, h: Heap, fine: int, gap: float) -> None:
                 q = w.p[k] - UP * 0.028
                 h.put(np.stack([q - a, q + a], 1).reshape(-1, 3), quads(len(k), 2), "needles", LEAF * 0.6)
         else:
-            pack(h, w, 0.11 if not top else 0.2, 4 if not top else 3, 4)
+            pack(h, w, 0.10 if not top else 0.2, 4 if not top else 3, 5 if not top else 4)
 
 
 def lay(b: Bough, h: Heap, fine: int) -> None:
@@ -335,8 +336,8 @@ def lay(b: Bough, h: Heap, fine: int) -> None:
     if b.long > 0.7:
         tube(h, b.stem(np.array([0, 0.3, 0.72])) - UP * 0.03, (0.010 + 0.011 * b.long) * np.linspace(1, 0.25, 3), "bark_spruce", 3, 0.35)
     for w in loads(b, twigs, fine):
-        if w.main or w.long > 0.3:
-            pack(h, w, 0.36 if w.main else 0.3, 3, 3, -0.015)
+        if w.main or w.long > 0.34:
+            pack(h, w, 0.44 if w.main else 0.4, 3, 3, -0.015)
 
 
 def fan(b: Bough, h: Heap, full: int, fine: int) -> None:
@@ -432,7 +433,7 @@ def build(s: Shape, near: Heap, far: Heap, speck: Heap | None) -> list[Bough]:
         if h is near:
             top = min(s.first + 0.35, 3.0)
             y = np.r_[-0.4, np.linspace(0, top + 0.2, 24)]
-            sleeve(near, axis(y), girth(y), top, "bark_spruce", np.array([0.44, 0.42, 0.40]), 0.10 if big else 0.06, 0.034 if big else 0.016, 0.12, np.random.default_rng(s.seed + 21))
+            sleeve(near, axis(y), girth(y), top, "bark_spruce", np.array([0.40, 0.40, 0.40]), 0.10 if big else 0.06, 0.034 if big else 0.016, 0.12, np.random.default_rng(s.seed + 21))
             z = np.r_[top - 0.15, z[z > top + 0.2]]
         tube(h, axis(z), girth(z), "bark_spruce", sides, 0.40)
     core(s, near, 9, 11, many)
@@ -503,13 +504,13 @@ def wind(s: Shape, a: Asset, far: Heap, count: int = 700) -> None:
             off = float(np.linalg.norm((on[k] - p)[:2]))
             lost += float(np.linalg.norm(on[k] - p)) > 0.25
             x = np.linspace(-1, 1, 11)
-            half = np.full(11, 0.065 + 0.4 * min(off, 0.2)) * (1 + 0.12 * np.sin(x * 4 + rng.uniform(0, 6)))
-            mid = on[k] * [1, 1, 0] + (p - on[k]) * [0.55, 0.55, 0] + UP * (on[k][2] - 0.01)
-            deep = float(np.clip(p[2] - mid[2] + 0.02 + 0.05 * b["buried"], 0.055, 0.19))
-            line = mid + way[k] * (x * (0.09 + 0.7 * half.mean()))[:, None]
-            half = np.maximum(half, deep * 0.8)
+            half = (0.06 + 0.4 * min(off, 0.2)) * np.sqrt(1 - 0.8 * x**2) * (1 + 0.26 * np.sin(x * 4 + rng.uniform(0, 6)))
+            mid = on[k] * [1, 1, 0] + (p - on[k]) * [0.55, 0.55, 0] + UP * max(on[k][2] - 0.01, p[2] - 0.095)
+            deep = float(np.clip(p[2] - mid[2] + 0.02 + 0.05 * b["buried"], 0.055, 0.14))
+            line = mid + way[k] * (x * (0.17 + 0.9 * half.mean()))[:, None]
+            half = np.maximum(half, deep * 0.8 * np.sqrt(1 - 0.8 * x**2))
             for h, rows, across in ((a.near, 7, 7), (far, 3, 3)):
-                drift(h, line, half, half * 1.05, deep * (1 + 0.08 * np.sin(x * 5)), 0.9, rows, across)
+                drift(h, line, half, half * 1.05, deep * np.sqrt(1 - 0.7 * x**2) * (1 + 0.08 * np.sin(x * 5)), 0.9, rows, across)
     print(f"    {lost} buried bulbs have no twig within a hand")
     wire = np.array([b["at"] for b in a.bulbs])
     for k in range(0, len(wire) - 1, 25):

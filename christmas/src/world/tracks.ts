@@ -37,6 +37,8 @@ export function earlier(world: Place): Stamp[] {
         // Never quite in the same rut, now deeper and now drifted over.
         const off = side + 0.022 * Math.sin((i * 4 + s) * 1.3 + side) + 0.015 * normal(), snowed = 0.16 * Math.sin((i * 4 + s) * 0.31 + side * 2) + 0.1 * Math.sin((i * 4 + s) * 1.7);
         out.push({ x: x + Math.cos(heading) * off, z: z - Math.sin(heading) * off, heading: heading + 0.02 * normal(), size: 1, mirror: rand() < 0.5 ? 1 : -1, cell: CELLS.tyre, fill: Math.min(0.93, Math.max(0, fill + snowed)), depth, wide: 0.1 * rand() });
+        // What the tyre threw out lies beside it.
+        if (rand() < 0.16) { const by = off + (rand() < 0.5 ? -0.14 : 0.14); out.push({ x: x + Math.cos(heading) * by, z: z - Math.sin(heading) * by, heading: heading + normal() * 0.3, size: 0.55 + 0.6 * rand(), mirror: rand() < 0.5 ? 1 : -1, cell: CELLS.clods, fill: Math.min(0.85, fill + 0.15 * rand()), depth: 0.03 }); }
       }
     }
   };

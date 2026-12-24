@@ -47,6 +47,9 @@ def read(name: str) -> dict:
         me.color_attributes["tint"].data.foreach_get("color", tint)
         me.polygons.foreach_get("material_index", mi)
         p, nor, tint = v.reshape(-1, 3)[vi], nor.reshape(-1, 3), tint.reshape(-1, 4)
+        white = np.array([m.name.startswith("snow") for m in me.materials])[mi].repeat(3)
+        # Blue is not a colour there, but how far in from the rim.
+        tint[white, 2] = tint[white, 0]
         uv = np.empty(n * 2)
         me.uv_layers["tile"].data.foreach_get("uv", uv)
         names = [m.name.split(".")[0] for m in me.materials]

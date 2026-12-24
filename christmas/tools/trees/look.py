@@ -80,6 +80,19 @@ def ground() -> None:
     bpy.context.scene.collection.objects.link(m.object("ground"))
 
 
+def trees(name: str) -> list[bpy.types.Object]:
+    """The levels of a tree, its snow white: blue is not a colour there, but how far in from the rim."""
+    out = list(load(name).objects)
+    for o in out:
+        k = next((i for i, m in enumerate(o.data.materials) if m.name.startswith("snow")), None)
+        for f in o.data.polygons:
+            if f.material_index == k:
+                for i in f.loop_indices:
+                    c = o.data.color_attributes["tint"].data[i]
+                    c.color = (c.color[0], c.color[1], c.color[0], c.color[3])
+    return out
+
+
 def stand(ob: bpy.types.Object, at: tuple[float, float], yaw: float = 0, scale: float = 1) -> bpy.types.Object:
     o = bpy.data.objects.new(ob.name, ob.data)
     o.location, o.rotation_euler, o.scale = (*at, 0), (0, 0, yaw), (scale,) * 3
@@ -92,7 +105,7 @@ def woods(seed: int) -> None:
     cols: dict[str, dict] = {}
     for name, x, y, yaw, scale, far in stands(seed):
         if name not in cols:
-            cols[name] = {o.name.split(".")[1]: o for o in load(name).objects}
+            cols[name] = {o.name.split(".")[1]: o for o in trees(name)}
         stand(cols[name]["near" if far < 14 else "far" if far < 40 else "speck"], (x, y), yaw, scale)
     kinds = ("red", "blue", "green", "orange", "amber")
     row = [{"kind": "c9", "color": kinds[i % 5], "at": [-9 + i * 0.4, 52, 2.6 + 0.1 * math.sin(i)], "dir": [0, 0, -1], "dead": False} for i in range(50)]
@@ -134,11 +147,11 @@ def one(args: list[str]) -> None:
         for n in views:
             box = json.loads((KIT / f"{n}.json").read_text())["box"]
             at -= box[0][0]
-            stand(next(o for o in load(n).objects if o.name.endswith(opt["--level"])), (at, 0))
+            stand(next(o for o in trees(n) if o.name.endswith(opt["--level"])), (at, 0))
             at += box[1][0] + 0.3
         shoot(cam, (at / 2, -at * 0.62, 1.65), (at / 2, 0, at * 0.17), 80, OUT / f"row{'' if opt['--level'] == 'near' else '_' + opt['--level']}{tail}.png")
         return
-    parts = {o.name.split(".")[1]: o for o in load(name).objects}
+    parts = {o.name.split(".")[1]: o for o in trees(name)}
     info = json.loads((KIT / f"{name}.json").read_text())
     top = info["box"][1][2]
     if "levels" in views:

@@ -48,7 +48,8 @@ fn stuffAt(mat: f32, tile: vec2f, n0: vec3f, p: vec3f, tint: vec4f, colour: text
   // The surface's own two ways, from how its coordinates run over it.
   let px = dpdx(p); let py = dpdy(p); let across = cross(py, n0) * dx.x + cross(n0, px) * dy.x; let along = cross(py, n0) * dx.y + cross(n0, px) * dy.y;
   let k = inverseSqrt(max(max(dot(across, across), dot(along, along)), 1e-20));
-  let o = r.xy * 2.0 - 1.0;
+  // Snow lies loose: its grain stands out more than its picture has it.
+  let o = clamp((r.xy * 2.0 - 1.0) * select(1.0, 2.4, layer == 0), vec2f(-0.85), vec2f(0.85));
   let n = normalize(n0 * sqrt(max(0.05, 1.0 - dot(o, o))) + across * k * o.x + along * k * o.y);
   // The pictures are sRGB, packed as they are.
   return Stuff(pow(c, vec3f(2.2)) * tint.rgb * 2.0, n, r.b, s.z);
@@ -98,7 +99,7 @@ export class Solids {
     for (const level of levels) {
       const part = m.parts[level], g = shapeOf(m, level), box = new Box3();
       for (const x of [part.lo[0], part.hi[0]]) for (const z of [part.lo[2], part.hi[2]]) { const [a, b] = turned(x, z); box.expandByPoint(new Vector3(a, part.lo[1], b)); box.expandByPoint(new Vector3(a, part.hi[1], b)); }
-      const share = uniform(1), spot = uniform(new Vector3()), mesh = new Mesh(g, this.paint(part, m.light[level], yaw, circuit, share, spot, level === 'near'));
+      const share = uniform(1), spot = uniform(new Vector3()), mesh = new Mesh(g, this.paint(part, m.swap > 20, m.light[level], yaw, circuit, share, spot, level === 'near'));
       mesh.frustumCulled = false;
       mesh.renderOrder = level === 'near' ? 0 : 1;
       this.scene.add(mesh);
@@ -150,7 +151,7 @@ fn drawPane(p: vec3f, n0: vec3f, at: vec4f, size: vec4f, eye: vec3f, night: vec3
     this.owned.push(g, n);
   }
 
-  private paint(part: Part, baked: { a: Texture; b: Texture; most: { a: number[]; b: number[] } } | undefined, yaw: number, circuit: number, share: unknown, spot: unknown, close: boolean): NodeMaterial {
+  private paint(part: Part, crumbly: boolean, baked: { a: Texture; b: Texture; most: { a: number[]; b: number[] } } | undefined, yaw: number, circuit: number, share: unknown, spot: unknown, close: boolean): NodeMaterial {
     const v = this.view, m = new NodeMaterial(), glow = this.world.head.glow, picture = !!baked;
     const p = varyingProperty('vec4', 'vSolidP'), n = varyingProperty('vec3', 'vSolidN'), uv = varyingProperty('vec4', 'vSolidUv'), tint = varyingProperty('vec4', 'vSolidTint'), gl = varyingProperty('vec4', 'vSolidGlow'), gl2 = varyingProperty('vec4', 'vSolidGlow2');
     const span = (a: number[], b: number[]) => a.map((x, i) => f(b[i] - x)).join(', ');
@@ -179,7 +180,7 @@ fn drawSolid(p: vec4f, n0: vec3f, uv: vec4f, tint: vec4f, gl: vec4f, gl2: vec4f,
   let s = stuffAt(p.w, vec2f(${tile[0]}, ${tile[1]}) + uv.xy * vec2f(${tile[2]}, ${tile[3]}), normalize(n0), p.xyz, paint, colour, relief, smp);
 ${close ? `  // Sprays of needles are cut out of their picture.
   if (s.kind > 4.5 && sprigAt(uv.xy * vec2f(${tile[2]}, ${tile[3]}) + vec2f(${tile[0]}, ${tile[1]}), i32(p.w + 0.5), relief, smp) < 0.5) { discard; }
-` : ''}${close ? `  if (p.w < 0.5 && tint.b < 0.498) { if (crumbles(p.xyz, normalize(n0), v, tint.b * 2.0, away, colour, smp) < 0.5) { discard; } }
+` : ''}${close ? `  if (p.w < 0.5 && tint.b < 0.498 && ${pics || circuit > this.world.head.lots.length + 1 || crumbly ? 'true' : 'false'}) { if (crumbles(p.xyz, normalize(n0), v, tint.b * 2.0, away, colour, smp) < 0.5) { discard; } }
 ` : ''}  var electric: vec3f; var sky: f32; var lamp: f32; var tv = 0.0;
 ${pics ? `
   let ea = clamp(textureSample(a, aS, uv.zw).rgb, vec3f(0.0), vec3f(1.0)); let eb = clamp(textureSample(b, aS, uv.zw).rgb, vec3f(0.0), vec3f(1.0));
@@ -189,11 +190,11 @@ ${pics ? `
   electric = g.rgb * g.rgb * ${f(glow)}; sky = g.a * g.a; lamp = g2 * g2 * ${f(glow)};`}
   let m = textureSampleLevel(mains, smooth_, p.xz * vec2f(${f(1 / W)}, ${f(1 / D)}) + 0.5, 0.0);
   // A string throws what it throws, but eyes even out what lies right behind it: walls and gutters must not outshine the glass.
-  let strong = dot(electric, vec3f(0.3, 0.5, 0.2)); electric *= 1.0 / (1.0 + 9.0 * max(strong - 0.006, 0.0));
+  let strong = dot(electric, vec3f(0.3, 0.5, 0.2)); electric *= 1.0 / (1.0 + 9.0 * max(strong - 0.006, 0.0) * smoothstep(0.03, 0.12, sky));
   // White under coloured lamps is still seen as white: snow gives up part of the colour that falls on it.
   if (p.w < 0.5) { electric = mix(electric, dot(electric, vec3f(0.45, 0.45, 0.1)) * vec3f(1.12, 0.86, 0.66), 0.3); }
   // As in trees.ts: needles are the darkest green there is, not black; but only in the dark.
-  let green = 1.0 + 1.3 * (step(abs(p.w - 16.0), 0.5) + step(4.5, s.kind) + step(abs(p.w - 14.0), 1.5)) * (1.0 - smoothstep(0.002, 0.012, strong));
+  let green = 1.0 + 0.45 * step(4.5, s.kind) + 1.1 * (step(abs(p.w - 16.0), 0.5) + step(4.5, s.kind) + step(abs(p.w - 14.0), 1.5)) * (1.0 - smoothstep(0.002, 0.012, strong));
   // Relief finer than the baked light: as if most of it came from out in front and above.
   let bend = clamp(0.72 + 0.55 * dot(s.n, normalize(n0 + vec3f(0.0, 0.35, 0.0))) - 0.27 * dot(n0, normalize(n0 + vec3f(0.0, 0.35, 0.0))), 0.35, 1.3);
   let round_ = ${picture ? '0.0' : '0.05'}; var about = vec3f(0.0);

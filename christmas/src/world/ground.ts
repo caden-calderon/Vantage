@@ -52,7 +52,7 @@ export const dusty = shader<'float'>(`
 fn dusty(q: vec2f, kind: f32, broad: texture_2d<f32>, tile: sampler) -> f32 {
   let a = textureSampleLevel(broad, tile, ${turned(LUMPS, 0.9)} * q, 1.0).b; let b = textureSampleLevel(broad, tile, ${turned(LUMPS * 2.63, 2.6)} * q, 1.0).b;
   // Swept hours ago: snow has drifted back in from the edges, in tongues, and lies in a thin veil over the rest.
-  return clamp(0.06 + smoothstep(0.4, 0.78, a * 0.55 + b * 0.45 + 0.75 * (1.0 - kind)), 0.0, 0.95);
+  return clamp(0.05 + 0.35 * smoothstep(0.5, 0.75, a) + smoothstep(0.62, 0.86, a * 0.4 + b * 0.35 + 0.85 * (1.0 - kind)), 0.0, 0.95);
 }`);
 
 /** The snow everything stands on, and the ice. */
@@ -122,7 +122,7 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
   let px = min(length(dx), length(dy)); let long = max(length(dx), length(dy));
   let lod = max(0.0, log2(max(px * 1.6, long * 0.35) / ${f(SHARP.side / SHARP.px)}));
   let box = max(abs(p.x - eye.x), abs(p.z - eye.z));
-  let far = vec2f(smoothstep(2.9, 3.4, box), smoothstep(11.5, 13.5, box));
+  let far = vec2f(smoothstep(2.9, 3.4, box), smoothstep(24.0, 29.0, box));
 
   // Look into the relief: march from just above the snow to the floor of the deepest print.
   var q = p.xz;

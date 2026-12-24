@@ -88,7 +88,7 @@ fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec
 
   let scale = screen.y / tall;
   let real = 0.5 * across * scale / a.w;
-  let blur = 0.006 * max(0.0, 1.0 / d - 0.5) * scale;
+  let blur = 0.009 * max(0.0, 1.0 / d - 0.45) * scale;
   let r = max(real * 1.2, 1.15) + blur;
   let pa = a.xy / a.w * screen; let pb = b.xy / b.w * screen;
   let travel = pa - pb; let long = length(travel);
@@ -99,7 +99,9 @@ fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec
   // Only far enough off to be a sparkle: up close the same thing is a flash in the face.
   let sparkle = smoothstep(1.6, 4.5, d);
   let glint = 0.5 + mix(0.3, 1.0, sparkle) * r4 * r4 * r4 + 1.4 * pow(max(0.0, sin(t * (4.0 + 9.0 * r1) + turn.x)), 10.0) * r3 * sparkle;
-  let glow = (airAt(at, sodium, air3, mains, smooth_) * 0.13 + heaven(to / d, night) * 0.42) * glint;
+  // Dim until it crosses a light, and white under any.
+  let round_ = airAt(at, sodium, air3, mains, smooth_); let much = dot(round_, vec3f(0.35, 0.5, 0.15)); let lit_ = mix(round_, much * vec3f(1.05, 0.98, 0.9), 0.5) * much / (much + 0.0035);
+  let glow = (lit_ * 0.19 + heaven(to / d, night) * 0.42) * glint;
   let light = max(max(glow.r, glow.g), max(glow.b, 1e-7));
   // Its colour, in 64 steps a channel, as one whole number.
   let hue = dot(floor(glow / light * 63.0 + 0.5), vec3f(1.0, 64.0, 4096.0));

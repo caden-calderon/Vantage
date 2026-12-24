@@ -15,7 +15,7 @@ const DUSK = 0.36;
 const tone = shader<'vec3'>(`
 fn tone(light: vec3f) -> vec3f {
   // Used to lamplight: not all the way, or it would be noon.
-  let lamp = light * vec3f(0.79, 1.0, 1.44);
+  let lamp = light * vec3f(0.78, 1.03, 1.44);
   let least = max(lamp.r, max(lamp.g, lamp.b));
   let rods = 0.94 * (1.0 - smoothstep(0.06, ${DUSK}, least));
   let x = max(mix(lamp, dot(lamp, vec3f(0.03, 0.55, 0.42)) * vec3f(0.3, 0.57, 1.42), rods), vec3f(0.0));

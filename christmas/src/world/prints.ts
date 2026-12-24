@@ -12,7 +12,7 @@ import { type Stamp, earlier } from './tracks';
 /** Heights are kept from this far below the untouched snow, in metres. */
 export const LOWEST = 0.16;
 /** Three pictures of the trodden snow. Two are windows round the walker, in cells that are drawn again as they come into them; the last holds the whole tile, coarsely. */
-export const SHARP = { side: 8, px: 2048, cells: 8 }, MIDDLE = { side: 32, px: 2048, cells: 8 };
+export const SHARP = { side: 8, px: 2048, cells: 8 }, MIDDLE = { side: 64, px: 3072, cells: 8 };
 const WIDE = { w: 4096, h: 3584, cell: 16 };
 /** Metres to a side of the squares in which prints are looked up. */
 const BIN = 4, ACROSS = W / BIN, DOWN = D / BIN;
@@ -84,7 +84,7 @@ fn pressed(uv: vec2f, sort: vec4f, sheet: texture_2d<f32>, smp: sampler, soften:
   let s = 0.25 * (textureSampleBias(sheet, smp, q + vec2f(blur, blur * 0.3), bias) + textureSampleBias(sheet, smp, q + vec2f(-blur * 0.3, blur), bias)
     + textureSampleBias(sheet, smp, q - vec2f(blur, blur * 0.3), bias) + textureSampleBias(sheet, smp, q - vec2f(-blur * 0.3, blur), bias));
   // Snow pushed aside by an arm or a body, not trodden: a smooth hollow.
-  if (sort.x > 6.5 && sort.z > 0.05) { let o = (fract(uv * vec2f(4.0, 2.0)) - 0.5) / vec2f(0.44, 0.46); let c = 1.0 - smoothstep(0.45, 1.0, length(o) + 0.12 * (s.r - 0.5)); return vec4f(c * (${LOWEST} - sort.z * left * (0.97 + 0.06 * s.r)), 0.1 * c * left, 0.0, c); }
+  if (sort.x > 6.5 && sort.z > 0.05) { let o = (fract(uv * vec2f(4.0, 2.0)) - 0.5) / vec2f(0.44, 0.46); let c = 1.0 - smoothstep(0.15, 1.0, length(o) + 0.08 * (s.r - 0.5)); return vec4f(c * (${LOWEST} - sort.z * left * (0.97 + 0.06 * s.r)), 0.1 * c * left, 0.0, c); }
   // Tread shows on a hard floor. In deep snow a boot leaves a hole, and what fell in from its rim.
   let deep = smoothstep(0.03, 0.09, sort.z);
   let cover = min(1.0, s.g * mix(1.0, 0.6, fill));

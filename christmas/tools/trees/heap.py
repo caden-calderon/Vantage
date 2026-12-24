@@ -272,7 +272,7 @@ def sleeve(h: Heap, p: np.ndarray, r: np.ndarray, top: float, mat: str, tint: np
         out = np.stack([np.cos(way), np.sin(way), 0 * a], -1)
         wide = g[i] * (1 + roots * swell * np.exp(-up / (0.18 + g[i] * 0.5))) + height - deep * 0.45 * ends - (0.05 * g[i] if i == len(z) - 1 else 0)
         v.append(at[i] + out * wide[:, None])
-        t.append(tint[None] * (0.62 + 0.62 * crest * broken)[:, None])
+        t.append(tint[None] * (1 + ends * (0.85 * crest * broken - 0.28))[:, None])
     v = np.vstack(v)
     f3 = quads(len(z), sides + 1)
     n = np.zeros_like(v)
@@ -353,7 +353,7 @@ def drift(h: Heap, p: np.ndarray, left: np.ndarray, right: np.ndarray, deep: np.
     if rows > 5:
         end[[1, -2]] = 0.86
     # Rims wander as well.
-    w = np.where(x[None] < 0, a[:, None], b[:, None]) * x[None] * (0.42 + 0.58 * end)[:, None]
+    w = np.where(x[None] < 0, a[:, None], b[:, None]) * x[None] * (0.33 + 0.67 * end)[:, None]
     tall = t[:, None] * np.where(end[:, None] > 0, y[None] * (0.25 + 0.75 * end)[:, None], np.minimum(y[None], 0) - 0.05)
     v = c[:, None] + side[:, None] * w[..., None] + lean[:, None] * tall[..., None] - UP * (hang * np.abs(w) ** 1.7)[..., None]
     f = quads(rows, across)
@@ -441,16 +441,21 @@ def smear(h: Heap, trunk: np.ndarray, girth: np.ndarray, turn: float, lo: float,
         at = np.array([np.interp(z, top, trunk[:, k]) for k in range(3)])
         at[2] = z
         r = float(np.interp(z, top, girth))
-        for q in x:
-            t = turn + 0.25 * np.sin(y[i] * 3 + c) * wide / max(r, wide) + min(1.15, wide / r) * q * (left[i] if q < 0 else right[i])
+        # Ridges must not stand out of the snow: it lies on the highest within a hand.
+        def reach(t: float, at: np.ndarray = at, r: float = r) -> float:
             out = np.array([np.cos(t), np.sin(t), 0.0])
             far = r * 1.7 + 0.12
             hit = tree.ray_cast(Vector(at + out * far), Vector(-out), far)[3]
             # A limb in the way is not the trunk.
-            skin = r if hit is None or abs(far - hit - r) > r * 0.6 + 0.03 else far - hit
+            return r if hit is None or abs(far - hit - r) > r * 0.6 + 0.03 else far - hit
+
+        for q in x:
+            t = turn + 0.25 * np.sin(y[i] * 3 + c) * wide / max(r, wide) + min(1.15, wide / r) * q * (left[i] if q < 0 else right[i])
+            out = np.array([np.cos(t), np.sin(t), 0.0])
+            skin = max(reach(t + k * 0.03 / r) for k in (-1, 0, 1))
             body = (1 - abs(q) ** 2.5) * (np.clip(1.25 - y[i], 0, 1) if foot else shape[i]) * (1 + 0.2 * np.sin(y[i] * 7 + q * 2 + c))
             edge = abs(q) > 0.99 or i == rows - 1 or i == 0 and not foot
-            points.append(at + out * (skin - 0.012 if edge else skin + 0.006 + thick * body))
+            points.append(at + out * (skin - 0.008 if edge else skin + 0.006 + thick * body))
             normals.append(unit(out + UP * 0.25 + np.array([-out[1], out[0], 0]) * q * 0.45))
     h.put(np.array(points), quads(rows, across), "snow", 0.5, None, np.array(normals))
 

@@ -399,7 +399,7 @@ def build(s: Shape, near: Heap, far: Heap, speck: Heap, wood_tint: tuple[float, 
                 # Near the ground the bark has its own relief.
                 top = min(1.75, s.fork * 0.8)
                 old = np.array([0.5, 0.5, 0.5]) if birch else np.array(wood_tint)
-                sleeve(h, p_, r_, top, s.bark, old * 1.1, 0.085 if not birch else 0.06, (0.004 if birch else 0.022) * min(1.0, r_[1] / 0.2), 0.13, np.random.default_rng(s.seed + 21), 1.2 if s.bark == "bark_maple" else 1.0)
+                sleeve(h, p_, r_, top, s.bark, old, 0.085 if not birch else 0.06, (0.004 if birch else 0.022) * min(1.0, r_[1] / 0.2), 0.13, np.random.default_rng(s.seed + 21), 1.2 if s.bark == "bark_maple" else 1.0)
                 i = max(0, int(np.searchsorted(p_[:, 2], top - 0.15)) - 1)
                 cut = np.array([np.interp(top - 0.15, p_[:, 2], p_[:, k]) for k in range(3)])
                 r_ = np.r_[np.interp(top - 0.15, p_[:, 2], r_), r_[i + 1 :]]

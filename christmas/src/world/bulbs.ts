@@ -11,7 +11,7 @@ import type { View } from './view';
 /** three's typings know nothing of functions that hand back a matrix's columns. */
 const Fn = flow as unknown as (f: () => unknown) => () => never;
 /** What a bulb shows of its real brightness, which is some thousand times that of the snow round it: enough to be the brightest thing there, not so much that its glow swallows the tree it hangs in. */
-const SHOWN = 0.02;
+const SHOWN = 0.03;
 /** Metres within which a bulb is a thing of glass, and beyond which it is a spark. They overlap by nothing: each knows its own. */
 const CLOSE = 7;
 const near = shader<'vec3'>(NEAREST);
@@ -86,12 +86,12 @@ fn spark(corner: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: vec
   let p = proj * c;
   let scale = proj[1][1] * pixels.y / d;
   // Seen as film and wet eyes see them: rounder and fatter than the glass is.
-  let real = vec2f(kind.x * 1.9, way.w * 0.62) * scale;
+  let real = vec2f(kind.x * 2.2, way.w * 0.7) * scale * select(1.0, 2.6, kind.x < 0.004);
   let up = normalize((view * vec4f(way.xyz, 0.0)).xy + vec2f(1e-5));
   let long = length((view * vec4f(way.xyz, 0.0)).xy);
   let half = vec2f(max(real.x, 1.05), max(mix(real.x, real.y, long), 1.05));
   // Dimmed by as much as it was enlarged, though not all the way: a far string is still a string.
-  let less = pow(min(1.0, real.x * mix(real.x, real.y, long) / (half.x * half.y)), 0.6);
+  let less = pow(min(1.0, real.x * mix(real.x, real.y, long) / (half.x * half.y)), 0.45);
   let o = vec2f(up.y, -up.x) * corner.x * half.x + up * corner.y * half.y;
   // Fades before its next copy could be as near, and is not there where it does not burn.
   let edge = 1.0 - smoothstep(${(REACH - 14).toFixed(1)}, ${REACH.toFixed(1)}, d);
@@ -109,7 +109,7 @@ fn drawSpark(lit: vec3f, form: vec4f, away: f32) -> vec4f {
   let whole = select(1.0, 1.27, form.w <= 1.4);
   let most = dot(lit, vec3f(0.62, 0.4, 0.05)); let heart = exp(-r * 4.0);
   // The wire is the same hot thing in every bulb, whatever the glass: it shows as a warm heart, less so through the painted ones, and hardly at all through blue.
-  let wire = vec3f(1.0, 0.62, 0.3) * most * mix(0.5, 1.6, form.z);
+  let wire = vec3f(1.0, 0.62, 0.3) * most * mix(0.5, 0.75, form.z);
   let glass = lit * mix(1.0, 0.75 + 0.9 * heart, smoothstep(1.2, 3.0, form.w));
   return vec4f((glass + wire * mix(0.12, heart, smoothstep(1.4, 3.0, form.w))) / whole, exp(-${DISTANCE} * away));
 }`)({ lit, form, away }) as never;
@@ -182,7 +182,7 @@ fn streak(corner: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: ve
   let size = 2.0 * kind.x * way.w * 0.72;
   // The same light spread over a longer patch, as much as the eye would see of it there.
   let spread = size / max(half * long * 4.0 * clamp(-v.y, 0.05, 1.0), 1e-5) * (near_ * near_) / (d * d);
-  return mat4x4f(proj * view * vec4f(q.x, ICE, q.y, 1.0), vec4f(hue.rgb * alive(at.w, kind.w, kind.z, t) * f0 * min(spread, 1.0) * smoothstep(55.0, 44.0, far), d), vec4f(corner.xy, q), vec4f(near_, 0.0, 0.0, 0.0));
+  return mat4x4f(proj * view * vec4f(q.x, ICE, q.y, 1.0), vec4f(hue.rgb * ${(0.5 / SHOWN).toFixed(2)} * alive(at.w, kind.w, kind.z, t) * f0 * min(spread, 1.0) * smoothstep(55.0, 44.0, far), d), vec4f(corner.xy, q), vec4f(near_, 0.0, 0.0, 0.0));
 }`, [alive]);
     const mm = new NodeMaterial(), k = streak({ corner: positionGeometry, ...all, eye: cameraPosition, view: cameraViewMatrix, proj: cameraProjectionMatrix, pixels: v.pixels, t: v.clock }).toVar() as never as { element(i: number): never };
     mm.vertexNode = Fn(() => { seen.assign(k.element(1)); form.assign(k.element(2)); return k.element(0); })();
@@ -216,8 +216,8 @@ fn halo(corner: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: vec3
   if (max(light.r, max(light.g, light.b)) <= 1e-7) { return gone; }
   let p = proj * view * vec4f(mid, 1.0); let scale = proj[1][1] * pixels.y / d;
   // About as wide as a hand held round it.
-  let r = clamp(0.115 * scale * smoothstep(0.0, 0.014, kind.x), 3.5, 90.0);
-  let much = 0.09 * (1.0 - smoothstep(45.0, 70.0, d)) * min(1.0, 0.115 * scale / r) * smoothstep(0.3, 1.5, d);
+  let r = clamp(0.115 * scale * max(0.35, smoothstep(0.0, 0.014, kind.x)), 3.5, 90.0);
+  let much = 0.075 * (1.0 - smoothstep(45.0, 70.0, d)) * min(1.0, 0.115 * scale / r) * smoothstep(0.3, 1.5, d);
   return mat4x4f(vec4f(p.xy + corner.xy * r / pixels * p.w, p.z, p.w), vec4f(light * much, d), vec4f(corner.xy, 0.0, 0.0), vec4f(0.0));
 }`, [near, alive]);
     const k = halo({ corner: positionGeometry, at: attribute('bAt', 'vec4'), way: attribute('bWay', 'vec4'), kind: attribute('bKind', 'vec4'), hue: attribute('bHue', 'vec4'), eye: v.eye, view: cameraViewMatrix, proj: cameraProjectionMatrix, pixels: v.pixels, t: v.clock, circuits: texture(power.circuits) }).toVar() as never as { element(i: number): { xyz: never } };

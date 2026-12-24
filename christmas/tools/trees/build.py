@@ -1,5 +1,5 @@
-"""Grows trees. usage: tools/blender.sh -b --factory-startup -P tools/trees/build.py -- NAME ... (or `all`) [--rough]
---rough: openness from few rays, for trying things: saved in out/kit/trial, where `sketch.py --trial` and `look.py --trial` find it, never over what the page gets.
+"""Grows trees. usage: tools/blender.sh -b --factory-startup -P tools/trees/build.py -- NAME ... (or `all`) [--rough] [--trial]
+--rough: openness from few rays, for trying things; --trial: whole. Both are saved in out/kit/trial, where `sketch.py --trial` and `look.py --trial` find it, never over what the page gets.
 
 Each has three levels: NAME.near (to 14 m), NAME.far (14 to 40 m), NAME.speck (beyond; the great spruce has none). Corner tint alpha is openness: 1 in the open, 0 deep in the crown.
 """
@@ -47,9 +47,9 @@ def spruce_tree(name: str) -> tuple[Asset, Heap | None]:
 def main() -> None:
     names = sys.argv[sys.argv.index("--") + 1 :]
     rough = "--rough" in names
-    if rough:
+    if rough or "--trial" in names:
         kit.KIT = heap.KIT = kit.KIT / "trial"
-    names = [n for n in names if n != "--rough"]
+    names = [n for n in names if not n.startswith("--")]
     if names == ["all"]:
         names = [*bare.SHAPES, *spruce.SHAPES]
     for name in names:
