@@ -14,7 +14,7 @@ const FLUES: Record<string, [number, number, number, number][]> = {
   grandmother: [[5.4, 7.9, -3.6, 1]], ladder: [[-9.2, 6.1, -3.6, 0.9]], party: [[7, 5.6, -4, 1], [10.3, 0.7, -5, 0.4]], den: [[10.2, 0.6, -5, 0.4]], icicles: [[-7.9, 0.7, -6, 0.4]],
 };
 
-/** Smoke that stands up out of a chimney in still air, leans, and comes apart in the snow; and the breath of furnaces. */
+/** Smoke that stands up out of a chimney in still air, leans, and comes apart in the snow; the breath of furnaces; and what steams: a manhole, a pot put out to cool, a cup. The size tells them apart: under 0.35 is steam, under 0.5 a furnace. */
 export class Smoke {
   readonly mesh: Mesh;
   private owned: { dispose(): void }[];
@@ -23,6 +23,7 @@ export class Smoke {
     const spots: number[] = [], hut = world.head.things.find((t) => t.asset === 'hut');
     for (const l of world.head.lots) for (const [x, y, z, size] of FLUES[l.name] ?? []) { const c = Math.cos(l.yaw), s = Math.sin(l.yaw); spots.push(l.x + x * c + z * s, l.y + y, l.z - x * s + z * c, size); }
     if (hut) { const c = Math.cos(hut.yaw), s = Math.sin(hut.yaw), x = -0.95, z = -1.95; spots.push(hut.x + x * c + z * s, hut.y + 3.72, hut.z - x * s + z * c, 0.55); }
+    for (const s of world.head.steam ?? []) spots.push(...s);
     const g = new InstancedBufferGeometry();
     g.setAttribute('position', new Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
     g.setAttribute('spot', new InstancedBufferAttribute(new Float32Array(spots), 4));
@@ -32,7 +33,7 @@ export class Smoke {
 fn rise(corner: vec3f, spot: vec4f, eye: vec3f, gale: vec3f) -> mat4x4f {
   let foot = nearest(spot.xyz, eye); let to = foot.xz - eye.xz; let d = length(to);
   let across = vec3f(-to.y, 0.0, to.x) / max(d, 0.1);
-  let big = spot.w; let tall = select(9.0, 2.6, big < 0.5) * (0.6 + 0.4 * big);
+  let big = spot.w; let tall = select(select(9.0, 2.6, big < 0.5) * (0.6 + 0.4 * big), big * 4.5, big < 0.35);
   // It leans with the wind, more the higher it is.
   let h = corner.y; let lean = vec3f(gale.x, 0.0, gale.z) * h * h * tall * 0.55;
   let q = foot + across * corner.x * (0.3 + 2.4 * h) * big + vec3f(0.0, h * tall, 0.0) + lean;
@@ -47,9 +48,10 @@ fn rise(corner: vec3f, spot: vec4f, eye: vec3f, gale: vec3f) -> mat4x4f {
     m.fragmentNode = shader(`
 fn drawSmoke(p: vec4f, at: vec4f, t: f32, clear: f32, air: vec3f, night: vec3f, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler, cloud: texture_3d<f32>, cloudS: sampler) -> vec4f {
   // Hidden by whatever stands before it, softly.
-  let behind = -log(max(clear, 0.0001)) / ${DISTANCE}; let shown = smoothstep(-0.2, 0.6, behind - p.w);
+  let behind = -log(max(clear, 0.0001)) / ${DISTANCE}; let steam = at.w < 0.35;
+  let shown = select(smoothstep(-0.2, 0.6, behind - p.w), smoothstep(-0.03, 0.12, behind - p.w), steam);
   if (shown <= 0.0) { return vec4f(0.0); }
-  let h = at.y; let small = at.w < 0.5; let pace = select(0.09, 0.3, small);
+  let h = at.y; let small = at.w < 0.5 && !steam; let pace = select(select(0.09, 0.3, small), 0.12 / (0.12 + at.w), steam);
   // It wanders from side to side as it goes up, and turns over on itself.
   let bend = (0.34 * sin(h * 7.0 - t * 0.5 + at.z * 5.0) + 0.2 * sin(h * 15.0 - t * 0.9 + at.z * 9.0)) * smoothstep(0.02, 0.5, h); let x = at.x - bend;
   let q = vec3f(x * (0.12 + 0.3 * h), h * 0.8 - t * pace, at.z + t * 0.012);
@@ -57,8 +59,10 @@ fn drawSmoke(p: vec4f, at: vec4f, t: f32, clear: f32, air: vec3f, night: vec3f, 
   let body = 1.0 - smoothstep(0.05, 0.62, abs(x + (a - 0.5) * 1.3 * h));
   let puff = select(1.0, smoothstep(0.35, 0.6, sin(t * 0.23 + at.z) * 0.5 + 0.5), small);
   let thick = body * smoothstep(0.2, 0.75, a * 0.6 + b * 0.5 + 0.35 * (1.0 - h)) * smoothstep(0.0, 0.05, h) * (1.0 - smoothstep(0.05, 0.6, h)) * puff;
-  let cover = thick * 0.3 * smoothstep(0.35, 0.62, b + 0.25 * (1.0 - h)) * shown;
-  let lit = airAt(p.xyz, sodium, air3, mains, smooth_) * 0.14 + heaven(vec3f(0.0, 0.4, 0.0), night) * 2.6;
+  // Steam is whiter and thinner: wisps with clear air between them, gone at arm's length.
+  let wisp = body * smoothstep(0.38, 0.72, a * 0.55 + b * 0.6) * smoothstep(0.0, 0.08, h) * (1.0 - smoothstep(0.25, 0.95, h)) * 0.42;
+  let cover = select(thick * 0.3 * smoothstep(0.35, 0.62, b + 0.25 * (1.0 - h)), wisp, steam) * shown;
+  let lit = airAt(p.xyz, sodium, air3, mains, smooth_) * select(0.14, 0.3, steam) + heaven(vec3f(0.0, 0.4, 0.0), night) * 2.6;
   return vec4f(lit * exp(-air.x * p.w), 1.0) * cover;
 }`, [airAt, heaven])({ p, at, t: v.clock, clear: v.clear, air: v.air, night: v.night, ...light.place, cloud, cloudS: sampler(cloud as never) }) as never;
     m.transparent = true; m.depthTest = m.depthWrite = false; m.side = DoubleSide; m.blending = CustomBlending; m.blendSrc = OneFactor; m.blendDst = OneMinusSrcAlphaFactor;

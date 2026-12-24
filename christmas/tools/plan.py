@@ -407,6 +407,14 @@ def off_trail(t: dict) -> bool:
 
 
 trees = [t for t in trees if off_trail(t)]
+# In the woods maples stand close and go up for the light; the broad ones are for the open. A few old oaks where there is room. (A generator of its own: nothing else moves.)
+wood = np.random.default_rng(5)
+for t in trees:
+    if t["kind"].startswith("maple"):
+        if t["where"] == "woods":
+            t["kind"] = str(wood.choice(["maple_tall", "maple_lean", "maple_twin", "maple_2", "maple_4"], p=[0.34, 0.14, 0.16, 0.16, 0.20]))
+        elif (round(t["x"]), round(t["z"])) in ((10, -17), (-47, 9), (81, 47), (-97, 4)):
+            t["kind"] = "oak_1"
 
 # What somebody put down a minute ago. After the trees, so that these all keep their places. A name ending in _step, _porch or _line is built in its house's axes and goes to 0, -0.5.
 for name, asset, lx, lz, yaw in (
@@ -435,7 +443,7 @@ def heap(x: float, z: float, r: float, tall: float) -> None:
     height[ii % nz, jj % nx] += tall * lee * np.exp(-((np.hypot(dx, dz) / r) ** 2))
 
 
-FOOT = {"maple": (0.95, 0.34), "birch": (0.6, 0.2), "snag": (0.6, 0.22), "spruce": (1.0, 0.2)}
+FOOT = {"maple": (0.95, 0.34), "birch": (0.6, 0.2), "snag": (0.6, 0.22), "spruce": (1.0, 0.2), "oak": (0.95, 0.34)}
 stand = {id(t): height_at(t["x"], t["z"]) for t in [*things, *trees]}
 # On a slope a tree goes in as far as its lowest root, or that one would lie bare on the snow.
 fall = {id(t): max(0.0, stand[id(t)] - min(height_at(t["x"] + 0.55 * t["scale"] * np.cos(a), t["z"] + 0.55 * t["scale"] * np.sin(a)) for a in np.arange(8) * np.pi / 4)) for t in trees}
@@ -450,8 +458,39 @@ for t in things:
 for t in [*things, *trees]:
     # Trees stand a little into the snow, or the heaps at their feet lie on it like plates.
     t["y"] = round(stand[id(t)] - (0.2 * t["scale"] + 0.8 * fall[id(t)] if "kind" in t else 0.045 if t["asset"] in CARS else 0), 3)
-# Rooms that lie lower than the snow outside: no ground runs through them. House, its own x from and to, y from and to, how deep (very, so that its edge falls straight down inside the wall and none of it leans into the room).
-SUNKEN = [("den", -8.45, -3.35, 0.1, 4.2, 9)]
+# What grows and lies under them: logs and brambles in the thick of it, brush in patches, dry weeds along the edge.
+under = np.random.default_rng(77)
+_t = np.array([[t["x"], t["z"], t["scale"], t["where"] == "woods", "spruce" in t["kind"]] for t in trees], float)
+_trail = np.array([[ax + (bx - ax) * u, az + (bz - az) * u] for tr in TRAILS for (ax, az), (bx, bz) in zip(tr, tr[1:]) for u in np.linspace(0, 1, 14)])
+_things = np.array([[t["x"], t["z"]] for t in things])
+_f = under.uniform(0, 6.28, 6)
+_lie: list[tuple[float, float, float]] = []
+
+
+def afar(xz: np.ndarray, x: float, z: float) -> np.ndarray:
+    return np.hypot((xz[:, 0] - x + W / 2) % W - W / 2, (xz[:, 1] - z + D / 2) % D - D / 2)
+
+
+for sorts, many, own, cloud, edge in ((["log_1"], 26, 1.9, 0.2, 0), (["bramble_1"], 90, 1.2, 0.6, 0), (["brush_1", "brush_2"], 230, 0.7, 0.5, 0), (["weeds_1", "weeds_2"], 330, 0.6, -0.6, 1)):
+    done = 0
+    for _ in range(60000):
+        if done >= many:
+            break
+        x, z = under.uniform(-W / 2, W / 2), under.uniform(-D / 2, D / 2)
+        u, v = (x + edge * 40) * 2 * np.pi / W, z * 2 * np.pi / D
+        if under.uniform() > np.clip(0.5 + cloud * (np.sin(u * 3 + _f[0]) * np.sin(v * 2 + _f[1]) + 0.6 * np.sin(u * 7 + v * 5 + _f[2])), 0.04, 1):
+            continue
+        d = afar(_t, x, z)
+        if (d[_t[:, 3] > 0] < 4.5).sum() < 2 - edge or (d < np.where(_t[:, 4] > 0, 1.7 * _t[:, 2], 0.5) + own * 0.5).any():
+            continue
+        if afar(_trail, x, z).min() < 0.7 + own or afar(_things, x, z).min() < 2 + own or (_lie and (afar(np.array(_lie), x, z) - np.array(_lie)[:, 2]).min() < own):
+            continue
+        s = float(under.uniform(0.75, 1.25))
+        _lie.append((x, z, own))
+        done += 1
+        trees.append({"kind": str(under.choice(sorts)), "x": round(x, 2), "z": round(z, 2), "yaw": round(float(under.uniform(0, 6.28)), 3), "scale": round(s, 3), "where": "under", "y": round(height_at(x, z) - 0.2 * s, 3)})
+# Rooms that lie lower than the snow outside: no ground runs through them. House, its own x from and to, y from and to, how deep (very, so that its edge falls straight down inside the wall and none of it leans into the room; and it begins behind the wall's inner face, for a triangle reaches a quarter of a metre further than its hole).
+SUNKEN = [("den", -8.2, -3.35, 0.58, 4.2, 9)]
 for name, x0, x1, y0, y1, deep in SUNKEN:
     o = next(v for v in lots if v["name"] == name)
     jj, ii = np.meshgrid(np.arange(nx), np.arange(nz))
@@ -487,7 +526,7 @@ for lot in lots:
     draw.polygon([xy(*c) for c in corners], fill=(150, 90, 70), outline=(60, 20, 20))
     draw.text(xy(*place(lot["x"], lot["z"], lot["yaw"], 0, -4.5)), lot["name"], fill="white", anchor="mm")
 for t in trees:
-    r = {"maple": 2.6, "spruce": 2.2, "birch": 1.6, "snag": 0.8}[t["kind"].split("_")[0]] * t["scale"] * K
+    r = {"maple": 2.6, "spruce": 2.2, "birch": 1.6, "snag": 0.8, "oak": 3.4}.get(t["kind"].split("_")[0], 0.4) * t["scale"] * K
     X, Y = xy(t["x"], t["z"])
     draw.ellipse((X - r, Y - r, X + r, Y + r), outline=(30, 90, 50) if "spruce" in t["kind"] else (110, 80, 50), width=2)
 for t in things:

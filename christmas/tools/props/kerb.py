@@ -145,15 +145,16 @@ def manhole() -> Asset:
         n = 14 if far else 40
         t = np.arange(n + 1) / n * 2 * np.pi
         edge = 0.66 + 0.06 * np.sin(2 * t + 1) + 0.035 * np.sin(5 * t) + 0.02 * np.sin(9 * t + 2)
-        rings = [(np.zeros(n + 1), 0.056), (np.full(n + 1, 0.33), 0.056), (edge * 0.93, 0.05)]
+        # Clear of the packed snow, whose own unevenness would come up through it.
+        rings = [(np.zeros(n + 1), 0.09), (np.full(n + 1, 0.33), 0.09), (edge * 0.93, 0.086)]
         v = np.vstack([np.stack([r * np.cos(t), r * np.sin(t), np.full(n + 1, z)], -1) for r, z in rings])
         k = n + 1
         m.add(v[k:], [(i, k + i, k + i + 1, i + 1) for i in range(n)], "asphalt", (0.17, 0.17, 0.19, 0), uv=v[k:, :2], smooth=True)
         # The thawed rim: rounded, thin.
-        rim = [(edge * 0.90, 0.044), (edge * 0.95, 0.07), (edge * 1.08, 0.078), (edge * 1.4, 0.045), (edge * 1.9, -0.03)]
+        rim = [(edge * 0.90, 0.08), (edge * 0.95, 0.106), (edge * 1.08, 0.112), (edge * 1.4, 0.072), (edge * 2.0, -0.03)]
         w = np.vstack([np.stack([r * np.cos(t), r * np.sin(t), np.full(n + 1, z) * (1 + 0.25 * np.sin(4 * t))], -1) for r, z in (rim if not far else rim[::2])])
         m.add(w, [(j * k + i, (j + 1) * k + i, (j + 1) * k + i + 1, j * k + i + 1) for j in range(len(w) // k - 1) for i in range(n)], "snow", (0.46, 0.46, 0.5, 0), uv=w[:, :2], smooth=True)
-        m.push((0, 0, 0.044))
+        m.push((0, 0, 0.078))
         iron = plain("#3a3835", "metal")
         m.lathe([(0.33, 0.012), (0.33, 0.022), (0.305, 0.022), (0.305, 0.016), (0.0, 0.016)], "metal", n, tint=iron)
         if not far:

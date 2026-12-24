@@ -28,7 +28,7 @@ LIT, SNOW, GLOW = list(PALETTE).index("lit"), list(PALETTE).index("snow"), 0.4
 __all__ = ["ORDER", "PALETTE", "UP", "Asset", "Heap", "bank", "crust", "dome", "lumps", "quads", "ribbon", "save", "sleeve", "snow_at", "streaks", "tube", "unit"]
 
 
-GROUND = {"maple": (0.2, 0.25, 0.72), "birch": (0.2, 0.17, 0.55), "snag": (0.2, 0.16, 0.5), "spruce": (0.2, 0.2, 1.0)}
+GROUND = {"maple": (0.2, 0.25, 0.72), "oak": (0.2, 0.25, 0.72), "birch": (0.2, 0.17, 0.55), "snag": (0.2, 0.16, 0.5), "spruce": (0.2, 0.2, 1.0)}
 """Where the snow lies against a tree that tools/plan.py planted (FOOT there): how deep it stands in it, and the heap the ground makes at its foot, how high and how wide. The great spruce and the
 little lit maple are things, not trees, and stand on it."""
 

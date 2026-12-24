@@ -88,6 +88,12 @@ export function stuffOf(world: World): { code: unknown; inputs: Record<string, u
   return { code: wgsl(`const PALETTE = array<vec3f, ${world.head.palette.length}>(${world.head.palette.map((p) => `vec3f(${p.map(f).join(', ')})`).join(', ')});\n${stuffAt}`), inputs: { colour, relief, smp: sampler(colour) } };
 }
 
+/** How a programme's light moves: from shot to shot, like a fire, not at all, slowly from one map to the next, or as snow on an empty channel. */
+type Programme = 'cuts' | 'fire' | 'still' | 'maps' | 'static';
+const FLICK: Record<Programme, string> = { cuts: 'cuts', fire: 'blaze', still: '0.78', maps: '(0.7 + 0.12 * fract(sin(floor(t * 0.12) * 12.9898) * 43758.5453))', static: '(0.6 + 0.12 * fract(sin(floor(t * 24.0) * 12.9898) * 43758.5453))' };
+/** What is on, house by house, where it is not something with cuts in it: the weather map, a channel that has gone off the air, a recorder that has stopped, a game somebody has paused. */
+const ON: Record<string, Programme> = { show: 'maps', icicles: 'static', engineer: 'still', den: 'still' };
+
 /** Everything whose light was worked out beforehand: houses, rooms, cars, snowmen, what stands in the yards. */
 export class Solids {
   readonly scene = new Scene();
@@ -236,8 +242,8 @@ ${pics ? `
   let fall = electric * up.rgb + sodium * (lamp * m.a) + about + night * (sky * ${picture ? '1.0' : '0.8'} + ${picture ? '0.22' : '0.34'} * clamp(0.75 - 0.45 * n0.y, 0.0, 1.0));
   // Televisions jump from shot to shot.
   let shot = floor(t * 0.31 + ${f((circuit * 0.37) % 1)}) * 1.618 + floor(t * 0.83) * 0.7071; let cuts = 0.45 + 0.55 * fract(sin(shot * 12.9898) * 43758.5453);
-  // A yule log has no cuts: it wavers, and it is warm.
-  let blaze = 0.72 + 0.1 * sin(t * 5.3) + 0.09 * sin(t * 8.9 + 1.7) + 0.09 * sin(t * 2.1 + 0.6); let flick = ${tv.log ? 'blaze' : 'cuts'};
+  // A yule log has no cuts: it wavers, and it is warm. A stopped recorder, a paused game and a set nobody has tuned do not move at all, or never stop.
+  let blaze = 0.72 + 0.1 * sin(t * 5.3) + 0.09 * sin(t * 8.9 + 1.7) + 0.09 * sin(t * 2.1 + 0.6); let flick = ${FLICK[tv.on]};
   let screen = vec3f(${tv.light.map((x) => f(x)).join(', ')}) * flick * up.a;
   var sum = s.albedo * green * body * 0.3183 * (fall + screen * tv) * bend;
   if (s.kind > 1.5) {
@@ -250,7 +256,7 @@ ${live ? `      if (all(tile >= vec2f(-0.001)) && all(tile <= vec2f(1.001))) {
         sum = up.a * mix(vec3f(0.004, 0.02, 0.2), on * (1.0 - 0.9 * dot(curve, curve)) + 0.004, step(0.5, film)) * 0.15;
       } else {` : '{'}
       // The picture is painted into the tint; reception is poor, a bar of brightness rolls through it, and now and then it is all snow.
-      let speck = fract(sin(dot(floor(uv.xy * 5200.0), vec2f(12.9898, 78.233)) + floor(t * 24.0) * 1.7) * 43758.5453); let lost = step(0.86, fract(sin(floor(t * 0.07 + ${f((circuit * 0.71) % 1)}) * 91.7) * 43758.5453));
+      let speck = fract(sin(dot(floor(uv.xy * 5200.0), vec2f(12.9898, 78.233)) + floor(t * 24.0) * 1.7) * 43758.5453); let lost = ${tv.on === 'static' ? '1.0' : tv.on === 'cuts' ? `step(0.86, fract(sin(floor(t * 0.07 + ${f((circuit * 0.71) % 1)}) * 91.7) * 43758.5453))` : '0.0'};
       let roll = 0.86 + 0.14 * sin(uv.y * 160.0 - t * 2.1); let shown = tint.rgb * 1.3 * (0.8 + 0.4 * (speck - 0.5)) * roll;
       sum = up.a * mix(shown * (0.35 + 0.65 * flick), vec3f(0.62, 0.72, 0.85) * (0.25 + 0.75 * speck), lost) * max(tint.a, 0.15) * 0.16;
     } }
@@ -266,14 +272,15 @@ ${live ? `      if (all(tile >= vec2f(-0.001)) && all(tile <= vec2f(1.001))) {
     return m;
   }
 
-  /** What the television of a house throws into its room, and whether it shows a fire. */
-  private television(circuit: number): { light: number[]; log: boolean } {
+  /** What the television of a house throws into its room, and how what is on it moves. */
+  private television(circuit: number): { light: number[]; on: Programme } {
+    const on = ON[this.world.head.lots[circuit - 1]?.name ?? ''] ?? 'cuts';
     const all = this.world.crate.get<Float32Array>('lamp');
     for (let i = 0; i < all.length; i += 9) if (all[i + 8] === 5 && Math.round(all[i + 6]) === circuit) {
       const [r, g, b] = [all[i + 3], all[i + 4], all[i + 5]], y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-      return { light: [r, g, b].map((x) => (x / y) * 1.05), log: r > 1.4 * b };
+      return { light: [r, g, b].map((x) => (x / y) * 1.05), on: r > 1.4 * b ? 'fire' : on };
     }
-    return { light: [0.8, 1.05, 1.5], log: false };
+    return { light: [0.8, 1.05, 1.5], on };
   }
 
   private has(part: Part): boolean { return [...this.world.yards.values()].some((y) => Object.values(y.parts).includes(part)); }

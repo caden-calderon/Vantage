@@ -179,6 +179,11 @@ fn record(pixel: vec2f, cells: texture_2d<f32>, smp: sampler, state: texture_2d<
   hue *= 0.93 / total;
   // Where there is next to no light the camera gives up on colour before it gives up on the picture: a dark sky is grey, not olive.
   hue *= smoothstep(0.03, 0.17, y);
+  // The higher the gain, the less colour it dares to show.
+  hue *= mix(1.0, 0.5, smoothstep(1.4, 3.2, gain));
+  // And what is dim must not lean to green, as blue snow does once its blue is turned down: a snowy wood is blue or grey, never teal. Real green, a bulb and its light, is strong and stays.
+  let dim = 1.0 - smoothstep(0.3, 0.65, y); let faint = dim * (1.0 - smoothstep(0.45, 0.75, length(hue) / max(y, 0.02)));
+  hue = vec2f(mix(hue.x, max(hue.x, -1.8 * max(hue.y, 0.0)), faint), mix(hue.y, max(hue.y, -0.42 * max(hue.x, 0.0)), select(faint, dim, hue.x > 0.0)));
 
   // Gain: grain as wide as the band allows, one line tall, and clouds of colour under it. Both live in the dark.
   let dark = 1.0 - smoothstep(0.02, 0.75, y); let g = pixel.x / 1.7; let f = fract(g);

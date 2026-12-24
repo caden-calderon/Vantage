@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from cover import pictures
 from heap import (
     ORDER,
     PALETTE,
@@ -408,7 +409,9 @@ def speck_(b: Bough, h: Heap, fat: float) -> None:
         if not k:
             wide = side * 0.16 * b.wide * b.long * fat
             lo, hi = b.stem(np.array([0.0]))[0] - wide, b.stem(np.array([0.25]))[0] + wide
-        vs += [lo - UP * 0.05, hi - UP * 0.05, tip]
+        # Tipped, as the hanging twigs it stands for show from the side.
+        deep = UP * 0.11 * b.long * fat * bool(k)
+        vs += [lo - UP * 0.05 + deep, hi - UP * 0.05 - deep, tip]
         ts += [GREEN * 0.6, GREEN * 0.6, GREEN * 1.05]
         ns += [unit(UP * 0.6 + side * k * 0.5)] * 3
         if k and b.load > 0 and i == b.seed % 2:
@@ -416,17 +419,17 @@ def speck_(b: Bough, h: Heap, fat: float) -> None:
             q = w.line(b, np.array([0.02, 0.5, 0.92]))
             d = unit(q[2] - q[0])
             a = unit(np.cross(d, UP) + 1e-6)
-            t = (0.05 + 0.05 * min(1.0, w.reach / 0.5)) * (0.6 + 0.5 * w.snow) * 1.7
+            t = (0.05 + 0.05 * min(1.0, w.reach / 0.5)) * (0.6 + 0.5 * w.snow) * 1.2
             v = np.array([q[0] + UP * 0.03, q[1] + a * t, q[2] + UP * 0.02, q[1] - a * t + UP * t * 0.9])
             h.put(v, np.array([(0, 1, 2), (0, 2, 3)]), "snow", 0.5, None, unit(np.array([UP, a + UP * 0.35, UP + d * 0.5, UP - a * 0.35])))
     h.put(np.array(vs), np.arange(9).reshape(-1, 3), "needles", np.array(ts), None, np.array(ns))
     if b.load > 0.3:
         q = b.stem(np.array([0.05, 0.55, 1.0])) + UP * 0.05
-        v = np.array([q[0], q[1] - side * 0.13, q[2], q[1] + side * 0.13])
+        v = np.array([q[0], q[1] - side * 0.11, q[2], q[1] + side * 0.11])
         h.put(v, np.array([(0, 1, 2), (0, 2, 3)]), "snow", 0.5, None, unit(np.array([UP, UP - side * 0.7, UP, UP + side * 0.7])))
 
 
-def core(s: Shape, h: Heap, sides: int, tiers: int, many: list[Bough]) -> None:
+def core(s: Shape, h: Heap, sides: int, tiers: int, many: list[Bough], broad: float = 1.0) -> None:
     """The dark inside, so no sky shows through the middle: ragged skirts, a third as wide as the tree."""
     rng = np.random.default_rng(s.seed + 3)
     lo, hi = s.first + 0.35, s.height * (0.93 if tiers > 3 else 0.985)
@@ -434,7 +437,7 @@ def core(s: Shape, h: Heap, sides: int, tiers: int, many: list[Bough]) -> None:
         a, b = lo + (hi - lo) * k / tiers, lo + (hi - lo) * min(1.0, (k + 1.5) / tiers)
         wide = lambda z: s.spread * (1 - (z - s.first) / (s.height - s.first)) ** s.taper
         t = np.arange(sides) / sides * 2 * np.pi + rng.uniform(0, 6)
-        low = np.stack([np.cos(t), np.sin(t), np.zeros(sides)], -1) * (wide(a) * rng.uniform(0.15, 0.38, sides) * 0.6)[:, None] + UP * (a - rng.uniform(0, 0.4, sides))[:, None]
+        low = np.stack([np.cos(t), np.sin(t), np.zeros(sides)], -1) * (wide(a) * rng.uniform(0.15, 0.38, sides) * 0.6 * broad)[:, None] + UP * (a - rng.uniform(0, 0.4, sides))[:, None]
         x = np.array([s.lean * a / s.height, 0, 0])
         v = np.vstack([low + x, [[s.lean * b / s.height, 0, b]]])
         h.put(v, np.array([(i, (i + 1) % sides, sides) for i in range(sides)]), "needles", DARK)
@@ -497,6 +500,12 @@ def hump(near: Heap, far: Heap, p: np.ndarray, along: np.ndarray, under: float, 
         crust(h, base, np.broadcast_to(unit(UP + side * 0.0), base.shape) + side * (y * 0.35)[..., None] + along * (x * 0.3)[..., None], d, 0.05, 0.015, 0.3, 0.0 if h is near else 0.5)
 
 
+def covered(h: Heap) -> tuple[float, float]:
+    p, f, m = (h.whole()[i] for i in (0, 1, 3))
+    a, b = pictures(p, f, m == list(PALETTE).index("snow"))
+    return float(a[:, 6:].sum()), float(b[:, 6:].sum())
+
+
 def build(s: Shape, near: Heap, far: Heap, speck: Heap | None, bulbs: Sequence[dict] = ()) -> list[Bough]:
     many = boughs(s)
     axis = lambda z: np.stack([s.lean * np.asarray(z) / s.height, 0 * np.asarray(z), z], -1)
@@ -525,15 +534,26 @@ def build(s: Shape, near: Heap, far: Heap, speck: Heap | None, bulbs: Sequence[d
         bear(b, bed, near, fine, (0.5 if fine == 2 else 0.58) if big else 0.38 if fine == 1 else 0.31)
         (lay if big else fan)(b, bed, far)
     if speck is not None:
-        core(s, speck, 5, 3, many)
+        core(s, speck, 5, 3, many, 1.9)
         # The boughs that make the outline, one for each stretch of it, each standing for its neighbours.
         left, kept = sorted(many, key=lambda b: -b.long * (1 + 2 * b.base[2] / s.height)), []
         for b in left:
             near_ = [c for c in kept if abs((b.way - c.way + np.pi) % (2 * np.pi) - np.pi) < (0.6 if b.age > 0.3 else 0.9) and abs(b.base[2] - c.base[2]) < 0.05 * s.height * (0.25 + b.age)]
             if not near_:
                 kept.append(b)
-        for b in kept[:38]:
-            speck_(b, speck, 1.0 + 0.3 * b.age)
+        kept = kept[:34]
+        # Each stands for so many that together they cover what the boughs of the level before cover.
+        aim, more, best = covered(far)[0], 1.0, 1.0
+        for _ in range(5):
+            trial = Heap()
+            core(s, trial, 5, 3, many, 1.9)
+            for b in kept:
+                speck_(b, trial, (1.0 + 0.3 * b.age) * more)
+            best = more
+            more = float(np.clip(more * (aim / covered(trial)[0]) ** 1.3, 0.8, 1.7))
+        print(f"    speck: boughs {best:.2f} as wide, cover {covered(trial)[0] / aim:.2f} of far")
+        for b in kept:
+            speck_(b, speck, (1.0 + 0.3 * b.age) * best)
     for h in (near, far, speck):
         if h is None:
             continue

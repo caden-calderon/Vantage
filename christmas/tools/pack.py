@@ -465,6 +465,10 @@ def assets(names: list[str]) -> None:
 
 
 # --- The world --------------------------------------------------------------------------------------------------------------------------------------------------
+# What steams in the cold, by asset: across, back, up, and how large a cloud (under 0.35 it is steam and not smoke; it stands about four times as high as this).
+STEAM = {"manhole": [(0.03, -0.03, 0.08, 0.34)], "dinner_step": [(0.813, -0.845, 1.03, 0.2)], "show_chair": [(-0.347, -0.363, 0.07, 0.08)], "icicles_step": [(0.33, -1.761, 0.65, 0.08)]}
+
+
 def rough_light(bulbs: np.ndarray, power: np.ndarray, lamps: list, height: np.ndarray) -> dict[str, np.ndarray]:
     """Until tools/light/air.py has been: every light straight and without shade, on 1 m."""
     x, z = np.meshgrid(np.arange(256) + 0.5 - W / 2, np.arange(224) + 0.5 - D / 2)
@@ -502,7 +506,7 @@ def rough_light(bulbs: np.ndarray, power: np.ndarray, lamps: list, height: np.nd
 def world() -> None:
     height = np.load(ROOT / "plan/ground.npy")
     kind = np.load(ROOT / "plan/kind.npy")
-    bulbs, power, looks, solids, sounds, lamps, screens, floors = [], [], [], [], [], [], [], []
+    bulbs, power, looks, solids, sounds, lamps, screens, floors, steam = [], [], [], [], [], [], [], [], []
     for t, c, tree in everything():
         if tree and "scale" in t and not (KIT / f"{t['asset']}.npz").exists() and t["where"] == "woods":
             solids.append({"at": [t["x"], t["z"]], "r": round(0.3 * t["scale"], 2), "top": 9})
@@ -535,6 +539,9 @@ def world() -> None:
         for s in info.get("floors", []):
             v = [put([*q, s["z"]]) for q in s["poly"]]
             floors.append({"poly": [[round(float(q[0]), 3), round(float(q[2]), 3)] for q in v], "y": round(float(v[0][1]), 3), "kind": s["kind"], "circuit": c})
+        for *spot, size in [*STEAM.get(info["name"], []), *([*q, 0.09] for q in info.get("steam", []))]:
+            v = put(spot)
+            steam.append([round(float(v[0]), 3), round(float(v[1]), 3), round(float(v[2]), 3), size])
         for s in info["sounds"]:
             v = put(s["at"])
             sounds.append({"kind": s["kind"], "x": round(float(v[0]), 2), "y": round(float(v[1]), 2), "z": round(float(v[2]), 2), "circuit": c})
@@ -574,7 +581,7 @@ def world() -> None:
     kinds = sorted({t["kind"] for t in PLAN["trees"]})
     trees = [[kinds.index(t["kind"]), t["x"], t["y"], t["z"], t["yaw"], t["scale"]] for t in PLAN["trees"]]
     arrays["trees"] = np.array(trees, np.float32)
-    head = {"tile": [W, D], "lots": PLAN["lots"], "pond": PLAN["pond"], "road": PLAN["road"], "trails": PLAN.get("trails", []), "kinds": kinds, "most": [round(v, 5) for v in most], "solids": solids, "floors": floors, "insides": [[k, LOTS.index(v)] for k, v in INSIDE.items()], "sounds": sounds,
+    head = {"tile": [W, D], "lots": PLAN["lots"], "pond": PLAN["pond"], "road": PLAN["road"], "trails": PLAN.get("trails", []), "kinds": kinds, "most": [round(v, 5) for v in most], "solids": solids, "floors": floors, "insides": [[k, LOTS.index(v)] for k, v in INSIDE.items()], "sounds": sounds, "steam": steam,
             "things": [{k: t[k] for k in ("asset", "x", "y", "z", "yaw")} for t in PLAN["things"]], "moving": sorted(m for m in MOVING if (KIT / f"{m}.npz").exists()), "yards": sorted(int(f.stem.split("_")[1]) for f in OUT.glob("yard_*.crate")),
             "bulbs": {"kinds": [*KINDS, "sodium"], "size": [*(SIZE[k] for k in KINDS), [0.1, 0.24]], "strength": [*([strength(k, c) for c in COLORS] for k in KINDS), [SODIUM]]},
             "palette": [[s.metres, s.rough, ["matt", "snow", "lit", "screen", "cloth", "leaf"].index(s.kind)] for s in PALETTE.values()], "glow": GLOW}

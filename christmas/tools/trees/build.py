@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bare
+import brush
 import heap
 import kit
 import spruce
@@ -25,7 +26,15 @@ def bare_tree(name: str) -> tuple[Asset, Heap]:
     k = bare.build(bare.SHAPES[name], a.near, a.far, speck)
     if name == "sapling_lit":
         bare.mini(k, a.near, a.far, a)
-    a.solid_circle((0, 0), 0.4 if bare.SHAPES[name].stems else round(float(k.r[1]) + 0.12, 2))
+    a.solid_circle((0, 0), 0.45 if bare.SHAPES[name].stems and bare.SHAPES[name].part < 0.3 else round(float(k.r[8]) * 1.15 + 0.08, 2))
+    return a, speck
+
+
+def small(name: str) -> tuple[Asset, Heap]:
+    a, speck = Asset(name), Heap()
+    a.near, a.far = Heap(), Heap()
+    brush.MADE[name]((a.near, a.far, speck))
+    brush.solid(name, a)
     return a, speck
 
 
@@ -52,10 +61,10 @@ def main() -> None:
         kit.KIT = heap.KIT = kit.KIT / "trial"
     names = [n for n in names if not n.startswith("--")]
     if names == ["all"]:
-        names = [*bare.SHAPES, *spruce.SHAPES]
+        names = [*bare.SHAPES, *brush.MADE, *spruce.SHAPES]
     for name in names:
         fresh()
-        a, speck = (spruce_tree if name in spruce.SHAPES else bare_tree)(name)
+        a, speck = (spruce_tree if name in spruce.SHAPES else small if name in brush.MADE else bare_tree)(name)
         save(a, speck, 6 if rough else 28)
 
 
