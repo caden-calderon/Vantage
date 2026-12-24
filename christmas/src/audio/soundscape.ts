@@ -1,13 +1,16 @@
 import type { Step } from '../core/walker';
 import { Air } from './air';
 import { Body } from './body';
+import { Camcorder } from './camcorder';
 import { Horn, harness } from './far';
+import { Home } from './home';
 import type { Mains, Volts } from './mains';
 import { type Mood, Music } from './music';
 import { Neighborhood, type World } from './neighborhood';
 import { bearing } from './place';
 import { Dial, type Shelf, clamp, db, smooth } from './shelf';
-import { Steps, type Underfoot } from './steps';
+import { Steps, type Surface, type Underfoot } from './steps';
+import { OPEN, told } from './stories';
 
 /** Whose ears these are: where they stand, which way they face, how fast they go. */
 export interface Listener { x: number; y: number; z: number; yaw: number; pitch: number; speed: number;
@@ -42,6 +45,9 @@ export class Soundscape {
   private houses: Neighborhood;
   private horn: Horn;
   private music: Music;
+  /** The house one can walk into, and the camcorder, through which all of it goes while it is held. */
+  readonly home: Home;
+  readonly camcorder: Camcorder;
   private ducks: Dial[];
   private due = 0;
   private keen = 1;
@@ -49,26 +55,31 @@ export class Soundscape {
   private lit = 0;
 
   constructor(private ctx: BaseAudioContext, private shelf: Shelf, private place: World, private mains: Mains, private random: () => number = Math.random) {
-    const bus = () => { const g = ctx.createGain(); g.connect(this.out); return g; };
     this.out = ctx.createGain();
     this.out.connect(ctx.destination);
-    this.world = bus(); this.near = bus();
+    this.camcorder = new Camcorder(ctx, shelf, this.out, random);
+    const ears = this.camcorder.input, lots = place.lots ?? [], { sources, home } = told(place.sources, lots);
+    this.place = place = { ...place, sources };
+    this.world = ctx.createGain(); this.near = ctx.createGain();
+    this.near.connect(ears);
+    // The world goes through the walls of the house, which are only there once one is inside.
+    this.home = new Home(ctx, shelf, ears, this.near, this.world, lots.find((l) => l.name === OPEN), place.tile, random);
     this.snow = ctx.createGain();
     this.snow.connect(this.world);
     this.steps = new Steps(ctx, shelf, this.near, random);
     this.body = new Body(ctx, shelf, this.near, random);
     this.air = new Air(ctx, shelf, this.snow, place.tile, random);
-    this.houses = new Neighborhood(ctx, shelf, this.world, place, mains, random);
+    this.houses = new Neighborhood(ctx, shelf, this.world, place, mains, random, this.home, home);
     this.horn = new Horn(ctx, shelf, this.world, random);
-    this.music = new Music(ctx, shelf, this.out, random);
-    this.ducks = [new Dial(this.world.gain, 1.6), new Dial(this.near.gain, 1.6)];
+    this.music = new Music(ctx, shelf, ears, random);
+    this.ducks = [this.world, this.near, this.home.input].map((b) => new Dial(b.gain, 1.6));
     // The toy train runs round under the great tree.
     this.tree = place.sources.find((s) => s.kind === 'train') ?? { x: 0, y: 0, z: 0 };
     if (mains.dark) this.music.cut();
   }
 
-  step(s: Step, under: Underfoot, who: Listener): void {
-    this.steps.land(s, under, who);
+  step(s: Step, under: Underfoot, who: Listener, surface: Surface = 'snow'): void {
+    this.steps.land(s, under, who, surface);
     this.body.swing(s.left, who.speed);
   }
 
@@ -85,7 +96,8 @@ export class Soundscape {
 
   bells(from: number | { x: number; z: number }, seconds: number, who: Listener): void { harness(this.ctx, this.shelf, this.world, who, from, seconds, this.random); }
 
-  horns(who: Listener): void { this.horn.blow(who, this.ctx.currentTime + 0.1); }
+  /** A train now, and not when it is due. */
+  train(): void { this.horn.pass(this.ctx.currentTime + 0.1); }
 
   /** Call every frame. */
   update(who: Listener, { gust, underfoot, cover, volts }: Moment): void {
@@ -93,13 +105,15 @@ export class Soundscape {
     this.steps.update(who, underfoot);
     // The street lamps only flicker up; a house whose return nobody announced is announced here.
     for (const c of mains.update(volts)) if (this.place.sources.some((s) => s.circuit === c && s.kind !== 'hum')) this.back(c, who);
+    this.camcorder.update(now);
     if (now < this.due) return;
     this.due = now + TICK;
+    this.home.update(who, now);
     // Where there is less to hear one hears more: among the trees, and most of all in the dark.
     const goal = 1 + 0.75 * smooth(0.2, 0.7, cover) + 0.8 * (1 - mains.share), moving = 1 - 0.4 * clamp(who.speed / 2.7);
     this.keen += (1 + (goal - 1) * moving - this.keen) * (1 - Math.exp(-TICK / (goal > this.keen ? OPENING : CLOSING)));
-    this.air.update(who, gust, cover, this.keen, now);
-    this.houses.update(who, cover, this.keen, now);
+    this.air.update(who, gust, cover, this.keen, now, this.home.within);
+    this.houses.update(who, cover, this.keen, now, gust);
     this.body.update(who);
     this.horn.update(who, mains.dark, now);
     if (mains.share < ENOUGH) this.lit = now;
@@ -108,6 +122,7 @@ export class Soundscape {
     const quiet = this.music.sounding;
     this.ducks[0].set(quiet ? db(-1.5) : 1, now);
     this.ducks[1].set(quiet ? db(-1) : 1, now);
+    this.ducks[2].set(quiet ? db(-1.5) : 1, now);
   }
 
   private mood(who: Listener, cover: number): Mood {
@@ -124,5 +139,5 @@ export class Soundscape {
     gain.setTargetAtTime(clamp(to), now, seconds / 5);
   }
 
-  stop(): void { this.air.stop(); this.houses.stop(); this.music.stop(); this.out.disconnect(); }
+  stop(): void { this.air.stop(); this.houses.stop(); this.horn.stop(); this.home.stop(); this.music.stop(); this.camcorder.stop(); this.out.disconnect(); }
 }

@@ -1,14 +1,20 @@
 import { Dial, clamp, smooth } from './shelf';
 import type { Listener } from './soundscape';
 
-export type Kind = 'tv' | 'music' | 'furnace' | 'hum' | 'clock' | 'creak' | 'train' | 'payphone';
+export type Kind = 'tv' | 'music' | 'furnace' | 'hum' | 'clock' | 'creak' | 'train' | 'payphone'
+  // Behind other people's windows (stories.ts).
+  | 'party' | 'runout' | 'railway' | 'mantel' | 'fire' | 'static'
+  // In the house one can walk into (home.ts).
+  | 'fridge' | 'duct' | 'monitor' | 'strings' | 'draft' | 'feed';
+/** What a television has on, where a house knows it. */
+export type Show = 'comedy' | 'film' | 'weather';
 /** Something that sounds, in the world's metres, and the circuit it hangs on. */
-export interface Source { kind: Kind; x: number; y: number; z: number; circuit: number }
+export interface Source { kind: Kind; x: number; y: number; z: number; circuit: number; show?: Show }
 
 /** Where something lies from the ears: metres off, metres over the ground, and how far to the right and ahead, each -1 to 1. */
 export interface Bearing { d: number; flat: number; right: number; ahead: number }
 
-const round = (v: number, whole: number) => v - Math.round(v / whole) * whole;
+export const round = (v: number, whole: number) => v - Math.round(v / whole) * whole;
 
 /** The nearest copy of a point, in a world that repeats every tile. */
 export function bearing(s: { x: number; y: number; z: number }, who: Listener, tile: readonly [number, number]): Bearing {
@@ -29,7 +35,14 @@ export interface Air { now: number; at: Bearing; up: number;
   keen: number;
   /** What the trees between leave of them, 0 to 1. */
   through: number;
+  /** The wind against its mean. */
+  gust: number;
+  /** For what stands in the house one can walk into. */
+  home: Threshold | null;
 }
+
+/** Where the ears are against the house one can walk into: `within` 0 outside to 1 inside, `ajar` how much comes out to them by its open front door, `apart` how many of its own walls lie between. */
+export interface Threshold { within: number; ajar: number; apart: number }
 
 /**
  * One thing sounding somewhere: whatever goes into `input` is dulled, set to its loudness, cut off with the mains and placed to the left or right.

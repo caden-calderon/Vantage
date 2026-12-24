@@ -10,6 +10,15 @@ const WALK = 1.35;
 /** What lies under the boots, each 0 to 1: powder nobody has trodden, snow the plough and the cars have packed, bare black ice. */
 export interface Underfoot { deep: number; packed: number; ice: number }
 
+/** What a foot comes down on. For snow, how it lies there is said by Underfoot. */
+export type Surface = 'snow' | 'carpet' | 'wood' | 'lino' | 'tile' | 'concrete';
+type Floor = Exclude<Surface, 'snow'>;
+/** How each floor takes a boot: decibels, how deep it sounds, how hard, and how long until the foot is off it again. */
+const FLOORS: Record<Floor, { loud: number; rate: number; bright: number; until: number; wet: number }> = {
+  carpet: { loud: -10, rate: 0.93, bright: -2, until: 0.3, wet: -17 }, wood: { loud: -8, rate: 0.95, bright: 1, until: 0.34, wet: -15 }, lino: { loud: -7, rate: 0.86, bright: 1, until: 0.3, wet: -12 },
+  tile: { loud: -5.5, rate: 0.98, bright: 2, until: 0.36, wet: -12 }, concrete: { loud: -6, rate: 0.97, bright: 2, until: 0.34, wet: -11 },
+};
+
 interface Touch { loud: number; rate: number; bright: number; side: number; from?: number; until?: number; rise?: number;
   /** Hz and Q of a narrow voice in it: snow that squeaks. */
   squeak?: number }
@@ -17,15 +26,21 @@ interface Touch { loud: number; rate: number; bright: number; side: number; from
 /**
  * Boots. On the packed road each step is two real ones laid over each other: the heel going in, then the ball of another step rolling over it.
  * In powder the leg sinks: slower, softer, and at the very end the snow under the sole is pressed so hard that it squeaks. On ice there is only a knock and a slip.
+ * Indoors each floor has its own steps; the first few of them are wet, and for a minute water drips from the coat and the boots.
  */
 export class Steps {
-  private decks: Record<'deep' | 'packed' | 'quick' | 'scuff' | 'ice' | 'scrape', Deck<number>>;
+  private decks: Record<'deep' | 'packed' | 'quick' | 'scuff' | 'ice' | 'scrape' | 'wet' | 'drip' | 'creak' | Floor, Deck<number>>;
   private fastest = 0;
   private landed = -1;
+  private on: Surface = 'snow';
+  /** Snow on the boots, and water in the coat, each 0 to 1. */
+  private wet = 1;
+  private soaked = 1;
+  private drop = 0;
 
   constructor(private ctx: BaseAudioContext, private shelf: Shelf, private out: AudioNode, private random: () => number) {
     const deck = (row: Row) => new Deck(shelf.cuts(row).map((_, i) => i), random);
-    this.decks = { deep: deck('deep'), packed: deck('packed'), quick: deck('quick'), scuff: deck('scuff'), ice: deck('ice'), scrape: deck('scrape') };
+    this.decks = { deep: deck('deep'), packed: deck('packed'), quick: deck('quick'), scuff: deck('scuff'), ice: deck('ice'), scrape: deck('scrape'), wet: deck('wet'), drip: deck('drip'), creak: deck('creak'), carpet: deck('carpet'), wood: deck('wood'), lino: deck('lino'), tile: deck('tile'), concrete: deck('concrete') };
   }
 
   private spread(by: number): number { return 1 + (this.random() - 0.5) * 2 * by; }
@@ -57,13 +72,26 @@ export class Steps {
     return at - d < 0 ? 'deep' : 'packed';
   }
 
-  land(step: { x: number; z: number; left: boolean }, under: Underfoot, who: Listener): void {
+  /** Heel and sole on a floor. */
+  private tread(on: Floor, now: number, effort: number, brisk: number, foot: number, side: number): void {
+    const { random } = this, f = FLOORS[on], hard = on !== 'carpet';
+    this.crunch(on, now, { loud: effort * db(f.loud + 2.5 * brisk) * this.spread(0.2), rate: foot * f.rate * this.spread(0.05) * (1 + 0.06 * brisk), bright: f.bright - SOFT - 4 + 2 * (random() - 0.5), side, until: f.until - 0.1 * brisk, rise: 0.004 });
+    if (this.wet > 0.06) this.crunch('wet', now + 0.02 + 0.03 * random(), { loud: effort * db(f.wet) * this.wet ** 0.7 * this.spread(0.3), rate: (hard ? 1.15 : 0.8) * this.spread(0.1), bright: hard ? 2 : -9, side: side * 1.1, until: 0.12 + 0.12 * this.wet, rise: 0.02 });
+    // Now and then a board under it gives a little.
+    if (on !== 'concrete' && on !== 'tile' && random() < 0.07) this.crunch('creak', now + 0.06, { loud: effort * db(-23) * this.spread(0.4), rate: 0.75 * this.spread(0.12), bright: -5, side, until: 0.35, rise: 0.05 });
+    this.wet *= 0.7;
+  }
+
+  land(step: { x: number; z: number; left: boolean }, under: Underfoot, who: Listener, surface: Surface = 'snow'): void {
     const now = this.ctx.currentTime, { random } = this;
     const pace = who.speed / WALK, brisk = smooth(1.25, 1.8, pace), foot = step.left ? 0.985 : 1.02;
     // First and last steps are only half taken.
     const effort = 0.4 + 0.6 * smooth(0.25, 1, pace) + 0.12 * brisk;
     const side = ((step.x - who.x) * Math.cos(who.yaw) - (step.z - who.z) * Math.sin(who.yaw)) * 1.7;
     this.landed = now;
+    this.on = surface === 'snow' || this.shelf.has(surface) ? surface : 'snow';
+    if (this.on !== 'snow') { this.tread(this.on, now, effort, brisk, foot, side); return; }
+    this.wet = Math.min(1, this.wet + 0.4); this.soaked = 1;
     const on = this.draw(under);
     if (on === 'ice') {
       this.crunch('ice', now, { loud: effort * db(-1.5) * this.spread(0.3), rate: foot * 1.22 * this.spread(0.07), bright: 4 + 2 * random(), side, until: 0.15, rise: 0.003 });
@@ -87,15 +115,29 @@ export class Steps {
   /** Coming to a stop, the feet are drawn together. */
   update(who: Listener, under: Underfoot): void {
     const now = this.ctx.currentTime, { random } = this;
+    if (this.on !== 'snow') this.dry(now);
     this.fastest = Math.max(who.speed, this.fastest * 0.985);
     if (this.fastest > 0.8 && who.speed < 0.4) {
       const hard = clamp(this.fastest / WALK, 0.6, 1.5), when = Math.max(now, this.landed + 0.2) + 0.05, on = this.draw(under), side = (random() - 0.5) * 0.3;
-      if (on === 'ice') this.crunch('scrape', when, { loud: db(-11) * hard, rate: this.spread(0.1), bright: 3, side, until: 0.35, rise: 0.05 });
+      if (this.on !== 'snow') this.crunch(this.on, when, { loud: 0.4 * hard * db(FLOORS[this.on].loud), rate: 0.9 * this.spread(0.05), bright: -6 - SOFT, side, until: 0.22, rise: 0.02 });
+      else if (on === 'ice') this.crunch('scrape', when, { loud: db(-11) * hard, rate: this.spread(0.1), bright: 3, side, until: 0.35, rise: 0.05 });
       else {
         this.crunch('scuff', when, { loud: db(-10) * hard, rate: this.spread(0.1) * 0.95, bright: -7, side, until: 0.4 });
         this.crunch(on, when + 0.2 + random() * 0.1, { loud: 0.34 * hard, rate: 0.94 * this.spread(0.05), bright: -4, side: -side, from: 0.1, until: 0.35 });
       }
       this.fastest = 0;
     }
+  }
+
+  /** Standing in the warm: fewer and fewer drops. On carpet they are hardly there. */
+  private dry(now: number): void {
+    const { random } = this;
+    if (this.soaked < 0.04 || !this.shelf.has('drip') || now < this.drop) return;
+    if (this.drop > 0) {
+      const soft = this.on === 'carpet';
+      this.crunch('drip', now + 0.01, { loud: db(soft ? -20 : -13) * (0.4 + 0.6 * random()), rate: (soft ? 0.7 : 1.25) * this.spread(0.2), bright: soft ? -12 : 0, side: 0.5 * (random() - 0.5), rise: 0.003 });
+      this.soaked *= 0.94;
+    }
+    this.drop = now + (0.5 + 1.6 * random()) / (0.25 + 0.75 * this.soaked);
   }
 }

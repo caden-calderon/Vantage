@@ -31,6 +31,28 @@ Every recording here is in the public domain, most of them under [CC0 1.0](https
 | `chime.ogg` | [VCSL: Hand Chimes](https://github.com/sgossner/VCSL/tree/master/Idiophones/Struck%20Idiophones/Hand%20Chimes) | Versilian Studios and contributors | CC0 |
 | `celesta.ogg` | [VCSL: Vibraphone, Soft Mallets](https://github.com/sgossner/VCSL/tree/master/Idiophones/Struck%20Idiophones/Vibraphone/Soft%20Mallets) | Versilian Studios and contributors | CC0 |
 | `bowed.ogg` | [VCSL: Vibraphone, Bowed](https://github.com/sgossner/VCSL/tree/master/Idiophones/Struck%20Idiophones/Vibraphone/Bowed) | Versilian Studios and contributors | CC0 |
+| `zoom.ogg`, `gear.ogg` | [Super 8 Camera Zoom Motor (GAF ST-802)](https://freesound.org/people/MegaPenguin13/sounds/118210/) | MegaPenguin13 | CC0 |
+| `focus.ogg` | [SamsungST60-FocusingSound](https://freesound.org/people/qubodup/sounds/104816/) | qubodup | CC0 |
+| `drum.ogg` | [VHS-C Camera Noise](https://freesound.org/people/beckmen/sounds/762652/) | beckmen | CC0 |
+| `drum.ogg` | [Sharp Viewcam VL-E760U Video8 Camcorder](https://freesound.org/people/StefanoPTesta/sounds/447889/) | StefanoPTesta | CC0 |
+| `handle.ogg` | [Palmcorder camcorder PV-L559 foley](https://freesound.org/people/tullisdr/sounds/676889/) | tullisdr | CC0 |
+| `carpet.ogg` | [Footsteps Carpet](https://freesound.org/people/LewisEmmott5/sounds/732573/) | LewisEmmott5 | CC0 |
+| `wood.ogg` | [Work boots on wood floor](https://freesound.org/people/Stefan021/sounds/798870/) | Stefan021 | CC0 |
+| `wood.ogg` | [Footsteps_Wood_Walk_Mono](https://freesound.org/people/Nox_Sound/sounds/543685/) | Nox_Sound | CC0 |
+| `lino.ogg` | [Footsteps Sneaker Linoleum](https://freesound.org/people/Kinoton/sounds/546826/) | Kinoton | CC0 |
+| `tile.ogg` | [Footsteps_Mountain_Boots_Tile_Mono](https://freesound.org/people/Nox_Sound/sounds/555868/) | Nox_Sound | CC0 |
+| `concrete.ogg`, `wet.ogg` | [footsteps boots int walk through melted ice on concrete and scuff](https://freesound.org/people/kyles/sounds/452630/) | kyles | CC0 |
+| `drip.ogg` | [Water dripping on my ceiling](https://freesound.org/people/InAlisVictoriae/sounds/837350/) | InAlisVictoriae | CC0 |
+| `fridge.ogg` | [Refrigerator Hum](https://freesound.org/people/adamdavidsmith/sounds/877268/) | adamdavidsmith | CC0 |
+| `blower.ogg` | [House Heater Furnace Air](https://freesound.org/people/RyanKingArt/sounds/843351/) | RyanKingArt | CC0 |
+| `creak.ogg` | Wood Creak Single [V2](https://freesound.org/people/Rudmer_Rotteveel/sounds/502504/), [V3](https://freesound.org/people/Rudmer_Rotteveel/sounds/502511/), [V10](https://freesound.org/people/Rudmer_Rotteveel/sounds/506665/) | Rudmer_Rotteveel | CC0 |
+| `creak.ogg` | [Foley_Creak_Wood_Floor_Sequence_Stereo](https://freesound.org/people/Nox_Sound/sounds/822745/) | Nox_Sound | CC0 |
+| `draft.ogg` | [Wind drone--dark and spooky](https://freesound.org/people/AVstudent/sounds/732788/) | AVstudent | CC0 |
+| `monitor.ogg` | [Baby Monitor](https://freesound.org/people/iccleste/sounds/260806/), only its noise where nobody is heard | iccleste | CC0 |
+| `runout.ogg` | [Vinyl Crackle Infinite Groove 03](https://freesound.org/people/hardcore%20scm/sounds/838458/) | hardcore scm | CC0 |
+| `fire.ogg` | [Fire crackling in fireplace](https://freesound.org/people/Davor/sounds/382616/) | Davor | CC0 |
+| `static.ogg` | [Static TV Sound](https://freesound.org/people/synth2/sounds/721495/) | synth2 | CC0 |
+| `rumble.ogg` | [skyline distant highway far haze from campground night3 +freight train pass by with horn toots at beginning](https://freesound.org/people/kyles/sounds/451212/) | kyles | CC0 |
 
 ## The records on the radios (`song.ogg`)
 
@@ -45,6 +67,6 @@ Each was recorded before 1923, so the recordings have been in the public domain 
 
 ## Made here
 
-The televisions (`talk.ogg`, `laugh.ogg`, `sting.ogg`: voices worked out from formants, saying nothing in no language), the flakes on the hood (`flakes.ogg`), the toy train's wheels and the transformer's thump come from
-`tools/audio/made.py`; the hum of lamps and mains, the telephone's bell, the hall and the music from the code in `src/audio`. The music remembers five carols, all free everywhere: Silent Night (Gruber, 1818),
+The televisions (`talk.ogg`, `laugh.ogg`, `sting.ogg`: voices worked out from formants, saying nothing in no language), the flakes on the hood (`flakes.ogg`), the toy train's wheels, the transformer's thump,
+the sheet metal in the walls (`duct.ogg`), the lens striking its stop (in `gear.ogg`) and the music at the party (`party.ogg`: Jingle Bells, James Lord Pierpont, 1857, arranged and played by us) come from `tools/audio/made.py`; the hum of lamps and mains, the telephone's bell, the hall and the music from the code in `src/audio`. The music remembers five carols, all free everywhere: Silent Night (Gruber, 1818),
 O Tannenbaum (folk tune, in print by 1799), What Child Is This ("Greensleeves", about 1580), It Came Upon the Midnight Clear (Willis, 1850) and In the Bleak Midwinter (Holst, "Cranham", The English Hymnal, 1906; he died in 1934).

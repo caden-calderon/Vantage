@@ -6,9 +6,11 @@ import { Mains } from './mains';
 import { Music } from './music';
 import type { World } from './neighborhood';
 import type { Source } from './place';
-import { AMBIENCE, MUSIC, Shelf, smooth } from './shelf';
+import { AMBIENCE, LATER, MUSIC, Shelf, smooth } from './shelf';
 import { Soundscape } from './soundscape';
-import type { Underfoot } from './steps';
+import type { Surface, Underfoot } from './steps';
+import type { Lot } from './stories';
+import { openCrate } from '../world/crate';
 
 type Spot = [x: number, z: number, yaw: number, pitch: number];
 /** What scripts/listen.mjs can play: where it starts, how long it lasts, and which keys go down (or up, with a minus) when. */
@@ -18,13 +20,19 @@ interface Scenario { at: Spot; seconds: number; keys?: [number, string][]; only?
   /** When the power goes. It comes back as it does on the page. */
   cut?: number; bells?: [at: number, from: number, seconds: number]; horn?: number;
   /** Only these kinds of sources. */
-  kinds?: string[] }
+  kinds?: string[];
+  /** The sources as the page has them, and every house with its story. */
+  real?: boolean;
+  /** When the camcorder is taken up, and put down again. How fast the lens moves, when it strikes an end, how hard it searches. */
+  hold?: [up: number, down?: number]; zoom?: (t: number) => number; ends?: [at: number, which: -1 | 1][]; focus?: (t: number) => number;
+  /** A way on foot in a house's own axes, each point with the seconds one stands there. Who goes through the front door is inside. */
+  way?: { house: string; points: [right: number, back: number, stay: number][] } }
 
 const ROAD: Underfoot = { deep: 0, packed: 1, ice: 0 }, POWDER: Underfoot = { deep: 1, packed: 0, ice: 0 }, ICE: Underfoot = { deep: 0, packed: 0, ice: 1 };
 const W = 'KeyW', stride: [number, string][] = [[0.6, W], [9.5, `-${W}`]];
 const HOUSES = 13, PARK = 14;
 
-interface Plan { tile: [number, number]; lots: { x: number; z: number; yaw: number; y: number }[]; things: { asset: string; x: number; z: number; y: number }[] }
+interface Plan { tile: [number, number]; lots: Lot[]; things: { asset: string; x: number; z: number; y: number }[] }
 /** The neighborhood as planned, with a television, a furnace and so on where a house might have them. */
 function neighborhood(plan: Plan): World {
   const sources: Source[] = [];
@@ -67,12 +75,39 @@ const up = (c: number, since: number, back: number[]): number => {
 const before = ({ lots }: Plan, i: number, side: number, off: number): Spot => { const l = lots[i]; return [l.x + side * Math.cos(l.yaw) + off * Math.sin(l.yaw), l.z - side * Math.sin(l.yaw) + off * Math.cos(l.yaw), l.yaw, 0]; };
 const there = (t: number, a: number, b: number, c: number, d: number) => smooth(a, b, t) * (1 - smooth(c, d, t));
 
+/** What lies on the floor of the house one can walk into, roughly as tools/home/layout.py has it. */
+const floor = (right: number, back: number): Surface => back < 0.18 ? 'snow' : back > 4.35 && right > -1.85 ? 'lino' : right > 1 ? 'lino' : right > -0.7 && back < 1.72 ? 'tile' : right > -6 && right < -4.5 && back < 3.3 ? 'tile' : 'carpet';
+
+/** Where one is on such a way, and which way one looks. */
+function along(lot: Lot, points: [number, number, number][], pace = 0.95): (t: number) => { spot: Spot; right: number; back: number; speed: number; gone: number } {
+  return (t) => {
+    let gone = 0;
+    for (let i = 0; ; i++) {
+      const [r, b, stay] = points[i], next = points[i + 1], at = (right: number, back: number, turn: number, speed: number) => ({ right, back, speed, gone,
+        spot: [lot.x + right * Math.cos(lot.yaw) - back * Math.sin(lot.yaw), lot.z - right * Math.sin(lot.yaw) - back * Math.cos(lot.yaw), lot.yaw - turn, 0] as Spot });
+      const turn = next ? Math.atan2(next[0] - r, next[1] - b) : 0;
+      if (t < stay || !next) return at(r, b, turn, 0);
+      t -= stay;
+      const far = Math.hypot(next[0] - r, next[1] - b), took = far / pace;
+      if (t < took) { const k = t / took; gone += far * k; return at(r + (next[0] - r) * k, b + (next[1] - b) * k, turn, pace); }
+      t -= took; gone += far;
+    }
+  };
+}
+
+/** The lens as the wheel moves it (world/zoom.ts): run up in a few hundredths of a second, run down as fast. */
+const run = (t: number, from: number, to: number) => (t < from ? 0 : t < to ? 1 - Math.exp(-(t - from) * 14) : Math.max(0, Math.exp(-(t - to) * 14) - 0.01));
+
 /** Every one of them, on a given plan. */
 export function scenarios(plan: Plan): Record<string, Scenario> {
   const door = (house: number, side: number, far: number, close: number, seconds: number, more: Partial<Scenario> = {}): Scenario => ({
     at: before(plan, house, side, far), seconds, glide: (t) => before(plan, house, side, far + (close - far) * there(t, 1, seconds * 0.4, seconds * 0.68, seconds - 1)), ...more });
   const swing = plan.things.find((t) => t.asset === 'swings')!, tree = plan.things.find((t) => t.asset === 'train')!, phone = plan.things.find((t) => t.asset === 'payphone')!, lamp = plan.things.find((t) => t.asset === 'streetlamp')!;
-  const street: Spot = [-20, 41, -Math.PI / 2, 0];
+  const street: Spot = [-20, 41, -Math.PI / 2, 0], house = (name: string) => plan.lots.findIndex((l) => l.name === name);
+  const story = (name: string, side: number, kind: string, seconds = 24): Scenario => ({ ...door(house(name), side, 14, 1, seconds), real: true, only: 'things', kinds: [kind] });
+  // Out, back, a touch, a long run to the end, and back to the other one.
+  const zooming = (t: number) => run(t, 2, 3.2) - run(t, 4, 5) + run(t, 6, 6.25) + run(t, 7.2, 7.45) + (t < 11 ? run(t, 8.5, 12) : 0) - (t < 16 ? run(t, 12.5, 17) : 0);
+  const tour: Scenario['way'] = { house: 'ladder', points: [[0, -5, 1], [0, 0.6, 0], [-0.1, 1.8, 14], [-2.6, 2.3, 6], [-0.2, 3.6, 0], [0.2, 5.4, 12], [-0.2, 3.6, 0], [-4, 3.8, 0], [-6.8, 3.8, 0], [-7, 5.6, 8], [-6.8, 3.8, 0], [-4, 3.8, 0], [0, 1.8, 2], [0, 0.6, 0], [0, -5, 3]] };
   return {
     // As it comes.
     street: { at: street, seconds: 24, keys: [[1, W], [16, `-${W}`]] },
@@ -105,7 +140,28 @@ export function scenarios(plan: Plan): Record<string, Scenario> {
     train: { at: [tree.x, tree.z + 4, 0, 0], seconds: 24, only: 'things', kinds: ['train'] },
     phone: { at: [phone.x, phone.z + 1.2, 0, 0], seconds: 30, only: 'things', kinds: ['payphone'], cut: 6 },
     bellsolo: { at: street, seconds: 26, only: 'things', kinds: [], bells: [2, 0.6, 20] },
-    horn: { at: street, seconds: 24, only: 'things', kinds: [], horn: 2 },
+    horn: { at: street, seconds: 80, only: 'things', kinds: [], horn: 2 },
+    // The camcorder: its works alone, everything through it, and going to and fro between it and one's own eyes.
+    works: { at: street, seconds: 20, only: 'things', kinds: [], hold: [0.5, 18], zoom: zooming, ends: [[11, 1], [16, -1]], focus: (t) => there(t, 3.2, 3.3, 3.6, 4) * 0.9 + there(t, 5, 5.1, 5.2, 5.8) * 0.5 },
+    taped: { at: street, seconds: 24, keys: [[1, W], [16, `-${W}`]], hold: [-1] },
+    tapedwindow: { ...door(0, 3, 14, 0.9, 34), hold: [-1] },
+    tapedhush: { at: street, seconds: 14, only: 'world', kinds: [], hold: [-1] },
+    tapedzoom: { at: street, seconds: 20, keys: [[0.5, W], [18, `-${W}`]], hold: [-1], zoom: zooming, ends: [[11, 1], [16, -1]], focus: (t) => there(t, 3.2, 3.3, 3.6, 4) * 0.9 },
+    flip: { at: street, seconds: 16, keys: [[0.5, W], [15, `-${W}`]], hold: [4, 11] },
+    // The house one can walk into, and the neighbours.
+    home: { at: street, seconds: 92, real: true, way: tour },
+    hometaped: { at: street, seconds: 92, real: true, way: tour, hold: [-1] },
+    homealone: { at: street, seconds: 92, real: true, way: tour, only: 'things' },
+    homefeet: { at: street, seconds: 92, real: true, way: tour, only: 'near' },
+    homecut: { at: street, seconds: 60, real: true, cut: 22, way: { house: 'ladder', points: [[0, -3, 0], [-0.1, 1.8, 90], [0, 0, 0]] } },
+    fridge: { at: street, seconds: 12, real: true, only: 'things', kinds: ['fridge'], way: { house: 'ladder', points: [[2.6, 6.4, 90]] } },
+    monitor: { at: street, seconds: 12, real: true, only: 'things', kinds: ['monitor'], way: { house: 'ladder', points: [[0.6, 6.2, 90]] } },
+    strings: { at: street, seconds: 12, real: true, only: 'things', kinds: ['strings'], way: { house: 'ladder', points: [[-3, 1.6, 90]] } },
+    blower: { at: street, seconds: 60, real: true, only: 'things', kinds: ['duct'], way: { house: 'ladder', points: [[-0.1, 1.8, 90]] } },
+    hometv: { at: street, seconds: 30, real: true, only: 'things', kinds: ['feed'], way: { house: 'ladder', points: [[0.3, 1.8, 6], [-3, 2, 6], [-1, 2, 90]] } },
+    homehush: { at: street, seconds: 24, real: true, only: 'world', kinds: ['none'], way: { house: 'ladder', points: [[0, 1.2, 10], [0.2, 6.4, 90]] } },
+    party: story('party', 3.9, 'party', 60), blue: story('blue', -1.7, 'runout'), engineer: story('engineer', 4.7, 'railway'), grandmother: story('grandmother', 2.9, 'mantel', 40), candles: story('candles', -3.8, 'fire'), static: story('icicles', -4.4, 'static'), loghouse: story('couple', 6, 'fire'),
+    partywhole: { ...door(house('party'), 3.9, 20, 0.9, 40), real: true }, candleswhole: { ...door(house('candles'), -3.8, 20, 0.9, 30), real: true },
     town: { at: street, seconds: 12, only: 'things', kinds: ['furnace', 'hum'] },
     // The music by itself, for each place it leans to.
     'tune-street': { at: street, seconds: 150, only: 'music', keys: [[0, 'KeyM']] },
@@ -114,21 +170,24 @@ export function scenarios(plan: Plan): Record<string, Scenario> {
     'tune-cut': { at: [tree.x, tree.z + 7, 0, 0], seconds: 80, only: 'music', cut: 20, keys: [[0, 'KeyM']] },
     // Everything that can come together, at the loudest place: by the window, walking on the spot, with music.
     all: { at: before(plan, 0, 3, 1.2), seconds: 40, keys: [[0, 'KeyM'], [1, W], [1, 'ShiftLeft']], cut: 12, bells: [16, 0, 12], horn: 14 },
+    allheld: { at: before(plan, 0, 3, 1.2), seconds: 40, keys: [[0, 'KeyM'], [1, W], [1, 'ShiftLeft']], cut: 12, bells: [16, 0, 12], horn: 5, hold: [-1], zoom: zooming, ends: [[11, 1], [16, -1]], focus: () => 0.9 },
+    allhome: { at: street, seconds: 60, real: true, keys: [[0, 'KeyM']], horn: 3, bells: [16, 0, 12], cut: 50, hold: [2, 45], zoom: zooming, ends: [[11, 1], [16, -1]], focus: () => 0.9, way: tour },
   };
 }
 
 /** The page's own Sound on a real, muted clock: woken by a click, walked past everything, cut off and brought back. Says what went wrong, or how it stood at the end. */
 export async function live(): Promise<string> {
-  const plan = await read(), place = neighborhood(plan), wrong: string[] = [], element = document.createElement('div');
+  const plan = await read(), place = await real(), wrong: string[] = [], element = document.createElement('div');
   const complain = console.error;
   console.error = (...a: unknown[]) => { wrong.push(a.map((x) => (x instanceof Error ? x.stack ?? x.message : String(x))).join(' ')); };
   window.addEventListener('error', (e) => wrong.push(e.message)); window.addEventListener('unhandledrejection', (e) => wrong.push(String(e.reason)));
   const sound = new Sound(element, place), walker = new Walker(new PerspectiveCamera(), { height: () => 0, confine: () => undefined }, document.createElement('div'));
-  walker.onStep = (s) => sound.step(s, ROAD);
+  walker.onStep = (s) => sound.step(s, ROAD, (['snow', 'carpet', 'wood', 'lino', 'tile', 'concrete'] as const)[Math.floor(performance.now() / 700) % 6]);
   const lots = plan.lots, begun = performance.now(), key = () => document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyM' })), done = new Set<string>();
   const once = (name: string, at: number, t: number, what: () => void) => { if (t >= at && !done.has(name)) { done.add(name); what(); } };
   // Cut before anything has been woken, as may happen; then again in earnest.
   sound.cut();
+  sound.camcorder(true); sound.inside(0); sound.zoom(0); sound.zoomEnd(1); sound.focus(0);
   element.click();
   let volts = 0;
   for (let t = 0; t < 14; t = (performance.now() - begun) / 1000) {
@@ -137,6 +196,10 @@ export async function live(): Promise<string> {
     once('cut', 6, t, () => { sound.cut(); sound.cut(); volts = 0; });
     once('back', 7.5, t, () => { volts = 1; for (let c = 1; c <= PARK; c++) { sound.back(c); sound.back(c); } });
     once('bells', 8, t, () => sound.bells({ x: 10, z: -300 }, 5));
+    // Taken up and put down again faster than anyone can, with the lens running.
+    sound.camcorder(t < 9 ? Math.floor(t * 0.7) % 2 === 0 : Math.floor(t * 9) % 2 === 0);
+    sound.zoom(Math.sin(t * 3)); sound.focus(t % 1); sound.inside(t > 4 ? smooth(4, 5, t) * smooth(13, 12, t) : 0);
+    if (Math.floor(t * 60) % 40 === 0) sound.zoomEnd(t % 2 > 1 ? 1 : -1);
     once('off', 11, t, key); once('on', 11.5, t, key);
     // From house to house, faster than anyone walks.
     const l = lots[Math.floor(t) % lots.length], off = 14 - 13 * (t % 1);
@@ -153,26 +216,33 @@ export async function live(): Promise<string> {
 }
 
 export const names = async (): Promise<string[]> => Object.keys(scenarios(await read()));
+/** The place as the page has it. */
+const real = async (): Promise<World> => { const { head } = await openCrate('/world/world.crate') as unknown as { head: { tile: [number, number]; sounds: Source[]; lots: Lot[] } }; return { tile: head.tile, sources: head.sounds, lots: head.lots }; };
 const read = async (): Promise<Plan> => (await fetch('/plan/plan.json')).json() as Promise<Plan>;
 
 /** Plays a scenario through the real graph and the real walker, as fast as the machine can, into a 16-bit WAV. */
 export async function listen(name: string, seed = 5, fps = 60): Promise<{ wav: string; share: number; steps: number[]; bad: number }> {
-  const plan = await read(), s = scenarios(plan)[name];
+  const plan = await read(), s = scenarios(plan)[name], way = s?.way && along(plan.lots.find((l) => l.name === s.way!.house)!, s.way.points);
   if (!s) throw new Error('no such scenario');
-  const rate = 48000, ctx = new OfflineAudioContext(2, s.seconds * rate, rate), shelf = new Shelf(), random = seeded(seed), place = neighborhood(plan);
-  if (s.kinds) place.sources = place.sources.filter((x) => s.kinds!.includes(x.kind));
-  await Promise.all([shelf.decode(ctx, [...AMBIENCE, ...MUSIC]), Music.prepare(ctx)]);
+  const rate = 48000, ctx = new OfflineAudioContext(2, s.seconds * rate, rate), shelf = new Shelf(), random = seeded(seed), place = s.real ? await real() : neighborhood(plan);
+  if (s.kinds && !s.real) place.sources = place.sources.filter((x) => s.kinds!.includes(x.kind));
+  await Promise.all([shelf.decode(ctx, [...AMBIENCE, ...LATER, ...MUSIC]), Music.prepare(ctx)]);
   const mains = new Mains([...new Set(place.sources.map((x) => x.circuit))]), scape = new Soundscape(ctx, shelf, place, mains, random);
+  // The houses have had their say by now.
+  if (s.kinds && s.real) { const { place: told } = scape as unknown as { place: World }; told.sources = told.sources.filter((x) => s.kinds!.includes(x.kind)); }
   for (const bus of ['near', 'world'] as const) if (s.only && s.only !== bus && !(s.only === 'things' && bus === 'world')) scape[bus].disconnect();
   if (s.only === 'things') scape.snow.disconnect();
+  if (s.only === 'near' || s.only === 'music') scape.home.input.disconnect();
   // Another tab opening would take the focus, and the walker lets go of its keys when that happens.
   window.addEventListener('blur', (e) => e.stopImmediatePropagation(), true);
   const walker = new Walker(new PerspectiveCamera(), { height: () => 0, confine: () => undefined }, document.createElement('div')), under = s.under ?? ROAD;
   walker.place(...s.at);
   const who = { x: s.at[0], y: 1.62, z: s.at[1], yaw: s.at[2], pitch: s.at[3], speed: 0, breaths: 0, effort: 0, breathing: 0.2, depth: 0 }, steps: number[] = [];
-  walker.onStep = (step: Step) => { steps.push(ctx.currentTime); scape.step(step, under, who); };
+  walker.onStep = (step: Step) => { if (way) return; steps.push(ctx.currentTime); scape.step(step, under, who); };
   const keys = [...(s.keys ?? [])], back = returns(seeded(seed + 1)), told = new Set<number>();
-  let busy = 0, music = false, gone = false, rang = false, blown = false;
+  const ends = [...(s.ends ?? [])];
+  let busy = 0, music = false, gone = false, rang = false, blown = false, trodden = 0, was = 0;
+  if (s.hold && s.hold[0] < 0) scape.camcorder.hold(true, true);
   const frame = (t: number) => {
     while (keys.length && keys[0][0] <= t) {
       const [, code] = keys.shift()!;
@@ -182,10 +252,21 @@ export async function listen(name: string, seed = 5, fps = 60): Promise<{ wav: s
     if (since >= 0 && !gone) { gone = true; mains.cut(); scape.cut(who); }
     if (gone) for (let c = 1; c <= PARK; c++) if (since > back[c] && !told.has(c)) { told.add(c); if (mains.back(c)) scape.back(c, who); }
     if (s.bells && t >= s.bells[0] && !rang) { rang = true; scape.bells(s.bells[1], s.bells[2], who); }
-    if (s.horn !== undefined && t >= s.horn && !blown) { blown = true; scape.horns(who); }
+    if (s.horn !== undefined && t >= s.horn && !blown) { blown = true; scape.train(); }
+    if (s.hold && s.hold[0] >= 0 && t >= s.hold[0]) scape.camcorder.hold(!(s.hold[1] && t >= s.hold[1]));
+    if (s.zoom) scape.camcorder.zoom(ends.length && t >= ends[0][0] ? 0 : s.zoom(t));
+    while (ends.length && t >= ends[0][0]) scape.camcorder.zoomEnd(ends.shift()![1]);
+    if (s.focus) scape.camcorder.focus(s.focus(t));
     walker.update(1 / fps);
     if (s.glide) walker.place(...s.glide(t));
     Object.assign(who, { x: walker.position.x, z: walker.position.z, yaw: walker.yaw, pitch: walker.pitch, speed: Math.hypot(walker.velocity.x, walker.velocity.z), breaths: walker.body.breaths, effort: walker.body.effort, breathing: walker.body.breathing, depth: walker.body.depth() });
+    if (way) {
+      const { spot, right, back, speed, gone: far } = way(t);
+      walker.place(...spot);
+      Object.assign(who, { x: spot[0], z: spot[1], yaw: spot[2], speed: (was += (speed - was) * (1 - Math.exp(-6 / fps))) });
+      scape.home.within = smooth(-0.35, 0.55, back);
+      if (Math.floor(far / 0.62) > trodden) { trodden++; steps.push(ctx.currentTime); scape.step({ x: who.x, z: who.z, heading: who.yaw, left: trodden % 2 > 0 }, under, who, floor(right, back)); }
+    }
     const time = 20 + t, cover = typeof s.cover === 'function' ? s.cover(t) : s.cover ?? 0;
     scape.update(who, { gust: 1 + 0.9 * 0.37 * Math.cos(time * 0.37) + 0.4 * 0.91 * Math.cos(time * 0.91 + 1), underfoot: under, cover, volts: (c) => up(c, since, back) });
   };

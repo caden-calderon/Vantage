@@ -1,4 +1,5 @@
-import { type Air, Place, fall, quirk, type Source } from './place';
+import { loop } from './outdoors';
+import { type Air, type Kind, Place, fall, quirk, type Show, type Source } from './place';
 import { Deck, type Row, type Shelf, db, release, smooth } from './shelf';
 
 const AHEAD = 0.3;
@@ -7,15 +8,23 @@ const AHEAD = 0.3;
  * Behind a wall. From across the lawn only the bottom of a voice comes through; right at the glass it opens a little. The source stands some way into
  * the room, so whoever has their nose to the window is still two to four metres from it.
  */
-abstract class Indoors extends Place {
+export abstract class Indoors extends Place {
   protected base = -10;
   protected by = 24;
   /** Hz: what the wall lets through from afar, and how much more the window does close by. */
   protected wall: [number, number, number, number] = [270, 760, 1100, 2200];
 
-  protected heard({ at, keen, through }: Air) {
+  /** How loud it is from a step away in its own room, for what one can get to. */
+  protected close = -13;
+
+  protected heard({ at, keen, through, home }: Air) {
     const open = smooth(8.5, 2.6, at.d), [near, more, far, rest] = this.wall;
-    return { loud: db(this.base + fall(at.d, 3, this.by)) * keen * through, near: near + more * open ** 1.4, far: far + rest * open };
+    const out = { loud: db(this.base + fall(at.d, 3, this.by)) * keen * through, near: near + more * open ** 1.4, far: far + rest * open };
+    if (!home) return out;
+    // Its front door stands open: from the step one hears in, and past it there is no wall left but those between the rooms.
+    const { within, ajar, apart } = home, loud = db(this.close + fall(at.d, 1.2, 15) - 4.5 * apart), top = 11000 * 0.42 ** apart * (1 - 0.4 * smooth(2, 9, at.d));
+    const mix = Math.max(within, 0.55 * ajar), up = (a: number, b: number) => a * (b / a) ** mix;
+    return { loud: out.loud + (loud - out.loud) * mix, near: up(out.near, top), far: up(out.far, 11000) };
   }
 
   protected cut1(shelf: Shelf, row: Row, index: number, when: number, loud: number, rate: number, from = 0): number {
@@ -30,8 +39,6 @@ abstract class Indoors extends Place {
     return (cut.for - skip) / rate;
   }
 }
-
-type Show = 'comedy' | 'film' | 'weather';
 
 /** A television nobody is watching: people talking in no language, laughter in the right places. Made up as it goes, so it never comes round. */
 export class Television extends Indoors {
@@ -52,12 +59,12 @@ export class Television extends Indoors {
     this.lines = new Map([0, 1, 2, 3].map((who) => [who, new Deck(all.flatMap((c, i) => (c.who === who ? [i] : [])), random)]));
     this.laughs = new Deck(shelf.cuts('laugh').map((_, i) => i), random);
     this.stings = new Deck(shelf.cuts('sting').map((_, i) => i), random);
-    this.show = (['comedy', 'film', 'comedy', 'weather'] as const)[Math.floor(quirk(source, 1) * 4)];
+    this.show = source.show ?? (['comedy', 'film', 'comedy', 'weather'] as const)[Math.floor(quirk(source, 1) * 4)];
     this.cast = this.show === 'weather' ? [3] : this.show === 'film' ? [2, 1] : quirk(source, 2) < 0.5 ? [0, 1] : [1, 3];
     this.until = 2 + Math.floor(random() * 3);
     // A tube takes a second or two to warm.
     this.slow = 1.2 + 1.3 * quirk(source, 3);
-    this.base = -12;
+    this.base = -12; this.close = -12.5;
     this.wall = [290, 800, 1300, 2400];
     this.rise = 0.05;
   }
@@ -148,12 +155,14 @@ export class Radio extends Indoors {
 export class Clock extends Indoors {
   private ticks: Deck<number>;
   private count = -1;
+  /** Against the recording: a small one ticks lighter than a big one. */
+  protected size = 1;
 
-  constructor(ctx: BaseAudioContext, private shelf: Shelf, out: AudioNode, source: Source, private random: () => number) {
+  constructor(ctx: BaseAudioContext, protected shelf: Shelf, out: AudioNode, source: Source, protected random: () => number) {
     super(ctx, out, source, 9);
     this.ticks = new Deck(shelf.cuts('clock').map((_, i) => i), random);
     this.mains = false;
-    this.base = -8;
+    this.base = -8; this.close = -8;
     this.wall = [700, 2100, 2200, 3000];
   }
 
@@ -162,6 +171,57 @@ export class Clock extends Indoors {
     if (count <= this.count || count + phase > now + AHEAD) return;
     this.count = count;
     // Tick, then tock.
-    this.cut1(this.shelf, 'clock', this.ticks.draw(), count + phase, (count % 2 ? 0.8 : 1) * (0.92 + 0.16 * this.random()), count % 2 ? 0.9 : 1);
+    this.cut1(this.shelf, 'clock', this.ticks.draw(), count + phase, (count % 2 ? 0.8 : 1) * (0.92 + 0.16 * this.random()), this.size * (count % 2 ? 0.9 : 1));
   }
+}
+
+/** The one on her mantelpiece: a slow, wooden tick in a room where nothing else is said, and every few minutes a single stroke, as if it had to think which hour it is. */
+export class Mantel extends Clock {
+  private due: number;
+
+  constructor(ctx: BaseAudioContext, shelf: Shelf, out: AudioNode, source: Source, random: () => number) {
+    super(ctx, shelf, out, source, random);
+    this.size = 0.66;
+    this.base = -4;
+    this.due = ctx.currentTime + 9 + 25 * random();
+  }
+
+  protected override run(air: Air): void {
+    super.run(air);
+    if (air.now < this.due) return;
+    this.due = air.now + 170 + 160 * this.random();
+    this.cut1(this.shelf, 'chime', 1, air.now + 0.05, db(-7), 0.445);
+  }
+}
+
+interface Going { row: Row; reach: number; rate?: number; base: number; close?: number; by?: number; wall: Indoors['wall']; mains?: boolean; rise?: number }
+
+/** What simply goes on in a room, seen to by nobody. */
+const GOING = {
+  // The beat comes through the wall long before the tune does.
+  party: { row: 'party', reach: 27, base: -19.5, by: 21, wall: [115, 420, 900, 1700], rise: 0.05 },
+  // It turns once in 1.8 seconds; this one was cut on a machine that ran a little fast.
+  runout: { row: 'runout', reach: 9.5, rate: 0.959, base: -11, wall: [600, 1900, 1900, 3200], rise: 1.2 },
+  // The tin train of the park in half its size.
+  railway: { row: 'lap', reach: 10, rate: 1.62, base: -14, wall: [500, 1700, 1700, 3000], rise: 0.5 },
+  fire: { row: 'fire', reach: 10, base: -10, wall: [330, 1700, 1500, 3600], mains: false },
+  static: { row: 'static', reach: 10, base: -14, wall: [450, 1300, 1600, 3000], rise: 0.05 },
+  fridge: { row: 'fridge', reach: 11, base: -32, close: -14, wall: [200, 400, 600, 900], rise: 0.7 },
+  monitor: { row: 'monitor', reach: 9, base: -42, close: -24, wall: [300, 600, 900, 900], rise: 0.05 },
+} satisfies Partial<Record<Kind, Going>>;
+
+export class Goes extends Indoors {
+  static has(kind: Kind): kind is keyof typeof GOING { return kind in GOING; }
+  private round: AudioBufferSourceNode;
+
+  constructor(ctx: BaseAudioContext, shelf: Shelf, out: AudioNode, source: Source, kind: keyof typeof GOING) {
+    const how: Going = GOING[kind];
+    super(ctx, out, source, how.reach);
+    this.base = how.base; this.by = how.by ?? 24; this.wall = how.wall; this.close = how.close ?? -13; this.mains = how.mains ?? true; this.rise = how.rise ?? 0.12;
+    this.round = loop(ctx, shelf, how.row, how.rate ?? 1, quirk(source, 4));
+    this.round.connect(this.input);
+  }
+
+  protected run(): void { /* it goes round by itself */ }
+  override stop(): void { this.round.stop(); this.round.disconnect(); super.stop(); }
 }

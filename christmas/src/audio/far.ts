@@ -1,49 +1,89 @@
 import { toward } from './place';
-import { type Shelf, clamp, db, release } from './shelf';
+import { Dial, type Shelf, clamp, db, release, smooth } from './shelf';
 import type { Listener } from './soundscape';
 
 /** Where the railway crosses the road, miles off, counted as yaw is. */
 const CROSSING = -1.9;
 /** Seconds between the beginnings of long, long, short, long, as they are blown at every crossing. */
 const CALL = [0, 4.7, 7.9, 9.9];
+/** Seconds the wheels are heard before the first blast, if one listens for them, and how long the whole train takes to be gone again. */
+const COMING = 8, PASSING = 74;
 
-/** A freight train far out in the snow, once in several minutes. It waits while the street is dark: that silence is its own. */
+/**
+ * A freight train far out in the snow, once in several minutes: the whole call or one long blast, and then once or twice more from further down the line, each fainter than the last. Under it,
+ * on the edge of hearing, goes the train itself. It waits while the street is dark: that silence is its own.
+ */
 export class Horn {
   private due: number;
+  private pan: StereoPannerNode;
+  private side: Dial;
 
-  constructor(private ctx: BaseAudioContext, private shelf: Shelf, private out: AudioNode, private random: () => number) { this.due = ctx.currentTime + 80 + 90 * random(); }
+  constructor(private ctx: BaseAudioContext, private shelf: Shelf, out: AudioNode, private random: () => number) {
+    // The first blast falls between one and two minutes after arriving.
+    this.due = ctx.currentTime + 60 - COMING + 58 * random();
+    this.pan = ctx.createStereoPanner();
+    this.pan.connect(out);
+    this.side = new Dial(this.pan.pan, 0.15);
+  }
 
   update(who: Listener, dark: boolean, now: number): void {
+    this.side.set(clamp(0.6 * toward(CROSSING, who), -0.6, 0.6), now);
     if (dark) { this.due = Math.max(this.due, now + 40); return; }
     if (now < this.due) return;
-    this.due = now + 260 + 240 * this.random();
-    this.blow(who, now + 0.1);
+    this.due = now + 250 + 230 * this.random();
+    this.pass(now + 0.1);
   }
 
-  blow(who: Listener, when: number): void {
-    const { ctx, shelf, random } = this, far = ctx.createBiquadFilter(), low = ctx.createBiquadFilter(), pan = ctx.createStereoPanner(), sum = ctx.createGain();
-    far.type = 'lowpass'; far.frequency.value = 620; far.Q.value = 0.4;
+  /** One train, from the first of its wheels to the last. */
+  pass(from: number): void {
+    const { ctx, shelf, random } = this, far = ctx.createBiquadFilter(), low = ctx.createBiquadFilter(), sum = ctx.createGain(), when = from + COMING;
+    far.type = 'lowpass'; far.Q.value = 0.4;
     low.type = 'highpass'; low.frequency.value = 230;
-    sum.gain.value = db(-14.5);
-    pan.pan.value = clamp(0.6 * toward(CROSSING, who), -0.6, 0.6);
-    far.connect(low).connect(sum).connect(pan).connect(this.out);
-    const cuts = shelf.cuts('horn'), rate = 0.9 + 0.05 * random();
-    // Sometimes the whole call, sometimes one long blast and nothing more.
-    const calls = random() < 0.6 ? CALL.map((at, i) => [at, i + 1, 1 - 0.12 * i] as const) : [[0, 0, 0.8] as const];
+    sum.gain.value = db(-11.8);
+    far.connect(low).connect(sum).connect(this.pan);
+    const cuts = shelf.cuts('horn'), rate = 0.9 + 0.05 * random(), whole = random() < 0.75;
+    const calls: [at: number, index: number, loud: number, slow: number][] = whole ? CALL.map((at, i) => [at, i + 1, 1 - 0.1 * i, 1]) : [[0, 0, 0.85, 1]];
+    // The next road down the line, and the one after that.
+    let at = whole ? 13.5 : 7.5;
+    for (let more = whole && random() < 0.45 ? 2 : 1, i = 0; i < more; i++) { at += 4.5 + 4 * random(); calls.push([at, i ? 4 : 1, db(-5.5 - 5 * i), 0.985 - 0.01 * i]); at += 5.5; }
+    // What is further off is duller.
+    far.frequency.setValueAtTime(680, when); far.frequency.linearRampToValueAtTime(650, when + 11); far.frequency.linearRampToValueAtTime(360, when + at + 2);
     let last: AudioBufferSourceNode | null = null;
-    for (const [at, i, loud] of calls) {
+    for (const [t, i, loud, slow] of calls) {
       const source = shelf.source(ctx, 'horn'), gain = ctx.createGain();
-      source.playbackRate.value = rate; gain.gain.value = loud;
+      source.playbackRate.value = rate * slow;
       // The air between is never the same from one second to the next.
-      gain.gain.setValueAtTime(loud, when + at);
-      for (let k = 1; k < 6; k++) gain.gain.linearRampToValueAtTime(loud * (0.62 + 0.5 * random()), when + at + k * 1.1);
+      gain.gain.setValueAtTime(loud, when + t);
+      for (let k = 1; k < 6; k++) gain.gain.linearRampToValueAtTime(loud * (0.62 + 0.5 * random()), when + t + k * 1.1);
       source.connect(gain).connect(far);
       release(source, gain);
-      source.start(when + at, cuts[i].at, cuts[i].for);
+      source.start(when + t, cuts[i].at, cuts[i].for);
       last = source;
     }
-    last!.addEventListener('ended', () => { for (const n of [far, low, sum, pan]) n.disconnect(); });
+    last!.addEventListener('ended', () => { for (const n of [far, low, sum]) n.disconnect(); });
+    if (shelf.has('rumble')) this.wheels(from);
   }
+
+  /** A hundred wagons over the same joints, miles away: more in the ground than in the air. */
+  private wheels(from: number): void {
+    const { ctx, shelf, random } = this, source = shelf.source(ctx, 'rumble'), [cut] = shelf.cuts('rumble'), dull = ctx.createBiquadFilter(), swell = ctx.createGain(), n = 64, curve = new Float32Array(n);
+    let lean = 1;
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1);
+      lean += (0.75 + 0.5 * random() - lean) * 0.4;
+      curve[i] = db(-18) * smooth(0, 0.24, t) * smooth(1, 0.42, t) * lean;
+    }
+    curve[0] = curve[n - 1] = 0;
+    source.loop = true; source.loopStart = cut.at + 0.08; source.loopEnd = cut.at + cut.for - 0.08; source.playbackRate.value = 0.92;
+    dull.type = 'lowpass'; dull.Q.value = 0.4;
+    dull.frequency.setValueAtTime(110, from); dull.frequency.linearRampToValueAtTime(190, from + PASSING * 0.3); dull.frequency.linearRampToValueAtTime(90, from + PASSING);
+    swell.gain.setValueAtTime(0, 0); swell.gain.setValueCurveAtTime(curve, from, PASSING);
+    source.connect(dull).connect(swell).connect(this.pan);
+    release(source, dull, swell);
+    source.start(from, cut.at + 0.1 + 20 * random()); source.stop(from + PASSING);
+  }
+
+  stop(): void { this.pan.disconnect(); }
 }
 
 /**

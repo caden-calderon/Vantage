@@ -1,17 +1,22 @@
-import { Clock, Radio, Television } from './indoors';
+import { Blower, Draft, Feed, type Home, Strings } from './home';
+import { Clock, Goes, Mantel, Radio, Television } from './indoors';
 import type { Mains } from './mains';
 import { Lamp, Payphone, Swing, ToyTrain, Vent, loop } from './outdoors';
 import { type Kind, type Place, type Source, bearing, fall } from './place';
-import { Dial, type Shelf, clamp, db, release, smooth } from './shelf';
+import { Dial, type Row, type Shelf, clamp, db, release, smooth } from './shelf';
 import type { Listener } from './soundscape';
+import type { Lot } from './stories';
 
-/** The place as its sound knows it. */
-export interface World { tile: [number, number]; sources: Source[] }
+/** The place as its sound knows it. With `lots` the houses tell their stories (stories.ts), and one of them can be walked into. */
+export interface World { tile: [number, number]; sources: Source[]; lots?: Lot[] }
 
 /** How far off each kind is worth playing at all, and how many at once. */
-const KINDS: Record<Kind, [reach: number, most: number]> = { tv: [17, 3], music: [62, 2], furnace: [24, 2], hum: [19, 2], clock: [9, 2], creak: [52, 1], train: [34, 1], payphone: [60, 1] };
+const KINDS: Record<Kind, [reach: number, most: number]> = { tv: [17, 3], music: [62, 2], furnace: [24, 2], hum: [19, 2], clock: [9, 2], creak: [52, 1], train: [34, 1], payphone: [60, 1],
+  party: [27, 1], runout: [9.5, 1], railway: [10, 1], mantel: [9, 1], fire: [10, 1], static: [10, 1], fridge: [11, 1], duct: [17, 1], monitor: [9, 1], strings: [6, 1], draft: [8, 1], feed: [13, 1] };
+/** What must have arrived first (LATER in shelf.ts). */
+const NEEDS: Partial<Record<Kind, Row>> = { party: 'party', runout: 'runout', fire: 'fire', static: 'static', fridge: 'fridge', duct: 'blower', monitor: 'monitor', draft: 'draft' };
 /** Kinds whose hum and breath are part of the town's. */
-const ELECTRIC = new Set<Kind>(['tv', 'music', 'furnace', 'hum', 'train', 'payphone']);
+const ELECTRIC = new Set<Kind>(['tv', 'music', 'furnace', 'hum', 'train', 'payphone', 'party', 'railway', 'static', 'fridge', 'duct', 'feed']);
 
 /**
  * Everything that sounds in one spot, each played only while it is near enough. Under them lies what nobody notices until it stops: all the
@@ -22,7 +27,7 @@ export class Neighborhood {
   private leaving: [at: number, place: Place][] = [];
   private town: { hum: OscillatorNode; air: AudioBufferSourceNode; dull: BiquadFilterNode; juice: GainNode; loud: GainNode; pan: StereoPannerNode; dials: Record<'juice' | 'loud' | 'pan', Dial> };
 
-  constructor(private ctx: BaseAudioContext, private shelf: Shelf, private out: AudioNode, private world: World, private mains: Mains, private random: () => number) {
+  constructor(private ctx: BaseAudioContext, private shelf: Shelf, private out: AudioNode, private world: World, private mains: Mains, private random: () => number, private home: Home, private indoors: Set<Source>) {
     const hum = ctx.createOscillator(), air = loop(ctx, shelf, 'vent', 0.62, random()), dull = ctx.createBiquadFilter(), low = ctx.createGain(), juice = ctx.createGain(), loud = ctx.createGain(), pan = ctx.createStereoPanner();
     hum.setPeriodicWave(ctx.createPeriodicWave(new Float32Array([0, 0, 0, 0, 0]), new Float32Array([0, 1, 0.5, 0.18, 0.16])));
     hum.frequency.value = 120; low.gain.value = 0.085;
@@ -36,7 +41,8 @@ export class Neighborhood {
   }
 
   private make(s: Source): Place {
-    const { ctx, shelf, out, random } = this;
+    const { ctx, shelf, random } = this, out = this.indoors.has(s) ? this.home.input : this.out;
+    if (Goes.has(s.kind)) return new Goes(ctx, shelf, out, s, s.kind);
     switch (s.kind) {
       case 'tv': return new Television(ctx, shelf, out, s, random);
       case 'music': return new Radio(ctx, shelf, out, s);
@@ -46,11 +52,16 @@ export class Neighborhood {
       case 'creak': return new Swing(ctx, shelf, out, s, random);
       case 'train': return new ToyTrain(ctx, shelf, out, s, random);
       case 'payphone': return new Payphone(ctx, out, s, random);
+      case 'mantel': return new Mantel(ctx, shelf, out, s, random);
+      case 'duct': return new Blower(ctx, shelf, out, s, random);
+      case 'feed': return new Feed(ctx, shelf, out, s, this.home.near, random);
+      case 'strings': return new Strings(ctx, out, s);
+      case 'draft': return new Draft(ctx, shelf, out, s, random);
     }
   }
 
   /** `cover` as in Sound.update; `keen` is what quiet has done to the ears, 1 for nothing. */
-  update(who: Listener, cover: number, keen: number, now: number): void {
+  update(who: Listener, cover: number, keen: number, now: number, gust: number): void {
     const { world, mains, playing } = this;
     // Deep among the trees nothing is left; towards their end it comes back.
     const through = 1 - 0.97 * smooth(0.5, 0.95, cover);
@@ -58,7 +69,7 @@ export class Neighborhood {
     const wanted = new Set<Source>();
     for (const [kind, [reach, most]] of Object.entries(KINDS) as [Kind, [number, number]][]) {
       // Whatever plays already is let go a little later than it would be taken up.
-      const near = all.filter(({ s, at }) => s.kind === kind && at.d < reach).sort((a, b) => a.at.d - (playing.has(a.s) ? 1.5 : 0) - b.at.d + (playing.has(b.s) ? 1.5 : 0));
+      const near = all.filter(({ s, at }) => s.kind === kind && at.d < reach && (!NEEDS[kind] || this.shelf.has(NEEDS[kind]))).sort((a, b) => a.at.d - (playing.has(a.s) ? 1.5 : 0) - b.at.d + (playing.has(b.s) ? 1.5 : 0));
       for (const { s } of near.slice(0, most)) wanted.add(s);
     }
     for (const [s, place] of playing) if (!wanted.has(s)) { place.leave(now); this.leaving.push([now + 1.6, place]); playing.delete(s); }
@@ -71,7 +82,9 @@ export class Neighborhood {
       if (!wanted.has(s)) continue;
       let place = playing.get(s);
       if (!place) { place = this.make(s); playing.set(s, place); }
-      place.update({ now, at, up, keen, through });
+      const home = this.indoors.has(s) ? this.home.at : null;
+      if (home) home.apart = this.home.between(s);
+      place.update({ now, at, up, keen, through, gust, home });
     }
     const { dials } = this.town;
     dials.juice.set(much > 0.001 ? 1 : 0, now);

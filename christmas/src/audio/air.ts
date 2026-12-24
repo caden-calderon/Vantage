@@ -51,14 +51,14 @@ export class Air {
     this.bough = ctx.currentTime + 25 + 50 * random();
   }
 
-  /** `gust` is 1 on average, `cover` 0 in the open to 1 deep among trees, `keen` what quiet has done to the ears. */
-  update(who: Listener, gust: number, cover: number, keen: number, now: number): void {
+  /** `gust` is 1 on average, `cover` 0 in the open to 1 deep among trees, `keen` what quiet has done to the ears, `within` 1 under a roof, where no flake reaches the hood. */
+  update(who: Listener, gust: number, cover: number, keen: number, now: number, within = 0): void {
     const { dials } = this, blow = clamp((gust - 0.3) / 1.4), own = clamp(who.speed / 2.7) ** 2, needles = spruces(who.x, who.z, this.tile), woods = smooth(0.08, 0.7, cover);
     // Trees catch much of the snow, and hold still what little moved in the open.
     this.stun *= Math.exp(-1 / 15 / 2.6);
     dials.hush.set(db(-10.8 - 4 * woods + 1.2 * (keen - 1) - 5.5 * this.stun), now);
     dials.shelf.set(-6 + 1.5 * blow - 3 * woods, now);
-    dials.flakes.set(db(-14 - 5 * woods + 2 * blow - 9 * this.stun) * keen ** 1.4, now);
+    dials.flakes.set(db(-14 - 5 * woods + 2 * blow - 9 * this.stun) * keen ** 1.4 * (1 - within) ** 2, now);
     // The street has its few maples; there is always a trace of them.
     dials.twigs.set(db(-32 + 12 * blow ** 1.2) * (0.16 + 1.1 * woods * (1 - 0.75 * needles)), now);
     dials.thin.set(700 + 900 * blow, now);

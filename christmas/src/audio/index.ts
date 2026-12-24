@@ -2,13 +2,14 @@ import type { Step, Walker } from '../core/walker';
 import { Mains, type Volts } from './mains';
 import { Music } from './music';
 import type { World } from './neighborhood';
-import { AMBIENCE, MUSIC, Shelf } from './shelf';
+import { AMBIENCE, LATER, MUSIC, Shelf } from './shelf';
 import { type Listener, Soundscape } from './soundscape';
-import type { Underfoot } from './steps';
+import type { Surface, Underfoot } from './steps';
 
 export type { World } from './neighborhood';
 export type { Kind, Source } from './place';
-export type { Underfoot } from './steps';
+export type { Surface, Underfoot } from './steps';
+export type { Lot } from './stories';
 
 /** Seconds without the pointer before the sound goes to sleep. */
 const PATIENCE = 45;
@@ -26,6 +27,9 @@ export class Sound {
   private mains: Mains;
   private hall: Promise<void> | null = null;
   private sleep = 0;
+  /** What was said before there was anything to say it to. */
+  private taping = false;
+  private within = 0;
   private events = new AbortController();
 
   constructor(private element: HTMLElement, private world: World) {
@@ -71,9 +75,13 @@ export class Sound {
       const scape = new Soundscape(ctx, this.shelf, this.world, this.mains);
       scape.out.gain.value = 0;
       scape.fade(1, 4);
+      scape.camcorder.hold(this.taping, true);
+      scape.home.within = this.within;
       this.scape = scape;
       if (this.wants) await this.music();
-    } catch (e) { console.error('No sound:', e); }
+    } catch (e) { console.error('No sound:', e); return; }
+    // One after the other, behind what already plays. Whatever is missing is not heard, and nothing else suffers.
+    for (const row of LATER) { if (this.ctx !== ctx) return; await this.shelf.decode(ctx, [row]).catch((e: unknown) => console.error('A sound is missing:', e)); }
   }
 
   private async music(): Promise<void> {
@@ -88,7 +96,23 @@ export class Sound {
 
   private get running(): boolean { return this.ctx?.state === 'running'; }
 
-  step(s: Step, underfoot: Underfoot): void { if (this.running) this.scape?.step(s, underfoot, this.listener); }
+  /** A foot lands. `surface` is the floor it lands on, indoors; `underfoot` only matters for snow. */
+  step(s: Step, underfoot: Underfoot, surface: Surface = 'snow'): void { if (this.running) this.scape?.step(s, underfoot, this.listener, surface); }
+
+  /** The camcorder is taken up, or put down. May be called at any time and as often as one likes; whoever starts with it in the hand calls it once at the start. */
+  camcorder(on: boolean): void { if (on === this.taping) return; this.taping = on; this.scape?.camcorder.hold(on, !this.running); }
+
+  /** Every frame: how fast the zoom motor turns, outward (nearer) positive, -1 to 1. 0 when still. */
+  zoom(speed: number): void { if (this.running) this.scape?.camcorder.zoom(speed); }
+
+  /** The lens strikes the end of its travel: -1 the wide one, 1 the long one. */
+  zoomEnd(which: -1 | 1): void { if (this.running) this.scape?.camcorder.zoomEnd(which); }
+
+  /** Every frame: how hard the autofocus is searching, 0 to 1. */
+  focus(amount: number): void { if (this.running) this.scape?.camcorder.focus(amount); }
+
+  /** Every frame: 0 outside, 1 fully inside the house one can walk into, and between on the threshold. */
+  inside(how: number): void { this.within = how; if (this.scape) this.scape.home.within = how; }
 
   /** The power goes: call it at the very moment. Every circuit is silent until `back` names it, or `mains` is seen to bring it up from nothing. */
   cut(): void { this.mains.cut(); if (this.running) this.scape?.cut(this.listener); }

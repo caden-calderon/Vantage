@@ -7,9 +7,12 @@ export interface Cut { at: number; for: number;
   midi?: number; in?: boolean; who?: number; back?: boolean; what?: string }
 
 export const MUSIC: Row[] = ['celesta', 'bowed'];
-export const AMBIENCE = (Object.keys(cuts) as Row[]).filter((r) => !MUSIC.includes(r));
+/** Nobody needs these in the first minute: the inside of the house, what goes on behind windows, a far train. They come once the place itself can be heard. */
+export const LATER: Row[] = ['carpet', 'wood', 'lino', 'tile', 'concrete', 'wet', 'drip', 'fridge', 'blower', 'duct', 'creak', 'draft', 'monitor', 'runout', 'fire', 'static', 'party', 'rumble'];
+export const AMBIENCE = (Object.keys(cuts) as Row[]).filter((r) => !MUSIC.includes(r) && !LATER.includes(r));
 /** What is only ever heard dulled is kept at a lower rate: seven minutes of old records would take 80 MB otherwise. */
-const RATES: Partial<Record<Row, number>> = { song: 16000, talk: 16000, laugh: 16000, sting: 16000, horn: 16000, breeze: 16000, vent: 24000, bowed: 16000 };
+const RATES: Partial<Record<Row, number>> = { song: 16000, talk: 16000, laugh: 16000, sting: 16000, horn: 16000, breeze: 16000, vent: 24000, bowed: 16000,
+  fridge: 16000, blower: 24000, draft: 16000, monitor: 16000, runout: 16000, fire: 16000, static: 16000, party: 16000, rumble: 8000 };
 
 /** The recordings: fetched early, decoded when there is something to play them on. */
 export class Shelf {
@@ -39,6 +42,8 @@ export class Shelf {
   }
 
   cuts(row: Row): Cut[] { return cuts[row]; }
+
+  has(row: Row): boolean { return this.buffers.has(row); }
 
   source(ctx: BaseAudioContext, row: Row): AudioBufferSourceNode {
     const node = ctx.createBufferSource();
@@ -73,8 +78,16 @@ export class Dial {
     if (Number.isNaN(this.last)) this.param.setValueAtTime(value, now); else this.param.setTargetAtTime(value, now, this.lag);
     this.last = value;
   }
+  /** Forgets what was still to come: for what may change its mind halfway. */
+  clear(now: number): void { this.param.cancelScheduledValues(now); this.last = NaN; }
   /** At once, at another pace than its own. */
   jump(value: number, now: number, lag: number): void { this.param.setTargetAtTime(value, now, lag); this.last = value; }
+}
+
+/** Grains of noise, -1 to 1, always the same ones. */
+export function grains(seed: number): () => number {
+  let a = seed | 0;
+  return () => { a = Math.imul(a ^ (a >>> 15), 0x2c1b3c6d) + 0x6d2b79f5 | 0; let t = a; t = Math.imul(t ^ (t >>> 12), 0x297a2d39); return ((t ^ (t >>> 15)) >>> 0) / 2147483648 - 1; };
 }
 
 /** Lets go of a chain of nodes once its source has finished. */

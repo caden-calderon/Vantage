@@ -206,3 +206,122 @@ def thump() -> np.ndarray:
     x[-SR // 2 :] *= np.cos(np.linspace(0, np.pi / 2, SR // 2)) ** 2
     x[:96] *= np.linspace(0, 1, 96)
     return (0.75 * x / np.abs(x).max())[:, None]
+
+
+def stop() -> np.ndarray:
+    """A lens barrel come to the end of its thread: plastic on plastic, felt in the hand as much as heard."""
+    rng = np.random.default_rng(12)
+    t = np.arange(int(0.16 * SR)) / SR
+    x = sum(a * np.sin(2 * np.pi * f * t + p) * np.exp(-t / d) for f, a, d, p in ((148, 1.0, 0.022, 0), (263, 0.6, 0.016, 1), (610, 0.34, 0.008, 2), (1290, 0.2, 0.005, 0), (2750, 0.1, 0.003, 1)))
+    x += 0.35 * band(rng.standard_normal(len(t)), [300, 3000], "band") * np.exp(-t / 0.006)
+    x *= (1 - np.exp(-t / 0.0007)) * np.linspace(1, 0, len(t))
+    return (0.16 * x / np.abs(x).max())[:, None]
+
+
+def ducts() -> list[np.ndarray]:
+    """Sheet metal in the walls as it warms and cools: a side of it lets go with a tick, now and then a whole panel with a soft bang."""
+    rng = np.random.default_rng(31)
+    out = []
+    for i in range(12):
+        big = i >= 9
+        t = np.arange(int((0.6 if big else 0.3) * SR)) / SR
+        base = rng.uniform(95, 140) if big else rng.uniform(420, 900)
+        x = np.zeros(len(t))
+        for k in range(1, 13):
+            # A plate's modes crowd together and never fall into a chord.
+            f = base * k ** rng.uniform(0.95, 1.12) * rng.uniform(0.94, 1.06)
+            x += rng.uniform(0.3, 1) / k**0.7 * np.sin(2 * np.pi * f * t + rng.uniform(0, 6)) * np.exp(-t / ((0.09 if big else 0.032) / k**0.45 * rng.uniform(0.7, 1.4)))
+        x += 0.5 * band(rng.standard_normal(len(t)), [600, 5000], "band") * np.exp(-t / 0.003)
+        x *= 1 - np.exp(-t / (0.0025 if big else 0.0004))
+        if not big and rng.random() < 0.4:
+            back = int(rng.uniform(0.035, 0.08) * SR)
+            x[back:] += 0.45 * x[:-back].copy()
+        x[-2400:] *= np.linspace(1, 0, 2400)
+        out.append(((0.22 if big else 0.14) * x / np.abs(x).max())[:, None])
+    return out
+
+
+# Jingle Bells (James Lord Pierpont, 1857) as notes of C major and quarters of its own bars, two of which go into one bar of the party's.
+VERSE = [(67, 1), (76, 1), (74, 1), (72, 1), (67, 3), (67, 0.5), (67, 0.5), (67, 1), (76, 1), (74, 1), (72, 1), (69, 4), (69, 1), (77, 1), (76, 1), (74, 1), (71, 4), (79, 1), (79, 1), (77, 1), (74, 1), (76, 4),
+         (67, 1), (76, 1), (74, 1), (72, 1), (67, 4), (67, 1), (76, 1), (74, 1), (72, 1), (69, 3), (69, 1), (69, 1), (77, 1), (76, 1), (74, 1), (79, 1), (79, 1), (79, 1), (79, 1), (81, 1), (79, 1), (77, 1), (74, 1), (72, 2), (79, 2)]
+CHORUS = [(76, 1), (76, 1), (76, 2), (76, 1), (76, 1), (76, 2), (76, 1), (79, 1), (72, 1.5), (74, 0.5), (76, 4), (77, 1), (77, 1), (77, 1.5), (77, 0.5), (77, 1), (76, 1), (76, 1), (76, 0.5), (76, 0.5), (76, 1), (74, 1), (74, 1), (76, 1), (74, 2), (79, 2),
+          (76, 1), (76, 1), (76, 2), (76, 1), (76, 1), (76, 2), (76, 1), (79, 1), (72, 1.5), (74, 0.5), (76, 4), (77, 1), (77, 1), (77, 1.5), (77, 0.5), (77, 1), (76, 1), (76, 1), (76, 0.5), (76, 0.5), (79, 1), (79, 1), (77, 1), (74, 1), (72, 4)]
+# Root in semitones over C, and what stands on it, one for each of the tune's bars.
+CHORDS = {"C": (0, (0, 4, 7, 11)), "F": (5, (0, 4, 7, 9)), "G": (7, (0, 4, 7, 10)), "D": (2, (0, 4, 7, 10)), "A": (9, (0, 3, 7, 10))}
+VERSE_CHORDS, CHORUS_CHORDS = "CCCFFGGCCCCFFGGC", "CCCCFCDGCCCCFCGC"
+
+
+def party() -> np.ndarray:
+    """The record on at a party with nobody at it: a drum machine, a rubber bass, an organ stab and an old tune over them, our own playing. 24 bars at 104, without a seam."""
+    rng = np.random.default_rng(1993)
+    beat, bars = 60 / 104, 24
+    n = int(bars * 4 * beat * SR)
+    x = np.zeros(n)
+
+    def put(at: float, sound: np.ndarray) -> None:
+        # Every second sixteenth comes late: that is the whole dance.
+        whole, part = divmod(at * 4 + 1e-6, 2)
+        a = int(((whole * 2 + (part if part < 1 else 1.22 + (part - 1) * 0.78)) / 4) * beat * SR)
+        np.add.at(x, (a + np.arange(len(sound))) % n, sound)
+
+    def span(seconds: float) -> np.ndarray:
+        return np.arange(int(seconds * SR)) / SR
+
+    def pitch(m: float) -> float:
+        return 440 * 2 ** ((m - 69) / 12)
+
+    t = span(0.34)
+    kick = np.sin(2 * np.pi * (48 * t + 6.5 * (1 - np.exp(-t / 0.028)))) * np.exp(-t / 0.11) * (1 - np.exp(-t / 0.001))
+    t = span(0.24)
+    clap = band(rng.standard_normal(len(t)), [700, 3800], "band") * (np.exp(-t / 0.075) + sum(np.exp(-np.abs(t - d) / 0.004) for d in (0.0, 0.011, 0.021))) + 0.5 * np.sin(2 * np.pi * 185 * t) * np.exp(-t / 0.05)
+    t = span(0.07)
+    hat = band(rng.standard_normal(len(t)), 5000, "high") * np.exp(-t / 0.018)
+    bells = band(rng.standard_normal(len(span(0.12))), [3800, 8500], "band") * np.exp(-span(0.12) / 0.03)
+
+    def bass(m: float, beats: float) -> np.ndarray:
+        s = span(beats * beat * 0.92)
+        f, phase = pitch(m), 2 * np.pi * pitch(m) * s
+        body = sum(np.sin(k * phase) / k * np.exp(-s * (1.5 + 3.2 * k)) for k in range(1, 8) if k * f < 2500)
+        return body * (1 - np.exp(-s / 0.004)) * np.clip((s[-1] - s) / 0.02, 0, 1)
+
+    def organ(m: float, beats: float) -> np.ndarray:
+        s = span(beats * beat)
+        f = pitch(m)
+        body = sum(a * np.sin(2 * np.pi * f * k * s + k) for k, a in ((0.5, 0.35), (1, 1), (1.5, 0.3), (2, 0.55), (3, 0.3), (4, 0.18)))
+        return body * (1 + 0.12 * np.sin(2 * np.pi * 6.4 * s)) * (1 - np.exp(-s / 0.006)) * np.clip((s[-1] - s) / 0.03, 0, 1)
+
+    def brass(m: float, beats: float) -> np.ndarray:
+        s = span(beats * beat * 0.9)
+        f = pitch(m) * (1 - 0.03 * np.exp(-s / 0.02) + 0.004 * np.sin(2 * np.pi * 5.3 * s) * np.clip(s / 0.3, 0, 1))
+        turn, soft = 2 * np.pi * np.cumsum(f) / SR, 1 - np.exp(-s / 0.03)
+        body = sum(np.sin(k * turn) / k * soft**k * (1 + 0.6 * np.exp(-s / 0.1)) for k in range(1, 9))
+        return body * np.clip((s[-1] - s) / 0.04, 0, 1)
+
+    # Four bars of the beat alone, the verse, the chorus, and four bars of getting back.
+    chords = "CCAAFFGG" + VERSE_CHORDS + CHORUS_CHORDS + "CCAAFFGG"
+    for bar in range(bars):
+        last = bar % 8 == 7
+        for at in (0, 1.75, 2.5, *((3.75,) if last else ())):
+            put(bar * 4 + at, 1.0 * kick)
+        for at in (1, 3, *((3.5, 3.75) if last else ())):
+            put(bar * 4 + at, 0.34 * clap)
+        for i in range(16):
+            put(bar * 4 + i / 4, (0.13 if i % 4 == 2 else 0.06) * rng.uniform(0.7, 1.2) * hat)
+        for i in range(0, 8, 2):
+            put(bar * 4 + i / 2, 0.1 * rng.uniform(0.7, 1.2) * bells)
+        for half in (0, 1):
+            root, tones = CHORDS[chords[(bar * 2 + half) % len(chords)]]
+            low = 36 + 5 + (root if root < 7 else root - 12)
+            for at, step, long in ((0, 0, 0.7), (0.75, 0, 0.3), (1.25, 12, 0.25), (1.5, 7, 0.45)):
+                put(bar * 4 + half * 2 + at, 0.5 * bass(low + step, long))
+            for at, long in ((0.5, 0.22), (1.25, 0.35)):
+                for m in tones:
+                    put(bar * 4 + half * 2 + at, 0.055 * organ(53 + (root + m) % 12, long))
+    at = 16.0
+    for m, long in VERSE + CHORUS:
+        put(at, 0.12 * brass(m + 5 - 12, long / 2))
+        at += long / 2
+    # Glasses on the shelf by the loudspeaker, and what a room full of coats leaves of the top.
+    x = band(np.concatenate([x, x[:SR]]), 5200, "low", 1)[:n]
+    x /= np.sqrt(np.mean(x**2))
+    return (np.tanh(x * 0.55) / 0.55 * 0.2)[:, None]

@@ -31,6 +31,12 @@ FREESOUND = {
     "181252": 499617, "719961": 2247456, "512741": 2587400, "448391": 2294740, "850705": 9616576,
     "172404": 2814100, "732880": 1544275, "387896": 2341984, "320479": 4834203, "434841": 1738686, "574427": 97550, "841541": 6998158,
     "637566": 612689, "339322": 1154439, "139970": 968325, "131599": 823769, "637546": 612689, "698992": 4452941,
+    # The camcorder.
+    "118210": 2043421, "104816": 71257, "762652": 720593, "447889": 1637116, "676889": 7680896,
+    # The house one can walk into, and what goes on behind other people's windows.
+    "732573": 15889796, "798870": 3821443, "543685": 9250976, "546826": 2247456, "555868": 9250976, "452630": 612689, "837350": 11027614,
+    "877268": 1501590, "843351": 11069322, "502504": 4921277, "506665": 4921277, "502511": 4921277, "822745": 9250976, "732788": 5610899, "260806": 4858376,
+    "838458": 1882330, "382616": 7094269, "721495": 2381713, "451212": 612689,
 }
 # Items of archive.org, and the file in each.
 SONGS = {
@@ -88,7 +94,7 @@ def presence(x: np.ndarray, ms: float = 120) -> float:
     return float(level(passband(x, [350, 9000], "band"), ms)[10:-10].max())
 
 
-def footsteps(name: str, start: float, length: float, count: int, span: tuple[float, float], drop: float = 27, high: float = 55, fall: float = 0.09) -> list[np.ndarray]:
+def footsteps(name: str, start: float, length: float, count: int, span: tuple[float, float], drop: float = 27, high: float = 55, fall: float = 0.09, target: float = -26) -> list[np.ndarray]:
     """The cleanest single steps of a walk: quiet on both sides, one swell of crunching, no stray clicks."""
     x = passband(load(name, start, length), high, "high")
     y = passband(x, 150, "high", 4)
@@ -119,7 +125,7 @@ def footsteps(name: str, start: float, length: float, count: int, span: tuple[fl
         # The landing: where it first comes within 16 dB of its loudest.
         a += max(0, int(np.argmax(e[a:b] > e[a:b].max() - 16)) - 25)
         cut = fade(x[a * 48 : (b + 60) * 48], 0.006, fall)
-        out.append(cut * 10 ** ((-26 - presence(cut)) / 20))
+        out.append(cut * 10 ** ((target - presence(cut)) / 20))
     return out
 
 
@@ -141,10 +147,12 @@ def seam(x: np.ndarray, target: float) -> np.ndarray:
     return np.concatenate([x[-g:], x, x[:g]])
 
 
-def loop(name: str, start: float, length: float, high: float, target: float, channels: int = 2) -> np.ndarray:
+def loop(name: str, start: float, length: float, high: float, target: float, channels: int = 2, low: float = 0) -> np.ndarray:
     """A stretch whose end runs into its beginning."""
     over = 3.0
-    x = passband(load(name, start, length + over, channels), high, "high")
+    x = passband(load(name, start, length + over + 0.1, channels), high, "high")
+    if low:
+        x = passband(x, low, "low")
     n, m = int(length * SR), int(over * SR)
     assert len(x) >= n + m, f"{name} is too short"
     ramp = np.linspace(0, np.pi / 2, m)[:, None]
@@ -154,6 +162,43 @@ def loop(name: str, start: float, length: float, high: float, target: float, cha
     e = fftconvolve(np.tile(np.mean(passband(body, 200, "high") ** 2, axis=1), 3), np.hanning(2 * SR) / SR, "same")[n : 2 * n]
     body *= (np.sqrt(np.mean(e)) / np.sqrt(e))[:, None] ** 0.8
     return seam(body, target)
+
+
+def chain(name: str, spans: list[tuple[float, float]], over: float, high: float, target: float, low: float = 9000) -> np.ndarray:
+    """Stretches of the same thing, each run into the next and the last into the first."""
+    x = passband(passband(load(name), high, "high", 3), low, "low")
+    m = int(over * SR)
+    ramp = np.linspace(0, np.pi / 2, m)[:, None]
+    parts = [x[int(a * SR) : int(b * SR)] for a, b in spans]
+    parts = [p / np.sqrt(np.mean(p**2)) for p in parts]
+    body = np.concatenate([np.concatenate([p[:m] * np.sin(ramp) + before[-m:] * np.cos(ramp), p[m:-m]]) for before, p in zip([parts[-1], *parts], parts, strict=False)])
+    return seam(body, target)
+
+
+def turning(name: str, start: float, turns: int, high: float, target: float) -> np.ndarray:
+    """A record that has run out, cut to whole turns, so that its click keeps time across the seam."""
+    x = passband(load(name, start, 1.9 * (turns + 1)), high, "high")
+    e = level(passband(x, [600, 6000], "band"), 6)
+    e = np.clip(e - np.median(e), 0, None)
+    lags = np.arange(1650, 1900)
+    turn = lags[int(np.argmax([np.dot(e[:-lag], e[lag:]) for lag in lags]))] / 1000
+    n, m, first = int(turns * turn * SR), int(0.3 * SR), int(np.argmax(e[: int(turn * 1000)]) + 900) * 48
+    print(f"{name}: a turn takes {turn:.3f} s")
+    ramp = np.linspace(0, np.pi / 2, m)[:, None]
+    body = x[first : first + n].copy()
+    body[:m] = body[:m] * np.sin(ramp) + x[first + n : first + n + m] * np.cos(ramp)
+    return seam(body, target)
+
+
+def transport() -> np.ndarray:
+    """A camcorder's own noise as its own microphone took it down, with the clatter of a second one's tape under it."""
+    a, b = loop("762652", 20, 11, 140, -30, 1), loop("447889", 13, 11, 300, -30, 1, 7000)
+    # The mains got into the recording; none does into a battery.
+    f = np.fft.rfftfreq(len(a), 1 / SR)
+    z = np.fft.rfft(a[:, 0])
+    for k in range(1, 40):
+        z[np.abs(f - 60 * k) < 0.8] *= 0.12
+    return np.fft.irfft(z, len(a))[:, None] + 0.5 * b
 
 
 def note(path: str, length: float, high: float, target: float, rise: float = 0.003, low: float = 0, within: tuple[float, float] = (0, 0.5)) -> np.ndarray:
@@ -238,6 +283,37 @@ def main() -> None:
         "power": lambda: write("power", [made.thump(), *pieces("139970", [(1.33, 1.9)], 40, 0.002, 0.25, -20), *pieces("131599", [(0.29, 1.1)], 40, 0.004, 0.4, -20),
                                          *pieces("637546", [(0.2, 0.42), (56.9, 57.1), (76.84, 77.05)], 700, 0.004, 0.1, -26)], 72,
                                  [{"what": w} for w in ("thump", "relay", "relay", "tink", "tink", "tink")]),
+        # The camcorder: its zoom motor outward and back; how it starts, stops and strikes the end; the focus; the drum; being taken up and put down.
+        "zoom": lambda: write("zoom", [chain("118210", [(0.6, 2.5), (9.0, 11.8), (16.7, 19.5)], 0.35, 210, -30), chain("118210", [(5.0, 7.7), (12.75, 15.45), (20.3, 23.0)], 0.35, 210, -30)], 40),
+        "gear": lambda: write("gear", pieces("118210", [(4.715, 4.86), (8.565, 8.7), (16.27, 16.42)], 200, 0.004, 0.05, -28, 7500) + pieces("118210", [(7.83, 7.95), (11.88, 12.0), (15.55, 15.67)], 200, 0.01, 0.05, -30, 7500)
+                               + pieces("118210", [(3.66, 4.17)], 200, 0.004, 0.08, -28, 7500) + [made.stop()], 48, [{"what": w} for w in ("start",) * 3 + ("stop",) * 3 + ("slip", "end")]),
+        "focus": lambda: write("focus", pieces("104816", [(2.52, 2.61), (2.62, 2.71), (2.73, 2.82), (2.83, 2.92), (4.82, 4.92), (4.97, 5.06), (5.1, 5.19), (5.23, 5.32), (5.84, 5.93), (5.95, 6.04), (9.72, 9.81), (9.82, 9.9)], 350, 0.004, 0.025, -30, 6500)
+                                + pieces("104816", [(0.33, 0.73), (8.13, 8.71), (9.17, 9.67)], 350, 0.01, 0.04, -30, 6500), 40, [{"what": "tick"}] * 12 + [{"what": "hunt"}] * 3),
+        "drum": lambda: write("drum", [transport()], 40),
+        "handle": lambda: write("handle", pieces("676889", [(94.12, 95.28), (81.62, 82.25)], 70, 0.01, 0.2, -24, 9000) + pieces("676889", [(83.8, 84.5), (86.95, 87.4), (96.55, 97.3)], 90, 0.04, 0.2, -26, 9000), 56,
+                                 [{"what": w} for w in ("up", "down", "grip", "grip", "grip")]),
+        # The house: floors, and what a house says to itself.
+        "carpet": lambda: write("carpet", footsteps("732573", 2, 15.4, 14, (0.08, 0.6), 24, 60, target=-40), 56),
+        "wood": lambda: write("wood", footsteps("798870", 0, 19, 12, (0.12, 0.6), 25, 60, target=-30) + pieces("543685", [(6.79, 7.25), (7.81, 8.28), (8.84, 9.3)], 60, 0.004, 0.1, -30), 64),
+        "lino": lambda: write("lino", footsteps("546826", 0.3, 16.3, 13, (0.06, 0.6), 26, 60, target=-30), 64),
+        "tile": lambda: write("tile", pieces("555868", [(a - 0.02, a + 0.42) for a in (1.05, 2.1, 3.18, 4.25, 5.37, 6.42, 7.4, 8.37)], 60, 0.006, 0.1, -30), 64),
+        "concrete": lambda: write("concrete", footsteps("452630", 108.3, 21, 14, (0.12, 0.62), 25, 60, target=-30), 64),
+        "wet": lambda: write("wet", pieces("452630", [(102.15, 102.7), (102.75, 103.2), (103.65, 104.1), (104.4, 104.85), (105.5, 105.95), (106.75, 107.2)], 400, 0.02, 0.15, -28, 8000), 56),
+        "drip": lambda: write("drip", pieces("837350", [(a - 0.012, a + 0.075) for a in (21.88, 22.95, 23.98, 24.99, 25.5, 26.02, 26.55, 26.79, 27.05)], 700, 0.004, 0.05, -30, 8000), 48),
+        "fridge": lambda: write("fridge", [loop("877268", 26, 9, 85, -36, 1)], 32),
+        "blower": lambda: write("blower", [loop("843351", 20, 11, 45, -32, 1)], 40),
+        "duct": lambda: write("duct", made.ducts(), 40),
+        "creak": lambda: write("creak", pieces("502504", [(0.03, 0.68)], 90, 0.004, 0.2, -26, 6000) + pieces("506665", [(0.04, 0.82)], 90, 0.004, 0.25, -26, 6000) + pieces("502511", [(0.05, 0.92)], 90, 0.01, 0.25, -26, 6000)
+                                + pieces("822745", [(3.4, 3.98), (14.79, 15.15), (19.15, 19.42)], 110, 0.02, 0.15, -26, 6000), 48),
+        "draft": lambda: write("draft", [loop("732788", 11.4, 13, 90, -34, 1, 5000)], 32),
+        "monitor": lambda: write("monitor", [chain("260806", [(8.0, 11.9), (15.1, 18.9)], 0.8, 250, -34, 5200)], 24),
+        # Behind other people's windows.
+        "runout": lambda: write("runout", [turning("838458", 20, 7, 110, -36)], 40),
+        "fire": lambda: write("fire", [loop("382616", 9, 24, 130, -33, 1, 7000)], 40),
+        "static": lambda: write("static", [chain("721495", [(0.4, 6.8)], 1.0, 200, -34)], 32),
+        "party": lambda: write("party", [seam(made.party(), -22)], 20),
+        # A freight train miles off, without its horn.
+        "rumble": lambda: write("rumble", [loop("451212", 97, 36, 28, -44, 1, 260)], 20),
         # The music.
         "celesta": lambda: write("celesta", [note(f"Vibraphone/Soft Mallets/Vibes_soft_{n}_v2_rr1_Main.wav", 4.4, 90, -22) for n in SOFT.values()], 64, midi(SOFT)),
         "bowed": lambda: write("bowed", [note(f"Vibraphone/Bowed/Vibes_bowed_{n}_rr1_Main.wav", 12.5, 150, -28, 0.4, 3500, (1, 5)) for n in BOWED.values()], 36, midi(BOWED)),

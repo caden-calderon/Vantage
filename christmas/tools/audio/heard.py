@@ -4,10 +4,11 @@
 # ///
 """Would anyone hear it? Sets sounds rendered alone against the hush of the snow, in bands as wide as the ear's, and looks for clicks.
 
-usage: uv run tools/audio/heard.py DIR [SCENARIO ...]    after scripts/listen.mjs DIR hush SCENARIO ...
+usage: [AGAINST=hush] uv run tools/audio/heard.py DIR [SCENARIO ...]    after scripts/listen.mjs DIR hush SCENARIO ...
 A tone is just heard at about -4 dB against the noise in its band. A click is a jump at the very top of the spectrum, far over its surroundings.
 """
 import itertools
+import os
 import sys
 from pathlib import Path
 
@@ -43,11 +44,12 @@ def clicks(x: np.ndarray) -> str:
     return " ".join(f"{i / 1000:.2f}s {y[i]:.0f}dB(+{over[i]:.0f})" for i in found) or "none"
 
 
-hush = np.median(bands(load("hush")), axis=1)
+AGAINST = os.environ.get("AGAINST", "hush")
+hush = np.median(bands(load(AGAINST)), axis=1)
 for name in sys.argv[2:]:
     x = load(name)
     s = bands(x) - hush[:, None]
     best = s.max(axis=0)
     band = int(np.argmax(np.percentile(s, 95, axis=1)))
     q = np.percentile(best, [5, 50, 95, 100])
-    print(f"{name:12} against the hush: {q[0]:4.0f} /{q[1]:4.0f} /{q[2]:4.0f} /{q[3]:4.0f} dB (5, 50, 95 %, most), most at {CENTRES[band]} Hz, heard {100 * np.mean(best > -4):3.0f} % of the time; clicks {clicks(x)}")
+    print(f"{name:12} against {AGAINST}: {q[0]:4.0f} /{q[1]:4.0f} /{q[2]:4.0f} /{q[3]:4.0f} dB (5, 50, 95 %, most), most at {CENTRES[band]} Hz, heard {100 * np.mean(best > -4):3.0f} % of the time; clicks {clicks(x)}")
