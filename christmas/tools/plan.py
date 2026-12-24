@@ -1,0 +1,373 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["numpy", "scipy", "pillow"]
+# ///
+"""Lays out the neighborhood: road, lots, what stands where, the lie of the land.
+
+usage: uv run tools/plan.py        writes plan/plan.json, plan/ground.npy, plan/kind.npy and a drawing, out/plan.png
+
+Page axes: x right, z toward the viewer at yaw 0, y up, metres. An asset's front faces +z at yaw 0, and yaw turns it as three.js does:
+its own (x, z) lands on (x cos + z sin, -x sin + z cos). The whole plan is one tile of W by D that repeats without end.
+"""
+
+import json
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw
+from scipy import ndimage
+
+ROOT = Path(__file__).resolve().parents[1]
+W, D = 256.0, 224.0
+"""The tile. The ground's pictures have whole texels in a metre."""
+FINE = 4
+"""Cells of the ground's height in a metre."""
+A, B, POWER, BEND = 58.0, 36.0, 2.35, 5.0
+ROAD = 3.9
+"""Half the road's width."""
+SETBACK = 15.5
+"""From the road's middle to a house's front."""
+
+rng = np.random.default_rng(1224)
+
+# Going round clockwise as seen from above, from the east end. type: what tools/houses builds; drive: the middle of the driveway from the middle of the front;
+# wide: its width; yard: things standing on the lot, in the lot's own axes (x to the right as seen from the street is -x here, z toward the street).
+HOUSES = [
+    {"name": "show", "type": "raised-ranch", "drive": 4.6, "wide": 5.6},
+    {"name": "couple", "type": "ranch-brick", "drive": 9.0, "wide": 3.0},
+    {"name": "icicles", "type": "front-gable", "drive": 7.4, "wide": 5.4},
+    {"name": "dark", "type": "ranch-small", "drive": 6.2, "wide": 3.0},
+    {"name": "candles", "type": "colonial", "drive": 8.8, "wide": 3.0},
+    {"name": "kids", "type": "split-level", "drive": -6.4, "wide": 5.2},
+    {"name": "blue", "type": "cape", "drive": 7.4, "wide": 2.8},
+    {"name": "engineer", "type": "two-storey", "drive": -6.6, "wide": 5.4},
+    {"name": "party", "type": "ranch-long", "drive": -8.4, "wide": 5.0},
+    {"name": "grandmother", "type": "cape-dormers", "drive": -7.6, "wide": 2.8},
+    {"name": "den", "type": "split-foyer", "drive": 5.0, "wide": 5.4},
+    {"name": "dinner", "type": "colonial-brick", "drive": -9.2, "wide": 3.0},
+    {"name": "ladder", "type": "ranch-gable", "drive": 6.8, "wide": 5.0},
+]
+
+
+def road(t: np.ndarray) -> np.ndarray:
+    """The road's middle, t from 0 to 2 pi."""
+    c, s, e = np.cos(t), np.sin(t), 2 / POWER
+    x = A * np.sign(c) * np.abs(c) ** e
+    z = B * np.sign(s) * np.abs(s) ** e
+    return np.stack([x, z + BEND * ((x / A) ** 2 - 0.5)], -1)
+
+
+def even(points: np.ndarray, n: int) -> np.ndarray:
+    """The same closed line with n points equally far apart."""
+    p = np.vstack([points, points[:1]])
+    s = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
+    at = np.linspace(0, s[-1], n, endpoint=False)
+    return np.stack([np.interp(at, s, p[:, k]) for k in (0, 1)], -1)
+
+
+N = 1024
+line = even(road(np.linspace(0, 2 * np.pi, 20000, endpoint=False)), N)
+line = np.stack([ndimage.gaussian_filter1d(line[:, k], 6, mode="wrap") for k in (0, 1)], -1)
+along = np.roll(line, -1, 0) - np.roll(line, 1, 0)
+length = float(np.hypot(*np.diff(np.vstack([line, line[:1]]), axis=0).T).sum())
+along /= np.hypot(*along.T)[:, None]
+out = np.stack([along[:, 1], -along[:, 0]], -1)
+if (out * line).sum() < 0:
+    out = -out
+
+
+def at(u: float, off: float) -> tuple[float, float, float]:
+    """A place u of the way round, `off` metres outside the road's middle, and the yaw that faces the road there."""
+    i = u % 1 * N
+    j = int(i)
+    f = i - j
+    p = line[j % N] * (1 - f) + line[(j + 1) % N] * f
+    n = out[j % N] * (1 - f) + out[(j + 1) % N] * f
+    n /= np.hypot(*n)
+    return float(p[0] + n[0] * off), float(p[1] + n[1] * off), float(np.arctan2(-n[0], -n[1]))
+
+
+def place(x: float, z: float, yaw: float, lx: float, lz: float) -> tuple[float, float]:
+    """From an asset's own axes to the plan's."""
+    c, s = np.cos(yaw), np.sin(yaw)
+    return float(x + lx * c + lz * s), float(z - lx * s + lz * c)
+
+
+# Lots are spaced along the line the fronts stand on, not along the road: at the ends of the oval the road is shorter.
+fronts = line + out * SETBACK
+step = np.hypot(*(np.roll(fronts, -1, 0) - fronts).T)
+round_ = np.r_[0, np.cumsum(step)]
+us = [float(np.interp((k + 0.5) / len(HOUSES) * round_[-1], round_, np.arange(N + 1) / N)) for k in range(len(HOUSES))]
+lots = []
+for k, (u, h) in enumerate(zip(us, HOUSES)):
+    x, z, yaw = at(u, SETBACK + rng.uniform(-0.8, 1.2))
+    lots.append({**h, "x": x, "z": z, "yaw": yaw + float(rng.uniform(-0.03, 0.03)), "u": u, "rise": float(rng.uniform(0.45, 0.95))})
+
+# --- The land, on cells of 1/FINE m, as the page lays it: column is x, row is z, from -W/2 and -D/2.
+nx, nz = int(W * FINE), int(D * FINE)
+gx, gz = np.meshgrid((np.arange(nx) + 0.5) / FINE - W / 2, (np.arange(nz) + 0.5) / FINE - D / 2)
+
+
+def smooth(a: float, b: float, x: np.ndarray) -> np.ndarray:
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def noise(size: float, seed: int) -> np.ndarray:
+    """Soft lumps about `size` metres across, spread of one, repeating with the tile."""
+    r = np.random.default_rng(seed).standard_normal((nz, nx))
+    n = ndimage.gaussian_filter(r, size * FINE / 2.5, mode="wrap")
+    return n / n.std()
+
+
+# Distance to the road's middle, outside it positive.
+paint = Image.new("L", (nx, nz))
+ImageDraw.Draw(paint).polygon([((x + W / 2) * FINE, (z + D / 2) * FINE) for x, z in line], fill=1)
+inside = np.asarray(paint) > 0
+from_road = np.where(inside, -ndimage.distance_transform_edt(inside), ndimage.distance_transform_edt(~inside)) / FINE
+
+POND = (-17.0, 8.5, 13.5, 8.0)
+TREE = (8.5, 8.0)
+# A ridge along the park, with a gap to walk through: from either side of the oval the other is out of sight.
+RIDGE = np.array([(-34, -7, 1.6), (-26, -9.5, 2.9), (-16, -10.5, 3.3), (-8.5, -9.5, 2.4), (-4.5, -8.5, 0.5), (0, -8.0, 2.5), (9, -8.0, 3.9), (19, -7.0, 3.6), (28, -4.5, 2.3), (35, -1.5, 0.9)])
+px, pz, pa, pb = POND
+wobble = 1 + 0.09 * np.sin(3 * np.arctan2(gz - pz, gx - px) + 0.6) + 0.05 * np.sin(5 * np.arctan2(gz - pz, gx - px))
+pond = np.hypot((gx - px) / pa, (gz - pz) / pb) / wobble
+spine = np.stack([np.interp(np.linspace(0, len(RIDGE) - 1, 160), np.arange(len(RIDGE)), RIDGE[:, k]) for k in range(3)], -1)
+spine = np.stack([ndimage.gaussian_filter1d(spine[:, k], 5, mode="nearest") for k in range(3)], -1)
+hill = np.zeros_like(gx)  # blurred below: the gap must not be a cliff
+for x, z, tall in spine:
+    # Steeper toward the pond, a long run-out for sleds on the other side.
+    wide = np.where(gz > z, 5.2, 7.5)
+    hill = np.maximum(hill, tall * np.exp(-(((gx - x) / 5.0) ** 2 + ((gz - z) / wide) ** 2)))
+hill = ndimage.gaussian_filter(hill, 1.8 * FINE)
+
+height = 0.16 * noise(26, 1) + 0.06 * noise(9, 2)
+off = np.abs(from_road)
+height *= smooth(ROAD, ROAD + 12, off)
+rise = np.zeros_like(height)
+near = np.full_like(height, 1e9)
+for lot in lots:
+    d = np.hypot(gx - lot["x"], gz - lot["z"])
+    rise = np.where(d < near, lot["rise"], rise)
+    near = np.minimum(near, d)
+rise = ndimage.gaussian_filter(rise, 5 * FINE, mode="wrap")
+height += np.where(from_road > 0, rise * smooth(ROAD + 1, SETBACK - 2, from_road), 0)
+height += np.where(from_road > 0, 1.1 * smooth(34, 60, from_road) * (0.6 + 0.4 * np.tanh(noise(18, 3))), 0)
+inner = smooth(ROAD + 0.5, ROAD + 9, -from_road)
+height += inner * (0.3 + hill)
+ICE = -0.7
+shore = smooth(1.0, 1.75, pond)
+height = ICE * (1 - shore) + height * shore
+height = np.where(pond > 1.0, height + 0.14 * np.exp(-(((pond - 1.08) / 0.05) ** 2)) * (0.8 + 0.4 * np.clip(noise(1.6, 5), -1, 1)), height)
+
+# Level ground under each house, and a slab for its driveway.
+drive = np.zeros_like(height)
+walk = np.zeros_like(height)
+for lot in lots:
+    c, s = np.cos(lot["yaw"]), np.sin(lot["yaw"])
+    dx, dz = gx - lot["x"], gz - lot["z"]
+    lx, lz = dx * c - dz * s, dx * s + dz * c
+    i, j = int((lot["z"] + D / 2) * FINE), int((lot["x"] + W / 2) * FINE)
+    lot["y"] = level = float(height[i, j])
+    pad = smooth(8.0, 0.0, np.hypot(np.maximum(np.abs(lx) - 9.5, 0), np.maximum(np.maximum(-10.5 - lz, lz - 1.0), 0)))
+    height = height * (1 - pad) + level * pad
+    end = SETBACK - ROAD + 1.0
+    side = np.abs(lx - lot["drive"]) - lot["wide"] / 2
+    d = smooth(0.35, -0.1, side) * (lz > -2) * smooth(end + 1.2, end, lz)
+    lot["driven"] = lot["name"] not in ("dark", "couple", "grandmother")
+    drive = np.maximum(drive, d * (1.0 if lot["driven"] else 0.0))
+    if lot["name"] not in ("dark", "party"):
+        # From the door toward the drive, then along it: shovelled earlier, half snowed in again.
+        path = np.maximum(np.abs(lz - 2.0) - 0.55, np.maximum(-lx if lot["drive"] > 0 else lx, np.abs(lx) - abs(lot["drive"])))
+        door = np.maximum(np.abs(lx) - 0.6, np.maximum(-lz, lz - 2.5))
+        walk = np.maximum(walk, smooth(0.3, 0.0, np.minimum(path, door)))
+
+# Banks the plough threw up, broken where driveways come out.
+bank = 0.26 * np.exp(-(((off - ROAD - 0.55) / 0.55) ** 2)) * (0.75 + 0.35 * np.clip(noise(2.2, 4), -1.5, 1.5)) * (1 - drive)
+height = height + bank
+# Snow taken away: driveways and paths lie lower than the lawn.
+height -= 0.11 * drive * smooth(ROAD, ROAD + 1, off) + 0.09 * walk * (1 - drive)
+
+# What lies on the ground: red how trodden (0 fresh, 1 the road's packed snow), green ice, blue how deep fresh snow is (1 is 16 cm).
+packed = np.maximum(smooth(ROAD + 0.35, ROAD - 0.3, off), np.maximum(0.8 * drive, 0.6 * walk))
+swept = smooth(0.9, 0.8, np.hypot((gx - px + 1.5) / (pa * 0.8), (gz - pz) / (pb * 0.8)) / wobble + 0.03 * noise(1.5, 6))
+deep = np.clip(1 - 0.85 * packed, 0, 1)
+kind = np.stack([packed, swept, deep * (1 - swept)], -1)
+
+# --- Things. Everything named here is an asset in out/kit, or a tree.
+things: list[dict] = []
+
+
+def put(asset: str, x: float, z: float, yaw: float = 0.0, scale: float = 1.0, **more: object) -> None:
+    things.append({"asset": asset, "x": round(x, 3), "z": round(z, 3), "yaw": round(yaw, 4), "scale": round(scale, 3), **more})
+
+
+def height_at(x: float, z: float) -> float:
+    return float(height[int((z % D + D / 2) % D * FINE) % nz, int((x + W / 2) % W * FINE) % nx])
+
+
+def lot_put(lot: dict, asset: str, lx: float, lz: float, yaw: float = 0.0, scale: float = 1.0, **more: object) -> None:
+    x, z = place(lot["x"], lot["z"], lot["yaw"], lx, lz)
+    put(asset, x, z, lot["yaw"] + yaw, scale, lot=lot["name"], **more)
+
+
+by = {lot["name"]: lot for lot in lots}
+for lot in lots:
+    way = 1 if lot["drive"] > 0 else -1
+    lot_put(lot, "mailbox_brick" if lot["type"] in ("colonial-brick", "ranch-brick", "front-gable") else "mailbox", lot["drive"] + way * (lot["wide"] / 2 + 0.7), SETBACK - ROAD - 0.75)
+
+YARDS = {
+    # A front lawn full of plastic people, all lit.
+    "show": [("figure_santa", -7.6, 3.4, 0.2), ("figure_snowman", -2.4, 3.0, -0.1), ("figure_deer", -5.0, 4.6, 0.35), ("figure_deer", -4.0, 5.0, 0.2), ("figure_candle", -1.2, 1.6, 0),
+             ("figure_candle", 1.4, 1.6, 0), ("figure_nativity", -8.6, 6.6, 0.4), ("figure_cane", -3.0, 6.4, 0), ("figure_cane", -6.6, 6.4, 0), ("snowman_a", -4.6, 8.0, 0.25), ("van", 5.9, 6.2, 3.14)],
+    "couple": [("sedan_old", 9.0, -3.0, 3.14), ("birdbath", -5.2, 5.4, 0)],
+    "icicles": [("sapling_lit", -6.0, 5.0, 0), ("sapling_lit", 2.2, 5.2, 0.8), ("wagon", 6.2, 5.6, 0)],
+    # Nobody has shovelled here for days; the paper lies where it was thrown.
+    "dark": [("newspapers", 3.4, 8.6, 0.4), ("sedan_buried", 6.2, 5.0, 3.14)],
+    "candles": [("sedan_new", 8.8, 4.0, 3.14)],
+    "kids": [("snowfort", 4.6, 6.6, 0.3), ("snowman_b", 1.0, 7.4, -0.3), ("snowman_small", 2.2, 8.0, -0.2), ("sled_plastic", 6.8, 4.0, 1.2), ("angel", -0.8, 8.8, 0.2), ("angel_small", 0.7, 9.2, 0.1), ("van", -6.0, 5.4, 3.14), ("hoop", -9.6, 3.0, 0)],
+    "blue": [("sedan_old", 7.4, 4.4, 3.14)],
+    "engineer": [("wagon", -6.0, 6.0, 0), ("figure_star", 4.6, 5.4, 0)],
+    # Company: more cars than the drive can hold.
+    "party": [("sedan_new", -9.6, 6.6, 3.14), ("sedan_old", -7.0, 6.0, 3.14), ("cooler", 1.6, 1.4, 0.2)],
+    "grandmother": [("figure_nativity", 3.4, 4.2, 0), ("birdbath", -2.6, 6.2, 0)],
+    "den": [("pickup", 5.6, 6.0, 3.14), ("snowman_a", -5.2, 6.8, 0.1)],
+    "dinner": [("sedan_new", -9.2, 5.8, 3.14), ("sedan_old", -9.2, 0.4, 3.14)],
+    # Someone was up there a moment ago.
+    "ladder": [("ladder", -3.6, 0.55, 0), ("lightbox", -2.6, 1.6, 0.3), ("wagon", 6.6, 5.2, 3.14)],
+}
+for name, yard in YARDS.items():
+    for asset, lx, lz, yaw in yard:
+        lot_put(by[name], asset, lx, lz, yaw)
+
+# Sodium lamps, few and far between: islands in the blue. Between lots, on the outside of the road.
+lamps = []
+for u in (0.075, 0.268, 0.455, 0.632, 0.83):
+    k = min(range(len(us)), key=lambda i: abs((us[i] + us[(i + 1) % len(us)] + (i == len(us) - 1)) / 2 - u))
+    mid = (us[k] + us[(k + 1) % len(us)] + (k == len(us) - 1)) / 2
+    x, z, yaw = at(mid, ROAD + 1.3)
+    put("streetlamp", x, z, yaw)
+    lamps.append({"x": x, "z": z, "yaw": yaw})
+
+put("great_spruce", *TREE)
+put("train", *TREE)
+put("hut", -35.5, 5.5, 1.35)
+put("bench_skates", -18.5, 18.9, float(np.pi) + 0.12)
+put("bench_log", -1.2, 14.2, -2.3)
+put("swings", 21.0, -20.5, 0.35)
+put("sled_wood", 9.5, -9.6, 0.4)
+put("payphone", 38.5, 12.5, -1.1)
+put("snowman_watching", 24.5, 17.0, -1.9)
+put("hydrant", *at(0.36, ROAD + 1.1)[:2], at(0.36, 0)[2])
+put("hydrant", *at(0.9, ROAD + 1.1)[:2], at(0.9, 0)[2])
+
+# Trees: kept off houses, drives, the road, the pond and one another. Woods fill whatever the neighborhood leaves.
+taken = [(t["x"], t["z"], {"streetlamp": 2.0, "hut": 5.0, "great_spruce": 9.0, "swings": 4.0}.get(t["asset"], 1.8)) for t in things]
+trees: list[dict] = []
+
+
+def free(x: float, z: float, r: float) -> bool:
+    for lot in lots:
+        c, s = np.cos(lot["yaw"]), np.sin(lot["yaw"])
+        dx, dz = x - lot["x"], z - lot["z"]
+        lx, lz = dx * c - dz * s, dx * s + dz * c
+        if abs(lx) < 11 + r and -12 - r < lz < 1.5 + r * 0.6 or abs(lx - lot["drive"]) < lot["wide"] / 2 + 0.6 + r * 0.4 and -1 < lz < SETBACK:
+            return False
+    o = from_road[int((z % D + D / 2) % D * FINE) % nz, int((x + W / 2) % W * FINE) % nx]
+    if abs(o) < ROAD + 1.4:
+        return False
+    # The gap in the ridge, and the slope below it, stay open.
+    if abs(x + 4.5) < 2.2 + r * 0.5 and -24 < z < 2:
+        return False
+    if np.hypot((x - px) / (pa + 2.5), (z - pz) / (pb + 2.5)) < 1.1:
+        return False
+    for tx, tz, tr in taken:
+        ax, az = abs(tx - x), abs(tz - z)
+        if np.hypot(min(ax, W - ax), min(az, D - az)) < tr + r:
+            return False
+    return True
+
+
+def grow(kind_: str, x: float, z: float, r: float, scale: float, where: str) -> bool:
+    if not free(x, z, r):
+        return False
+    taken.append((x, z, r))
+    trees.append({"kind": kind_, "x": round(x, 2), "z": round(z, 2), "yaw": round(float(rng.uniform(0, 6.28)), 3), "scale": round(scale, 3), "where": where})
+    return True
+
+
+for _ in range(400):  # Old maples along the street.
+    if sum(t["where"] == "street" for t in trees) >= 13:
+        break
+    x, z, _yaw = at(rng.uniform(), ROAD + rng.uniform(2.2, 3.4))
+    grow(f"maple_{rng.integers(1, 5)}", x, z, 5.5, rng.uniform(0.95, 1.2), "street")
+for _ in range(900):
+    if sum(t["where"] == "yard" for t in trees) >= 34:
+        break
+    x, z, _yaw = at(rng.uniform(), SETBACK + rng.uniform(-9, 24))
+    sort = rng.choice(["maple", "spruce", "spruce", "birch"])
+    grow(f"{sort}_{rng.integers(1, 5 if sort != 'birch' else 3)}", x, z, 3.6, rng.uniform(0.5, 1.0), "yard")
+for k in range(400):  # Spruces along the ridge.
+    if sum(t["where"] == "ridge" for t in trees) >= 13:
+        break
+    x, z, _tall = spine[rng.integers(4, 156)]
+    grow(f"spruce_{rng.integers(1, 5)}", x + rng.uniform(-1.5, 1.5), z + rng.uniform(-2.2, 1.6), 1.9, rng.uniform(0.65, 1.05), "ridge")
+for _ in range(400):
+    if sum(t["where"] == "park" for t in trees) >= 11:
+        break
+    x, z = rng.uniform(-50, 50), rng.uniform(-30, 30)
+    if from_road[int((z + D / 2) * FINE), int((x + W / 2) * FINE)] < -ROAD - 4:
+        sort = rng.choice(["maple", "spruce", "birch"])
+        grow(f"{sort}_{rng.integers(1, 5 if sort != 'birch' else 3)}", x, z, 5.0, rng.uniform(0.7, 1.15), "park")
+for _ in range(9000):
+    x, z = rng.uniform(-W / 2, W / 2), rng.uniform(-D / 2, D / 2)
+    o = from_road[int((z + D / 2) * FINE) % nz, int((x + W / 2) * FINE) % nx]
+    # Thin at the gardens' ends, thick farther in, with a wandering way left open through it here and there.
+    if o < 33 or rng.uniform() > smooth(32, 42, np.float64(o)):
+        continue
+    sort = rng.choice(["maple", "spruce", "spruce", "birch", "snag"], p=[0.3, 0.3, 0.2, 0.08, 0.12])
+    grow(f"{sort}_{rng.integers(1, {'maple': 5, 'spruce': 5}.get(sort, 3))}", x, z, rng.uniform(1.5, 2.6), rng.uniform(0.7, 1.35), "woods")
+
+for t in [*things, *trees]:
+    t["y"] = round(height_at(t["x"], t["z"]), 3)
+for o in lots:
+    for k_ in ("x", "z", "yaw", "u", "rise", "y"):
+        o[k_] = round(o[k_], 4)
+
+(ROOT / "plan").mkdir(exist_ok=True)
+np.save(ROOT / "plan/ground.npy", height.astype(np.float32))
+np.save(ROOT / "plan/kind.npy", (np.clip(kind, 0, 1) * 255).astype(np.uint8))
+plan = {"tile": [W, D], "road": {"half": ROAD, "line": [[round(float(x), 3), round(float(z), 3)] for x, z in line[::8]]}, "pond": {"x": px, "z": pz, "a": pa, "b": pb, "y": ICE},
+        "lots": lots, "things": things, "trees": trees}
+(ROOT / "plan/plan.json").write_text(json.dumps(plan, indent=1))
+
+# --- A drawing, to look at.
+K = 6
+shade = np.clip(0.5 + 0.9 * (np.roll(height, 1, 1) - np.roll(height, -1, 1)) * FINE + 0.06 * height, 0, 1)
+rgb = np.stack([shade * 200 + 20, shade * 205 + 25, shade * 215 + 40], -1) * (1 - 0.35 * packed[..., None]) * (1 - 0.6 * swept[..., None])
+img = Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8)).resize((int(W * K), int(D * K)))
+draw = ImageDraw.Draw(img)
+
+
+def xy(x: float, z: float) -> tuple[float, float]:
+    return (x + W / 2) * K, (z + D / 2) * K
+
+
+for lot in lots:
+    corners = [place(lot["x"], lot["z"], lot["yaw"], *c) for c in ((-8, 0), (8, 0), (8, -9), (-8, -9))]
+    draw.polygon([xy(*c) for c in corners], fill=(150, 90, 70), outline=(60, 20, 20))
+    draw.text(xy(*place(lot["x"], lot["z"], lot["yaw"], 0, -4.5)), lot["name"], fill="white", anchor="mm")
+for t in trees:
+    r = {"maple": 2.6, "spruce": 2.2, "birch": 1.6, "snag": 0.8}[t["kind"].split("_")[0]] * t["scale"] * K
+    X, Y = xy(t["x"], t["z"])
+    draw.ellipse((X - r, Y - r, X + r, Y + r), outline=(30, 90, 50) if "spruce" in t["kind"] else (110, 80, 50), width=2)
+for t in things:
+    X, Y = xy(t["x"], t["z"])
+    draw.ellipse((X - 4, Y - 4, X + 4, Y + 4), fill=(255, 150, 30) if t["asset"] == "streetlamp" else (200, 30, 60))
+    if t.get("lot") is None:
+        draw.text((X + 6, Y - 5), t["asset"], fill=(120, 0, 60))
+(ROOT / "out").mkdir(exist_ok=True)
+img.save(ROOT / "out/plan.png")
+print(f"road {length:.0f} m, {len(lots)} lots {round_[-1] / len(lots):.1f} m apart, {len(things)} things, {len(trees)} trees "
+      f"({sum(t['where'] == 'woods' for t in trees)} in the woods), heights {height.min():.2f} to {height.max():.2f}")
