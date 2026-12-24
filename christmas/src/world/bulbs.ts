@@ -60,7 +60,9 @@ export class Bulbs {
       // A spark is as bright as the glass is: its light over the round it shows. What lies under snow is drawn by the snow.
       // Eyes even the colours out: against a clear bulb of its kind, a red, green or blue one looks nearer to it than the light they throw is.
       const lum = (c: number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2], even = kinds[kind] === 'sodium' ? 1 : (lum(strength[kind][0]) / Math.max(lum(light), 1e-9)) ** 0.62 * 0.62;
-      const area = Math.PI * r * long * 0.72 * 4, k = dead ? 0 : (SHOWN * even * (1 - buried)) / area;
+      // Old blue was cobalt paint over a weak yellow wire: the darkest bulb of the string, and never electric.
+      const cobalt = light[2] > 2 * light[0] && light[2] > 2 * light[1] ? 0.6 : 1;
+      const area = Math.PI * r * long * 0.72 * 4, k = dead ? 0 : (SHOWN * even * cobalt * (1 - buried)) / area;
       d.set([light[0] * k, light[1] * k, light[2] * k, clear || kinds[kind] === 'mini' || kinds[kind] === 'icicle' ? 1 : 0], i * 4);
       const cell = this.cell(at[i * 3], at[i * 3 + 2]);
       (this.grid.get(cell) ?? this.grid.set(cell, []).get(cell)!).push(i);

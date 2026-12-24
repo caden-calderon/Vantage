@@ -101,7 +101,8 @@ fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec
   let glint = 0.5 + mix(0.3, 1.0, sparkle) * r4 * r4 * r4 + 1.4 * pow(max(0.0, sin(t * (4.0 + 9.0 * r1) + turn.x)), 10.0) * r3 * sparkle;
   // Dim until it crosses a light, and white under any.
   let round_ = airAt(at, sodium, air3, mains, smooth_); let much = dot(round_, vec3f(0.35, 0.5, 0.15)); let lit_ = mix(round_, much * vec3f(1.05, 0.98, 0.9), 0.5) * much / (much + 0.0035);
-  let glow = (lit_ * 0.19 + heaven(to / d, night) * 0.42) * glint;
+  // Where no lamp reaches, a flake is a shade paler than the dark behind it and no more.
+  let glow = (lit_ * 0.2 + heaven(to / d, night) * 0.25) * glint;
   let light = max(max(glow.r, glow.g), max(glow.b, 1e-7));
   // Its colour, in 64 steps a channel, as one whole number.
   let hue = dot(floor(glow / light * 63.0 + 0.5), vec3f(1.0, 64.0, 4096.0));

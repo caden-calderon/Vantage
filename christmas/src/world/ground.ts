@@ -244,7 +244,7 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
     let r = reflect(v, bent); let f0 = 0.03 + 0.97 * pow(1.0 - clamp(-v.y, 0.0, 1.0), 5.0);
     // Lines skates have cut, white in the black.
     let cut = abs(fract(length(q - vec2f(-30.0, 2.0)) * 0.9 + 0.35 * sin(q.x * 0.9 + q.y * 0.4)) - 0.5); let cut2 = abs(fract(length(q - vec2f(-5.0, 21.0)) * 0.7 + 0.3 * sin(q.y * 1.1 - q.x * 0.6)) - 0.5);
-    let scratch = (1.0 - smoothstep(0.0, 0.006 + long, min(cut, cut2))) * 0.006 / (0.006 + long) * 0.7;
+    let scratch = (1.0 - smoothstep(0.0, 0.006 + long, min(cut, cut2))) * 0.006 / (0.006 + long) * 0.75 * smoothstep(0.42, 0.7, l_2.b * 0.6 + g1.b * 0.4);
     let black = vec3f(0.010, 0.013, 0.017) * lit * 0.3183 + f0 * (airAt(p + r * 7.0, sodium, air3, mains, smooth_) * 0.15 + heaven(r, night)) + albedo * 0.3183 * lit * scratch;
     sum = mix(sum, mix(black, sum, dust), smoothstep(0.12, 0.75, icy));
   }

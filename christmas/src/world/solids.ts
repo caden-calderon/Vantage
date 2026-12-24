@@ -210,7 +210,7 @@ ${pics ? `
   var body = 1.0;
   if (p.w < 0.5) {
     body = mix(0.42, 1.12, smoothstep(-0.55, 0.75, s.n.y));
-    if (away < 9.0) { let g = p.xz + p.yy * vec2f(0.8, 0.6); body *= mix(0.8 + 1.1 * (textureSampleLevel(colour, smp, g * 1.3, 16, 3.0).g * 0.55 + textureSampleLevel(colour, smp, g.yx * 5.0, 16, 2.5).g * 0.45), 1.0, smoothstep(5.0, 9.0, away)); }
+    if (away < 9.0) { let g = p.xz + p.yy * vec2f(0.8, 0.6); body *= mix(0.93 + 0.36 * (textureSampleLevel(colour, smp, g * 1.3, 16, 3.0).g * 0.55 + textureSampleLevel(colour, smp, g.yx * 5.0, 16, 2.5).g * 0.45), 1.0, smoothstep(5.0, 9.0, away)); }
   }
   // As in trees.ts: needles are the darkest green there is, not black; but only in the dark.
   let green = 1.0 + 1.3 * step(4.5, s.kind) + 1.1 * (step(abs(p.w - 16.0), 0.5) + step(4.5, s.kind) + step(abs(p.w - 14.0), 1.5)) * (1.0 - smoothstep(0.002, 0.012, strong));
