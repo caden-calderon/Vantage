@@ -9,7 +9,19 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import numpy as np
-from heap import PALETTE, UP, Asset, Heap, blown, dome, quads, ribbon, tube, unit
+from heap import (
+    PALETTE,
+    UP,
+    Asset,
+    Heap,
+    blown,
+    dome,
+    quads,
+    ribbon,
+    sleeve,
+    tube,
+    unit,
+)
 
 
 @dataclass
@@ -383,6 +395,15 @@ def build(s: Shape, near: Heap, far: Heap, speck: Heap, wood_tint: tuple[float, 
             p_, r_ = p[i], r[i]
             if root and level == 0 and c[0] == 0:
                 k.drawn = p_, r_
+            if root and level == 0 and r_[1] > 0.045 and s.scale == 1:
+                # Near the ground the bark has its own relief.
+                top = min(1.75, s.fork * 0.8)
+                old = np.array([0.5, 0.5, 0.5]) if birch else np.array(wood_tint)
+                sleeve(h, p_, r_, top, s.bark, old * 1.1, 0.085 if not birch else 0.06, (0.004 if birch else 0.022) * min(1.0, r_[1] / 0.2), 0.13, np.random.default_rng(s.seed + 21), 1.2 if s.bark == "bark_maple" else 1.0)
+                i = max(0, int(np.searchsorted(p_[:, 2], top - 0.15)) - 1)
+                cut = np.array([np.interp(top - 0.15, p_[:, 2], p_[:, k]) for k in range(3)])
+                r_ = np.r_[np.interp(top - 0.15, p_[:, 2], r_), r_[i + 1 :]]
+                p_ = np.vstack([cut, p_[i + 1 :]])
             grades = [(0.13, 11, 5, 4), (0.06, 7, 3, 0), (0.03, 5, 3, 0), (0.0, 3, 0, 0)]
             start = 0
             while start < len(p_) - 1:
@@ -393,8 +414,7 @@ def build(s: Shape, near: Heap, far: Heap, speck: Heap, wood_tint: tuple[float, 
                 q, w, sides = p_[start : end + 1], r_[start : end + 1], g[1 + level]
                 bark = s.bark if not birch or w.max() > 0.022 else "bark_maple"
                 if sides:
-                    lobes = 0.55 * np.exp(-np.maximum(q[:, 2], 0) / 0.22) * (level == 0) if root and start == 0 and s.trunk > 0.12 else None
-                    tube(h, q, np.maximum(w, 0.004), bark, sides, paint(q, w), lobes, 1.2 if bark == "bark_maple" else 1.0)
+                    tube(h, q, np.maximum(w, 0.004), bark, sides, paint(q, w), None, 1.2 if bark == "bark_maple" else 1.0)
                 else:
                     ribbon(h, q, np.maximum(2.3 * w, (0, 0.024, 0.045)[level]), np.cross(unit(q[-1] - q[0]), rng.normal(size=3)), bark, paint(q, w))
                 start = end

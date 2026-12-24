@@ -15,8 +15,12 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kit"))
+import kit
 from kit import KIT, PALETTE, ROOT, fresh, load, strength
 
+if "--trial" in sys.argv:
+    sys.argv.remove("--trial")
+    kit.KIT = KIT = KIT / "trial"
 OUT = ROOT / "out/preview/trees"
 SKY = np.array([0.13, 0.24, 0.62]) * 0.028
 linear = lambda c: np.where(np.asarray(c) <= 0.04045, np.asarray(c) / 12.92, ((np.asarray(c) + 0.055) / 1.055) ** 2.4)
@@ -67,7 +71,7 @@ def spray() -> tuple[np.ndarray, np.ndarray]:
     if "spray" not in _kept:
         got = []
         for k in "cn":
-            im = bpy.data.images.load(str(KIT / f"tex/sprig_{k}.png"))
+            im = bpy.data.images.load(str(kit.TEX / f"sprig_{k}.png"))
             im.colorspace_settings.name = "Non-Color"
             a = np.empty(im.size[0] * im.size[1] * 4, np.float32)
             im.pixels.foreach_get(a)

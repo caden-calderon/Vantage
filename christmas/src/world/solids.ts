@@ -193,7 +193,7 @@ ${pics ? `
   // White under coloured lamps is still seen as white: snow gives up part of the colour that falls on it.
   if (p.w < 0.5) { electric = mix(electric, dot(electric, vec3f(0.45, 0.45, 0.1)) * vec3f(1.12, 0.86, 0.66), 0.3); }
   // As in trees.ts: needles are the darkest green there is, not black; but only in the dark.
-  let green = 1.0 + 1.3 * (step(abs(p.w - 16.0), 0.5) + step(4.5, s.kind)) * (1.0 - smoothstep(0.002, 0.012, strong));
+  let green = 1.0 + 1.3 * (step(abs(p.w - 16.0), 0.5) + step(4.5, s.kind) + step(abs(p.w - 14.0), 1.5)) * (1.0 - smoothstep(0.002, 0.012, strong));
   // Relief finer than the baked light: as if most of it came from out in front and above.
   let bend = clamp(0.72 + 0.55 * dot(s.n, normalize(n0 + vec3f(0.0, 0.35, 0.0))) - 0.27 * dot(n0, normalize(n0 + vec3f(0.0, 0.35, 0.0))), 0.35, 1.3);
   let round_ = ${picture ? '0.0' : '0.05'}; var about = vec3f(0.0);

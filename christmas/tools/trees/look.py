@@ -19,10 +19,14 @@ import bpy
 from mathutils import Vector
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "kit"), str(Path(__file__).resolve().parent)]
+import kit
 from kit import KIT, ROOT, Mesh, fresh, load
 from night import gpu, lights, point
 from sketch import stands
 
+if "--trial" in sys.argv:
+    sys.argv.remove("--trial")
+    kit.KIT = KIT = KIT / "trial"
 OUT = ROOT / "out/preview/trees"
 
 

@@ -78,7 +78,7 @@ fn drawTree(p: vec4f, face: f32, n0: vec4f, uv: vec2f, tint: vec4f, lit: vec3f, 
   if (n0.w < 1.0) { if (melts(pixel, n0.w) < 0.5) { discard; } }
   let layer = i32(p.w + 0.5); let at = uv * vec2f(1.0, -1.0) / METRES[layer];
 ${level === 0 ? cut : ''}  // Needles would be black at night to a camera; to eyes they are the darkest green there is.
-  let green = step(abs(p.w - ${needles}.0), 0.5) + step(${(this.world.head.palette.length - 1.5).toFixed(1)}, p.w);
+  let green = step(abs(p.w - 14.0), 1.5) + step(abs(p.w - ${needles}.0), 0.5) + step(${(this.world.head.palette.length - 1.5).toFixed(1)}, p.w);
 ${level === 0 ? '  if (p.w < 0.5 && tint.b < 0.498) { if (crumbles(p.xyz, normalize(n0.xyz), normalize(p.xyz - eye), tint.b * 2.0, away, colour, smp) < 0.5) { discard; } }\n' : ''}  let paint = select(tint.rgb, tint.rgr, p.w < 0.5);
   let c = (1.0 + 1.3 * green) * ${level < 2 ? 'pow(textureSample(colour, smp, at, layer).rgb, vec3f(2.2))' : 'pow(textureSampleLevel(colour, smp, at, layer, 5.0).rgb, vec3f(2.2))'} * paint * 2.0;
   let snow = step(p.w, 0.5);

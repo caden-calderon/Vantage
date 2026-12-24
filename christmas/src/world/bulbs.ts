@@ -11,7 +11,7 @@ import type { View } from './view';
 /** three's typings know nothing of functions that hand back a matrix's columns. */
 const Fn = flow as unknown as (f: () => unknown) => () => never;
 /** What a bulb shows of its real brightness, which is some thousand times that of the snow round it: enough to be the brightest thing there, not so much that its glow swallows the tree it hangs in. */
-const SHOWN = 0.012;
+const SHOWN = 0.02;
 /** Metres within which a bulb is a thing of glass, and beyond which it is a spark. They overlap by nothing: each knows its own. */
 const CLOSE = 7;
 const near = shader<'vec3'>(NEAREST);
