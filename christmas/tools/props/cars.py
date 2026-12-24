@@ -240,8 +240,11 @@ def coats(c: Car) -> list[Coat]:
             own = end(line, sign, 0.24 + 0.4 * c.bow[0 if sign > 0 else 1] * (max(q[0] for q in line) < 0.99))
             if what in ("head", "amber", "red"):
                 # A dark gap round every lens.
-                out.append(Coat(grown(own, 0.007), "rubber", (0.3, 0.3, 0.3), 0.06, False))
-            out.append(Coat(own, *look[what], 0.05, not flat or what == "dark", tag="lens" if what in ("head", "amber", "red", "white") else "chrome" if what == "chrome" else ""))
+                out.append(Coat(grown(own, 0.0045), "rubber", (0.55, 0.55, 0.55), 0.06, False))
+            if what == "head":
+                out.append(Coat(own, *look[what], 0.05, tag="lens"))
+                own = grown(own, -0.022)  # The dish behind the glass.
+            out.append(Coat(own, *look[what], 0.05, not flat or what == "dark", tag="dish" if what == "head" else "lens" if what in ("head", "amber", "red", "white") else "chrome" if what == "chrome" else ""))
     for line in c.seams:
         out.append(seam(line, 0.0042, (2, 1), lambda p: 0.5 - np.abs(p[:, 0]), "rubber", (0.35, 0.35, 0.35)))
     return out
@@ -273,7 +276,7 @@ def within(c: Car) -> list[Fn]:
     return out
 
 
-DIM, FAR_SIDE, SEAT, CLEAR = (0.045, 0.05, 0.06), (0.17, 0.2, 0.25), (0.02, 0.022, 0.026), (0.05, 0.056, 0.068)
+DIM, FAR_SIDE, SEAT, CLEAR = (0.045, 0.05, 0.06), (0.17, 0.2, 0.25), (0.02, 0.022, 0.026), (0.085, 0.095, 0.115)
 """Behind glass: the dark inside, the windows across with the night behind them, seats; and glass a wiper has been over."""
 FROST = np.array((0.66, 0.71, 0.78))
 
@@ -294,15 +297,19 @@ def creep(p: Array) -> Array:
 
 def fans(c: Car) -> Fn:
     """Where the two wipers have been: at rest they point to the passenger's side, and sweep up from there to a little past upright."""
-    foot, slope = low(c.screen) - 0.02, 1.75  # The glass leans: a length on it is this much of its height.
-    a, b = np.radians((5, 112))
+    foot, top = low(c.screen) - 0.02, max(p[1] for p in c.cabin)
+    # The glass leans: a length on it is this much of its height.
+    f, h = (max((p for p in c.cabin if test(p)), key=lambda p: p[0]) for test in (lambda p: p[1] < c.belt + 0.1, lambda p: p[1] > top - 0.13))
+    slope = float(np.hypot(1, (f[0] - h[0]) / (h[1] - f[1])))
+    long = min(0.68, 0.88 * slope * (high(c.screen) - foot))
+    a, b = np.radians((5, 116))
 
     def fn(p: Array) -> Array:
         out = []
-        for x in (0.42, -0.16):
+        for x in (0.53, -0.1):
             u, v = x - p[:, 0], (p[:, 1] - foot) * slope
             r = np.hypot(u, v)
-            out.append(np.max([r - 0.56, 0.1 - r, u * np.sin(a) - v * np.cos(a), v * np.cos(b) - u * np.sin(b)], 0))
+            out.append(np.max([r - long, 0.1 - r, u * np.sin(a) - v * np.cos(a), v * np.cos(b) - u * np.sin(b)], 0))
         return np.min(out, 0)
     return fn
 
@@ -312,7 +319,7 @@ def wash(c: Car) -> Callable[[Array, Array, Array, list[str]], Array]:
     down and out it shows the snow, level the black line of the far side, up the sky. Then salt from the road, thick low down, and frost on the glass."""
     side, fore, aft = [outline(w, 0.03) for w in c.windows], inside(c.screen, (0, 1), 0.05), inside(c.back, (0, 1), 0.05)
     mid = sum(p[0] for p in c.cabin) / len(c.cabin)
-    salt = np.array(rgb("#77756f", "car"))
+    salt = np.array(rgb("#62605b", "car"))
 
     def fn(p: Array, n: Array, tint: Array, tags: list[str]) -> Array:
         tag, up = np.array(tags), n[:, 1]
@@ -337,6 +344,8 @@ def wash(c: Car) -> Callable[[Array, Array, Array, list[str]], Array]:
                 own = lens[(np.abs(p[lens, 0]) > x0 - 0.01) & (np.abs(p[lens, 0]) < x1 + 0.01) & (p[lens, 1] > y0 - 0.01) & (p[lens, 1] < y1 + 0.01) & ((p[lens, 2] > 0) == (many is c.lamps))]
                 if len(own):
                     out[own] = tint[own] * (0.42 + 0.68 * np.clip((p[own, 1] - y0) / (y1 - y0), 0, 1) ** 1.6)[:, None]
+        dish = tag == "dish"
+        out[dish] = tint[dish] * (0.2 + 0.75 * np.clip((p[dish, 1:2] - min((low(q) for q, w in c.lamps if w == "head"), default=0)) / 0.16, 0, 1) ** 1.3)
         glass = np.flatnonzero(tag == "pane")
         q = p[glass]
         flat = np.stack([q[:, 0], q[:, 1], bent(c, q[:, 0], q[:, 2])], -1)
@@ -347,7 +356,7 @@ def wash(c: Car) -> Callable[[Array, Array, Array, list[str]], Array]:
         thick = (0.55 + 0.45 * np.clip(1 - (q[:, 1] - ground) / 0.35, 0, 1)) * (0.8 + 0.35 * creep(q))
         white = c.frost * (step(-0.085, 0.0, d) * 0.9 * thick + 0.10 * thick)
         if c.wiped:
-            white = np.where(~aside & (q[:, 2] > mid), 0.75 + 0.15 * creep(q), white)
+            white = np.where(~aside & (q[:, 2] > mid), 0.6 + 0.18 * creep(q), white)
         white = np.clip(white, 0, 0.92)[:, None]
         # Higher up the glass leans back and takes the sky.
         out[glass] = (tint[glass] + 0.045 * np.clip((q[:, 1:2] - ground) / 0.4, 0, 1)) * (1 - white) + FROST * white
@@ -455,11 +464,11 @@ def wells(m: Fine, c: Car, x: float, z: float, far: bool, rng: np.random.Generat
     rows = []
     for u in rings:
         # From against the rubber out to under the snow.
-        ry, rx = 0.17 + 0.30 * u * wob, 0.075 + 0.23 * u * wob
-        up = 0.075 + 0.055 * np.sin(a) ** 2
-        rows.append(np.stack([x + rx * np.cos(a), -z + ry * np.sin(a), 0.01 + up * (1 - u) ** 1.35 + 0.012 * np.sin(4 * a + u * 5) * (u * (1 - u) * 4)], -1))
+        ry, rx = 0.16 + 0.40 * u * wob, 0.075 + 0.32 * u * wob
+        up = 0.062 + 0.05 * np.sin(a) ** 2
+        rows.append(np.stack([x + rx * np.cos(a), -z + ry * np.sin(a), 0.018 + up * (1 - u) ** 1.7 + 0.012 * np.sin(4 * a + u * 5) * (u * (1 - u) * 4)], -1))
     k = n + 1
-    m.add(np.vstack(rows), [(i * k + j, (i + 1) * k + j, (i + 1) * k + j + 1, i * k + j + 1) for i in range(len(rings) - 1) for j in range(n)], "snow", smooth=True)
+    m.add(np.vstack(rows), [(i * k + j, (i + 1) * k + j, (i + 1) * k + j + 1, i * k + j + 1) for i in range(len(rings) - 1) for j in range(n)], "snow", (0.455, 0.455, 0.5, 0.0), smooth=True)
 
 
 def snowcap(m: Fine, lo: tuple[float, float, float], hi: tuple[float, float, float], thick: float) -> None:
@@ -488,7 +497,7 @@ def finish(a: Asset, c: Car, f: Field, extra: Callable[[Fine, bool], None] | Non
         if c.wiped:
             # Slush pushed aside and heaped along the foot of the glass; higher up only frost is left, and that is paint.
             fan = clear(q).reshape(x.shape)
-            glassy = np.where((fan < 0.012) | (t < 0.66 + 0.05 * np.sin(x * 9 + ph[5])), 0.0, 0.62 + 0.2 * np.clip((t - 0.7) * 4, 0, 1))
+            glassy = np.where((fan < 0.012) | (t < 0.80 + 0.05 * np.sin(x * 9 + ph[5])), 0.0, 0.62 + 0.2 * np.clip((t - 0.84) * 6, 0, 1))
         else:
             glassy = np.where(t < line, 0.0, 0.45 + 0.65 * np.clip((t - line) / 0.45, 0, 1))
         lee = 0.35 * np.exp(-(((t - 1.05) / 0.22) ** 2)) * (z > mid)
@@ -591,7 +600,7 @@ def van() -> Asset:
                    ([(0.82, 0.605), (1.0, 0.605), (1.0, 0.75), (0.82, 0.75)], "amber"), ([(0, 0.29), (0.6, 0.29), (0.6, 0.35), (0, 0.35)], "dark")],
             tails=[([(0.76, 0.66), (1.0, 0.66), (1.0, 1.0), (0.80, 1.0)], "red"), ([(0.76, 0.77), (1.0, 0.77), (1.0, 0.83), (0.78, 0.83)], "white")],
             seams=[[(1.20, 1.03), (1.17, 0.7), (1.1, 0.42), (1.05, 0.27)], [(0.155, 1.6), (0.15, 1.0), (0.15, 0.27), (1.05, 0.27)], [(0.15, 0.27), (-0.95, 0.27), (-0.97, 1.0), (-0.97, 1.62)], [(-0.97, 0.93), (-2.1, 0.93)]],
-            bumper=(0.36, 0.56, "body"), trim=(0.52, 0.585, "#5a5a5e"), skirt=(0.515, "#8f9196"))
+            bumper=(0.36, 0.56, "body"), trim=(0.52, 0.585, "#5a5a5e"), skirt=(0.515, "#54565b"))
     f = sculpt(c)
 
     def extra(m: Fine, far: bool) -> None:

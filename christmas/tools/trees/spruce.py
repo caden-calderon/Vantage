@@ -205,7 +205,11 @@ class Bed:
         self.blobs: list[tuple[float, ...]] = []
         self.free: list[tuple[float, ...]] = []
         size = min(1.0, 0.62 + 0.24 * b.long) * (1.1 if b.great else 1.0)
-        add = lambda x, y, a, w, turn, deep: self.blobs.append((x, y, a, w, turn, deep * self.level(x, y)))
+
+        def add(x: float, y: float, a: float, w: float, turn: float, deep: float) -> None:
+            k = self.level(x, y)
+            self.blobs.append((x, y, a * (0.6 + 0.4 * k), w * (0.55 + 0.45 * k), turn, deep * k))
+
         # Along the stem: a chain with gaps, no two alike.
         x = (0.5 if b.great else 0.22) * rng.uniform(0.6, 1.2) if b.long > 0.8 else 0.1 * b.long
         while x < b.long * 0.99:
@@ -240,7 +244,7 @@ class Bed:
 
     def level(self, x: float, y: float) -> float:
         """What slopes too steeply keeps less."""
-        return float(np.clip((self.upward(np.array(x), np.array(y))[2] - 0.35) / 0.4, 0.35, 1))
+        return float(np.clip((self.upward(np.array(x), np.array(y))[2] - 0.4) / 0.42, 0.12, 1))
 
     def place(self, p: np.ndarray) -> tuple[float, float, float]:
         """Of a point in space: x, y, and how high over the sheet."""
@@ -296,11 +300,11 @@ class Bed:
         f = np.arange(len(k))[:, None] * 4
         h.put(v.reshape(-1, 3), np.concatenate([f + [0, 1, 2], f + [0, 2, 3]]), "snow", 0.5, None, unit(n + UP * 0.3).reshape(-1, 3))
 
-    def draw(self, h: Heap, step: float, thin: float = 0.03, fat: float = 0.0, wide: float = 1.0, least: float = 0.0) -> None:
+    def draw(self, h: Heap, step: float, thin: float = 0.042, fat: float = 0.0, wide: float = 1.0, least: float = 0.0) -> None:
         if not self.blobs:
             return
         k = np.array(self.blobs)
-        r = k[:, 2] * 1.25 + fat
+        r = k[:, 2] * 1.55 + fat
         grid = lambda lo, hi, step: np.linspace(lo, hi, max(2, round((hi - lo) / step) + 1))
         y, x = np.meshgrid(grid((k[:, 1] - r).min(), (k[:, 1] + r).max(), step), grid((k[:, 0] - r).min(), (k[:, 0] + r).max(), step * wide), indexing="ij")
         # The rows do not run straight, or one would see them.

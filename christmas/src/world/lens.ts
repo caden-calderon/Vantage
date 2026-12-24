@@ -18,7 +18,7 @@ fn tone(light: vec3f) -> vec3f {
   let lamp = light * vec3f(0.78, 1.03, 1.44);
   let least = max(lamp.r, max(lamp.g, lamp.b));
   let rods = 0.94 * (1.0 - smoothstep(0.06, ${DUSK}, least));
-  let x = max(mix(lamp, dot(lamp, vec3f(0.03, 0.55, 0.42)) * vec3f(0.255, 0.6, 1.36), rods), vec3f(0.0));
+  let x = max(mix(lamp, dot(lamp, vec3f(0.03, 0.55, 0.42)) * vec3f(0.275, 0.6, 1.3), rods), vec3f(0.0));
   let m = max(max(x.r, x.g), max(x.b, 1e-6));
   let e = pow(m, ${STEEP}); let own = pow(x, vec3f(${STEEP}));
   let whole = x / m * (e / (e + ${HALF})); let apart = own / (own + ${HALF});
