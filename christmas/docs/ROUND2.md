@@ -1,5 +1,21 @@
 # Round two (from 2026-12-24, afternoon)
 
+**Done the same evening, relit and reviewed once.** What came of each wish:
+
+| Wish | Now |
+|---|---|
+| A house to walk into | `ladder`: every room furnished, and the television shows what is being filmed |
+| Silent stories | STORIES.md, all thirteen houses, inside and in the yards |
+| Camcorder first | Default, full screen; zoom with its motor; date, gain, white balance, bulbs that keep their colour |
+| Trees | Grown anew with crowns; three woodland maples, an oak, brush, brambles, weeds, logs |
+| Cars | Real windows, cabins, mirrors on their feet; prints at the doors of those driven tonight |
+| Closed windows | Cloth with folds, something on the sill, a slice of room |
+| Things popping in | Everything dissolves in and out; far rooms keep the colours of near ones |
+| What flies over | Eight deer and a sleigh, 104 m up, really there |
+| Train horn | Longer, a touch louder |
+
+Still open: whether it starts full screen or between bars; whether the girl's drawings of a snowman climbing a ladder to the moon stay (they hint at her father); his ears on every sound; whether the glitching wall he saw in `ladder` is gone.
+
 ## What Caden said after his first walk
 - The interiors are "sick": more detail, more rooms. He wants to walk into one house, fully furnished. **Every house gets a silent story** (docs/STORIES.md).
 - The camcorder becomes the way of seeing (full screen by default, bars on Shift+V). Keep making it more real. Zoom on the wheel, with its motor.

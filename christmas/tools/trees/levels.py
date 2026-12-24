@@ -11,6 +11,7 @@ the outline moves. A change that shows is one where cover differs by more than a
 from __future__ import annotations
 
 import sys
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -28,7 +29,7 @@ def main() -> None:
         z = np.load(root / f"{name}.npz")
         parts = [k for k in ("near", "far", "speck") if f"{k}_pos" in z]
         got = {k: pictures(z[f"{k}_pos"].astype(float), z[f"{k}_index"], z[f"{k}_mat"][z[f"{k}_index"][:, 0]] == 0) for k in parts}
-        for a, b in zip(parts, parts[1:]):
+        for a, b in pairwise(parts):
             (d0, s0), (d1, s1) = got[a], got[b]
             crown = slice(6 if d0[:, 12:].any() else 2, 60)
             like = np.corrcoef(d0[:, crown].ravel(), d1[:, crown].ravel())[0, 1]

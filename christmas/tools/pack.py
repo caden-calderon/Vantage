@@ -403,7 +403,7 @@ def assets(names: list[str]) -> None:
         lot = {"name": house}
         if names and house not in names:
             continue
-        parts, info, stamp = asset(house)
+        parts, _, stamp = asset(house)
         arrays, heads = {}, {}
         for part, p in parts.items():
             a, heads[part] = shape([glazed(placed(p, np.eye(3), np.zeros(3))) if part == "pane" else placed(p, np.eye(3), np.zeros(3))], part)
@@ -506,7 +506,7 @@ def rough_light(bulbs: np.ndarray, power: np.ndarray, lamps: list, height: np.nd
 def world() -> None:
     height = np.load(ROOT / "plan/ground.npy")
     kind = np.load(ROOT / "plan/kind.npy")
-    bulbs, power, looks, solids, sounds, lamps, screens, floors, steam = [], [], [], [], [], [], [], [], []
+    bulbs, power, looks, solids, sounds, lamps, floors, steam = [], [], [], [], [], [], [], []
     for t, c, tree in everything():
         if tree and "scale" in t and not (KIT / f"{t['asset']}.npz").exists() and t["where"] == "woods":
             solids.append({"at": [t["x"], t["z"]], "r": round(0.3 * t["scale"], 2), "top": 9})

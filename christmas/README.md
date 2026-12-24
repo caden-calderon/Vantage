@@ -16,20 +16,23 @@ You can go anywhere: up to the windows, over the pond, into the woods. Keep walk
 | Key | What it does |
 |---|---|
 | 1 | The power goes. It comes back, house by house |
+| Wheel | The camcorder's zoom |
+| V, Shift+V | Your own eyes; the tape full screen or 4:3 |
 | 2 | Something passes over. It also does so by itself while the street is dark |
 
-Address switches: `?at=park` (or street, show, tree, woods, hill, lamp ...) to start elsewhere, `?look=video` (or `wide`), `?px=1.2` (megapixels drawn), `?flakes=`, `?steps=`, `?fog=`, `?msaa=`.
+Address switches: `?at=park` (or street, show, tree, woods, hill, lamp ...) to start elsewhere, `?look=eyes` (or `wide`, or `video` for 4:3), `?zoom=0.5`, `?px=1.2` (megapixels drawn), `?flakes=`, `?steps=`, `?fog=`, `?msaa=`.
 
 ## The world is built, not drawn
-`public/world/` (about 70 MB) is made by the steps below. It is in git, so a fresh clone runs at once; since every new version stays in the history for good, commit it when a round of work is done and not after every try. After changing any of the parts:
+`public/world/` (about 90 MB) is made by the steps below. It is in git, so a fresh clone runs at once; since every new version stays in the history for good, commit it when a round of work is done and not after every try. After changing any of the parts:
 ```sh
 uv run tools/plan.py                                        # road, lots, trees, the lie of the land: plan/, and a drawing in out/plan.png
 uv run tools/kit/textures.py                                # every material's texture, from the free ones listed in docs/research/assets.md
 tools/blender.sh -b --factory-startup -P tools/houses/build.py -- show       # likewise tools/props/build.py, tools/trees/build.py
 tools/refresh.sh                                            # arrays out of Blender, and the pack; LIGHT=1 before it also works out ground and air anew
+tools/home/publish.sh                                       # the house one can walk into, from its rooms to the page
 tools/bake.sh [NAME ...]                                    # the light on houses and things
 ```
-How the parts fit together: [docs/PLAN.md](docs/PLAN.md). Where it stands: [docs/HANDOFF.md](docs/HANDOFF.md). Facts, assets and measurements: [docs/research](docs/research).
+Who lives in which house: [docs/STORIES.md](docs/STORIES.md). How the parts fit together: [docs/PLAN.md](docs/PLAN.md). How to furnish another house to walk into: [docs/ROOMS.md](docs/ROOMS.md). Where it stands: [docs/HANDOFF.md](docs/HANDOFF.md). Facts, assets and measurements: [docs/research](docs/research).
 
 ## Look and measure
 ```sh

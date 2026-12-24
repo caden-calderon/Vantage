@@ -46,11 +46,16 @@ All but the streamers were changed after that. Through the tape both found lampl
 
 ## Weak spots
 1. Nobody has listened to any of it: levels and character of every sound were judged by numbers and spectrograms.
-2. Snow on boughs and bushes within 3 m is still somewhat flat.
-3. Open lawns are smooth over large stretches; snow angels look a little stamped.
-4. The nativity's faces are simple from 1.5 m; the bicycle's tarp is a vague lump.
-5. Televisions flicker on what is in their room only; the snow outside gets their light steadily.
-6. A house's light changes a little (6 to 20%) as it goes over to its far version.
+2. Snow on boughs and bushes within 3 m is still somewhat flat and lumpy; the bushes were not touched in round two.
+3. The buried car meets the snow in a hard edge and reads as a grey dome from far off.
+4. Open lawns are smooth over large stretches; snow angels look a little stamped.
+5. Small things indoors have coarse light (30 to 50 texels a metre); a second picture for rooms would mend it. There is no clear material: glasses and bath water are not.
+6. The fire is a cut-out, and televisions flicker on what is in their room only.
+7. Most big trees lose their snow where they go over to their farthest version, about 60 m off.
+8. The nativity's faces are simple from 1.5 m.
+
+## What could come next
+First of all what Caden marks after his walk. Then the weak spots above; a second house to walk into (ROOMS.md); the recurring house, once he says the scene itself is good.
 
 ## Traps already paid for
 - The ground is one sheet and runs through houses. A room lower than the snow outside needs a hole (`SUNKEN` in plan.py): deep, so that its edge falls inside the wall, and starting well behind the wall's face.

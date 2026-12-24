@@ -11,6 +11,7 @@ its own (x, z) lands on (x cos + z sin, -x sin + z cos). The whole plan is one t
 """
 
 import json
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -398,7 +399,7 @@ TRAILS = [[(86, 6), (100, 9), (114, 3), (128, 7), (142, 5), (156, 9), (166, 5)],
 
 def off_trail(t: dict) -> bool:
     for trail in TRAILS:
-        for (ax, az), (bx, bz) in zip(trail, trail[1:]):
+        for (ax, az), (bx, bz) in pairwise(trail):
             for u in np.linspace(0, 1, 12):
                 dx, dz = abs(ax + (bx - ax) * u - t["x"]) % W, abs(az + (bz - az) * u - t["z"]) % D
                 if np.hypot(min(dx, W - dx), min(dz, D - dz)) < (1.0 + 1.5 * t["scale"] if "spruce" in t["kind"] else 1.3):
@@ -461,7 +462,7 @@ for t in [*things, *trees]:
 # What grows and lies under them: logs and brambles in the thick of it, brush in patches, dry weeds along the edge.
 under = np.random.default_rng(77)
 _t = np.array([[t["x"], t["z"], t["scale"], t["where"] == "woods", "spruce" in t["kind"]] for t in trees], float)
-_trail = np.array([[ax + (bx - ax) * u, az + (bz - az) * u] for tr in TRAILS for (ax, az), (bx, bz) in zip(tr, tr[1:]) for u in np.linspace(0, 1, 14)])
+_trail = np.array([[ax + (bx - ax) * u, az + (bz - az) * u] for tr in TRAILS for (ax, az), (bx, bz) in pairwise(tr) for u in np.linspace(0, 1, 14)])
 _things = np.array([[t["x"], t["z"]] for t in things])
 _f = under.uniform(0, 6.28, 6)
 _lie: list[tuple[float, float, float]] = []

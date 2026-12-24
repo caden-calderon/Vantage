@@ -20,9 +20,9 @@ strongly the mains is up at each place. One coarse 3D picture of the light in th
 | Step | Makes | Needs |
 |---|---|---|
 | `tools/plan.py` (numpy only, seconds) | `plan/plan.json`: road, lots, placements of every asset, trees, lamps, woods; `plan/ground.npy` heights | nothing |
-| `tools/houses/`, `tools/rooms/`, `tools/props/`, `tools/trees/` (Blender) | `out/kit/NAME.blend` and `NAME.json`, one asset each | `tools/kit/` |
-| `tools/light/` (Blender, Cycles on the T550) | `out/light/`: a light picture for each house, light on the corners of props, the ground's light, the air's | plan and kit |
-| `tools/pack.mjs` | `public/world/`: everything the page loads | the above |
+| `tools/houses/`, `tools/home/`, `tools/rooms/`, `tools/props/`, `tools/trees/` (Blender) | `out/kit/NAME.blend` and `NAME.json`, one asset each | `tools/kit/` |
+| `tools/light/` (warp, rays on the T550) | `out/light/`: a light picture for each house, light on the corners of props, the ground's light, the air's | plan and kit |
+| `tools/pack.py` | `public/world/`: everything the page loads | the above |
 | `src/` | the page | `public/world/` |
 
 ## Asset contract (Blender side)
@@ -31,7 +31,7 @@ strongly the mains is up at each place. One coarse 3D picture of the light in th
   The page has x = X, y = Z, z = -Y, so a front faces +z at yaw 0.
 - Meshes in it, each a single joined object with transforms applied:
   - `NAME.near`: as seen from 0 to 14 m. `NAME.far`: from 14 m on, about a fifth of the triangles, same outline, same two UV maps.
-  - `NAME.pane` (houses only): window glass, for frost and a faint reflection, drawn over the rest.
+  - `NAME.pane` (houses, cars, whatever has windows): glass, for frost and a faint reflection, drawn over the rest.
 - Corner data on every mesh: UV map `tile` in metres along the material (for textures that repeat); UV map `light` unique, 0 to 1, no overlaps, 4 texels of gutter at the asset's
   picture size (houses only: 2048, rooms included); color attribute `tint` (byte, corner domain), rgb multiplies the material's colour (0.5 is unchanged), alpha is dirt and wear.
 - Material slots are only names from `tools/kit/palette.py`. Snow lying on things is modelled, as its own closed shell with the material `snow`, thick (10 to 18 cm on roofs,
@@ -56,7 +56,7 @@ strongly the mains is up at each place. One coarse 3D picture of the light in th
 - Ground: the same numbers over the tile at 1/8 m (2048 x 1792), finer patches later if it needs them, and the direction the light mostly comes from at 1/4 m, so prints and drifts have lit and shaded sides.
 - Air: 256 x 224 x 32 cells of 1 x 1 x 0.6 m from y = -1.2 up, `rgba16float`: electric light through each point from all round in rgb, sodium in alpha, houses and hills casting shade. Cells inside
   walls take their light from the nearest cell outside, so nothing leaks a dark or bright edge. With it a `cover` map (1/4 m): height of the lowest roof over each spot, so no snow falls or drifts indoors.
-- Ground and air are worked out by shooting shadow rays at the bulbs themselves on the GPU, not by Cycles. Cycles does houses, rooms and props.
+- Ground and air are worked out by shooting shadow rays at the bulbs themselves on the GPU, not by Cycles. Houses, rooms and props are done the same way; Cycles was only the yardstick.
 - **Which circuit lights a spot** is baked with the ground: for every cell of 1 m the two circuits (house, park, lamp) that give it most, and how much of the light is theirs. When something goes
   off or on, the page works out from that a 256 x 224 picture, `mains`: r how far the electric light there is up, g the sodium. Air, ground, trees and props read it by place; a house reads its own circuit.
 - What twinkles does so by itself: its light on other things stays steady. Televisions flicker on what is in their room (a channel of their own) and in a faint patch on the snow outside.
@@ -71,16 +71,18 @@ bulbs, flakes; glow; the lens.
   coloured glass; from a few metres on a round spark never smaller than a pixel or so, dimmed by as much as it was enlarged, so strings neither flicker nor fade.
 - Flakes repeat in boxes of 32, 16 and 6.4 m and far sheets hang 8 m apart: whole numbers in 256 and 224, so wrapping the walker never shows.
 - Walking: anywhere but through `solids`; height from the ground picture. Snow is 15 cm in yards (deep prints), packed on the road (shallow), bare black ice on the swept part of the pond.
-- V: eyes or camcorder. Number keys: odd things. M: music. No other keys.
+- V: eyes or camcorder, Shift+V its bars, the wheel its zoom. Number keys: odd things. M: music. No other keys.
+- The camcorder is the usual way in. For it the scene is drawn 552 lines tall. `view.tele` says how many times larger things look than to the eye; every distance at which something is simplified or left out goes by it.
+- Floors (`floors` in an asset's JSON) carry the walker indoors; the ground runs on under every house, so a room below the snow needs a hole (`SUNKEN` in plan.py). `steam` lists where something steams.
 
 ## Budget at 1680x945 on the T550, milliseconds
-Solids, ground, trees 4.0; air 0.8; air over solids, bulbs, flakes 1.8; glow 0.4; lens 0.4; slack 0.6. Total 8.0. Under 900 MB on the card, under 60 MB to download.
+Solids, ground, trees 4.0; air 0.8; air over solids, bulbs, flakes 1.8; glow 0.4; lens 0.4; slack 0.6. Total 8.0. Under 900 MB on the card. (Meant to be under 60 MB to download; it has grown to about 90.) What it really costs is in HANDOFF.md.
 
-## Who owns which files
+## Who owned which files in round one (round two: ROUND2.md)
 Nobody writes outside their own. The parent agent commits; helpers do not touch git.
 | Owner | Files |
 |---|---|
-| Parent | `docs/`, `tools/plan.py`, `tools/kit/`, `tools/pack.mjs`, `src/` except below |
+| Parent | `docs/`, `tools/plan.py`, `tools/kit/`, `tools/pack.py`, `src/` except below |
 | Houses | `tools/houses/` |
 | Rooms | `tools/rooms/` |
 | Props | `tools/props/` |

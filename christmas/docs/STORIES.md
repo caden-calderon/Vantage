@@ -10,7 +10,7 @@ half done (a cup steams, a chair is pushed back, a ribbon lies half cut); warmth
 | `show` | A man who loves plastic figures more than his neighbours love him, a patient wife, three boys. | Untangling the last string on the den floor; the boys' boots in a row, one missing. | One more figure in the yard than there are boxes for. |
 | `couple` | Just married, first house, no money: folding chairs, a tiny tree on a moving box, wedding presents still in use as furniture. They expect a child. | Putting a cot together from instructions, screws sorted in a muffin tin. | Someone came down the walk, looked at the street and went in again. |
 | `icicles` | New money, all matching, catalogue-perfect; a teenage son who is not in any of the photographs. | Wrapping in one colour of paper. One present wrapped in newspaper. | The TV has been on static long enough for the cat to sleep on it. |
-| `dark` | Nobody, for a while. | Nothing. Papers pile up, one bulb works on a timer inside. | The timer clicks on for a few minutes at a time, and there is one clean cup. |
+| `dark` | Nobody, for a while. | Nothing. Papers pile up, one bulb works on a timer inside. | The timer puts the light out for 45 seconds after every 100, and there is one clean cup. |
 | `candles` | An old couple, retired teachers, books to the ceiling, a real fire, letters from pupils on strings instead of cards. | Reading aloud: two chairs turned to each other, a book face down, two glasses. | Every window has a candle but one. |
 | `kids` | Four children under ten, a van full of crumbs. Everything is made by hand and hung crooked. | Cookies for Santa: flour, a small handprint on the glass, a carrot already bitten. | Snow angels in the yard: one of them has no prints leading to it. |
 | `blue` | A quiet man on his own, only blue lights because she liked blue. | One plate, two settings. A record that has run out and still turns. | Her coat still hangs by the door, with fresh snow on it. |
@@ -19,6 +19,11 @@ half done (a cup steams, a chair is pushed back, a ribbon lies half cut); warmth
 | `grandmother` | Widow, crocheted covers, a hundred framed grandchildren, a ceramic tree. | Waiting by the window with a lamp and a phone; the chair faces the street. | The paperboy's prints stop in the middle of her lawn beside his bag. |
 | `den` | Divorced father, weekend dad: beanbags, a games console, pizza, a bicycle bought too small. | Trying to wrap the bicycle. The answering machine blinks. | The child's drawing on the fridge has one more person in it every time you look closely at the others. |
 | `dinner` | Three generations, good china, cars from three states. | Grace: ten chairs pushed back at once, food still steaming, one candle just blown out. | Ten plates, eleven chairs. |
+
+Told since in the yards: a lawn chair with the last string still lit in a knot (`show`); a cot carton and its instructions blown down the steps (`couple`); a skateboard, a cassette player and a tiny snowman on the perfect step
+(`icicles`); a mailbox crammed with cards (`dark`); two rocking chairs and a blanket (`candles`); a bitten carrot, oats and a tricycle under snow (`kids`); her coat over a shovel left in mid-path (`blue`); a railway signal at green
+(`engineer`); twenty pairs of boots (`party`); mittens on a line, the last pair with only one, and a sled half painted in the open workshop (`grandmother`); a child's suitcase and a bear, packed and waiting (`den`); a steaming pot
+and two pies on the step (`dinner`); an empty tripod aimed at the ladder (`ladder`). On the street a bus shelter with a drawing scratched into it, a notice for a lost cat, a noticeboard that has dropped a letter.
 
 Yard stories already told: prints to the ladder; the couple's walk; the swing that still moves; the grandmother's lawn; the bicycle under a tarp; the papers at the dark house; the pond that remembers the lights;
 the snowman in the park that looks at the houses.
