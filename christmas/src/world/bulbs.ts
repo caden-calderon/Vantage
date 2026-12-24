@@ -219,9 +219,10 @@ fn halo(corner: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: vec3
   let light = hue.rgb * textureLoad(circuits, vec2i(i32(kind.y), 0), 0).rgb * alive(at.w, kind.w, kind.z, t) * keen(state);
   if (max(light.r, max(light.g, light.b)) <= 1e-7) { return gone; }
   let p = proj * view * vec4f(mid, 1.0); let scale = proj[1][1] * pixels.y / d;
-  // About as wide as a hand held round it.
-  let r = clamp(0.115 * scale * max(0.35, smoothstep(0.0, 0.014, kind.x)), 3.5, 90.0);
-  let much = 0.075 * (1.0 - smoothstep(45.0, 70.0, d)) * min(1.0, 0.115 * scale / r) * smoothstep(0.3, 1.5, d);
+  // About as wide as a hand held round it; no two alike, since one is painted thicker and another hangs behind a twig.
+  let own = 0.62 + 0.75 * fract(at.w * 57.31);
+  let r = clamp(0.115 * own * scale * max(0.35, smoothstep(0.0, 0.014, kind.x)), 3.5, 90.0);
+  let much = 0.068 * (0.75 + 0.5 * fract(at.w * 23.7)) * (1.0 - smoothstep(45.0, 70.0, d)) * min(1.0, 0.115 * scale / r) * smoothstep(0.3, 1.5, d);
   return mat4x4f(vec4f(p.xy + corner.xy * r / pixels * p.w, p.z, p.w), vec4f(light * much, d), vec4f(corner.xy, 0.0, 0.0), vec4f(0.0));
 }`, [near, alive, keen]);
     const k = halo({ corner: positionGeometry, at: attribute('bAt', 'vec4'), way: attribute('bWay', 'vec4'), kind: attribute('bKind', 'vec4'), hue: attribute('bHue', 'vec4'), eye: v.eye, view: cameraViewMatrix, proj: cameraProjectionMatrix, pixels: v.pixels, t: v.clock, circuits: texture(power.circuits), state: this.state }).toVar() as never as { element(i: number): { xyz: never } };

@@ -51,13 +51,15 @@ fn stuffAt(mat: f32, tile: vec2f, n0: vec3f, p: vec3f, tint: vec4f, colour: text
  */
 export const crumbles = shader<'uint'>(`
 fn crumbles(p: vec3f, px: vec3f, py: vec3f, n: vec3f, v: vec3f, inside: vec3f, away: f32, colour: texture_2d_array<f32>, smp: sampler) -> u32 {
+  // Laid on from whichever side the snow faces: on steep loads one picture from above would run down in streaks.
+  let face = abs(n);
   let slant = 0.25 + abs(dot(n, v)) * 2.6; let far = smoothstep(7.0, 14.0, away);
   // Grains smaller than a sample are not there one by one.
   let lod = max(1.0, log2(max(length(px), length(py)) * 1.9 * f32(textureDimensions(colour).x)) - 0.7);
   var there = 0u;
   for (var i = 0u; i < 4u; i++) {
     let o = SPOTS[i]; let at = p + px * o.x + py * o.y;
-    let q = at.xz * 1.9 + at.yy * vec2f(1.3, 1.7);
+    let q = select(select(at.zy, at.xy, face.z > face.x), at.xz, face.y > max(face.x, face.z) * 0.8) * 1.9;
     let blot = textureSampleLevel(colour, smp, q, 16, lod).g * 0.6 + textureSampleLevel(colour, smp, q.yx * 3.3 + 0.37, 16, lod + 1.7).g * 0.4;
     let rough = clamp((blot - 0.12) * 4.2, 0.0, 1.0);
     // Too far to make out grains, the rim just draws back a little.
@@ -201,11 +203,17 @@ ${pics ? `
   electric = g.rgb * g.rgb * ${f(glow)}; sky = g.a * g.a; lamp = g2 * g2 * ${f(glow)};`}
   let m = textureSampleLevel(mains, smooth_, p.xz * vec2f(${f(1 / W)}, ${f(1 / D)}) + 0.5, 0.0);
   // A string throws what it throws, but eyes even out what lies right behind it: walls and gutters must not outshine the glass.
-  let strong = dot(electric, vec3f(0.3, 0.5, 0.2)); electric *= 1.0 / (1.0 + 9.0 * max(strong - 0.006, 0.0) * smoothstep(0.03, 0.12, sky));
+  let strong = dot(electric, vec3f(0.3, 0.5, 0.2)); electric *= 1.0 / (1.0 + 15.0 * max(strong - 0.005, 0.0) * smoothstep(0.03, 0.12, sky));
   // White under coloured lamps is still seen as white: snow gives up part of the colour that falls on it.
-  if (p.w < 0.5) { electric = mix(electric, dot(electric, vec3f(0.45, 0.45, 0.1)) * vec3f(1.12, 0.86, 0.66), 0.3); }
+  if (p.w < 0.5) { electric = mix(electric, dot(electric, vec3f(0.45, 0.45, 0.1)) * vec3f(1.12, 0.9, 0.7), 0.5); }
+  // A load of snow is thick: bright on its back, in its own shade below, and never quite smooth.
+  var body = 1.0;
+  if (p.w < 0.5) {
+    body = mix(0.42, 1.12, smoothstep(-0.55, 0.75, s.n.y));
+    if (away < 9.0) { let g = p.xz + p.yy * vec2f(0.8, 0.6); body *= mix(0.8 + 1.1 * (textureSampleLevel(colour, smp, g * 1.3, 16, 3.0).g * 0.55 + textureSampleLevel(colour, smp, g.yx * 5.0, 16, 2.5).g * 0.45), 1.0, smoothstep(5.0, 9.0, away)); }
+  }
   // As in trees.ts: needles are the darkest green there is, not black; but only in the dark.
-  let green = 1.0 + 0.45 * step(4.5, s.kind) + 1.1 * (step(abs(p.w - 16.0), 0.5) + step(4.5, s.kind) + step(abs(p.w - 14.0), 1.5)) * (1.0 - smoothstep(0.002, 0.012, strong));
+  let green = 1.0 + 1.3 * step(4.5, s.kind) + 1.1 * (step(abs(p.w - 16.0), 0.5) + step(4.5, s.kind) + step(abs(p.w - 14.0), 1.5)) * (1.0 - smoothstep(0.002, 0.012, strong));
   // Relief finer than the baked light: as if most of it came from out in front and above.
   let bend = clamp(0.72 + 0.55 * dot(s.n, normalize(n0 + vec3f(0.0, 0.35, 0.0))) - 0.27 * dot(n0, normalize(n0 + vec3f(0.0, 0.35, 0.0))), 0.35, 1.3);
   let round_ = ${picture ? '0.0' : '0.05'}; var about = vec3f(0.0);
@@ -215,7 +223,7 @@ ${pics ? `
   // Televisions jump from shot to shot.
   let shot = floor(t * 0.31 + ${f((circuit * 0.37) % 1)}) * 1.618 + floor(t * 0.83) * 0.7071; let flick = 0.25 + 0.75 * fract(sin(shot * 12.9898) * 43758.5453);
   let screen = vec3f(0.9, 1.25, 1.9) * flick * up.a;
-  var sum = s.albedo * green * 0.3183 * (fall + screen * tv) * bend;
+  var sum = s.albedo * green * body * 0.3183 * (fall + screen * tv) * bend;
   if (s.kind > 1.5) {
     if (s.kind < 2.5) { sum = tint.rgb * tint.a * 8.0 * up.rgb * 0.02 * keen(state) + sum * 0.2; }
     else if (s.kind < 3.5) {

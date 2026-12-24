@@ -396,17 +396,21 @@ def heap(x: float, z: float, r: float, tall: float) -> None:
     height[ii % nz, jj % nx] += tall * lee * np.exp(-((np.hypot(dx, dz) / r) ** 2))
 
 
-FOOT = {"maple": (0.72, 0.25), "birch": (0.55, 0.17), "snag": (0.5, 0.16), "spruce": (1.0, 0.2)}
+FOOT = {"maple": (0.95, 0.34), "birch": (0.6, 0.2), "snag": (0.6, 0.22), "spruce": (1.0, 0.2)}
 stand = {id(t): height_at(t["x"], t["z"]) for t in [*things, *trees]}
+# On a slope a tree goes in as far as its lowest root, or that one would lie bare on the snow.
+fall = {id(t): max(0.0, stand[id(t)] - min(height_at(t["x"] + 0.55 * t["scale"] * np.cos(a), t["z"] + 0.55 * t["scale"] * np.sin(a)) for a in np.arange(8) * np.pi / 4)) for t in trees}
 for t in trees:
     r, tall = FOOT[t["kind"].split("_")[0]]
     heap(t["x"], t["z"], r * t["scale"], tall * t["scale"])
 for t in things:
     if t["asset"] in ("mailbox", "mailbox_brick", "streetlamp", "hydrant", "birdbath", "payphone", "hoop", "bench_log", "bench_skates") or t["asset"].startswith(("snowman", "trashcan")):
-        heap(t["x"], t["z"], 0.5, 0.1)
+        heap(t["x"], t["z"], 0.5, 0.13)
+    elif t["asset"] in ("figure_deer", "figure_cane", "figure_candle", "figure_santa", "figure_snowman", "figure_nativity"):
+        heap(t["x"], t["z"], 0.6, 0.05)
 for t in [*things, *trees]:
     # Trees stand a little into the snow, or the heaps at their feet lie on it like plates.
-    t["y"] = round(stand[id(t)] - (0.2 * t["scale"] if "kind" in t else 0.045 if t["asset"] in CARS else 0), 3)
+    t["y"] = round(stand[id(t)] - (0.2 * t["scale"] + 0.8 * fall[id(t)] if "kind" in t else 0.045 if t["asset"] in CARS else 0), 3)
 for o in lots:
     for k_ in ("x", "z", "yaw", "u", "rise", "y"):
         o[k_] = round(o[k_], 4)

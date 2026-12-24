@@ -118,7 +118,9 @@ def lights(placed: list[Placed]) -> list[Light]:
             out.append(Light(at, np.array(strength(b["kind"], b["color"])), r, p.circuit, "bulb", b["buried"], k))
         for lamp in p.info["lamps"]:
             c = np.array(lamp["color"], float)
-            out.append(Light(p.put(lamp["at"]), c / (c @ (0.2126, 0.7152, 0.0722)) * lamp["much"], lamp["size"], p.circuit, lamp["kind"], 0.0, k))
+            # The patch under a lit window is what one remembers of such a night: more of it than there would be.
+            more = 2.5 if lamp["kind"] == "window" else 1.0
+            out.append(Light(p.put(lamp["at"]), c / (c @ (0.2126, 0.7152, 0.0722)) * lamp["much"] * more, lamp["size"], p.circuit, lamp["kind"], 0.0, k))
     return out
 
 
