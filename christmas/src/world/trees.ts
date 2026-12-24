@@ -82,8 +82,8 @@ ${level === 0 ? cut : ''}  if (cover == 0u) { discard; }
   // Needles would be black at night to a camera; to eyes they are the darkest green there is.
   let green = step(abs(p.w - 14.0), 1.5) + step(abs(p.w - ${needles}.0), 0.5) + step(${(this.world.head.palette.length - 1.5).toFixed(1)}, p.w);
   let paint = select(tint.rgb, tint.rgr, p.w < 0.5);
-  let c = (1.0 + 2.1 * green) * ${level < 2 ? 'pow(textureSample(colour, smp, at, layer).rgb, vec3f(2.2))' : 'pow(textureSampleLevel(colour, smp, at, layer, 5.0).rgb, vec3f(2.2))'} * paint * 2.0;
-  let snow = step(p.w, 0.5);
+  var c = (1.0 + 2.1 * green) * ${level < 2 ? 'pow(textureSample(colour, smp, at, layer).rgb, vec3f(2.2))' : 'pow(textureSampleLevel(colour, smp, at, layer, 5.0).rgb, vec3f(2.2))'} * paint * 2.0;
+  let snow = step(p.w, 0.5);${level === 0 ? ' c *= mix(1.0, mix(0.62, 1.0, smoothstep(0.02, 0.42, tint.b)), snow);' : ''}
   // Twigs and sprigs are thin and seen from both sides; needles carry normals of their own, that are right either way.
   let n = normalize(n0.xyz) * mix(1.0, face, snow);
   // Alpha of a tree's tint is how open a spot is to the outside.

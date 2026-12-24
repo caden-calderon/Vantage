@@ -59,11 +59,12 @@ fn crumbles(p: vec3f, px: vec3f, py: vec3f, n: vec3f, v: vec3f, inside: vec3f, a
   var there = 0u;
   for (var i = 0u; i < 4u; i++) {
     let o = SPOTS[i]; let at = p + px * o.x + py * o.y;
-    let q = select(select(at.zy, at.xy, face.z > face.x), at.xz, face.y > max(face.x, face.z) * 0.8) / 2.6;
+    // On a trunk it is a streak the wind has pressed into the furrows, not a blot.
+    let q = select(select(at.zy, at.xy, face.z > face.x) * vec2f(1.5, 0.3), at.xz, face.y > max(face.x, face.z) * 0.45) / 2.6;
     let blot = (textureSampleLevel(loose, smp, q, lod).b - 0.5) * 2.4 + (textureSampleLevel(loose, smp, q.yx * 3.7 + 0.37, lod + 1.9).b - 0.5) * 1.1;
     let rough = clamp(0.42 + blot, 0.0, 1.0);
     // Too far to make out grains, the rim just draws back a little.
-    if (mix(rough, 0.3, far) * 0.95 <= min((inside.x + inside.y * o.x + inside.z * o.y) * 1.15, slant)) { there |= 1u << i; }
+    if (mix(rough, 0.3, far) * 0.72 <= min((inside.x + inside.y * o.x + inside.z * o.y) * 1.15, slant)) { there |= 1u << i; }
   }
   return there;
 }`, [covering as never]);
@@ -218,6 +219,8 @@ ${pics ? `
     body = mix(0.58, 1.1, smoothstep(-0.6, 0.6, mix(normalize(n0).y, s.n.y, 0.25)));
     if (away < 9.0) { let g = p.xz + p.yy * vec2f(0.8, 0.6); body *= mix(0.93 + 0.36 * (textureSampleLevel(colour, smp, g * 1.3, 16, 3.0).g * 0.55 + textureSampleLevel(colour, smp, g.yx * 5.0, 16, 2.5).g * 0.45), 1.0, smoothstep(5.0, 9.0, away)); }
   }
+  // Toward its rim it rounds over and thins, and the dark it lies on comes through.
+  if (p.w < 0.5) { body *= mix(0.62, 1.0, smoothstep(0.02, 0.42, tint.b)); }
   // As in trees.ts: needles are the darkest green there is, not black; but only in the dark.
   let green = 1.0 + 1.3 * step(4.5, s.kind) + 1.1 * (step(abs(p.w - 16.0), 0.5) + step(4.5, s.kind) + step(abs(p.w - 14.0), 1.5)) * (1.0 - smoothstep(0.002, 0.012, strong));
   // Relief finer than the baked light: as if most of it came from out in front and above.
@@ -231,7 +234,7 @@ ${pics ? `
   let screen = vec3f(0.9, 1.25, 1.9) * flick * up.a;
   var sum = s.albedo * green * body * 0.3183 * (fall + screen * tv) * bend;
   if (s.kind > 1.5) {
-    if (s.kind < 2.5) { let paint_ = max(mix(vec3f(dot(tint.rgb, vec3f(0.3, 0.6, 0.1))), tint.rgb, 0.92), vec3f(0.0));
+    if (s.kind < 2.5) { let paint_ = max(mix(vec3f(dot(tint.rgb, vec3f(0.3, 0.6, 0.1))), tint.rgb, mix(0.94, 1.5, smoothstep(0.74, 0.92, 1.0 - tint.g / max(tint.r, 1e-3)))), vec3f(0.0));
       sum = paint_ * tint.a * 8.0 * up.rgb * 0.024 * keen(state) + sum * 0.2; }
     else if (s.kind < 3.5) {
       // The picture is painted into the tint; reception is poor, a bar of brightness rolls through it, and now and then it is all snow.
