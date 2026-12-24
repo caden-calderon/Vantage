@@ -1,0 +1,352 @@
+"""What holds the house up: walls, floors, ceilings, doors, windows from within, and what is screwed to them. Everything stands on z 0 = the floor; build.py lifts it."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from itertools import pairwise
+
+import numpy as np
+from kit import Asset, Mesh, Tint, srgb
+from layout import CEIL, ENTRY, HOLES, PATHS, ROOMS, X0, X1, Y0, Y1, Hole, bands
+from things import at, ball, dim, quad, wall
+
+TRIM: Tint = (0.44, 0.425, 0.385, 0.1)
+"""Enamel that was white in 1965."""
+DOORS: Tint = (0.5, 0.42, 0.35, 0.08)
+BRASS = srgb("#a87c34", "metal")
+BRASS_C = srgb("#b08a40", "chrome")
+IVORY = srgb("#cfc4a4", "plastic")
+YAW = {"N": 0, "W": 90, "E": -90, "S": 180}
+
+
+def border(ground: str, *signs: str) -> list[Tint]:
+    return [srgb(ground, "paper"), *(srgb(s, "paper") for s in signs)]
+
+
+STYLE: dict[str, dict] = {
+    "living": {"mat": "wallpaper", "tint": (0.36, 0.42, 0.33, 0), "border": border("#7a2f34", "#c8a878", "#5f7048"), "base": TRIM},
+    "hall": {"mat": "plaster", "tint": (0.40, 0.345, 0.265, 0), "base": TRIM},
+    "dining": {"mat": "wallpaper", "tint": (0.5, 0.42, 0.27, 0), "border": border("#5a7050", "#c8503c", "#e0d6b8"), "base": TRIM},
+    "kitchen": {"mat": "wallpaper", "tint": (0.5, 0.42, 0.27, 0), "border": border("#5a7050", "#c8503c", "#e0d6b8"), "base": TRIM},
+    "girl": {"mat": "plaster", "tint": (0.33, 0.30, 0.42, 0), "border": border("#34406e", "#d8b84a", "#d8d2c0"), "base": TRIM},
+    "bath": {"mat": "plaster", "tint": (0.42, 0.44, 0.38, 0), "base": TRIM},
+    "baby": {"mat": "plaster", "tint": (0.5, 0.45, 0.28, 0), "border": border("#d8cfb0", "#6a9a8a", "#d88a5a", "#6a86b0"), "base": TRIM},
+    "parents": {"mat": "wallpaper", "tint": (0.44, 0.33, 0.34, 0), "base": TRIM, "crown": True},
+    "": {"mat": "plaster", "tint": (0.36, 0.34, 0.3, 0.1), "base": TRIM},
+}
+CARPET: dict[str, Tint] = {"living": (0.19, 0.135, 0.095, 0), "hall": (0.19, 0.135, 0.095, 0), "girl": (0.2, 0.26, 0.38, 0), "baby": (0.34, 0.36, 0.3, 0), "parents": (0.40, 0.30, 0.27, 0), "girl_closet": (0.2, 0.26, 0.38, 0), "parents_closet": (0.40, 0.30, 0.27, 0)}
+LINO: Tint = (0.46, 0.41, 0.32, 0)
+SLATE = ("#5a5148", "#6a5c4c", "#4c4a46", "#74604a")
+
+
+@contextmanager
+def on(p: Mesh, side: str, x: float, y: float, z: float = 0, roll: float = 0) -> Iterator[Mesh]:
+    """Against a wall, at a place in the plan: side is the wall's (N at the back, S to the street, W the gable, E the garage), its front into the room, x to the right as one looks at it."""
+    with at(p, (x, y, z), YAW[side], roll=roll):
+        yield p
+
+
+@contextmanager
+def along(p: Mesh, h: Hole) -> Iterator[Mesh]:
+    """x along the hole's wall, y through it from its low face to its high one."""
+    if h.along == "x":
+        with at(p):
+            yield p
+    else:
+        with at(p, (0, 0, 0), 90, scale=(1, -1, 1)):
+            yield p
+
+
+def holes_in(ax: float, ay: float, bx: float, by: float) -> list[tuple[float, float, float, float]]:
+    """The holes in a stretch of wall seen from its room, x from its left end; the room lies to the left of the way from a to b, so its left end is b."""
+    out, axis = [], "x" if ay == by else "y"
+    face, lo, hi = (ay, *sorted((ax, bx))) if axis == "x" else (ax, *sorted((ay, by)))
+    start = bx if axis == "x" else by
+    for h in HOLES.values():
+        if h.along == axis and min(abs(h.lo - face), abs(h.hi - face)) < 1e-6 and h.a > lo - 1e-6 and h.b < hi + 1e-6:
+            u, v = sorted((abs(h.a - start), abs(h.b - start)))
+            out.append((u, h.z0, v, h.z1))
+    return out
+
+
+def shell(a: Asset) -> None:
+    p = a.near
+    for name, room in ROOMS.items():
+        style = STYLE.get(name, STYLE[""])
+        for (ax, ay), (bx, by) in zip(room.poly, (*room.poly[1:], room.poly[0]), strict=True):
+            wide = math.hypot(bx - ax, by - ay)
+            yaw = math.degrees(math.atan2(ay - by, ax - bx))
+            with at(p, (bx, by, 0), yaw):
+                holes = holes_in(ax, ay, bx, by)
+                (tiled if name == "bath" else wall)(p, wide, CEIL, style, holes)
+        q = room.poly
+        n = len(p.faces)
+        p.poly([(x, y, CEIL) for x, y in q[::-1]], "plaster", (0.42, 0.415, 0.385, 0))
+        for i in range(n, len(p.faces)):
+            p.uvs[i] = p.uvs[i] * 3.1  # sprayed on, and never painted since
+        a.floor(q, 0, room.floor)
+    for h in HOLES.values():
+        hole(p, h)
+        if h.kind == "door":  # an open leaf stops a body too
+            with along(p, h), at(p, *hinge(h)):
+                a.solid_box(0.04, -0.02, h.b - h.a - 0.04, 0.02)
+        if h.kind not in ("window", "shut"):
+            lo, hi = (h.lo, h.hi) if h.kind != "front" else (-0.06, h.hi)
+            strip = [(h.a, lo), (h.b, lo), (h.b, hi), (h.a, hi)] if h.along == "x" else [(lo, h.a), (hi, h.a), (hi, h.b), (lo, h.b)]
+            a.floor(strip, 0, "wood")
+    x0, y0, x1, y1 = ENTRY
+    a.floors[:] = [f for f in a.floors if f["poly"][0] != [ROOMS["living"].poly[0][0], ROOMS["living"].poly[0][1]]]
+    lx0, ly0, lx1, ly1 = *ROOMS["living"].poly[0], *ROOMS["living"].poly[2]
+    a.floor([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 0, "tile")
+    a.floor([(lx0, ly0), (x0, ly0), (x0, ly1), (lx0, ly1)], 0, "carpet")
+    a.floor([(x0, y1), (lx1, y1), (lx1, ly1), (x0, ly1)], 0, "carpet")
+    floors(p)
+    for axis, lo, hi, u, v in bands():
+        a.solid_box(*((u, lo, v, hi) if axis == "x" else (lo, u, hi, v)))
+    a.solid_box(-2.6, 6.3, -1.8, 7.6)  # the furnace, all of it
+
+
+def tiled(p: Mesh, wide: float, h: float, style: dict, holes: Sequence[tuple[float, float, float, float]]) -> None:
+    """The bathroom's: pink tiles of 1965 to the shoulder, a black line, paint above."""
+    top, pink, ink = 1.3, srgb("#c88a86", "plastic"), srgb("#1a1a1c", "plastic")
+    wall(p, wide, h, style, holes)
+    xs = sorted({0.0, wide, *(x for a, _, b, _ in holes for x in (a, b))})
+    for x0, x1 in pairwise(xs):
+        tall = top
+        for a, z0, b, _ in holes:
+            if a <= (x0 + x1) / 2 <= b:
+                tall = min(tall, z0)
+        if tall < 0.1:
+            continue
+        nz = max(1, round(tall / 0.1083))
+        nx = max(1, round((x1 - x0) / 0.1083))
+        quad(p, x0, 0, x1, tall, "trim", (0.3, 0.27, 0.25, 0.2), -0.004)  # grout
+        for j in range(nz):  # tiles in rows, the joints cut across them by the darker ground showing through
+            z0, z1 = tall * j / nz + 0.002, tall * (j + 1) / nz - 0.002
+            if tall == top and j == nz - 1:
+                quad(p, x0, z0, x1, z1, "plastic", ink, -0.0075)
+            else:
+                quad(p, x0, z0, x1, z1, "plastic", dim(pink, 1.0 + 0.05 * math.sin(j * 5.1 + x0)), -0.0075)
+        for i in range(1, nx):
+            x = x0 + (x1 - x0) * i / nx
+            quad(p, x - 0.002, 0, x + 0.002, tall, "trim", (0.3, 0.27, 0.25, 0.2), -0.0085)
+
+
+def hole(p: Mesh, h: Hole) -> None:
+    """Jambs, casings on the sides one sees, a sill board under a window, a leaf in a door."""
+    seen = (1,) if h.hi in (X0, Y0) or (h.kind == "shut" and h.lo < 0) and h.along == "y" else (-1,) if h.lo in (X1, Y1) else (-1, 1)
+    with along(p, h):
+        a, b, lo, hi, z0, z1 = h.a, h.b, h.lo, h.hi, h.z0, h.z1
+        if h.kind == "window":
+            for v in ([(a, lo, z0), (a, hi, z0), (a, hi, z1), (a, lo, z1)], [(b, lo, z1), (b, hi, z1), (b, hi, z0), (b, lo, z0)],
+                      [(a, hi, z1), (b, hi, z1), (b, lo, z1), (a, lo, z1)], [(a, lo, z0), (b, lo, z0), (b, hi, z0), (a, hi, z0)]):
+                p.poly(v, "trim", TRIM)
+        else:
+            t = 0.016
+            p.box((a, lo, 0), (a + t, hi, z1), "trim", TRIM, skip="lbtfk")
+            p.box((b - t, lo, 0), (b, hi, z1), "trim", TRIM, skip="rbtfk")
+            p.box((a, lo, z1 - t), (b, hi, z1), "trim", TRIM, skip="lrtfk")
+            for x0, x1 in ((a, a + t), (b - t, b)):  # the edges a casing leaves in sight
+                for y, s in ((lo, 1), (hi, -1)):
+                    p.poly([(x0, y, 0), (x1, y, 0), (x1, y, z1), (x0, y, z1)][::s], "trim", TRIM)
+            if h.kind == "door":
+                m = hi - 0.055 if h.into > 0 else lo + 0.055
+                for box in ((a + t, 0, a + t + 0.011, z1 - t), (b - t - 0.011, 0, b - t, z1 - t), (a + t, z1 - t - 0.011, b - t, z1 - t)):
+                    p.box((box[0], m - 0.018, box[1]), (box[2], m + 0.018, box[3]), "trim", TRIM, skip="b")
+        # Casings
+        w, k = 0.062, 0.015
+        for y, s in ((lo, -1), (hi, 1)):
+            if s not in seen:
+                continue
+            y0, y1 = sorted((y, y + s * k))
+            back = "k" if s < 0 else "f"
+            foot = z0 if h.kind == "window" else 0
+            p.box((a - w, y0, foot), (a + 0.004, y1, z1 + w), "trim", TRIM, skip=back + "b")
+            p.box((b - 0.004, y0, foot), (b + w, y1, z1 + w), "trim", TRIM, skip=back + "b")
+            p.box((a + 0.004, y0, z1 - 0.004), (b - 0.004, y1, z1 + w), "trim", TRIM, skip=back + "lr")
+            if h.kind == "window":  # the stool, and the board under it
+                y0, y1 = sorted((y - s * 0.02, y + s * 0.055))
+                p.bevel_box((a - w - 0.03, y0, z0 - 0.022), (b + w + 0.03, y1, z0 + 0.003), 0.007, "trim", TRIM)
+                y0, y1 = sorted((y, y + s * k))
+                p.box((a - w, y0, z0 - 0.085), (b + w, y1, z0 - 0.022), "trim", TRIM, skip=back + "t")
+        if h.kind in ("door", "shut"):
+            hang(p, h)
+        if h.kind == "cased":  # the bar between two floors
+            m = (lo + hi) / 2
+            p.box((a, m - 0.03, 0), (b, m + 0.03, 0.007), "oak" if h.along == "y" else "metal", DOORS if h.along == "y" else BRASS, skip="blr")
+        elif h.kind == "door":
+            p.box((a, lo, 0), (b, hi, 0.006), "oak", dim(DOORS, 0.8), skip="blr")
+
+
+def hinge(h: Hole) -> tuple[tuple[float, float, float], float]:
+    """Where a leaf turns, and which way it points."""
+    turn = {(-1, 1): h.swing, (-1, -1): -h.swing, (1, 1): 180 - h.swing, (1, -1): 180 + h.swing}[(h.hinge, h.into)]
+    return (h.a + 0.02 if h.hinge < 0 else h.b - 0.02, (h.hi if h.into > 0 else h.lo) - h.into * 0.022, 0), turn
+
+
+def hang(p: Mesh, h: Hole) -> None:
+    """A leaf on its hinges, in the hole's own frame."""
+    face = h.hi if h.into > 0 else h.lo
+    turn = {(-1, 1): h.swing, (-1, -1): -h.swing, (1, 1): 180 - h.swing, (1, -1): 180 + h.swing}[(h.hinge, h.into)]
+    pivot = h.a + 0.02 if h.hinge < 0 else h.b - 0.02
+    if h.swing == 0:
+        face = h.lo if h.lo in (X1, Y1) else h.hi  # shut: near the face of the room it is seen from
+        s = 1 if face == h.lo else -1
+        with at(p, (pivot, face + s * 0.03, 0), turn):
+            leaf(p, h.b - h.a - 0.04, h.z1 - 0.025, louvred=(h.a, h.b) == (6.40, 7.10))
+        return
+    with at(p, (pivot, face - h.into * 0.022, 0), turn):
+        leaf(p, h.b - h.a - 0.04, h.z1 - 0.025)
+        for z in (0.2, 1.72):  # its hinges
+            p.tube([(-0.002, h.into * (-1 if h.hinge > 0 else 1) * 0.02, z), (-0.002, h.into * (-1 if h.hinge > 0 else 1) * 0.02, z + 0.09)], 0.006, "metal", 5, BRASS)
+
+
+def leaf(p: Mesh, w: float, h: float, louvred: bool = False, tint: Tint = DOORS, mat: str = "oak", t: float = 0.0175) -> None:
+    """A flush door of 1965 from its hinge along x, birch veneer gone the colour of tea; knobs on both sides."""
+    if louvred:
+        m = 0.075
+        for x0, z0, x1, z1 in ((0, 0.012, m, h), (w - m, 0.012, w, h), (m, 0.012, w - m, 0.16), (m, 0.98, w - m, 1.08), (m, h - 0.1, w - m, h)):
+            p.box((x0, -t, z0), (x1, t, z1), mat, tint)
+        for a, b in ((0.16, 0.98), (1.08, h - 0.1)):
+            n = round((b - a) / 0.042)
+            for i in range(n):
+                z = a + (b - a) * i / n
+                p.poly([(m, t * 0.7, z), (w - m, t * 0.7, z), (w - m, -t * 0.7, z + 0.045), (m, -t * 0.7, z + 0.045)], mat, dim(tint, 0.95))
+                p.poly([(m, t * 0.7, z), (m, -t * 0.7, z + 0.045), (w - m, -t * 0.7, z + 0.045), (w - m, t * 0.7, z)], mat, dim(tint, 0.95))
+    else:
+        p.box((0, -t, 0.012), (w, t, h), mat, tint)
+    knobs(p, w - 0.06, 0.94, t)
+
+
+def knobs(p: Mesh, x: float, z: float, t: float, sides: Sequence[int] = (-1, 1)) -> None:
+    for s in sides:
+        with at(p, (x, s * t, z), pitch=90 if s < 0 else -90):
+            p.lathe([(0.031, 0), (0.011, 0.008), (0.011, 0.03), (0.027, 0.042), (0.021, 0.059), (0.0005, 0.062)], "chrome", 7, tint=BRASS_C)
+
+
+def tread(x: float, y: float) -> float:
+    """0 to 1: how worn the floor is there."""
+    best = 9.0
+    for way in PATHS:
+        for (ax, ay), (bx, by) in pairwise(way):
+            d = np.array([bx - ax, by - ay])
+            s = float(np.clip(((x - ax) * d[0] + (y - ay) * d[1]) / (d @ d), 0, 1))
+            best = min(best, math.hypot(x - ax - d[0] * s, y - ay - d[1] * s))
+    return float(np.exp(-((best / 0.34) ** 2)))
+
+
+def floors(p: Mesh) -> None:
+    for name, room in ROOMS.items():
+        xs, ys = [q[0] for q in room.poly], [q[1] for q in room.poly]
+        for x0, y0, x1, y1 in cut(name):
+            if room.floor == "carpet":
+                nx, ny = max(1, round((x1 - x0) / 0.3)), max(1, round((y1 - y0) / 0.3))
+                gx, gy = np.meshgrid(np.linspace(x0, x1, nx + 1), np.linspace(y0, y1, ny + 1))
+                t = CARPET[name]
+                tints = []
+                for x, y in zip(gx.ravel(), gy.ravel()):
+                    worn = tread(float(x), float(y))
+                    edge = min(x - min(xs), max(xs) - x, y - min(ys), max(ys) - y)  # the pile stands up by the walls
+                    k = (1 + 0.32 * worn) * (0.86 + 0.14 * min(1, max(0, edge) / 0.35))
+                    tints.append((min(1, t[0] * k * (1 + 0.05 * worn)), min(1, t[1] * k), min(1, t[2] * k * (1 - 0.05 * worn)), 0.1 + 0.35 * worn))
+                n = nx + 1
+                p.add(np.c_[gx.ravel(), gy.ravel(), gx.ravel() * 0], [(j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i) for j in range(ny) for i in range(nx)], "carpet", np.array(tints), smooth=False)
+            elif name == "coats":
+                quadrat(p, x0, y0, x1, y1, "oak", dim(DOORS, 0.8))
+            elif name == "bath":  # small white hexagons, by now: a plain ground and rows of darker ones
+                quadrat(p, x0, y0, x1, y1, "linoleum", (0.42, 0.42, 0.4, 0.1))
+                n = 0
+                for j in range(int((y1 - y0) / 0.15)):
+                    for i in range(int((x1 - x0) / 0.15)):
+                        if (i + j) % 2 == 0:
+                            x, y = x0 + 0.075 + i * 0.15, y0 + 0.075 + j * 0.15
+                            p.poly([(x + 0.03 * math.cos(q), y + 0.03 * math.sin(q), 0.0012) for q in np.arange(4) * math.pi / 2], "linoleum", srgb("#a86a68", "linoleum"))
+                            n += 1
+            else:  # squares pressed to look like tiles, laid by himself: one row does not run true
+                nx, ny = max(1, round((x1 - x0) / 0.305)), max(1, round((y1 - y0) / 0.305))
+                gx, gy = np.linspace(x0, x1, nx + 1), np.linspace(y0, y1, ny + 1)
+                for j in range(ny):
+                    for i in range(nx):
+                        worn = tread((gx[i] + gx[i + 1]) / 2, (gy[j] + gy[j + 1]) / 2)
+                        k = (1.0 if (i + j) % 2 else 0.78) * (1 - 0.1 * worn) * (1 + 0.04 * math.sin(i * 7.1 + j * 3.3))
+                        p.poly([(gx[i], gy[j], 0), (gx[i + 1], gy[j], 0), (gx[i + 1], gy[j + 1], 0), (gx[i], gy[j + 1], 0)], "linoleum", (*dim(LINO, k)[:3], 0.1 + 0.3 * worn))
+
+
+def quadrat(p: Mesh, x0: float, y0: float, x1: float, y1: float, mat: str, tint: Tint) -> None:
+    p.poly([(x0, y0, 0), (x1, y0, 0), (x1, y1, 0), (x0, y1, 0)], mat, tint)
+
+
+def cut(name: str) -> list[tuple[float, float, float, float]]:
+    """A room's floor in rectangles."""
+    if name == "living":
+        (x0, y0), (x1, y1) = ROOMS[name].poly[0], ROOMS[name].poly[2]
+        ex, _, _, ey = ENTRY
+        return [(x0, y0, ex, ey), (x0, ey, x1, y1)]
+    if name == "dining":
+        q = ROOMS[name].poly
+        return [(q[0][0], q[0][1], q[1][0], q[4][1]), (q[4][0], q[4][1], q[2][0], q[2][1])]
+    if name == "girl":
+        q = ROOMS[name].poly
+        return [(q[0][0], q[0][1], q[1][0], q[4][1]), (q[4][0], q[4][1], q[2][0], q[2][1])]
+    return [(*ROOMS[name].poly[0], *ROOMS[name].poly[2])]
+
+
+# --- Screwed to the walls
+def outlet(p: Mesh, side: str, x: float, y: float, z: float = 0.3) -> None:
+    with on(p, side, x, y, z):
+        p.box((-0.035, -0.006, -0.057), (0.035, 0, 0.057), "plastic", IVORY, skip="k")
+        for dz in (-0.022, 0.022):
+            for dx in (-0.007, 0.007):
+                quad(p, dx - 0.0015, dz - 0.006, dx + 0.0015, dz + 0.006, "plastic", srgb("#1a1814", "plastic"), -0.0065)
+
+
+def switch(p: Mesh, side: str, x: float, y: float, n: int = 1, up: Sequence[int] = (1,)) -> None:
+    with on(p, side, x, y, 1.18):
+        w = 0.035 + 0.023 * (n - 1)
+        p.box((-w, -0.006, -0.057), (w, 0, 0.057), "plastic", IVORY, skip="k")
+        for i in range(n):
+            s = 1 if up[i % len(up)] else -1
+            dx = (i - (n - 1) / 2) * 0.046
+            p.tube([(dx, -0.004, 0), (dx, -0.02, 0.008 * s)], 0.004, "plastic", 4, IVORY)
+
+
+def register(p: Mesh, side: str, x: float, y: float, w: float = 0.3, floor: bool = True) -> None:
+    """Where the furnace breathes out: a grille in the floor by the wall, or low in it."""
+    tint = srgb("#8a7a60", "metal")
+    with on(p, side, x, y, 0):
+        if floor:
+            p.box((-w / 2, -0.24, 0), (w / 2, -0.13, 0.006), "metal", tint, skip="b")
+            n = round(w / 0.022)
+            for i in range(1, n):
+                u = -w / 2 + w * i / n
+                p.poly([(u - 0.004, -0.23, 0.0066), (u + 0.004, -0.23, 0.0066), (u + 0.004, -0.14, 0.0066), (u - 0.004, -0.14, 0.0066)], "metal", (0.02, 0.02, 0.02, 0))
+        else:
+            p.box((-w / 2, -0.012, 0.12), (w / 2, 0, 0.36), "metal", tint, skip="k")
+            for i in range(9):
+                quad(p, -w / 2 + 0.02, 0.14 + 0.023 * i, w / 2 - 0.02, 0.15 + 0.023 * i, "metal", (0.03, 0.03, 0.03, 0), -0.0125)
+
+
+def fittings(p: Mesh) -> None:
+    """Sockets where the code of 1965 wanted them, switches by the doors, grilles under the windows, a thermostat, a smoke alarm of later date."""
+    for side, x, y in (("W", -4.40, 1.0), ("N", -3.95, 4.30), ("N", -1.0, 4.30), ("E", 0.95, 1.35), ("W", -8.82, 1.7), ("E", -6.10, 1.2), ("N", -5.5, 7.42), ("W", -8.82, 5.2), ("E", 3.72, 1.0), ("N", -7.6, 4.30), ("S", 3.4, 0.18), ("S", -6.4, 0.18)):
+        outlet(p, side, x, y)
+    outlet(p, "N", 0.98, 7.42, 1.12)
+    switch(p, "E", 0.95, 2.32, 3, (0, 1, 0))
+    switch(p, "N", 0.42, 4.30, 1, (0,))
+    switch(p, "E", -6.10, 2.38, 1, (0,))
+    switch(p, "E", -4.50, 3.06, 1, (0,))
+    switch(p, "S", -4.50, 4.40, 1, (0,))
+    switch(p, "S", -7.30, 4.40, 1, (0,))
+    register(p, "S", -2.9, 0.18, 0.36)
+    register(p, "S", 2.5, 0.18, 0.3)
+    register(p, "N", -3.5, 7.42, 0.3)
+    register(p, "N", -7.5, 7.42, 0.3)
+    register(p, "S", -7.4, 0.18, 0.3)
+    register(p, "S", -7.9, 3.35, 0.5, floor=False)  # the cold air goes back here
+    with on(p, "S", -6.07, 3.35, 1.45), at(p, pitch=90):  # thermostat, round and gold
+        p.lathe([(0.042, 0), (0.042, 0.02), (0.034, 0.03), (0.0005, 0.032)], "metal", 14, tint=BRASS)
+    with at(p, (-5.6, 3.83, CEIL), pitch=180):
+        p.lathe([(0.07, 0), (0.068, 0.025), (0.05, 0.035), (0.0005, 0.036)], "plastic", 14, tint=(0.85, 0.84, 0.78, 0))
+        ball(p, (0.03, 0, 0.036), 0.003, "lit", (1, 0.02, 0.01, 0.4), 4, 2)

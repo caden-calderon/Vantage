@@ -490,7 +490,7 @@ for sorts, many, own, cloud, edge in ((["log_1"], 26, 1.9, 0.2, 0), (["bramble_1
         done += 1
         trees.append({"kind": str(under.choice(sorts)), "x": round(x, 2), "z": round(z, 2), "yaw": round(float(under.uniform(0, 6.28)), 3), "scale": round(s, 3), "where": "under", "y": round(height_at(x, z) - 0.2 * s, 3)})
 # Rooms that lie lower than the snow outside: no ground runs through them. House, its own x from and to, y from and to, how deep (very, so that its edge falls straight down inside the wall and none of it leans into the room; and it begins behind the wall's inner face, for a triangle reaches a quarter of a metre further than its hole).
-SUNKEN = [("den", -8.2, -3.35, 0.58, 4.2, 9)]
+SUNKEN = [("den", -8.38, -3.35, 0.58, 4.2, 9)]
 for name, x0, x1, y0, y1, deep in SUNKEN:
     o = next(v for v in lots if v["name"] == name)
     jj, ii = np.meshgrid(np.arange(nx), np.arange(nz))

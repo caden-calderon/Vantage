@@ -34,8 +34,8 @@ fn rise(corner: vec3f, spot: vec4f, eye: vec3f, gale: vec3f) -> mat4x4f {
   let foot = nearest(spot.xyz, eye); let to = foot.xz - eye.xz; let d = length(to);
   let across = vec3f(-to.y, 0.0, to.x) / max(d, 0.1);
   let big = spot.w; let tall = select(select(9.0, 2.6, big < 0.5) * (0.6 + 0.4 * big), big * 4.5, big < 0.35);
-  // It leans with the wind, more the higher it is.
-  let h = corner.y; let lean = vec3f(gale.x, 0.0, gale.z) * h * h * tall * 0.55;
+  // It leans with the wind, more the higher it is; steam is gone before the wind has it, and a cup of 0.09 stands indoors.
+  let h = corner.y; let lean = vec3f(gale.x, 0.0, gale.z) * h * h * tall * select(0.55, select(0.2, 0.0, abs(big - 0.09) < 0.005), big < 0.35);
   let q = foot + across * corner.x * (0.3 + 2.4 * h) * big + vec3f(0.0, h * tall, 0.0) + lean;
   return mat4x4f(vec4f(q, distance(q, eye)), vec4f(corner.x, h, spot.x * 0.37 + spot.z * 0.21, big), vec4f(select(0.0, 1.0, d < ${(REACH - 10).toFixed(1)}), 0.0, 0.0, 0.0), vec4f(0.0));
 }`, [near]);
@@ -53,7 +53,7 @@ fn drawSmoke(p: vec4f, at: vec4f, t: f32, clear: f32, air: vec3f, night: vec3f, 
   if (shown <= 0.0) { return vec4f(0.0); }
   let h = at.y; let small = at.w < 0.5 && !steam; let pace = select(select(0.09, 0.3, small), 0.12 / (0.12 + at.w), steam);
   // It wanders from side to side as it goes up, and turns over on itself.
-  let bend = (0.34 * sin(h * 7.0 - t * 0.5 + at.z * 5.0) + 0.2 * sin(h * 15.0 - t * 0.9 + at.z * 9.0)) * smoothstep(0.02, 0.5, h); let x = at.x - bend;
+  let bend = (0.34 * sin(h * 7.0 - t * 0.5 + at.z * 5.0) + 0.2 * sin(h * 15.0 - t * 0.9 + at.z * 9.0)) * smoothstep(0.02, 0.5, h) * select(1.0, 0.45, steam); let x = at.x - bend;
   let q = vec3f(x * (0.12 + 0.3 * h), h * 0.8 - t * pace, at.z + t * 0.012);
   let a = textureSampleLevel(cloud, cloudS, q * vec3f(1.0, 0.8, 1.0), 0.0).x; let b = textureSampleLevel(cloud, cloudS, q * 2.3 + vec3f(a * 0.25, 0.0, 0.3), 0.0).x;
   let body = 1.0 - smoothstep(0.05, 0.62, abs(x + (a - 0.5) * 1.3 * h));
