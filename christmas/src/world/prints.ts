@@ -78,7 +78,10 @@ fn pressed(uv: vec2f, sort: vec4f, sheet: texture_2d<f32>, smp: sampler, soften:
   let fill = sort.y; let left = 1.0 - fill;
   // New snow rounds a print off before it hides it.
   let blur = 0.0016 + fill * 0.009;
-  let q = uv + (vec2f(sin(uv.y * 61.0 + sort.w * 40.0 + sort.y * 90.0), sin(uv.x * 83.0 + sort.y * 70.0)) * 0.0035);
+  // No two feet go down alike: each hole bends and bulges its own way, in one or two slow curves. Quick ones would make a screw of it.
+  let own = fract(sort.w * 7.31 + sort.y * 13.7 + sort.z * 311.0) * 6.283; let in_ = fract(uv * vec2f(4.0, 2.0));
+  let slow = vec2f(sin(in_.y * 5.3 + own) + 0.45 * sin(in_.y * 11.9 + own * 2.3), sin(in_.x * 4.1 + own * 1.7) + 0.4 * sin(in_.y * 8.3 + own * 3.1));
+  let q = uv + slow * vec2f(0.0055, 0.005) * smoothstep(0.02, 0.07, sort.z);
   // A hole in powder has no sharp lip.
   let bias = fill * soften + 0.7 * smoothstep(0.03, 0.09, sort.z);
   let s = 0.25 * (textureSampleBias(sheet, smp, q + vec2f(blur, blur * 0.3), bias) + textureSampleBias(sheet, smp, q + vec2f(-blur * 0.3, blur), bias)

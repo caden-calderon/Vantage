@@ -176,7 +176,7 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
 
   // Loose snow: two turned layers of each scale, so no tile shows. Trodden snow keeps less of it.
   const G1 = ${turned(GRAIN, 0.47)}; const G2 = ${turned(GRAIN * 1.7, 2.1)};
-  const L1 = ${turned(LUMPS, 0.9)}; const L2 = ${turned(LUMPS * 2.63, 2.6)};
+  const L1 = ${turned(LUMPS, 0.9)}; const L2 = ${turned(LUMPS * 2.63, 2.6)}; const L3 = ${turned(LUMPS * 4.7, 1.55)};
   let grains = 1.0 - smoothstep(10.0, 15.0, away);
   var g1 = vec4f(0.5); var g2 = vec4f(0.5);
   if (grains > 0.0) {
@@ -187,7 +187,9 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
   let loose = (1.0 - 0.65 * pressed) * mix(1.0, 0.55, packed);
   let g1s = (g1.rg * 2.0 - 1.0) * G1 * ${f(GRAIN)}; let g2s = (g2.rg * 2.0 - 1.0) * G2 * ${f(GRAIN * 1.7)};
   let l1s = (l_1.rg * 2.0 - 1.0) * L1 * ${f(LUMPS)}; let l2s = (l_2.rg * 2.0 - 1.0) * L2 * ${f(LUMPS * 2.63)};
-  slope += (g1s * 0.8 + g2s * 0.6) * mix(0.26, 0.5, max(pressed, packed * 0.6)) + (l1s + l2s) * loose * 0.75;
+  // What the wind has shaped: long low swells, a few metres from one to the next.
+  let l_3 = textureSampleGrad(broad, tile, L3 * q, L3 * dx, L3 * dy); let l3s = (l_3.rg * 2.0 - 1.0) * L3 * ${f(LUMPS * 4.7)};
+  slope += (g1s * 0.8 + g2s * 0.6) * mix(0.15, 0.5, max(pressed, packed * 0.6)) + (l1s * 0.4 + l2s * 0.6 + l3s * 0.9) * loose;
   let blotch = (l_1.a + l_2.a - 1.0) * 2.7;
   let lump = (l_1.b + l_2.b - 1.0) * ${f(LUMPS_TALL)};
 
@@ -195,7 +197,7 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
   let n = normalize(vec3f(-whole.x, 1.0, -whole.y));
   // Against level snow: the baked light already knows the lie of the land, so only what is finer than that counts.
   let tilt = -slope;
-  let nook = clamp(1.0 + (g1.b - 0.5) * 0.45 + (g2.b - 0.5) * 0.3 + lump * 3.0, 0.78, 1.16);
+  let nook = clamp(1.0 + (g1.b - 0.5) * mix(0.2, 0.45, pressed) + (g2.b - 0.5) * 0.16 + lump * 3.0, 0.78, 1.16);
   let high = sqrt(max(0.06, 1.0 - min(flat * flat, 0.94)));
   // Snow is lit through as well as on: light creeps round into what leans away.
   let lean = clamp((1.0 + dot(tilt, main) / high) / sqrt(1.0 + dot(slope, slope)), 0.12, 2.6);
@@ -204,7 +206,8 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
   let seen_ = mix(electric, dot(electric, vec3f(0.45, 0.45, 0.1)) * vec3f(1.12, 0.86, 0.66), 0.3);
   let direct = (seen_ + lamp) * (0.72 * lean * shade + 0.28 * open);
   // Where nothing but the sky lights it, a hole is dark because it sees less of the sky, and that is all there is to see it by.
-  let skylit = sky * mix(open * open * 0.55, 1.0, open) * (0.45 + 0.55 * n.y);
+  // The sky is a little brighter over the town than over the woods; without that, blue snow has no shape at all.
+  let skylit = sky * mix(open * open * 0.55, 1.0, open) * (0.45 + 0.55 * n.y) * clamp(1.0 - dot(whole, vec2f(-0.83, 0.56)) * 1.5, 0.45, 1.6);
   let edge = clamp((h - 0.25 * (r2 + l2 + f2 + b2)) / 0.02, 0.0, 1.0) * (1.0 - far.x);
   let lit = (direct * (1.0 + 0.3 * edge) + skylit) * nook;
 
