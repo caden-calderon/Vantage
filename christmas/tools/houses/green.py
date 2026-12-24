@@ -133,9 +133,10 @@ class Shrub:
 LEAF = (0.6, 0.94, 0.58, 0.0)
 
 
-def bush(h: House, x: float, y: float, w: float, d: float, tall: float, power: float = 2.4, snow: float = 0.125, cover: float = 0.0, lights: dict | None = None, seed: int = 0, solid: bool = True, shoots: float = 1.0, tint: Tint = LEAF) -> None:
+def bush(h: House, x: float, y: float, w: float, d: float, tall: float, power: float = 2.4, snow: float = 0.125, cover: float = 0.0, lights: dict | None = None, seed: int = 0, solid: bool = True, shoots: float = 1.0, tint: Tint = LEAF, free: bool = False) -> None:
     """A foundation bush: dense sprays round a dark heart, and snow in soft pillows on its boughs with the twigs coming out between and from under them.
-    power: 2 a ball, 5 a clipped box, 1.5 pointed. cover: snow further down its sides (+) or less far. lights: kind, n, colors, space, spread (degrees either side of the front), low, high."""
+    power: 2 a ball, 5 a clipped box, 1.5 pointed. cover: snow further down its sides (+) or less far. lights: kind, n, colors, space, spread (degrees either side of the front), low, high.
+    free: it stands past the corner of the house, where one walks round it: green on every side."""
     fine = h.fine
     s, rng = seed * 13 + int(abs(x) * 100), h.rand(f"shape{x:.2f}")
     b = Shrub(w, d, tall, power, snow, cover, s, rng)
@@ -162,7 +163,7 @@ def bush(h: House, x: float, y: float, w: float, d: float, tall: float, power: f
         if kind != "mini":
             b.pits = p[(inside > 0) & ~under]
         where = (p, b.normal(way), b.snow(p)[1] * (b.snow(p)[0] > 0), under)
-    hides = lambda p: (y + p[..., 1] > -0.02) | ((y > -1.2) & (p[..., 1] > 0.26 * d))  # against the wall nobody looks
+    hides = lambda p: np.zeros(p.shape[:-1], bool) if free else (y + p[..., 1] > -0.02) | ((y > -1.2) & (p[..., 1] > 0.26 * d))  # against the wall nobody looks
     with h.at((x, y, 0)):
         _heart(h, b, hides)
         _pillows(h, b, hides)

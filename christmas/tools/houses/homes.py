@@ -156,19 +156,18 @@ def show(h: House) -> None:
     string(h, eave(r, L - 0.25, R + 0.25), "c9", 0.38, neat=0.3, count=39, tag="eave", tail=0.55)
     # Steps up to the landing between the floors.
     noses = stoop(h, -1.0, 1.0, low, 1.05, 1.1, 6, 0.27)
-    mat(h, 0, low - 0.35, 1.13, tint=hue("#7a1c1c", "wool"))
     foot = noses[-1]
     for x in (-0.93, 0.93):
         rail(h, [(x, low - 0.04, 1.1), (x, noses[0][0] + 0.04, 1.1), (x, foot[0] + 0.1, foot[1])])
         spiral(h, (x, noses[0][0] + 0.04, 1.96), (x, foot[0] + 0.1, foot[1] + 0.86), 0.045, 0.14, space=0.075, colors=FACTORY, tag=f"{x}")
         spiral(h, (x, low - 0.04, 1.96), (x, noses[0][0] + 0.04, 1.96), 0.045, 0.14, space=0.075, colors=FACTORY, tag=f"up{x}")
     # Green things. A gap stays open in front of the family room's window.
-    bush(h, -8.05, -0.55, 1.35, 1.25, 2.35, 1.75, lights={"kind": "mini", "n": 100, "space": 0.13, "spread": 130, "high": 78, "colors": FACTORY}, seed=1)
+    bush(h, -8.05, -0.55, 1.35, 1.25, 2.35, 1.75, lights={"kind": "mini", "n": 100, "space": 0.13, "spread": 130, "high": 78, "colors": FACTORY}, seed=1, free=True)
     bush(h, -6.35, -0.4, 1.35, 1.05, 1.0, 2.6, lights={"n": 21, "low": -5}, seed=2)
     bush(h, -2.5, -0.42, 1.25, 1.1, 1.05, 2.5, lights={"n": 19, "low": -5}, seed=3)
     bush(h, -1.52, -0.75, 0.85, 0.8, 0.72, 2.3, lights={"n": 9, "low": 0, "kind": "c7"}, seed=4)
     bush(h, 1.42, -0.35, 0.72, 0.75, 0.95, 2.3, lights={"n": 11, "low": 0}, seed=5)
-    bush(h, 8.45, 0.35, 1.05, 1.0, 1.25, 2.3, lights={"n": 14, "low": 0, "spread": 120}, seed=6)
+    bush(h, 8.45, 0.35, 1.05, 1.0, 1.25, 2.3, lights={"n": 14, "low": 0, "spread": 120}, seed=6, free=True)
     cord(h, [(-1.12, -0.02, 0.55), (-1.3, -0.1, 0.35), (-1.5, -0.35, 0.03), (-2.4, -1.1, 0.012), (-4.2, -1.25, 0.012), (-6.0, -1.15, 0.012), (-7.5, -1.4, 0.012)], lie=0.17)
     if h.fine:
         a.solid_box(L, low, R, D)
@@ -218,7 +217,7 @@ def couple(h: House) -> None:
         if h.fine:
             a.solid_circle((10.06, y), 0.14)
     noses = stoop(h, -1.2, 1.2, 0, 1.35, floor, 3, 0.3, mat="brick_tan", snow=0.05)
-    mat(h, 0, -0.35, floor + 0.03, tint=hue("#3c4a30", "wool"))
+    mat(h, 0, -0.35, floor + 0.03, tint=hue("#3c4a30", "wool"), under=True)
     for x in (-1.12, 1.12):
         iron_post(h, x, -0.5, floor, 2.98)
         rail(h, [(x, -0.62, floor), (x, noses[0][0] + 0.05, floor), (x, noses[-1][0] + 0.05, noses[-1][1])], 0.8)
@@ -529,13 +528,14 @@ def kids(h: House) -> None:
         outlet(h, 9.3, 0.6)
     back_stoop(h, R - 8.9, R - 7.5, D, floor, 2)
     stoop(h, -0.85, 0.95, 0, 1.25, floor, 2, 0.32, mat="brick_old")
-    mat(h, 0, -0.35, floor + 0.03, tint=hue("#285030", "wool"))
     rail(h, [(0.88, -0.05, floor), (0.88, -1.2, floor)])
     # One string on the gutter (father, October ladder, bad temper), the rest at child height.
-    string(h, eave(r, 2.0, R + 0.25), "c9", EAVE, neat=0.1, count=14, tag="eave", tail=0.9, slump=0.3)
+    string(h, eave(r, 2.0, R + 0.25), "c9", EAVE, neat=0.1, count=14, tag="eave", tail=0.9, slump=0.19)
     low = [(4.45 + S, -0.08, 1.35), (5.2 + S, -0.08, 0.98), (6.6 + S, -0.1, 0.86), (8.3 + S, -0.1, 0.9), (8.95 + S, -0.08, 1.45), (9.5 + S, -0.08, 1.15), (10.3 + S, -0.08, 1.3), (12.4 + S, -0.08, 1.02)]
     string(h, low, "c7", 0.3, neat=0.0, tag="low", way=(0, -0.7, -0.6), tail=0.4, slump=0.3, dead=0.06, wrong=0.3)
-    string(h, [(-0.62, -0.09, 0.5), (-0.62, -0.09, 1.55), (-0.3, -0.09, 1.72), (0.3, -0.06, 1.5), (0.6, -0.09, 1.68), (0.62, -0.09, 0.9)], "c7", 0.3, neat=0.0, tag="door", way=(0, -0.8, -0.4), tail=0.5, slump=0.1, wrong=0.3)
+    # Two short ones up the door's frame, taped to it, each as far as its owner could reach.
+    for x, top, tag in ((-0.5, 1.98, "doorleft"), (0.5, 1.66, "doorright")):
+        string(h, [(x, -0.045, 0.55), (x * 1.02, -0.045, 1.1), (x * 0.98, -0.045, top)], "c7", 0.27, neat=0.45, tag=tag, way=(0, -0.9, -0.3), tail=0, slump=0.05, wrong=0.3)
     string(h, [(L + 0.3, -0.42, 1.5), (L + 0.33, -0.44, 0.6), (L + 0.28, -0.42, 0.1)], "c7", 0.3, neat=0.0, tag="post", way=(0, -0.8, -0.4), tail=0)
     # Every bulb that was left went on one bush.
     bush(h, -2.3, -0.62, 1.35, 1.1, 1.0, 2.3, lights={"n": 48, "space": 0.17, "low": -12, "high": 80, "wrong": 0.3}, seed=50)
@@ -592,7 +592,7 @@ def blue(h: House) -> None:
         pass
     back_stoop(h, R - 5.2, R - 4.0, D, floor, 2)
     stoop(h, -0.9, 0.9, 0, 1.1, floor, 3, 0.29)
-    mat(h, 0, -0.35, floor + 0.03, tint=hue("#30343a", "wool"))
+    mat(h, 0, -0.35, floor + 0.03, tint=hue("#30343a", "wool"), under=True)
     for x in (-0.84, 0.84):
         rail(h, [(x, -0.04, floor), (x, -1.06, floor), (x, -1.6, 0.15)])
     only = {"colors": ("blue",), "wrong": 0}
@@ -1030,7 +1030,7 @@ def ladder(h: House) -> None:
         h.window(3.2, floor + 1.0, 0.9, 1.0, behind="curtain", much=0.08)
     back_stoop(h, S - 5.5, S - 4.1, D, floor, 2)
     stoop(h, -0.9, 0.9, 0, 1.25, floor, 2, 0.32)
-    mat(h, 0, -0.35, floor + 0.03, tint=hue("#5a4028", "wool"))
+    mat(h, 0, -0.35, floor + 0.03, tint=hue("#5a4028", "wool"), under=True)
     rail(h, [(-0.84, -0.05, floor), (-0.84, -1.2, floor)])
     # From the garage leftward, neat at first; it stops at the ladder.
     y, z = r.y0 - 0.18, r.z - 0.115

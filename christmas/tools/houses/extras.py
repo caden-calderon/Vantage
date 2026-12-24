@@ -190,10 +190,10 @@ def tap(h: House, x: float, z: float = 0.6) -> None:
         h.m.lathe([(0.026, 0), (0.026, 0.008), (0, 0.009)], "metal", 8, tint=hue("#7a2018", "metal"))
 
 
-def mat(h: House, x: float, y: float, z: float, w: float = 0.7, d: float = 0.42, tint: Tint | None = None) -> None:
-    """A door mat, swept once."""
+def mat(h: House, x: float, y: float, z: float, w: float = 0.7, d: float = 0.42, tint: Tint | None = None, under: bool = False) -> None:
+    """A door mat, swept once. under: snowed over again; half through the snow it would look like a hole in it."""
     if h.fine:
-        h.m.box((x - w / 2, y - d / 2, z), (x + w / 2, y + d / 2, z + 0.02), "wool", tint or hue("#5a4028", "wool"), skip="b")
+        h.m.box((x - w / 2, y - d / 2, z), (x + w / 2, y + d / 2, z + 0.02), *(("snow", PLAIN) if under else ("wool", tint or hue("#5a4028", "wool"))), skip="b")
 
 
 def newspaper_box(h: House, x: float, z: float) -> None:
