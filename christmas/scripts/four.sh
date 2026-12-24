@@ -3,9 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=$1; shift; mkdir -p "$out"
-jobs=(); for v in "$@"; do jobs+=("$(echo "$v" | tr ',' '_')=30@$v"); done
+jobs=(); for v in "$@"; do jobs+=("$(echo "$v" | tr ',:' '__')=30@$v"); done
 ~/.cache/vantage-agents/cpu node scripts/shoot.mjs "$out" 1280x720 "${jobs[@]}" 2>&1 | grep -v ' ms$' | cut -c1-700 | head -${LINES_MAX:-12} || true
-in=(); for v in "$@"; do in+=("$out/$(echo "$v" | tr ',' '_').png"); done
+in=(); for v in "$@"; do in+=("$out/$(echo "$v" | tr ',:' '__').png"); done
 n=${#in[@]}; cols=$(( n > 1 ? 2 : 1 )); rows=$(( (n + cols - 1) / cols ))
 args=(); for i in "${in[@]}"; do args+=(-i "$i"); done
 f=""; for ((k=0;k<n;k++)); do f+="[$k]scale=960:540[v$k];"; done

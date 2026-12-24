@@ -84,7 +84,8 @@ def tree(lights: list[Light], ratio: float = 0.08, gap: float = 0.03, small: flo
             much[i, 3] = one.rgb.max() * out
         else:
             much[i, :3] = one.rgb * out
-    size = np.array([one.size for one in lights])
+    # A lamp shines through its shade: the whole of it is the source, not the bulb.
+    size = np.array([max(one.size, 0.06) if one.kind == "table" else one.size for one in lights])
     gaps = np.array([gap + one.size + 0.15 * one.buried for one in lights])
     circuits = np.array([one.circuit for one in lights], int)
     weight = much @ np.array([0.2126, 0.7152, 0.0722, 0.3985]) + 1e-12
@@ -282,33 +283,41 @@ def straight(id: wp.uint64, t: Tree, p: wp.vec3, n: wp.vec3, flat: float, soft: 
         if not leaf:
             k = member(t, i, wp.randf(rng))
             v = shift(t.at[k] - p)
-        v += ball(wp.randf(rng), wp.randf(rng)) * t.size[k]
         far = wp.max(wp.length(v), 1.0e-4)
-        d = v / far
         much = t.much[i]
-        circuit = int(t.circuit[i])
-        i = int(t.skip[i])
-        face = facing(much[3], d, n, flat)
-        w = much * (1.0 / (4.0 * PI * wp.max(far * far, soft + t.size[k] * t.size[k])))
-        most = brightest(w) * face
-        if most <= 0.0:
-            continue
+        circuit = wp.int32(t.circuit[i])
+        i = wp.int32(t.skip[i])
+        nearest = soft + t.size[k] * t.size[k]
+        face = facing(much[3], v / far, n, flat)
+        most = brightest(much) * face / (4.0 * PI * wp.max(far * far, nearest))
+        # What gives much of the light here gets many rays, spread over the lamp, or its half shadows come out as specks.
+        shots = wp.clamp(wp.int32(most / faint * t.small * 24.0), 1, 12)
+        gain = 1.0 / wp.float32(shots)
         if most < faint:
-            due += most / faint
+            due += wp.max(most, 0.0) / faint
             if due < 1.0:
                 continue
             due -= 1.0
-            w = w * (faint / most)
-        end = far - t.gap[k]
-        if end > lift and blocked(id, p + d * lift, d, end - lift):
-            continue
-        g.light += w * face
-        lum = 0.2126 * w[0] + 0.7152 * w[1] + 0.0722 * w[2]
-        g.toward += d * lum
-        g.all += lum
-        g.toward_s += d * w[3]
-        g.all_s += w[3]
-        g.each[circuit] += (lum + 0.3985 * w[3]) * face
+            gain = faint / most
+        turn = wp.randf(rng)
+        for shot in range(shots):
+            to = v + ball((wp.float32(shot) + wp.randf(rng)) / wp.float32(shots), turn + wp.float32(shot) * 0.618034) * t.size[k]
+            away = wp.max(wp.length(to), 1.0e-4)
+            d = to / away
+            face = facing(much[3], d, n, flat)
+            if face <= 0.0:
+                continue
+            end = away - t.gap[k]
+            if end > lift and blocked(id, p + d * lift, d, end - lift):
+                continue
+            w = much * (gain / (4.0 * PI * wp.max(away * away, nearest)))
+            g.light += w * face
+            lum = 0.2126 * w[0] + 0.7152 * w[1] + 0.0722 * w[2]
+            g.toward += d * lum
+            g.all += lum
+            g.toward_s += d * w[3]
+            g.all_s += w[3]
+            g.each[circuit] += (lum + 0.3985 * w[3]) * face
     return g
 
 

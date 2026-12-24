@@ -3,9 +3,9 @@
 // NEXT=1 sends the next mood down the bridge at the start of a clip, as C does. STRIKE=SEED[,FACING[,METRES]] sets off lightning at the start of every clip,
 // and so does the last part of a clip's own job; FACING in radians, right of straight along the bridge; METRES as it comes without it.
 // MOVE is side, or a movement from src/core/moves.ts: walk, run, start, stop, turn and so on.
-// VIEW is a name from SHOTS or x,z,yaw,pitch; ~N after it moves the bridge on by N moods, for that job and those after it. Page switches go in QUERY, for example QUERY="msaa=1&flakes=50000".
+// VIEW is a name from SHOTS, x,z,yaw,pitch, or HOUSE:x,z,turn,pitch (see stand); ~N after it moves the bridge on by N moods, for that job and those after it. Page switches go in QUERY, for example QUERY="msaa=1&flakes=50000".
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -62,8 +62,11 @@ try {
   const moves = await read('vantage.moves') ?? ['walk'];
   // EVAL runs in the page before the first job; `scene` is the bridge.
   if (process.env.EVAL) await read(`((scene) => { ${process.env.EVAL} })(vantage.inside())`);
+  // HOUSE:x,z[,turn[,pitch]] stands on a lot, in its own metres: x as in tools/plan.py, z out from the front, looking at the house and turned by so many radians.
+  const { lots } = JSON.parse(readFileSync(new URL('../plan/plan.json', import.meta.url)));
+  const stand = (v) => { const [name, rest] = v.split(':'); if (!rest) return v; const l = lots.find((o) => o.name === name), [x, z, turn = 0, pitch = 0] = rest.split(',').map(Number), c = Math.cos(l.yaw), s = Math.sin(l.yaw); return [l.x + x * c + z * s, l.z - x * s + z * c, l.yaw + turn, pitch].map((n) => n.toFixed(3)).join(','); };
   for (const job of jobs) {
-    const [name, spec] = job.split('='), [kind, place = name, extra = '', strike = process.env.STRIKE] = spec.split('@'), [where, mood] = place.split('~'), at = where.includes(',') ? `[${where}]` : `'${where}'`;
+    const [name, spec] = job.split('='), [kind, place = name, extra = '', strike = process.env.STRIKE] = spec.split('@'), [said, mood] = place.split('~'), where = stand(said), at = where.includes(',') ? `[${where}]` : `'${where}'`;
     const t1 = Date.now();
     if (mood) await read(`vantage.mood(${mood})`);
     if (kind === 'time') {

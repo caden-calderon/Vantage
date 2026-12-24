@@ -35,10 +35,10 @@ PALETTE: dict[str, Stuff] = {
     "asphalt": Stuff(2.0, "asphalt_02", None, 0.9, 0.8),
     "wood_raw": Stuff(1.2, "rough_wood", None, 0.88, 1.0),  # poles, logs, sheds
     "planks": Stuff(1.6, "weathered_planks", None, 0.85, 1.0),
-    "bark_maple": Stuff(1.2, "trident_maple_bark", None, 0.92, 1.0),
-    "bark_spruce": Stuff(1.0, "pine_bark", None, 0.92, 1.0),
+    "bark_maple": Stuff(1.2, "trident_maple_bark", (112, 98, 86), 0.92, 1.0),
+    "bark_spruce": Stuff(1.0, "pine_bark", (104, 88, 76), 0.92, 1.0),
     "bark_birch": Stuff(1.0, "Bark012", (196, 190, 180), 0.8, 0.8),
-    "needles": Stuff(0.6, None, (44, 62, 40), 0.7, 1.0),  # the dark mass inside a bush or a wreath
+    "needles": Stuff(0.6, None, (58, 86, 50), 0.7, 1.0),  # the dark mass inside a bush or a wreath
     "metal": Stuff(1.0, None, (128, 128, 130), 0.35, 0.3),  # galvanised or bare: neutral, to be tinted
     "chrome": Stuff(1.0, None, (170, 172, 176), 0.12, 0.1),
     "car": Stuff(1.0, None, (128, 128, 128), 0.16, 0.1),  # car paint, to be tinted

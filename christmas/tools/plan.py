@@ -191,7 +191,7 @@ for x, z, r in ((*TREE, 2.7), (-35.5, 5.5, 2.6), (21.0, -20.5, 1.6), (38.5, 12.5
     height = height * (1 - pad) + level * pad
 
 # Banks the plough threw up, broken where driveways come out.
-bank = 0.26 * np.exp(-(((off - ROAD - 0.55) / 0.55) ** 2)) * (0.75 + 0.35 * np.clip(noise(2.2, 4), -1.5, 1.5)) * (1 - drive)
+bank = 0.32 * np.exp(-(((off - ROAD - 0.55) / 0.42) ** 2)) * (0.75 + 0.35 * np.clip(noise(2.2, 4), -1.5, 1.5)) * (1 - drive)
 height = height + bank
 # Snow taken away: driveways and paths lie lower than the lawn.
 height -= 0.11 * drive * smooth(ROAD, ROAD + 1, off) + 0.09 * walk * (1 - drive)
@@ -200,6 +200,8 @@ height -= 0.11 * drive * smooth(ROAD, ROAD + 1, off) + 0.09 * walk * (1 - drive)
 packed = np.maximum(smooth(ROAD + 0.35, ROAD - 0.3, off), np.maximum(0.8 * drive, 0.6 * walk))
 swept = smooth(0.9, 0.8, np.hypot((gx - px + 1.5) / (pa * 0.8), (gz - pz) / (pb * 0.8)) / wobble + 0.03 * noise(1.5, 6))
 deep = np.clip(1 - 0.85 * packed, 0, 1)
+# The plough scraped down to ice and grit, with an edge one could trip over.
+height -= 0.05 * smooth(ROAD + 0.2, ROAD - 0.25, off)
 kind = np.stack([packed, swept, deep * (1 - swept)], -1)
 
 # --- Things. Everything named here is an asset in out/kit, or a tree.
@@ -342,7 +344,8 @@ for _ in range(9000):
     grow(f"{sort}_{rng.integers(1, {'maple': 5, 'spruce': 5}.get(sort, 3))}", x, z, rng.uniform(1.5, 2.6), rng.uniform(0.7, 1.35), "woods")
 
 for t in [*things, *trees]:
-    t["y"] = round(height_at(t["x"], t["z"]), 3)
+    # Trees stand a little into the snow, or the heaps at their feet lie on it like plates.
+    t["y"] = round(height_at(t["x"], t["z"]) - (0.09 * t["scale"] if "kind" in t else 0), 3)
 for o in lots:
     for k_ in ("x", "z", "yaw", "u", "rise", "y"):
         o[k_] = round(o[k_], 4)

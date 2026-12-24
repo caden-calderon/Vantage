@@ -4,9 +4,9 @@
 # ///
 """Puts the worked-out light together as the page would, colour x (electric + sky + sodium), and looks at it; beside the same view by Cycles if asked, with numbers.
 
-usage: ~/.cache/vantage-agents/gpu uv run tools/light/look.py VIEW ... [--cycles] [--as LOT=ASSET] [--size 960x540] [--samples 64] [--gain 6] [--stand-ins] [--no-bulbs]
+usage: ~/.cache/vantage-agents/gpu uv run tools/light/look.py VIEW ... [--cycles] [--as LOT=ASSET] [--size 960x540] [--samples 64] [--gain 6] [--stand-ins] [--no-bulbs] [--white]
 VIEW: street, yard, door, park, woods, above, or x,y,z>x,y,z@FOV in the page's axes, or LOT:x,y,z>x,y,z@FOV in a lot's own (x right as the house looks at the street, y up, z toward it).
-Writes out/light/look/VIEW.png; with --cycles VIEW_both.png, ours on the left, and how far the two are apart, by what is seen. Bulbs are left out of that comparison.
+Writes out/light/look/VIEW.png; with --cycles VIEW_both.png, ours on the left, and how far the two are apart, by what is seen. Bulbs are left out of that comparison. --white: everything as white as snow, to see the light alone.
 """
 
 from __future__ import annotations
@@ -145,6 +145,7 @@ class Scene:
             n += q
         self.c = {k: np.concatenate(v) for k, v in cols.items()}
         self.mesh = wp.Mesh(points=wp.array(self.c["pos"].astype(np.float32), dtype=wp.vec3, device=CARD), indices=wp.array(self.c["index"].astype(np.int32).ravel(), dtype=int, device=CARD), bvh_constructor="sah")
+        self.white = False
         self.pictures: dict[tuple[str, str], list | None] = {}
         self.textures: dict[int, np.ndarray] = {}
 
@@ -170,7 +171,7 @@ class Scene:
         light = np.zeros((len(hit), 3), np.float32)
         five = lambda v: v[:, :3] + v[:, 3:4] * SKY + v[:, 4:5] * AMBER
         tone = np.full((len(hit), 3), SNOW, np.float32)
-        for m in np.unique(mat[owner > 0]) if (owner > 0).any() else ():
+        for m in np.unique(mat[owner > 0]) if (owner > 0).any() and not self.white else ():
             k = (mat == m) & (owner > 0)
             size = PALETTE[NAMES[m]].metres
             tone[k] = bilinear(self.texture(m), tile[k, 0] / size * 256 - 0.5, -tile[k, 1] / size * 256 - 0.5, True) * tint[k, :3] * 2
@@ -303,6 +304,7 @@ def main() -> None:
         a, b, fov = place(v, lots)
         name = v if v in VIEWS else re.sub(r"[^\w.-]+", "_", v)
         scene = Scene(placed, a)
+        scene.white = "--white" in flags
         dirs, axes = ways(a, b, fov, w * 2, h * 2)
         out, far, what = scene.shade(a, dirs)
         half = lambda x: x.reshape(h, 2, w, 2, -1).mean((1, 3))

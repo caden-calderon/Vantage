@@ -198,7 +198,7 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
   let lit = (direct * (1.0 + 0.3 * edge) + skylit) * nook;
 
   // Trodden snow is greyer; on the road it is half ice, with a little of the grit and the dark below.
-  let grey = clamp(pressed * 0.34 + packed * (0.13 + 0.16 * clamp(blotch, 0.0, 1.0) + 0.3 * pressed), 0.0, 1.0);
+  let grey = clamp(pressed * 0.34 + packed * (0.24 + 0.16 * clamp(blotch, 0.0, 1.0) + 0.42 * pressed), 0.0, 1.0);
   var albedo = mix(vec3f(0.88, 0.885, 0.89), vec3f(0.33, 0.33, 0.34), grey);
   albedo = mix(albedo, vec3f(0.09, 0.09, 0.1), smoothstep(0.75, 1.15, packed * pressed + 0.35 * blotch * packed) * 0.75);
   let l = normalize(vec3f(main.x, high, main.y));

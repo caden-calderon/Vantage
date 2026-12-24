@@ -1,8 +1,8 @@
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter } from 'three/webgpu';
 import { noise2, seeded } from '../core/random';
 
-/** Which picture on the sheet is what: 0 is the walker's own boot, 1 a stretch of tyre, 2 to 5 other people's boots. */
-export const CELLS = { tyre: 1, scuff: 6, patch: 7 };
+/** Which picture on the sheet is what: 0 is the walker's own boot, 1 a stretch of tyre, 2 to 4 other people's boots, 5 clods of broken snow. */
+export const CELLS = { tyre: 1, clods: 5, scuff: 6, patch: 7 };
 
 const W = 128, H = 256;
 /** Metres across and along one picture. */
@@ -63,7 +63,7 @@ export function bootSheet(): DataTexture {
     return out;
   }));
   for (let cell = 0; cell < 8; cell++) {
-    const seed = cell * 37.7, b = cell === CELLS.tyre ? undefined : BOOTS[cell], sole = b ? discs(b) : new Float64Array(12), [some, small, large] = rough[cell & 1];
+    const seed = cell * 37.7, b = cell === CELLS.tyre || cell === CELLS.clods ? undefined : BOOTS[cell], sole = b ? discs(b) : new Float64Array(12), [some, small, large] = rough[cell & 1];
     for (let j = 0, k = 0; j < H; j++) for (let i = 0; i < W; i++, k++) {
       const x = ((i + 0.5) / W - 0.5) * ACROSS, y = ((j + 0.5) / H - 0.5) * ALONG;
       floor[k] = cover[k] = up[k] = grey[k] = 0;
@@ -89,6 +89,10 @@ export function bootSheet(): DataTexture {
         floor[k] = Math.max(0, 0.45 * block + (n1 + n2) * 0.35);
         up[k] = Math.max(0, 0.1 + 2.2 * broad + 1.4 * n1) * Math.exp(-(((u - 1.15) / 0.12) ** 2)) * 0.45 * run;
         grey[k] = edge * (0.75 - 0.3 * block + 0.3 * n1);
+      } else if (cell === CELLS.clods) {
+        // Broken crusts, flat-topped and jagged, sinking into powder toward the heap's edge.
+        const heap = step(1, 0.25, Math.hypot(x / 0.1, y / 0.19) + broad * 0.7), crust = broad * 1.5 + n1 * 0.9;
+        up[k] = inside * heap * Math.max(0, 0.55 * step(0.02, 0.16, crust) * (0.75 + 0.8 * broad) + 0.3 * step(0.05, 0.2, n1 - broad * 0.5) + 0.25 * (broad + 0.5) + n2 * 0.12);
       } else if (cell === CELLS.scuff) {
         const lane = noise2(x * 130 + seed, y * 9) - 0.5, wide = step(1, 0.35, Math.hypot(x / 0.055, y / 0.15) + n1 * 0.6 + lane * 0.7);
         cover[k] = wide * (0.55 + lane) * inside;
@@ -104,17 +108,17 @@ export function bootSheet(): DataTexture {
       }
     }
     // Crumbs, most of them just outside the edge and ahead of the toe.
-    for (let c = 0; c < (b ? 46 : cell === CELLS.tyre ? 0 : cell === CELLS.scuff ? 40 : 14); c++) {
+    for (let c = 0; c < (b ? 46 : cell === CELLS.tyre ? 0 : cell === CELLS.clods ? 9 : cell === CELLS.scuff ? 40 : 14); c++) {
       let x = 0, y = 0;
       for (let tries = 0; tries < 12; tries++) {
         x = (rand() - 0.5) * 0.19; y = (rand() - 0.42) * 0.36;
         const d = b ? outline(sole, x, y, b.toes) : 0.01;
         if (d > 0.004 && d < 0.012 + 0.03 * rand() + (y > 0.1 ? 0.03 : 0)) break;
       }
-      const r = 0.0028 + 0.0075 * rand() ** 2.2, ci = (x / ACROSS + 0.5) * W, cj = (y / ALONG + 0.5) * H, rt = (r / ACROSS) * W;
+      const r = cell === CELLS.clods ? 0.003 + 0.009 * rand() ** 2 : 0.0028 + 0.0075 * rand() ** 2.2, ci = (x / ACROSS + 0.5) * W, cj = (y / ALONG + 0.5) * H, rt = (r / ACROSS) * W;
       for (let j = Math.max(2, Math.floor(cj - rt)); j <= Math.min(H - 3, cj + rt); j++) for (let i = Math.max(2, Math.floor(ci - rt)); i <= Math.min(W - 3, ci + rt); i++) {
         const q = 1 - ((i - ci) ** 2 + (j - cj) ** 2) / (rt * rt);
-        if (q > 0) up[j * W + i] = Math.max(up[j * W + i], Math.min(1, (Math.sqrt(q) * r * 1.5) / 0.016));
+        if (q > 0) up[j * W + i] = Math.max(up[j * W + i], Math.min(1, (Math.sqrt(q) * r * 1.5) / (cell === CELLS.clods ? 0.045 : 0.016)));
       }
     }
     for (let j = 0, k = 0; j < H; j++) for (let i = 0; i < W; i++, k++) {

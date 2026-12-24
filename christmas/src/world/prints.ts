@@ -46,10 +46,10 @@ export class Prints {
   private tick = 0;
   private rand = seeded(7);
 
-  constructor(world: { road: { line: [number, number][] }; lots: { name: string; x: number; y: number; z: number; yaw: number; drive: number }[]; pond: { x: number; z: number; a: number; b: number } }) {
+  constructor(world: { road: { line: [number, number][]; half: number }; lots: { name: string; x: number; y: number; z: number; yaw: number; drive: number }[]; pond: { x: number; z: number; a: number; b: number } }) {
     const old = earlier(world).sort((a, b) => b.fill - a.fill);
     for (const s of old) this.shelve(s);
-    this.lines = new InstancedInterleavedBuffer(new Float32Array(Math.max(24000, old.length * 1.3) * FLOATS), FLOATS);
+    this.lines = new InstancedInterleavedBuffer(new Float32Array(Math.max(30000, old.length * 1.3) * FLOATS), FLOATS);
     const corners = [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0];
     this.boots = new InstancedBufferGeometry();
     this.boots.setAttribute('position', new Float32BufferAttribute(corners, 3));
@@ -84,7 +84,7 @@ fn pressed(uv: vec2f, sort: vec4f, sheet: texture_2d<f32>, smp: sampler, soften:
   // Tread shows on a hard floor. In deep snow a boot leaves a hole, and what fell in from its rim.
   let deep = smoothstep(0.03, 0.09, sort.z);
   let cover = min(1.0, s.g * mix(1.0, 0.6, fill));
-  let h = -s.g * sort.z * (1.0 - s.r * mix(0.45, 0.2, deep)) * left + s.b * mix(0.016, 0.034, deep) * left;
+  let h = -s.g * sort.z * (1.0 - s.r * mix(0.45, 0.2, deep)) * left + s.b * select(mix(0.016, 0.034, deep), sort.z, abs(sort.x - 5.0) < 0.5) * left;
   return vec4f(cover * ${LOWEST} + h, s.a * s.g * pow(left, 1.4), 0.0, cover);
 }`)({ uv: varying(uv), sort: varying(sort), sheet, smp: sampler(sheet), soften: this.soften });
     // three would cut the output down to the map's two channels; as a struct it keeps the alpha that blending reads.

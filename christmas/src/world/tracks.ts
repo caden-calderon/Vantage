@@ -5,12 +5,12 @@ import { mod } from './layout';
 /** heading: which way it points, as the walker's yaw. mirror: -1 for a left foot. fill: how far it has snowed in, 0 to 1. wide: how much wider than long it is stretched. */
 export interface Stamp { x: number; z: number; heading: number; size: number; mirror: number; cell: number; fill: number; depth: number; wide?: number; born?: number }
 
-interface Place { road: { line: [number, number][] }; lots: { name: string; x: number; y: number; z: number; yaw: number; drive: number }[]; pond: { x: number; z: number; a: number; b: number } }
+interface Place { road: { line: [number, number][]; half: number }; lots: { name: string; x: number; y: number; z: number; yaw: number; drive: number }[]; pond: { x: number; z: number; a: number; b: number } }
 
 /** Everyone and everything that went before you tonight. Each line of prints means something; nobody who made one is to be seen. */
 export function earlier(world: Place): Stamp[] {
   const rand = seeded(1224), out: Stamp[] = [], normal = () => (rand() + rand() + rand() + rand() - 2) * 1.73;
-  const boot = (small = 1) => ({ cell: 2 + Math.floor(rand() * 4), size: small * (0.94 + rand() * 0.14), toes: 0.06 + rand() * 0.14, stance: 0.07 + rand() * 0.04 });
+  const boot = (small = 1) => ({ cell: 2 + Math.floor(rand() * 3), size: small * (0.94 + rand() * 0.14), toes: 0.06 + rand() * 0.14, stance: 0.07 + rand() * 0.04 });
 
   /** Walks along the points, one foot after the other. `deep` in metres. */
   const walk = (points: [number, number][], deep: number, fill: number, shoe = boot(), pace = 0.68, until = 1) => {
@@ -48,6 +48,17 @@ export function earlier(world: Place): Stamp[] {
   // Cars came home hours ago, in the two ruts everyone keeps to, and one or two since.
   drive(lane(1.7), 0.56, 0.045, true); drive(lane(-1.65), 0.62, 0.045, true); drive(lane(1.42), 0.8, 0.045, true); drive(lane(-1.3), 0.82, 0.045, true);
   drive(lane(1.55), 0.45, 0.034, true); drive(lane(-1.75, 40, 70), 0.55, 0.034);
+  // What the plough broke up and threw aside, along both edges, in heaps; and strays in the road.
+  const { half } = world.road;
+  for (const side of [-1, 1]) lane(0).forEach(([x, z], i, all) => {
+    const [a, b] = all[(i + 1) % n], long = Math.hypot(a - x, b - z), dx = (a - x) / long, dz = (b - z) / long;
+    for (let k = 0; k < long * 5; k++) {
+      const s = rand() * long, off = side * (half + 0.5 + normal() * 0.33), thick = 0.5 + 0.5 * Math.sin((i * long + s) * 0.7 + side) * Math.sin((i * long + s) * 0.23);
+      if (rand() > 0.35 + 0.65 * thick) continue;
+      out.push({ x: x + dx * s - dz * off, z: z + dz * s + dx * off, heading: rand() * 6.3, size: 1 + 1.6 * rand(), mirror: rand() < 0.5 ? 1 : -1, cell: CELLS.clods, fill: 0.15 + 0.5 * rand(), depth: 0.035 + 0.07 * rand(), wide: 0.8 * rand() });
+    }
+    for (let k = 0; k < 2; k++) { const s = rand() * long, off = side * half * Math.sqrt(rand()); out.push({ x: x + dx * s - dz * off, z: z + dz * s + dx * off, heading: rand() * 6.3, size: 0.6 + 0.5 * rand(), mirror: 1, cell: CELLS.clods, fill: 0.45 + 0.4 * rand(), depth: 0.035, wide: 0.6 }); }
+  });
   // Someone has walked a dog round the block, on the road.
   walk([...lane(2.9), lane(2.9)[0]], 0.03, 0.62);
 

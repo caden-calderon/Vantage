@@ -170,7 +170,9 @@ def round_about(id: wp.uint64, kind: wp.array(dtype=wp.uint8), tone: wp.array(dt
                 v, w = (d11 * d20 - d01 * d21) / det, (d00 * d21 - d01 * d20) / det
                 q = st[house_index[t * 3]] * (1.0 - v - w) + st[house_index[t * 3 + 1]] * v + st[house_index[t * 3 + 2]] * w
                 col, row = wp.clamp(int(q[0] * float(size)), 0, size - 1), wp.clamp(int(q[1] * float(size)), 0, size - 1)
-                l4, l2 = light[row, col], more[row, col]
+                # A lamp glares on what stands right beside it: a few texels that most rays miss and some hit, which shows as blotches. No more counts than a table lamp gives at 20 cm.
+                glare, l2 = light[row, col], more[row, col]
+                l4 = glare * wp.min(1.0, 2.0 / wp.max(rays.brightest(glare), 1.0e-6))
                 # The inside of a wall seen from behind holds the light of its front: it is dark in there.
                 if hit.back == 1 and kind[hit.face] != wp.uint8(2):
                     continue
@@ -207,7 +209,7 @@ def bounces(s: Solid, mesh: wp.Mesh, part: dict, st: wp.array, index: wp.array, 
     fixed = [mesh.id, arr(s.kind, wp.uint8), arr(s.albedo, wp.vec3), arr(s.own, int), mesh.indices, mesh.points, st, index]
     at, to, cl = arr(place[half].astype(np.float32), wp.vec3), arr(face[half].astype(np.float32), wp.vec3), arr(is_cloth.astype(np.uint8), wp.uint8)
     soft, was, step = np.zeros((n, n, 6), np.float32), None, 0.0
-    for turn, side in enumerate((3, 3, 3, 4) if quick else (4, 4, 5, 8)):
+    for turn, side in enumerate((3, 3, 3, 4) if quick else (4, 4, 6, 12)):
         total = fill(straight + soft, half).astype(np.float32)
         x, y = wp.zeros(len(at), dtype=wp.vec4, device=CARD), wp.zeros(len(at), dtype=wp.vec2, device=CARD)
         wp.launch(round_about, len(at), [*fixed, arr(total[..., :4], wp.vec4), arr(total[..., 4:], wp.vec2), *outside, at, to, cl, side, turn], [x, y], device=CARD)
@@ -297,7 +299,7 @@ def job(placed: list, lamps: list, me, asset: str, quick: bool, folder: Path) ->
             "bake": [{"object": part, "group": g, "size": size, "samples": n, "out": str(folder / f"{part}_{g}.npy")} for part, size in (("near", 1024), ("far", 512)) for g in (0, 1)]}
 
 
-def denoise(a: np.ndarray, there: np.ndarray, place: np.ndarray, way: np.ndarray, reach: float = 0.12) -> np.ndarray:
+def denoise(a: np.ndarray, there: np.ndarray, place: np.ndarray, way: np.ndarray, reach: float = 0.16) -> np.ndarray:
     """Evens out bounced light among texels that lie near one another on the same side of things, wherever they lie in the picture: no seams where the surface was cut open."""
     pts, nrm = place[there].astype(np.float32), way[there].astype(np.float32)
     v = a[there].astype(np.float32)
@@ -330,11 +332,11 @@ def even(grid: wp.uint64, p: wp.array(dtype=wp.vec3), n: wp.array(dtype=wp.vec3)
             flat = wp.abs(wp.dot(d, n[i])) / (0.02 + far)
             if s > 0.7 and flat < 0.5:
                 # Weighed by a root, so that one wild ray does not smear over all its neighbours.
-                w = wp.exp(-4.0 * far * far / (reach * reach)) * s / (0.02 + wp.sqrt(wp.length(v[k])))
+                w = wp.exp(-4.0 * far * far / (reach * reach)) * s / (0.05 + wp.sqrt(wp.length(v[k])))
                 sum += v[k] * w
                 all += w
                 count += 1
-                if count > 400:
+                if count > 4000:
                     break
     out[i] = sum / wp.max(all, 1.0e-6)
 
