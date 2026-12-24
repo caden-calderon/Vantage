@@ -160,7 +160,9 @@ export class Walker {
 
   private see(dt: number, turning: number, tilting: number): void {
     const p = this.position, m = this.motion, cam = this.camera;
-    p.y = this.ground.height(p.x, p.z);
+    // Up a step the body goes in one push, not at once.
+    const y = this.ground.height(p.x, p.z), rise = y - p.y;
+    p.y = dt > 0 && Math.abs(rise) > 0.03 && Math.abs(rise) < 0.6 ? p.y + rise * (1 - Math.exp(-dt * 11)) : y;
     const o = this.gaze.update(dt, this.look, this.body, this.pitch, this.ground.sight?.(p, this.yaw, this.pitch) ?? 30, turning, tilting);
     const s = Math.sin(this.yaw), c = Math.cos(this.yaw), right = o.right * m, ahead = o.ahead * m;
     cam.position.set(p.x + c * right - s * ahead, p.y + EYE + o.up * m, p.z - s * right - c * ahead);

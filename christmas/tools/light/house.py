@@ -433,6 +433,18 @@ class Street:
             k = rng.choice(np.flatnonzero(ok.ravel()), many // 2)
             u, v = x.ravel()[k] + rng.uniform(0, 1, len(k)), z.ravel()[k] + rng.uniform(0, 1, len(k))
             out.append(np.stack([u / 4 - W / 2, self.ground[z.ravel()[k], x.ravel()[k]] + rng.uniform(1.2, 2.9, len(k)), v / 4 - D / 2], -1))
+        # Where one can walk in, eyes are inside as well: half of them, and nearly all for what is only seen from there.
+        floors = [(p, s) for p in self.placed if p.thing < 0 and not p.tree and np.allclose(p.at, me.at) for s in p.info.get("floors", []) if s["kind"] != "snow"]
+        if floors:
+            q = [p.put(np.array([[*v, s["z"]] for v in s["poly"]], float)) for p, s in floors]
+            size = np.array([np.ptp(v[:, 0]) * np.ptp(v[:, 2]) for v in q])
+            inside = []
+            for k in rng.choice(len(q), many * (6 if me.info.get("floors") else 1), p=size / size.sum()):
+                # Three corners at random and a spot between them: near enough for floors that are not stars.
+                a = q[k][rng.choice(len(q[k]), 3, replace=False)]
+                w = rng.dirichlet((1, 1, 1))
+                inside.append(w @ a + (0, rng.uniform(1.1, 1.8), 0))
+            out.append(np.array(inside))
         return np.concatenate(out).astype(np.float32)
 
 
@@ -443,7 +455,9 @@ def away(at: np.ndarray, me) -> float:
 def shapes(street: Street, me) -> dict[str, Solid]:
     """What casts shade on a house: itself near or far, and what stands within 80 m."""
     close = [p for p in street.placed if away(p.at, me) < 80]
-    return {part: solid(close, near={me.asset} if part == "near" else set(), whose=me) for part in ("near", "far")}
+    # A house and its inside stand in each other's light, so both are taken as they are.
+    here = {p.asset for p in close if p.thing < 0 and not p.tree and np.allclose(p.at, me.at)}
+    return {part: solid(close, near=here if part == "near" else set(), whose=me) for part in ("near", "far")}
 
 
 class Clock(dict):

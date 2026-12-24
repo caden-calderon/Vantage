@@ -96,7 +96,7 @@ def everything(stand_ins: bool = False, say: bool = True, swap: dict[str, str] |
         if name not in cache:
             cache[name] = pk["asset"](name)
         parts, info = cache[name][:2]
-        i = -1 if tree or t["asset"] in pk["LOTS"] else pk["PLAN"]["things"].index(t)
+        i = -1 if tree or t["asset"] in pk["HOUSES"] else pk["PLAN"]["things"].index(t)
         out.append(Placed(name, circuit, pk["turn"](t["yaw"], t["scale"]), np.array([t["x"], t["y"], t["z"]], float), i, tree, not there, parts, info))
     old = sorted({p.asset for p in out if not p.stand_in and (KIT / f"{p.asset}.json").stat().st_mtime > (KIT / f"{p.asset}.npz").stat().st_mtime + 5})
     if say and old:
@@ -231,6 +231,10 @@ def indoors(placed: list[Placed], per: int) -> np.ndarray:
     im = Image.new("L", (int(W * per), int(D * per)))
     draw = ImageDraw.Draw(im)
     for o in placed:
+        for s in o.info.get("floors", []):
+            if s["kind"] != "snow":
+                q = o.put(np.array([[*v, 0] for v in s["poly"]], float))
+                draw.polygon([((x + W / 2) * per - 0.5, (z + D / 2) * per - 0.5) for x, _, z in q], fill=1)
         if o.asset in lots or o.info.get("house") or o.asset == "hut":
             for s in o.info["solids"]:
                 if "poly" in s and s.get("top", 9) > 2:

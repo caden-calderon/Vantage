@@ -99,6 +99,9 @@ export class Optics {
   readonly feet = uniform(new Vector3(0, -99, 0));
   readonly breath = new Breath();
   readonly zoom = new Zoom();
+  /** Seconds the camcorder has been running since it was last taken up. */
+  readonly age = uniform(99);
+  roll(): void { this.age.value = 0; }
   /** Exposure, white balance and focus, in three pixels. */
   readonly state;
   /** This frame has nothing to do with the last. */
@@ -150,6 +153,7 @@ export class Optics {
     }
 
     this.dt.value = dt;
+    if (dt > 0) this.age.value = Math.min(99, this.age.value + dt);
     // The camera's own moods: its white wanders, and at uneven times a flake close to the glass is what it takes for the subject.
     this.mood.value.set(0.07 * wander(time * 0.05, 61), 0.13 * wander(time * 0.06, 62));
     const turn = Math.floor(time / FLAKE), when = turn * FLAKE + (0.5 + 0.4 * wander(turn * 0.77 + 0.4, 63)) * FLAKE;

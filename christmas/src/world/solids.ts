@@ -103,6 +103,7 @@ export class Solids {
   constructor(private view: View, private world: World, private light: Light, private power: Power, private state: unknown, private snow: { loose: unknown; land: unknown }) {
     ({ code: this.code, inputs: this.stuff } = stuffOf(world));
     world.head.lots.forEach((l, i) => this.stand(world.houses[i], new Vector3(l.x, l.y, l.z), l.yaw, i + 1));
+    for (const { model, lot } of world.insides) { const l = world.head.lots[lot]; this.stand(model, new Vector3(l.x, l.y, l.z), l.yaw, lot + 1); }
     for (const [i, yard] of world.yards) this.stand(yard, new Vector3(...yard.origin), 0, i < world.head.lots.length ? i + 1 : world.head.lots.length + 1);
   }
 

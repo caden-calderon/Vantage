@@ -38,8 +38,11 @@ PLAN = json.loads((ROOT / "plan/plan.json").read_text())
 W, D = PLAN["tile"]
 KINDS, COLORS = list(SIZE), list(BULB)
 LOTS = [lot["name"] for lot in PLAN["lots"]]
+INSIDE = {k: v for k, v in {"ladder_in": "ladder"}.items() if (KIT / f"{k}.npz").exists()}
+"""Houses one can walk into have their inside as an asset of its own, in the same place, with light pictures of its own."""
+HOUSES = [*LOTS, *INSIDE]
 PARK = len(LOTS) + 1
-MOVING: set[str] = {"train_engine", "train_car", "swing_seat", "swing_seat_snow"}
+MOVING: set[str] = {"train_engine", "train_car", "swing_seat", "swing_seat_snow", "sky_deer", "sky_sleigh"}
 """Drawn one by one, since they move."""
 TYPES = {"uint8": "u8", "uint16": "u16", "uint32": "u32", "int8": "i8", "int16": "i16", "float32": "f32", "float16": "f16"}
 missing: list[str] = []
@@ -327,6 +330,7 @@ def circuit(t: dict) -> int:
 def everything() -> list[tuple[dict, int, bool]]:
     """All that is placed: (thing, circuit, whether it is drawn as a tree)."""
     houses = [{"asset": lot["name"], "x": lot["x"], "y": lot["y"], "z": lot["z"], "yaw": lot["yaw"], "scale": 1.0, "lot": lot["name"]} for lot in PLAN["lots"]]
+    houses += [{**houses[LOTS.index(lot)], "asset": name} for name, lot in INSIDE.items()]
     return [(t, circuit(t), False) for t in [*houses, *PLAN["things"]]] + [({**t, "asset": t["kind"]}, PARK, True) for t in PLAN["trees"]]
 
 
@@ -395,10 +399,11 @@ def unfilter(kinds: np.ndarray, rows: np.ndarray) -> np.ndarray:
 def assets(names: list[str]) -> None:
     things = PLAN["things"]
     # A house alone in its own axes, with its own pictures of light.
-    for k, lot in enumerate(PLAN["lots"]):
-        if names and lot["name"] not in names:
+    for house in HOUSES:
+        lot = {"name": house}
+        if names and house not in names:
             continue
-        parts, info, stamp = asset(lot["name"])
+        parts, info, stamp = asset(house)
         arrays, heads = {}, {}
         for part, p in parts.items():
             a, heads[part] = shape([glazed(placed(p, np.eye(3), np.zeros(3))) if part == "pane" else placed(p, np.eye(3), np.zeros(3))], part)
@@ -493,7 +498,7 @@ def rough_light(bulbs: np.ndarray, power: np.ndarray, lamps: list, height: np.nd
 def world() -> None:
     height = np.load(ROOT / "plan/ground.npy")
     kind = np.load(ROOT / "plan/kind.npy")
-    bulbs, power, looks, solids, sounds, lamps, screens = [], [], [], [], [], [], []
+    bulbs, power, looks, solids, sounds, lamps, screens, floors = [], [], [], [], [], [], [], []
     for t, c, tree in everything():
         if tree and "scale" in t and not (KIT / f"{t['asset']}.npz").exists() and t["where"] == "woods":
             solids.append({"at": [t["x"], t["z"]], "r": round(0.3 * t["scale"], 2), "top": 9})
@@ -523,6 +528,9 @@ def world() -> None:
             else:
                 v = put([*s["at"], 0])
                 solids.append({"at": [round(float(v[0]), 3), round(float(v[2]), 3)], "r": round(s["r"] * t["scale"], 3), "top": s.get("top", 9)})
+        for s in info.get("floors", []):
+            v = [put([*q, s["z"]]) for q in s["poly"]]
+            floors.append({"poly": [[round(float(q[0]), 3), round(float(q[2]), 3)] for q in v], "y": round(float(v[0][1]), 3), "kind": s["kind"], "circuit": c})
         for s in info["sounds"]:
             v = put(s["at"])
             sounds.append({"kind": s["kind"], "x": round(float(v[0]), 2), "y": round(float(v[1]), 2), "z": round(float(v[2]), 2), "circuit": c})
@@ -562,7 +570,7 @@ def world() -> None:
     kinds = sorted({t["kind"] for t in PLAN["trees"]})
     trees = [[kinds.index(t["kind"]), t["x"], t["y"], t["z"], t["yaw"], t["scale"]] for t in PLAN["trees"]]
     arrays["trees"] = np.array(trees, np.float32)
-    head = {"tile": [W, D], "lots": PLAN["lots"], "pond": PLAN["pond"], "road": PLAN["road"], "trails": PLAN.get("trails", []), "kinds": kinds, "most": [round(v, 5) for v in most], "solids": solids, "sounds": sounds,
+    head = {"tile": [W, D], "lots": PLAN["lots"], "pond": PLAN["pond"], "road": PLAN["road"], "trails": PLAN.get("trails", []), "kinds": kinds, "most": [round(v, 5) for v in most], "solids": solids, "floors": floors, "insides": [[k, LOTS.index(v)] for k, v in INSIDE.items()], "sounds": sounds,
             "things": [{k: t[k] for k in ("asset", "x", "y", "z", "yaw")} for t in PLAN["things"]], "moving": sorted(m for m in MOVING if (KIT / f"{m}.npz").exists()), "yards": sorted(int(f.stem.split("_")[1]) for f in OUT.glob("yard_*.crate")),
             "bulbs": {"kinds": [*KINDS, "sodium"], "size": [*(SIZE[k] for k in KINDS), [0.1, 0.24]], "strength": [*([strength(k, c) for c in COLORS] for k in KINDS), [SODIUM]]},
             "palette": [[s.metres, s.rough, ["matt", "snow", "lit", "screen", "cloth", "leaf"].index(s.kind)] for s in PALETTE.values()], "glow": GLOW}

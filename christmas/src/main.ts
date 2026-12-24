@@ -40,6 +40,7 @@ async function main(): Promise<void> {
   const KEPT = 'vantage-christmas-look', asked = query.get('look') ?? (query.has('test') ? 'eyes' : localStorage.getItem(KEPT) ?? 'wide');
   let look: Look = asked === 'eyes' ? 'eyes' : 'video', wide = asked !== 'video';
   scene.wide = wide;
+  if (query.has('age')) scene.optics.age.value = num('age', 99);
   if (query.has('zoom')) scene.optics.zoom.at = num('zoom', 0);
   scene.look = look;
   if (query.has('test')) {
@@ -72,6 +73,7 @@ async function main(): Promise<void> {
     if (e.shiftKey && look === 'video') return keep();
     look = look === 'eyes' ? 'video' : 'eyes';
     scene.look = walker.look = look;
+    if (look === 'video') scene.optics.roll();
     keep();
   });
   const { zoom } = scene.optics;
@@ -102,7 +104,7 @@ async function main(): Promise<void> {
     walker.update(dt);
     scene.render(clock, frame++, document.hidden ? still : walker.velocity, walker);
     sound.update(walker, scene.gust, scene.under(walker.position.x, walker.position.z), scene.cover(walker.position), (c) => scene.power.up[c] ?? 1);
-    if (frame === 8) style.opacity = '1';
+    if (frame === 8) { style.opacity = '1'; if (look === 'video') scene.optics.age.value = -1.4; }
     window.vantage = { frame, adapter: adapter.info.vendor, at: walker.position.toArray() };
   });
 }

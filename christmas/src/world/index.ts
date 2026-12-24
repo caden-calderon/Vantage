@@ -6,6 +6,7 @@ import type { Ground, Step } from '../core/walker';
 import { Bulbs } from './bulbs';
 import type { World } from './data';
 import { cloud, clumps, veilTile } from './flurry';
+import { Floors, type Surface } from './floors';
 import { GroundMesh } from './ground';
 import { compose, march } from './haze';
 import { D, W, way, wrap } from './layout';
@@ -39,7 +40,7 @@ export class Christmas {
   readonly view = createView();
   readonly optics = new Optics();
   readonly power: Power;
-  readonly omen = new Omen();
+  readonly omen: Omen;
   readonly ground: Ground;
   readonly scene = new Scene();
   private land: GroundMesh;
@@ -50,6 +51,9 @@ export class Christmas {
   private moving: Moving;
   private snow!: Snowfall;
   private blocks: Obstacles;
+  private floors: Floors;
+  /** 0 outside, 1 well inside a house: what ears go by. */
+  inside = 0;
   private light;
   private pipeline: RenderPipeline;
   private solidPass!: Scaled;
@@ -76,9 +80,11 @@ export class Christmas {
     this.bulbs = new Bulbs(this.view, world, this.power, this.land.ice, this.optics.state);
     this.moving = new Moving(this.view, world, this.light, this.power);
     this.blocks = new Obstacles(world.head.solids);
-    this.scene.add(this.solids.scene, this.trees.scene, ...this.land.meshes, this.bulbs.sparks, this.bulbs.glass, this.bulbs.mirrored, this.moving.group);
+    this.floors = new Floors(world.head.floors ?? [], world.head.lots);
+    this.omen = new Omen(this.view, world);
+    this.scene.add(this.omen.group, this.solids.scene, this.trees.scene, ...this.land.meshes, this.bulbs.sparks, this.bulbs.glass, this.bulbs.mirrored, this.moving.group);
     this.ground = {
-      height: (x, z) => this.land.height(x, z) + 0.02 * this.land.under(x, z).packed,
+      height: (x, z) => this.floors.at(x, z)?.y ?? this.land.height(x, z) + 0.02 * this.land.under(x, z).packed,
       confine: (p) => this.blocks.confine(p),
       wrap: (p) => { const [x, z] = wrap(p); if (x || z) { this.optics.shift(x, z); this.omen.shift(x, z); } },
       sight: (p, yaw, pitch) => this.blocks.sight(p, yaw, pitch),
@@ -99,7 +105,7 @@ export class Christmas {
     // The air covers the whole picture, then the flakes go over it, all in one pass.
     const behind = new NodeMaterial();
     behind.vertexNode = vec4(positionGeometry.xy, 0, 1);
-    behind.fragmentNode = compose({ uv: screenUV, solid: solidTex.sample(screenUV), fog, ...see, pixels: v.pixels, air: v.air, night: v.night, drift: v.drift, snow: v.snow, ...place, tile, tileS: sampler(tile), omenAt: this.omen.at, omenWay: this.omen.way, t: v.clock, ...sky });
+    behind.fragmentNode = compose({ uv: screenUV, solid: solidTex.sample(screenUV), fog, ...see, pixels: v.pixels, air: v.air, night: v.night, drift: v.drift, snow: v.snow, ...place, tile, tileS: sampler(tile), omenLead: this.omen.lead, omenLamp: this.omen.lantern, t: v.clock, ...sky });
     behind.depthTest = behind.depthWrite = false;
     const sheet = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)), backdrop = new Mesh(sheet, behind);
     backdrop.frustumCulled = false; backdrop.renderOrder = -2;
@@ -129,7 +135,12 @@ export class Christmas {
   set wide(full: boolean) { this.optics.full = full; }
   set look(look: Look) { this.optics.set(look); this.resize(this.camera.aspect); }
 
+  /** What a foot at that spot stands on. */
+  surface(x: number, z: number): Surface { return this.floors.at(x, z)?.kind ?? 'snow'; }
+
   step(s: Step): void {
+    // Doorsteps and floors take no prints.
+    if (this.floors.at(s.x, s.z)) return;
     const { packed, ice, deep } = this.land.under(s.x, s.z);
     if (ice < 0.6) this.prints.add(s, 0.012 + 0.1 * deep * (1 - packed));
   }
@@ -153,6 +164,7 @@ export class Christmas {
     v.clock.value = v.time.value = now % 36000;
     this.power.update(dt > 0 && dt < 0.5 ? dt : 0);
     this.omen.update(dt > 0 && dt < 0.5 ? dt : 0);
+    if (visitor && dt > 0 && dt < 0.5) this.inside += ((this.floors.indoors(visitor.position.x, visitor.position.z) ? 1 : 0) - this.inside) * (1 - Math.exp(-dt * 3.5));
     // Gusts are part of the distance blown, never a changing speed times the clock.
     const gust = now + 0.8 * Math.sin(now * 0.23) + 0.35 * Math.sin(now * 0.61 + 1), w = v.wind.value, gale = 1 + 0.8 * 0.23 * Math.cos(now * 0.23) + 0.35 * 0.61 * Math.cos(now * 0.61 + 1);
     if (dt > 0 && dt < 0.5) { const blow = gust - this.blown.gust; v.drift.value.x += w.x * blow; v.drift.value.y += w.y * dt; v.drift.value.z += w.z * blow; } else if (dt) v.drift.value.set(w.x * gust, w.y * now, w.z * gust);
@@ -171,10 +183,11 @@ export class Christmas {
     const t = Math.tan((c.fov * Math.PI) / 360);
     v.lens.value.set(t * c.aspect, t);
     this.pipeline.render();
+    this.omen.rest();
     this.optics.expose(this.renderer);
   }
 
   get gust(): number { return this.view.gale.value.x / this.view.wind.value.x; }
 
-  dispose(): void { for (const d of [...this.disposables, this.power, this.light, this.optics, this.land, this.solids, this.trees, this.bulbs, this.moving, this.snow, this.prints]) d.dispose(); }
+  dispose(): void { for (const d of [...this.disposables, this.power, this.light, this.optics, this.land, this.solids, this.trees, this.bulbs, this.moving, this.omen, this.snow, this.prints]) d.dispose(); }
 }

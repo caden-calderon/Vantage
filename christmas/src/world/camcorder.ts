@@ -3,6 +3,7 @@ import { passTexture, sampler, screenCoordinate, texture, uniform } from 'three/
 import { shader } from '../core/shader';
 import { mist } from './breath';
 import type { Optics } from './optics';
+import { STAMP, stamp } from './stamp';
 
 /*
  * A consumer Hi8 camcorder of about 1996, link by link: glass, a small CCD with its shutter open all of a sixtieth, the camera's electronics, the tape, and a deck that puts it back on a screen.
@@ -149,12 +150,14 @@ fn clouds(at: vec2f, time: f32) -> vec2f {
 
 /** Tape: brightness of some 400 lines, colour of some 50, late, and all that comes off a tape with them. */
 const record = shader(`
-fn record(pixel: vec2f, cells: texture_2d<f32>, smp: sampler, state: texture_2d<f32>, odd: f32, frame: f32) -> vec4f {
+fn record(pixel: vec2f, cells: texture_2d<f32>, smp: sampler, state: texture_2d<f32>, odd: f32, frame: f32, age: f32, burnt: texture_2d<f32>) -> vec4f {
   let row = floor(pixel.y); let line = (row + 0.5) / ${ROWS}.0; let gain = exp(textureLoad(state, vec2i(0, 0), 0).x);
   let luck = dice(vec3f(row, odd + 7.0, frame));
   // Every line starts a hair early or late. In the last ones the other head takes over, and has not found its place yet.
   let last = clamp((row - ${(ROWS - SWITCH).toFixed(1)}) / ${SWITCH}, 0.0, 1.0);
-  let torn = last * last * 46.0 + step(0.001, last) * (6.0 + 5.0 * luck.y);
+  // For a third of a second after it is taken up the heads look for their track: the lines run out sideways, a band of noise climbs through the picture.
+  let hunt = 1.0 - smoothstep(0.0, 0.38, age); let band = exp(-pow((line - 1.15 + age * 3.4) * 7.0, 2.0)) * step(age, 0.6);
+  let torn = last * last * 46.0 + step(0.001, last) * (6.0 + 5.0 * luck.y) + hunt * hunt * (90.0 * sin(line * 9.0 + age * 40.0) + 60.0 * (luck.z - 0.5)) + band * 50.0 * (luck.y - 0.3);
   let x = pixel.x + (luck.x - 0.5) * 0.45 + torn + 0.7 * exp(-row * 0.5);
   let across = 1.0 / ${WIDE}.0;
 
@@ -174,18 +177,30 @@ fn record(pixel: vec2f, cells: texture_2d<f32>, smp: sampler, state: texture_2d<
     hue += w * vec2f(s.b - b, s.r - b); total += w;
   }
   hue *= 0.93 / total;
+  // Where there is next to no light the camera gives up on colour before it gives up on the picture: a dark sky is grey, not olive.
+  hue *= smoothstep(0.03, 0.17, y);
 
   // Gain: grain as wide as the band allows, one line tall, and clouds of colour under it. Both live in the dark.
   let dark = 1.0 - smoothstep(0.02, 0.75, y); let g = pixel.x / 1.7; let f = fract(g);
   let grain = mix(dice(vec3f(floor(g), row, frame)).z, dice(vec3f(floor(g) + 1.0, row, frame)).z, f) - 0.5 + 0.55 * (dice(vec3f(floor(pixel.x / 3.6), row + 300.0, frame)).x - 0.5);
   y += grain * ${GRAIN} * 2.2 * (0.22 + 0.78 * dark) * sqrt(gain);
-  hue += clouds(vec2f(pixel.x, row + odd * 0.5), frame / 5.0 + odd * 0.1) * vec2f(0.8, 1.0) * ${CLOUDS} * 1.6 * (0.2 + 0.8 * dark) * sqrt(gain);
+  hue += clouds(vec2f(pixel.x, row + odd * 0.5), frame / 5.0 + odd * 0.1) * vec2f(0.8, 1.0) * ${CLOUDS} * 1.6 * (0.2 + 0.8 * dark) * (0.35 + 0.65 * smoothstep(0.03, 0.2, y)) * sqrt(gain);
 
   // A speck of the tape's coat is missing, twice a minute or so: part of one line is torn to white and grey.
   let gone = dice(vec3f(11.0, 5.0, floor(frame)));
   if (gone.x < 0.0006 && row == floor(gone.y * ${ROWS}.0)) {
     let u = (pixel.x / ${WIDE}.0 - gone.z * 0.8) / 0.13;
     if (u > 0.0 && u < 1.0) { y = mix(0.85, 0.35 + 0.4 * luck.z, smoothstep(0.0, 0.2, u)); hue *= 0.2; }
+  }
+  if (band + hunt > 0.02) { y = mix(y, 0.15 + 0.8 * step(0.55, dice(vec3f(floor(pixel.x / 5.0), row, frame + 31.0)).x), clamp(band * 0.8 + hunt * 0.25, 0.0, 0.9)); hue *= 1.0 - clamp(band + hunt, 0.0, 1.0); }
+  // The date goes on the tape with everything else, and off again after a while.
+  let write = (1.0 - smoothstep(9.0, 9.3, age)) * step(0.7, age);
+  if (write > 0.0) {
+    let at = (vec2f(x, row) - vec2f(${WIDE - STAMP.wide - 6}.0, ${ROWS - STAMP.tall - 14}.0)) / vec2f(${STAMP.wide}.0, ${STAMP.tall}.0);
+    if (at.x > 0.0 && at.x < 1.0 && at.y > 0.0 && at.y < 1.0) {
+      let ink = textureSampleLevel(burnt, smp, at, 0.0).r; let dark_ = smoothstep(0.2, 0.5, ink) * write; let light_ = smoothstep(0.6, 0.95, ink) * write;
+      y = mix(mix(y, y * 0.35, dark_), 0.86, light_); hue *= 1.0 - light_;
+    }
   }
   if (last > 0.0) { y = y * 0.8 + 0.2 * (dice(vec3f(floor(pixel.x / 2.0), row, frame + 9.0)).y - 0.3) * (0.4 + last); hue *= 0.5; }
   y = max(y, 0.0);
@@ -225,6 +240,7 @@ export class Camcorder extends Node {
   private fields = [0, 1].map(() => new RenderTarget(WIDE, ROWS, { depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter }));
   private odd = uniform(0);
   private count = uniform(0);
+  private burnt = stamp();
   private chain: [QuadMesh, () => RenderTarget][];
   /** Once at the start whatever the look, or its shaders would be built in the middle of a walk. */
   private warm = false;
@@ -238,7 +254,7 @@ export class Camcorder extends Node {
     this.chain = [
       [quad(sense({ pixel, columns, odd, frame, state: o.state, moved: o.moved, right0: o.right, up0: o.up, ahead0: o.ahead, feet: o.feet, wide: o.wide, dim: o.zoom.dim, ...light })), () => this.cells],
       [quad(drain({ pixel, cells })), () => this.columns],
-      [quad(record({ pixel, cells, smp: sampler(cells), state: o.state, odd, frame })), () => this.fields[this.odd.value]],
+      [quad(record({ pixel, cells, smp: sampler(cells), state: o.state, odd, frame, age: o.age, burnt: texture(this.burnt) })), () => this.fields[this.odd.value]],
     ];
     // Read as a pass is, so that whoever reads them has them drawn first.
     const [even, uneven] = this.fields.map((f) => passTexture(this as unknown as PassNode, f.texture)) as unknown as TextureNode[];
@@ -268,6 +284,7 @@ export class Camcorder extends Node {
 
   override dispose(): void {
     super.dispose();
+    this.burnt.dispose();
     for (const t of [this.cells, this.columns, ...this.fields]) t.dispose();
     for (const [quad] of this.chain) (quad.material as NodeMaterial).dispose();
   }
