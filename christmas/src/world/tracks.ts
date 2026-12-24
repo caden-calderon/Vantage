@@ -85,8 +85,8 @@ export function earlier(world: Place): Stamp[] {
     const c = Math.cos(turn), s = Math.sin(turn), dent = (u: number, v: number, a: number, size: number, depth: number, wide = 0) => { const [px, pz] = at('kids', x + (u * c + v * s) * big, z + (-u * s + v * c) * big), l = lot('kids'); out.push({ x: px, z: pz, heading: l.yaw + turn + a, size: size * big, mirror: rand() < 0.5 ? 1 : -1, cell: CELLS.patch, fill: 0.1, depth: depth * (0.9 + 0.2 * rand()), wide }); };
     for (let k = 0; k < 3; k++) { dent(0, -0.62, 0.3 * k, 0.75, 0.075, 0.5); dent(0.03 * normal(), -0.3 + 0.02 * k, 0, 1.15, 0.085, 0.5); dent(0.03 * normal(), 0.05, 0.1, 1.15, 0.09, 0.5); }
     for (const side of [-1, 1]) {
-      for (let a = 0.35; a < 1.95; a += 0.11) for (let r = 0.24; r < 0.72; r += 0.13) dent(side * Math.sin(a) * r, -0.36 + Math.cos(a) * r, -side * a, 0.72, 0.066 - 0.02 * r);
-      for (let a = 0.05; a < 0.62; a += 0.09) for (let r = 0.2; r < 0.86; r += 0.14) dent(side * Math.sin(a) * r, 0.12 + Math.cos(a) * r, -side * a, 0.72, 0.066 - 0.015 * r);
+      for (let a = 0.35; a < 1.95; a += 0.06) for (let r = 0.24; r < 0.72; r += 0.13) dent(side * Math.sin(a) * r, -0.36 + Math.cos(a) * r, -side * a, 0.72, 0.066 - 0.02 * r);
+      for (let a = 0.05; a < 0.62; a += 0.05) for (let r = 0.2; r < 0.86; r += 0.14) dent(side * Math.sin(a) * r, 0.12 + Math.cos(a) * r, -side * a, 0.72, 0.066 - 0.015 * r);
     }
   };
   angel(-0.8, 8.4, 0.2, 1.05); angel(1.0, 8.9, 0.05, 0.8);
