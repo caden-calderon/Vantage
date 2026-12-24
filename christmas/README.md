@@ -9,7 +9,7 @@ pnpm install
 pnpm play    # opens on the NVIDIA GPU, port 5230
 ```
 Click to look around, WASD or arrows to walk, Shift for a brisker pace, M for music, Esc to let go of the mouse. Best with headphones.
-V changes between your own eyes and a camcorder of the time. Shift+V makes the camcorder fill the screen, without its black bars, and back.
+It is seen through a camcorder of the time; the wheel zooms, up to twelve times. V changes to your own eyes and back. Shift+V puts the tape between black bars, 4:3 as it was, and back. One house has its door open: go in.
 
 You can go anywhere: up to the windows, over the pond, into the woods. Keep walking through the trees and see where you come out.
 

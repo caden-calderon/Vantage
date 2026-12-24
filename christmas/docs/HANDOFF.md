@@ -1,11 +1,13 @@
 # Where the neighborhood stands
 
-Christmas Eve in a 90s/2000s suburb, walked alone. Started 2026-12-24 at 1:00, on branch `christmas`; `main` is untouched. BRIEF.md says what it is and what Caden decided, PLAN.md how the
+Christmas Eve in a 90s/2000s suburb, walked alone. Started 2026-12-24 at 1:00, on branch `christmas`; `main` holds round one. ROUND2.md says what came of his first walk, STORIES.md who lives in which house. BRIEF.md says what it is and what Caden decided, PLAN.md how the
 parts fit together, README.md how to run, build and look.
 
 ## What Caden has decided (2026-12-24)
 - Old incandescent colours are the point. 80% cozy, 20% uneasy. Deep blue night with a few orange lamps. Oval road, houses outside only, a park within, woods that lead back in.
 - Odd things: the power cut, and something overhead that never gets clear. **The house that keeps coming back changed waits until he says so.**
+- The camcorder is how one sees, by default; whether full screen or between bars is still open. It should keep getting more real.
+- Every house has a silent story. One of them (`ladder`) can be walked into; more may follow.
 - Everything reviewed by fresh eyes; Claude leads on design and speed, Neon gives second opinions.
 
 ## Map of the page
@@ -21,7 +23,8 @@ parts fit together, README.md how to run, build and look.
 | What passes over | `omen.ts` |
 | Eyes; the camcorder; exposure, breath | `lens.ts`, `camcorder.ts`, `optics.ts`, `breath.ts` |
 | Where a body cannot go | `obstacles.ts` |
-| Sound | `src/audio/` |
+| Floors indoors; the zoom; the date on the tape | `floors.ts`, `zoom.ts`, `stamp.ts` |
+| Sound | `src/audio/`; who hears what in which house: `stories.ts` |
 
 ## The little stories
 Prints lead to the ladder and none lead away. Someone came down the couple's walk, looked at the street and went in. One line of prints comes out of the trees behind the blue house and ends at the swing
@@ -47,6 +50,10 @@ Always praised: the street lamps, the blue night, rooms behind glass, the emptin
 6. A house's light changes a little (6 to 20%) as it goes over to its far version.
 
 ## Traps already paid for
+- The ground is one sheet and runs through houses. A room lower than the snow outside needs a hole (`SUNKEN` in plan.py): deep, so that its edge falls inside the wall, and starting well behind the wall's face.
+- Something laid on the road at the snow's own height comes out blotched: the snow's unevenness stands through it. Lift it 3 to 4 cm.
+- New things go into plan.py after what is there, with a random generator of their own, or every tree moves.
+- The camcorder's white balance turns a lamp's yellow out of the picture and blue snow teal. What is dim may not lean to green (`record` in camcorder.ts), and gain takes colour away.
 - three takes only functions in `wgslFn`: constants and structs go in a `wgsl()` node handed over as an include.
 - Pictures have their top row first and v runs up: the packer turns the light coordinates over.
 - Light belongs to one shape. The packer compares stamps and names whatever is out of date ("stand-ins" at its end). Changing only tints or textures keeps the light good.
