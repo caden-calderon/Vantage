@@ -34,9 +34,9 @@ fn hash(p: vec2f, frame: f32) -> f32 {
  * The last thing before the screen: glow round the lamps, exposure, film curve, and one of two ways of seeing. Eyes: clear in the middle, softer and dimmer toward the brow, no grain to speak of.
  */
 export const develop = shader(`
-fn develop(uv: vec2f, pixel: vec2f, hdr: texture_2d<f32>, smp: sampler, halo: texture_2d<f32>, solid: texture_2d<f32>, exposure: f32, frame: f32, look: f32, wide: f32, state: texture_2d<f32>,
+fn develop(uv: vec2f, pixel: vec2f, hdr: texture_2d<f32>, smp: sampler, halo: texture_2d<f32>, solid: texture_2d<f32>, exposure: f32, frame: f32, look: f32, wide: f32, page: vec2f, state: texture_2d<f32>,
   eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, lens: vec2f, night: vec3f, feet: vec3f, t: f32, b0: vec4f, b1: vec4f, b2: vec4f, b3: vec4f, thickness: vec4f, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler, cloud: texture_3d<f32>, cloudS: sampler, even: texture_2d<f32>, uneven: texture_2d<f32>, tape: sampler) -> vec4f {
-  if (look > 0.5) { return vec4f(play(uv, vec2f(textureDimensions(hdr)), lens, wide, even, uneven, tape), 1.0); }
+  if (look > 0.5) { return vec4f(play(uv, page * 2.0, lens, wide, even, uneven, tape), 1.0); }
   let size = vec2f(textureDimensions(hdr));
   let c = uv - 0.5; let r2 = dot(c, c) * 2.0;
   let q = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0) * lens;

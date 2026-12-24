@@ -7,8 +7,12 @@ export function createView() {
     eye: uniform(new Vector3()), right: uniform(new Vector3()), up: uniform(new Vector3()), ahead: uniform(new Vector3()),
     /** Tangents of half the field of view, across and up. */
     lens: uniform(new Vector2()),
+    /** How many times larger things are drawn than eyes would have them on the page this was first tuned on: 945 lines, 62 degrees. What is worth drawing at some distance is worth it at so many times that distance. */
+    tele: uniform(1),
     /** Half the drawing size in pixels. */
     pixels: uniform(new Vector2()),
+    /** The same of the page, which the tape is played on. */
+    page: uniform(new Vector2()),
     /** The snow's clock, and everyone else's. */
     time: uniform(0), clock: uniform(0), frame: uniform(0),
     /** How far the wind has blown so far, and how fast the walker is moving. */

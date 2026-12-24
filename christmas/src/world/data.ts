@@ -40,7 +40,7 @@ export async function loadWorld(device: Promise<GPUDevice>): Promise<World> {
       const [a, b] = await Promise.all([pack([picture(`${name}_${part}_a.avif`)], 'light', 4, false), pack([picture(`${name}_${part}_b.avif`)], 'light', 2, false)]);
       light[part] = { a, b, most: h.baked![part] };
     }));
-    return { crate: c, parts: h.parts, origin: h.origin ?? [0, 0, 0], swap: h.swap ?? 17, light };
+    return { crate: c, parts: h.parts, origin: h.origin ?? [0, 0, 0], swap: h.swap ?? 34, light };
   };
   const layers = head.palette.map((_, i) => String(i).padStart(2, '0'));
   const [houses, yards, trees, moving, a, b, colour, relief] = await Promise.all([

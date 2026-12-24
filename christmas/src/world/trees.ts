@@ -6,14 +6,14 @@ import { Covered, covering, melts } from './cover';
 import { DISTANCE } from './haze';
 import { D, REACH, W, way } from './layout';
 import { type Light, airAt, heaven } from './light';
-import { crumbles, shapeOf, sprigs } from './solids';
+import { FADE, crumbles, shapeOf, sprigs } from './solids';
 import type { View } from './view';
 
 const Fn = flow as unknown as (f: () => unknown) => () => never;
 const f = (n: number) => n.toFixed(6);
 const LEVELS = ['near', 'far', 'speck'] as const;
 /** Where each version gives way to the next, and over how many metres. */
-const SWAPS = [14, 40], MELT = 1.8;
+const SWAPS = [22, 60], MELTS = [4, 12];
 
 interface Kind { levels: { mesh: Mesh; spot: InstancedBufferAttribute; turn: InstancedBufferAttribute; many: number }[]; spots: { x: number; y: number; z: number; yaw: number; scale: number }[]; box: Box3 }
 
@@ -71,10 +71,10 @@ fn grow(place: vec4u, normal: vec4f, coords: vec4f, spot: vec4f, turn: vec4f, ey
     const metres = this.world.head.palette.map((q) => f(q[0])), needles = 16;
     const cut = `  let atx = dpdx(at); let aty = dpdy(at); let px = dpdx(p.xyz); let py = dpdy(p.xyz); let rim = vec3f(tint.b, dpdx(tint.b), dpdy(tint.b)) * 2.0;
   if (p.w > ${(this.world.head.palette.length - 1.5).toFixed(1)}) { cover &= sprigs(at, atx, aty, layer, relief, smp); }
-  if (p.w < 0.5 && tint.b < 0.498) { cover &= crumbles(p.xyz, px, py, normalize(n0.xyz), normalize(p.xyz - eye), rim, away, loose, smp); }
+  if (p.w < 0.5 && tint.b < 0.498) { cover &= crumbles(p.xyz, px, py, normalize(n0.xyz), normalize(p.xyz - eye), rim, away / tele, loose, smp); }
 `;
     m.fragmentNode = new Covered(shader(`
-fn drawTree(p: vec4f, face: f32, n0: vec4f, uv: vec2f, tint: vec4f, lit: vec3f, eye: vec3f, pixel: vec2f, night: vec3f, colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler, loose: texture_2d<f32>) -> vec4f {
+fn drawTree(p: vec4f, face: f32, n0: vec4f, uv: vec2f, tint: vec4f, lit: vec3f, eye: vec3f, tele: f32, pixel: vec2f, night: vec3f, colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler, loose: texture_2d<f32>) -> vec4f {
   let away = distance(p.xyz, eye);
   cover = melts(pixel, n0.w);
   let layer = i32(p.w + 0.5); let at = uv * vec2f(1.0, -1.0) / METRES[layer];
@@ -93,13 +93,13 @@ ${level === 0 ? cut : ''}  if (cover == 0u) { discard; }
   // Of the light that passes a spot from all round, a face gets about a third.
   let near_ = lit * mix(0.5, 0.4, snow) * (0.35 + 0.65 * open);
   return vec4f(c * 0.3183 * (sky + near_), exp(-${DISTANCE} * away));
-}`, [covering as never, melts, crumbles, sprigs, heaven, wgsl(`const METRES = array<f32, ${metres.length}>(${metres.join(', ')});`) as never])({ p, face: frontFacing.select(1, -1), n0: n, uv, tint, lit, eye: cameraPosition, pixel: screenCoordinate.xy, night: v.night, colour, relief: texture(this.world.stuff.relief), smp: sampler(colour), loose: this.loose })) as never;
+}`, [covering as never, melts, crumbles, sprigs, heaven, wgsl(`const METRES = array<f32, ${metres.length}>(${metres.join(', ')});`) as never])({ p, face: frontFacing.select(1, -1), n0: n, uv, tint, lit, eye: cameraPosition, tele: v.tele, pixel: screenCoordinate.xy, night: v.night, colour, relief: texture(this.world.stuff.relief), smp: sampler(colour), loose: this.loose })) as never;
     m.side = DoubleSide;
     return m;
   }
 
   /** Lays out what is in the picture, nearest first. */
-  follow(eye: Vector3, sight: Frustum): void {
+  follow(eye: Vector3, sight: Frustum, tele: number): void {
     this.order.length = 0;
     for (const k of this.kinds) for (const l of k.levels) l.many = 0;
     this.kinds.forEach((k, ki) => k.spots.forEach((s, i) => {
@@ -118,11 +118,13 @@ ${level === 0 ? cut : ''}  if (cover == 0u) { discard; }
         a[n] = x; a[n + 1] = s.y; a[n + 2] = z; a[n + 3] = s.scale;
         b[n] = Math.cos(s.yaw); b[n + 1] = Math.sin(s.yaw); b[n + 2] = share; b[n + 3] = (i * 0.618) % 1;
       };
+      // By how large it looks, not by how far it is: a lens brings the good ones back. And at the end of what is drawn a tree dissolves into the snow.
+      const looks = d / tele, there = Math.min(1, (REACH - d) / FADE);
       let level = 0;
-      while (level < last && d > SWAPS[level] + MELT / 2) level++;
+      while (level < last && looks > SWAPS[level] + MELTS[level] / 2) level++;
       // Coming to the end of this one, the next is already there.
-      const share = level < last ? (SWAPS[level] + MELT / 2 - d) / MELT : 1;
-      put(level, Math.min(1, share));
+      const share = level < last ? (SWAPS[level] + MELTS[level] / 2 - looks) / MELTS[level] : 1;
+      put(level, Math.min(1, share, Math.max(0.001, there)));
       if (share < 1) put(level + 1, -Math.max(0.001, share));
     }
     for (const k of this.kinds) for (const { mesh, spot, turn, many } of k.levels) {

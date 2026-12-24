@@ -31,6 +31,8 @@ export class Walker {
   yaw = 0;
   pitch = 0;
   look: Look = 'eyes';
+  /** How many times nearer the lens brings things: the hand slows down with it. */
+  times = 1;
   /** How much of the body's motion reaches the view: less for those who asked their system for less. */
   motion = 1;
   onStep: ((s: Step) => void) | null = null;
@@ -54,8 +56,9 @@ export class Walker {
     element.addEventListener('click', () => { void element.requestPointerLock(); }, { signal });
     document.addEventListener('mousemove', (e) => {
       if (document.pointerLockElement !== element) return;
-      this.yaw -= e.movementX * 0.0019;
-      this.pitch = Math.max(-1.35, Math.min(1.35, this.pitch - e.movementY * 0.0019));
+      const turn = 0.0019 / this.times ** 0.9;
+      this.yaw -= e.movementX * turn;
+      this.pitch = Math.max(-1.35, Math.min(1.35, this.pitch - e.movementY * turn));
     }, { signal });
     document.addEventListener('keydown', (e) => this.keys.add(e.code), { signal });
     document.addEventListener('keyup', (e) => this.keys.delete(e.code), { signal });

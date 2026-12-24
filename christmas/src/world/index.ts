@@ -9,7 +9,7 @@ import { cloud, clumps, veilTile } from './flurry';
 import { GroundMesh } from './ground';
 import { compose, march } from './haze';
 import { D, W, way, wrap } from './layout';
-import { Camcorder, tallness } from './camcorder';
+import { Camcorder, DRAWN, tallness } from './camcorder';
 import { develop } from './lens';
 import { createLight } from './light';
 import { Moving } from './moving';
@@ -32,6 +32,8 @@ export const SHOTS: Record<string, [number, number, number, number]> = {
   hill: [9, -9, 2.6, -0.05], down: [20, 33, 1.0, -0.7], lamp: [2, 41, 0.5, 0.2], dark: [-18, 40, 2.9, 0.05],
 };
 
+interface Scaled { setResolutionScale(k: number): unknown }
+
 export class Christmas {
   readonly camera = new PerspectiveCamera(62, 1, 0.06, 260);
   readonly view = createView();
@@ -50,6 +52,11 @@ export class Christmas {
   private blocks: Obstacles;
   private light;
   private pipeline: RenderPipeline;
+  private solidPass!: Scaled;
+  private drawnPass!: Scaled;
+  private fogPass!: Scaled;
+  private fogScale = 0.5;
+  private sharp = 0;
   private cloud = cloud();
   private blown = { now: -1, gust: 0 };
   private frustum = new Frustum();
@@ -86,6 +93,7 @@ export class Christmas {
     const see = { eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens };
     const fog = rtt(march(q.fogSteps)({ uv: screenUV, pixel: screenCoordinate.xy, clear: solidTex.a, ...see, air: v.air, night: v.night, drift: v.drift, frame: v.frame, ...place, ...sky }), null, null, { depthBuffer: false });
     fog.setResolutionScale(q.fogScale);
+    this.solidPass = solids; this.fogPass = fog; this.fogScale = q.fogScale;
     const clear = texture(solids.renderTarget.texture, screenUV).a;
     this.snow = new Snowfall(q.flakes, { ...v, clear }, this.light, clumpArt, cloudTex);
     // The air covers the whole picture, then the flakes go over it, all in one pass.
@@ -98,17 +106,25 @@ export class Christmas {
     const smoke = new Smoke({ ...v, clear }, world, this.light, cloudTex);
     this.snow.scene.add(backdrop, smoke.mesh, this.bulbs.halos(v, this.power, clear));
     this.disposables.push(smoke);
-    const drawn = pass(this.snow.scene, this.camera, { samples: 0, depthBuffer: false }), hdr = drawn.getTextureNode(), glow = new Glow(drawn, deviceOf(this.renderer)), o = this.optics, [b0, b1, b2, b3] = o.breath.clouds;
+    const drawn = pass(this.snow.scene, this.camera, { samples: 0, depthBuffer: false }), hdr = drawn.getTextureNode(), glow = new Glow((this.drawnPass = drawn), deviceOf(this.renderer)), o = this.optics, [b0, b1, b2, b3] = o.breath.clouds;
     o.watch(glow.texture, solids.renderTarget.texture, v.lens);
     const flat = texture(drawn.renderTarget.texture), air = { night: v.night, t: v.clock, b0, b1, b2, b3, thickness: o.breath.thickness, ...place, ...sky };
     const tape = new Camcorder(o, glow, { hdr: flat, smp: sampler(flat), halo: texture(glow.texture), haze: texture(fog.value), exposure: v.exposure, ...see, ...air });
-    const pipeline = new RenderPipeline(this.renderer, develop({ uv: screenUV, pixel: screenCoordinate.xy, hdr, smp: sampler(hdr), halo: glow.out, solid: solidTex, exposure: v.exposure, frame: v.frame, look: o.look, wide: o.wide, state: o.state, ...see, feet: o.feet, ...air, ...tape.tape }));
+    const pipeline = new RenderPipeline(this.renderer, develop({ uv: screenUV, pixel: screenCoordinate.xy, hdr, smp: sampler(hdr), halo: glow.out, solid: solidTex, exposure: v.exposure, frame: v.frame, look: o.look, wide: o.wide, page: v.page, state: o.state, ...see, feet: o.feet, ...air, ...tape.tape }));
     pipeline.outputColorTransform = false;
     this.disposables.push(solids, fog, behind, sheet, drawn, glow, tape, pipeline, clumpArt, tileArt, this.cloud);
     return pipeline;
   }
 
-  resize(aspect: number): void { this.camera.aspect = aspect; this.camera.fov = this.optics.look.value > 0.5 ? tallness(aspect) : 62; this.camera.updateProjectionMatrix(); }
+  resize(aspect: number): void {
+    const video = this.optics.look.value > 0.5, { camera, view, optics } = this;
+    camera.aspect = aspect; camera.fov = video ? tallness(aspect, optics.zoom.times) : 62; camera.updateProjectionMatrix();
+    // For the tape a good third of the pixels is enough; what that saves goes into what there is to see.
+    const tall = this.renderer.getDrawingBufferSize(view.page.value).y || 945, k = video ? Math.min(1, DRAWN / tall) : 1;
+    if (k !== this.sharp) { this.sharp = k; this.solidPass.setResolutionScale(k); this.drawnPass.setResolutionScale(k); this.fogPass.setResolutionScale(k * this.fogScale); }
+    view.pixels.value.copy(view.page.value).multiplyScalar(0.5 * k); view.page.value.multiplyScalar(0.5);
+    view.tele.value = (Math.tan((31 * Math.PI) / 180) / Math.tan((camera.fov * Math.PI) / 360)) * ((tall * k) / 945);
+  }
   /** The camcorder's picture over the whole page, or 4:3 between dark bars. */
   set wide(full: boolean) { this.optics.full = full; }
   set look(look: Look) { this.optics.set(look); this.resize(this.camera.aspect); }
@@ -143,17 +159,17 @@ export class Christmas {
     this.blown = { now, gust };
     v.gale.value.set(w.x * gale, w.y, w.z * gale);
     v.walk.value.copy(velocity);
+    if (dt > 0 && dt < 0.5 && this.optics.look.value > 0.5) { const z = this.optics.zoom, was = z.at; z.update(dt); if (z.at !== was) this.resize(c.aspect); }
     this.optics.update(now, frame === 0, c, v.gale.value, velocity, visitor);
     this.frustum.setFromProjectionMatrix(this.all.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse), c.coordinateSystem, c.reversedDepth);
     this.land.follow(v.eye.value, this.frustum);
-    this.solids.follow(v.eye.value, this.frustum);
-    this.trees.follow(v.eye.value, this.frustum);
+    this.solids.follow(v.eye.value, this.frustum, v.tele.value);
+    this.trees.follow(v.eye.value, this.frustum, v.tele.value);
     this.bulbs.follow(v.eye.value);
     this.moving.follow(now, v.eye.value, dt > 0 && dt < 0.5 ? dt : 0);
     this.prints.follow(this.renderer, v.eye.value.x, v.eye.value.z);
     const t = Math.tan((c.fov * Math.PI) / 360);
     v.lens.value.set(t * c.aspect, t);
-    this.renderer.getDrawingBufferSize(v.pixels.value).multiplyScalar(0.5);
     this.pipeline.render();
     this.optics.expose(this.renderer);
   }

@@ -33,7 +33,9 @@ const LATE = 3.5, RUNS = 5.5;
 const SWITCH = 3.6;
 
 /** Degrees from top to bottom that the scene must be drawn at, on a page so many times as wide as tall. */
-export const tallness = (aspect: number) => (360 / Math.PI) * Math.atan(Math.tan((ACROSS * Math.PI) / 360) * Math.max(0.75, 1 / aspect));
+export const tallness = (aspect: number, times = 1) => (360 / Math.PI) * Math.atan((Math.tan((ACROSS * Math.PI) / 360) * Math.max(0.75, 1 / aspect)) / times);
+/** Lines the scene is drawn at for the tape. It keeps 480 of them, and less than that of what lies along them: more is thrown away. */
+export const DRAWN = 552;
 
 /** Three numbers from 0 to 1 for any place and time: good integers, or the noise would show stripes. */
 const dice = shader<'vec3'>(`
@@ -68,7 +70,7 @@ fn signal(light: vec3f, white: vec2f) -> vec3f {
 const sense = shader(`
 fn sense(pixel: vec2f, hdr: texture_2d<f32>, smp: sampler, halo: texture_2d<f32>, haze: texture_2d<f32>, columns: texture_2d<f32>, state: texture_2d<f32>, exposure: f32, odd: f32, frame: f32,
   eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, lens: vec2f, wide: f32, moved: vec3f, right0: vec3f, up0: vec3f, ahead0: vec3f, feet: vec3f, night: vec3f, t: f32,
-  b0: vec4f, b1: vec4f, b2: vec4f, b3: vec4f, thickness: vec4f, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler, cloud: texture_3d<f32>, cloudS: sampler) -> vec4f {
+  b0: vec4f, b1: vec4f, b2: vec4f, b3: vec4f, thickness: vec4f, dim: f32, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler, cloud: texture_3d<f32>, cloudS: sampler) -> vec4f {
   let size = vec2f(textureDimensions(hdr));
   let part = share(lens, wide);
   // How tall the picture is for its width: 0.75, or less when it is wide. The tape has as many samples a line as ever, only broader ones, as the 16:9 setting of such a camera did it.
@@ -115,7 +117,7 @@ fn sense(pixel: vec2f, hdr: texture_2d<f32>, smp: sampler, halo: texture_2d<f32>
   x = x * (1.0 - fog.a) + fog.rgb;
   // Old coatings: light strays over the whole picture, and most of it stays near the lamp.
   let stray = textureSampleLevel(halo, smp, at, 0.0).rgb * 0.3;
-  x = (mix(x, stray, 0.12) + stray * 0.16) * ${SPEED} * exposure * exp(seen) * (1.0 - 0.3 * r2);
+  x = (mix(x, stray, 0.12) + stray * 0.16) * ${SPEED} * dim * exposure * exp(seen) * (1.0 - 0.3 * r2);
   // What ran down this column while the last field was moved out: nearly white, whatever the lamp.
   let leak = textureLoad(columns, vec2i(i32(pixel.x), 0), 0).x * ${LEAK};
   return vec4f(signal(x + leak * vec3f(1.0, 0.86, 1.1), textureLoad(state, vec2i(1, 0), 0).xy), min(max(dot(x, vec3f(0.4, 0.4, 0.2)) - ${FAINT.toFixed(1)}, 0.0), 600.0));
@@ -234,7 +236,7 @@ export class Camcorder extends Node {
     const quad = (fragment: unknown) => { const m = new NodeMaterial(); m.fragmentNode = fragment as never; return new QuadMesh(m); };
     const cells = texture(this.cells.texture), columns = texture(this.columns.texture), pixel = screenCoordinate.xy, { odd, count: frame } = this, o = optics;
     this.chain = [
-      [quad(sense({ pixel, columns, odd, frame, state: o.state, moved: o.moved, right0: o.right, up0: o.up, ahead0: o.ahead, feet: o.feet, wide: o.wide, ...light })), () => this.cells],
+      [quad(sense({ pixel, columns, odd, frame, state: o.state, moved: o.moved, right0: o.right, up0: o.up, ahead0: o.ahead, feet: o.feet, wide: o.wide, dim: o.zoom.dim, ...light })), () => this.cells],
       [quad(drain({ pixel, cells })), () => this.columns],
       [quad(record({ pixel, cells, smp: sampler(cells), state: o.state, odd, frame })), () => this.fields[this.odd.value]],
     ];

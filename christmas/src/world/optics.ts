@@ -5,6 +5,7 @@ import type { Look } from '../core/gaze';
 import { shader } from '../core/shader';
 import { Breath } from './breath';
 import { share } from './camcorder';
+import { Zoom } from './zoom';
 
 /** Whoever is looking: the scene shows their breath and the shade they cast. */
 export interface Visitor { position: Vector3; body: Gait }
@@ -97,6 +98,7 @@ export class Optics {
   readonly ahead = uniform(new Vector3(0, 0, -1));
   readonly feet = uniform(new Vector3(0, -99, 0));
   readonly breath = new Breath();
+  readonly zoom = new Zoom();
   /** Exposure, white balance and focus, in three pixels. */
   readonly state;
   /** This frame has nothing to do with the last. */
@@ -108,6 +110,7 @@ export class Optics {
   private mood = uniform(new Vector2());
   private quad = new QuadMesh(new NodeMaterial());
   private turn = 0;
+  private ran = false;
   private time = -1;
   private eye = new Vector3();
   private facing = new Quaternion();
@@ -150,7 +153,10 @@ export class Optics {
     // The camera's own moods: its white wanders, and at uneven times a flake close to the glass is what it takes for the subject.
     this.mood.value.set(0.07 * wander(time * 0.05, 61), 0.13 * wander(time * 0.06, 62));
     const turn = Math.floor(time / FLAKE), when = turn * FLAKE + (0.5 + 0.4 * wander(turn * 0.77 + 0.4, 63)) * FLAKE;
-    this.kick.value = dt > 0 && time >= when && time - dt < when ? THROW : 0;
+    // The focus loses its hold for a moment each time the zoom starts or stops.
+    const runs = this.zoom.speed !== 0; let kick = dt > 0 && time >= when && time - dt < when ? THROW : 0;
+    if (dt > 0 && runs !== this.ran && this.zoom.at > 0.15) kick += (runs ? 0.25 : 0.4) * THROW * (0.4 + this.zoom.at) * (wander(time, 64) > 0 ? 1 : -1);
+    this.ran = runs; this.kick.value = kick;
   }
 
   /** The world was moved under the walker. */

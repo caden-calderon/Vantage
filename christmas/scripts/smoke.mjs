@@ -21,7 +21,10 @@ await send('Emulation.setDeviceMetricsOverride', { width: 1680, height: 945, dev
 await sleep(4000);
 await read(`document.querySelector('canvas').click(); window.T = []; let l = performance.now(); window.late = []; window.did = 'start'; (function f(n) { T.push(n - l); if (n - l > 60) late.push(did + ' +' + ((n - began) / 1000).toFixed(1) + 's: ' + Math.round(n - l) + ' ms'); l = n; requestAnimationFrame(f); })(l); window.began = l; document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));`);
 const list = keys.split(',').filter(Boolean), gap = (Number(secs) * 1000) / (list.length + 1);
-for (const k of list) { await sleep(gap); await read(`did = '${k}'; began = performance.now(); for (const t of ['keydown','keyup']) document.dispatchEvent(new KeyboardEvent(t, { code: '${k.replace('Shift+', '')}', shiftKey: ${k.startsWith('Shift+')}, bubbles: true }))`); }
+for (const k of list) { await sleep(gap);
+  // Wheel+6 or Wheel-6: that many clicks, a tenth of a second apart.
+  if (k.startsWith('Wheel')) { await read(`did = '${k}'; began = performance.now(); { let n = ${Math.abs(Number(k.slice(5)))}; const f = () => { document.querySelector('canvas').dispatchEvent(new WheelEvent('wheel', { deltaY: ${Number(k.slice(5)) > 0 ? -100 : 100}, bubbles: true, cancelable: true })); if (--n > 0) setTimeout(f, 100); }; f(); }`); continue; }
+  await read(`did = '${k}'; began = performance.now(); for (const t of ['keydown','keyup']) document.dispatchEvent(new KeyboardEvent(t, { code: '${k.replace('Shift+', '')}', shiftKey: ${k.startsWith('Shift+')}, bubbles: true }))`); }
 await sleep(gap);
 console.log(await read(`(() => { const s = T.slice(5).sort((a, b) => a - b); return JSON.stringify({ frames: s.length, median: s[s.length >> 1].toFixed(1), p95: s[Math.floor(s.length * .95)].toFixed(1), p99: s[Math.floor(s.length * .99)].toFixed(1), most: s.slice(-4).map((x) => x.toFixed(0)), at: vantage.at, stage: vantage.stage, error: vantage.error, late }); })()`));
 // Headless pages cannot take the pointer.

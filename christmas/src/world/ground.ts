@@ -114,9 +114,9 @@ fn layGround(corner: vec3f, spot: vec4f, land: texture_2d<f32>) -> vec4f {
       return cameraProjectionMatrix.mul(cameraViewMatrix).mul(p as never);
     })();
     material.fragmentNode = shader(`
-fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>, dirs: texture_2d<f32>, sharp: texture_2d<f32>, middle: texture_2d<f32>, wide: texture_2d<f32>, smp: sampler, a: texture_2d<f32>, b: texture_2d<f32>, aS: sampler, fine: texture_2d<f32>, broad: texture_2d<f32>, tile: sampler, night: vec3f, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler) -> vec4f {
+fn snowGround(p: vec3f, eye: vec3f, tele: f32, land: texture_2d<f32>, kind: texture_2d<f32>, dirs: texture_2d<f32>, sharp: texture_2d<f32>, middle: texture_2d<f32>, wide: texture_2d<f32>, smp: sampler, a: texture_2d<f32>, b: texture_2d<f32>, aS: sampler, fine: texture_2d<f32>, broad: texture_2d<f32>, tile: sampler, night: vec3f, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler) -> vec4f {
   let dx = dpdx(p.xz); let dy = dpdy(p.xz);
-  let away = distance(p, eye); let v = (p - eye) / away;
+  let away = distance(p, eye); let v = (p - eye) / away; let looks = away / tele;
   let at = p.xz * ${SIZE} + 0.5;
   let ground = textureSampleLevel(land, smp, at, 0.0);
   let sort = textureSampleGrad(kind, smp, at, dx * ${SIZE}, dy * ${SIZE}).rgb;
@@ -130,7 +130,7 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
 
   // Look into the relief: march from just above the snow to the floor of the deepest print.
   var q = p.xz;
-  let close = 1.0 - smoothstep(6.0, 9.0, away);
+  let close = 1.0 - smoothstep(6.0, 9.0, looks);
   let slant = v.xz / sink * close;
   // Most snow nobody has walked on. One look at a coarse copy of the map, here and as far along as the sight could reach into a hole, and all that follows about prints is spared.
   var trodden = far.y > 0.0;
@@ -192,7 +192,7 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
   // Loose snow: two turned layers of each scale, so no tile shows. Trodden snow keeps less of it.
   const G1 = ${turned(GRAIN, 0.47)}; const G2 = ${turned(GRAIN * 1.7, 2.1)};
   const L1 = ${turned(LUMPS, 0.9)}; const L2 = ${turned(LUMPS * 2.63, 2.6)}; const L3 = ${turned(LUMPS * 4.7, 1.55)};
-  let grains = 1.0 - smoothstep(10.0, 15.0, away);
+  let grains = 1.0 - smoothstep(10.0, 15.0, looks);
   var g1 = vec4f(0.5); var g2 = vec4f(0.5);
   if (grains > 0.0) {
     g1 = mix(g1, textureSampleGrad(fine, tile, G1 * q, G1 * dx, G1 * dy), grains); g2 = mix(g2, textureSampleGrad(fine, tile, G2 * q, G2 * dx, G2 * dy), grains);
@@ -204,7 +204,7 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
   let l1s = (l_1.rg * 2.0 - 1.0) * L1 * ${f(LUMPS)}; let l2s = (l_2.rg * 2.0 - 1.0) * L2 * ${f(LUMPS * 2.63)};
   // What the wind has shaped: long low swells, a few metres from one to the next.
   let l_3 = textureSampleGrad(broad, tile, L3 * q, L3 * dx, L3 * dy); let l3s = (l_3.rg * 2.0 - 1.0) * L3 * ${f(LUMPS * 4.7)};
-  slope += (g1s * 0.8 + g2s * 0.6) * mix(mix(0.36, 0.16, smoothstep(2.0, 9.0, away)), 0.5, max(pressed, packed * 0.6)) + (l1s * 0.4 + l2s * 0.6 + l3s * 0.9) * loose;
+  slope += (g1s * 0.8 + g2s * 0.6) * mix(mix(0.36, 0.16, smoothstep(2.0, 9.0, looks)), 0.5, max(pressed, packed * 0.6)) + (l1s * 0.4 + l2s * 0.6 + l3s * 0.9) * loose;
   let swell = ground.yz + (l1s * 0.4 + l2s * 0.6 + l3s * 0.9) * loose;
   let blotch = (l_1.a + l_2.a - 1.0) * 2.7;
   let lump = (l_1.b + l_2.b - 1.0) * ${f(LUMPS_TALL)};
@@ -232,7 +232,7 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
   var albedo = mix(vec3f(0.88, 0.885, 0.89), vec3f(0.33, 0.33, 0.34), grey);
   albedo = mix(albedo, vec3f(0.09, 0.09, 0.1), smoothstep(0.75, 1.15, packed * pressed + 0.35 * blotch * packed) * 0.75);
   let l = normalize(vec3f(main.x, high, main.y));
-  let sparkle = select(0.0, glint(q, v, px, l), away < 8.0) * (1.0 - smoothstep(4.0, 8.0, away)) * (1.0 - 0.7 * pressed) * (1.0 - packed * 0.6);
+  let sparkle = select(0.0, glint(q, v, px, l), looks < 8.0) * (1.0 - smoothstep(4.0, 8.0, looks)) * (1.0 - 0.7 * pressed) * (1.0 - packed * 0.6);
   var sum = albedo * 0.3183 * lit + (electric + lamp + sky) * sparkle * 2.2 * open;
   // Packed snow shines a little when looked at low, toward the light.
   let gloss = packed * pow(1.0 - clamp(-v.y, 0.0, 1.0), 5.0) * 0.16;
@@ -252,7 +252,7 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
     sum = mix(sum, mix(black, sum, dust), smoothstep(0.12, 0.75, icy));
   }
   return vec4f(sum, exp(-${DISTANCE} * away));
-}`, [printAt, glint, airAt, heaven, dusty])({ p: place, eye: cameraPosition, land: lands, kind, dirs, sharp, middle, wide, smp: sampler(sharp), a, b, aS: sampler(a), fine, broad, tile: sampler(fine), night: v.night, ...light.place }) as never;
+}`, [printAt, glint, airAt, heaven, dusty])({ p: place, eye: cameraPosition, tele: v.tele, land: lands, kind, dirs, sharp, middle, wide, smp: sampler(sharp), a, b, aS: sampler(a), fine, broad, tile: sampler(fine), night: v.night, ...light.place }) as never;
 
     for (const { step } of LEVELS) {
       const n = (PIECE * FINE) / step, pos: number[] = [], idx: number[] = [], c = step / FINE, N = n + 3;

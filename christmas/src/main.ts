@@ -8,7 +8,7 @@ import { loadWorld } from './world/data';
 
 declare global { interface Window { vantage?: Record<string, unknown> } }
 
-/** ?px= megapixels drawn, ?flakes= ?fog= ?steps= ?msaa= quality, ?look=eyes|video|wide (V and Shift+V switch), ?at= a named view to start from, ?test hands the page to scripts/shoot.mjs. */
+/** ?px= megapixels drawn, ?flakes= ?fog= ?steps= ?msaa= quality, ?look=eyes|video|wide (V and Shift+V switch; what was last chosen is kept), ?zoom= 0 to 1 for pictures, ?at= a named view to start from, ?test hands the page to scripts/shoot.mjs. */
 const query = new URLSearchParams(location.search);
 const num = (k: string, d: number) => (query.has(k) ? Number(query.get(k)) : d);
 
@@ -36,8 +36,11 @@ async function main(): Promise<void> {
   window.vantage = { stage: 'building' };
   const quality: Quality = { flakes: num('flakes', 300000), fogScale: num('fog', 0.5), fogSteps: num('steps', 20), samples: num('msaa', 4) };
   const scene = new Christmas(renderer, quality, world);
-  let look: Look = /^(video|wide)$/.test(query.get('look') ?? '') ? 'video' : 'eyes', wide = query.get('look') === 'wide';
+  // The camcorder, over the whole page, unless the address or the last visit says otherwise.
+  const KEPT = 'vantage-christmas-look', asked = query.get('look') ?? (query.has('test') ? 'eyes' : localStorage.getItem(KEPT) ?? 'wide');
+  let look: Look = asked === 'eyes' ? 'eyes' : 'video', wide = asked !== 'video';
   scene.wide = wide;
+  if (query.has('zoom')) scene.optics.zoom.at = num('zoom', 0);
   scene.look = look;
   if (query.has('test')) {
     const { expose } = await import('./core/testing');
@@ -58,6 +61,7 @@ async function main(): Promise<void> {
   scene.power.onBack = (circuit) => sound.back(circuit);
   scene.omen.onPass = (from, seconds) => sound.bells(from, seconds);
   walker.look = look;
+  const keep = () => localStorage.setItem(KEPT, look === 'eyes' ? 'eyes' : wide ? 'wide' : 'video');
   addEventListener('keydown', (e) => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === 'Digit1') scene.power.cut(Math.floor(performance.now()));
@@ -65,10 +69,17 @@ async function main(): Promise<void> {
     if (e.code !== 'KeyV') return;
     // V takes the camcorder up, the way it was last held, and puts it down. With Shift it fills the page, or goes back between its bars.
     if (e.shiftKey) scene.wide = wide = look === 'eyes' || !wide;
-    if (e.shiftKey && look === 'video') return;
+    if (e.shiftKey && look === 'video') return keep();
     look = look === 'eyes' ? 'video' : 'eyes';
     scene.look = walker.look = look;
+    keep();
   });
+  const { zoom } = scene.optics;
+  addEventListener('wheel', (e) => {
+    e.preventDefault();
+    // A mouse wheel comes in clicks of about 100, a touchpad in crumbs.
+    if (look === 'video') zoom.press(-Math.max(-3, Math.min(3, e.deltaY / (e.deltaMode ? 3 : 100))));
+  }, { passive: false });
   const megapixels = num('px', 1.6);
   const resize = () => {
     const w = innerWidth, h = innerHeight;
@@ -87,6 +98,7 @@ async function main(): Promise<void> {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     clock += dt;
+    walker.times = look === 'video' ? zoom.times : 1;
     walker.update(dt);
     scene.render(clock, frame++, document.hidden ? still : walker.velocity, walker);
     sound.update(walker, scene.gust, scene.under(walker.position.x, walker.position.z), scene.cover(walker.position), (c) => scene.power.up[c] ?? 1);

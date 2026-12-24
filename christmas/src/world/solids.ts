@@ -13,7 +13,9 @@ import type { View } from './view';
 const Fn = flow as unknown as (f: () => unknown) => () => never;
 const f = (n: number) => n.toFixed(6);
 /** Over how many metres the near version of a house or a yard dissolves into the far one. */
-const MELT = 3;
+const MELT = 5;
+/** Metres over which a thing goes at the end of what is drawn. */
+export const FADE = 24;
 
 /** The shapes of one level of a model, as the card wants them. */
 export function shapeOf(m: Model, level: string, instanced = false): BufferGeometry {
@@ -180,9 +182,9 @@ fn putSolid(place: vec4u, spot: vec3f) -> vec4f {
       return cameraProjectionMatrix.mul(cameraViewMatrix).mul((q as unknown as { xyz: never }).xyz as never);
     })();
     const [tl0, tl1, th0, th1] = part.tile, tile = [tl0, tl1, th0 - tl0, th1 - tl1].map(f);
-    const pics = baked ? { a: texture(baked.a), b: texture(baked.b) } : null, own = texture(this.power.circuits);
+    const tv = this.television(circuit), pics = baked ? { a: texture(baked.a), b: texture(baked.b) } : null, own = texture(this.power.circuits);
     m.fragmentNode = new Covered(shader(`
-fn drawSolid(p: vec4f, n0: vec3f, uv: vec4f, tint: vec4f, gl: vec4f, gl2: vec4f, eye: vec3f, pixel: vec2f, share: f32, night: vec3f, t: f32, own: texture_2d<f32>, state: texture_2d<f32>, ${pics ? 'a: texture_2d<f32>, b: texture_2d<f32>, aS: sampler, ' : ''}colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler, loose: texture_2d<f32>, land: texture_2d<f32>, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler) -> vec4f {
+fn drawSolid(p: vec4f, n0: vec3f, uv: vec4f, tint: vec4f, gl: vec4f, gl2: vec4f, eye: vec3f, tele: f32, pixel: vec2f, share: f32, night: vec3f, t: f32, own: texture_2d<f32>, state: texture_2d<f32>, ${pics ? 'a: texture_2d<f32>, b: texture_2d<f32>, aS: sampler, ' : ''}colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler, loose: texture_2d<f32>, land: texture_2d<f32>, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler) -> vec4f {
   let away = distance(p.xyz, eye); let v = (p.xyz - eye) / away;
   cover = melts(pixel, share);
   let up = textureLoad(own, vec2i(${circuit}, 0), 0);
@@ -190,11 +192,11 @@ fn drawSolid(p: vec4f, n0: vec3f, uv: vec4f, tint: vec4f, gl: vec4f, gl2: vec4f,
   let tile = vec2f(${tile[0]}, ${tile[1]}) + uv.xy * vec2f(${tile[2]}, ${tile[3]}); let tx = dpdx(tile); let ty = dpdy(tile); let px = dpdx(p.xyz); let py = dpdy(p.xyz);
 ${pics ? '  let lx = dpdx(uv.zw); let ly = dpdy(uv.zw);\n' : ''}${close ? `  let rim = vec3f(tint.b, dpdx(tint.b), dpdy(tint.b)) * 2.0;
   if (PALETTE[i32(p.w + 0.5)].z > 4.5) { const over = vec2f(1.0, -1.0); cover &= sprigs(tile * over, tx * over, ty * over, i32(p.w + 0.5), relief, smp); }
-  if (p.w < 0.5 && tint.b < 0.498) { cover &= crumbles(p.xyz, px, py, normalize(n0), v, rim, away, loose, smp); }
+  if (p.w < 0.5 && tint.b < 0.498) { cover &= crumbles(p.xyz, px, py, normalize(n0), v, rim, away / tele, loose, smp); }
 ` : ''}  if (cover == 0u) { discard; return vec4f(0.0); }
   // Wind has laid powder against the foot of everything, in no straight line.
   let foot = p.y - textureSampleLevel(land, smp, p.xz * vec2f(${f(1 / W)}, ${f(1 / D)}) + 0.5, 0.0).x;
-  let powder = select(0.0, 1.0 - smoothstep(-0.05, 0.045, foot - 0.035 - 0.16 * (textureSampleLevel(loose, smp, vec2f(p.x + p.z, p.x - p.z) / 3.4, 3.0).b - 0.5)), foot > -0.3 && away < 40.0 && p.w > 0.5 && PALETTE[i32(p.w + 0.5)].z < 0.5);
+  let powder = select(0.0, 1.0 - smoothstep(-0.05, 0.045, foot - 0.035 - 0.16 * (textureSampleLevel(loose, smp, vec2f(p.x + p.z, p.x - p.z) / 3.4, 3.0).b - 0.5)), foot > -0.3 && away < 40.0 * tele && p.w > 0.5 && PALETTE[i32(p.w + 0.5)].z < 0.5);
   // Snow keeps the distance from its rim in its tint's blue.
   let paint = select(tint, vec4f(tint.r, tint.g, tint.r, tint.a), p.w < 0.5);
   var s = stuffAt(p.w, tile, tx, ty, normalize(n0), px, py, paint, colour, relief, smp);
@@ -217,7 +219,7 @@ ${pics ? `
   var body = 1.0;
   if (p.w < 0.5) {
     body = mix(0.58, 1.1, smoothstep(-0.6, 0.6, mix(normalize(n0).y, s.n.y, 0.25)));
-    if (away < 9.0) { let g = p.xz + p.yy * vec2f(0.8, 0.6); body *= mix(0.93 + 0.36 * (textureSampleLevel(colour, smp, g * 1.3, 16, 3.0).g * 0.55 + textureSampleLevel(colour, smp, g.yx * 5.0, 16, 2.5).g * 0.45), 1.0, smoothstep(5.0, 9.0, away)); }
+    if (away < 9.0 * tele) { let g = p.xz + p.yy * vec2f(0.8, 0.6); body *= mix(0.93 + 0.36 * (textureSampleLevel(colour, smp, g * 1.3, 16, 3.0).g * 0.55 + textureSampleLevel(colour, smp, g.yx * 5.0, 16, 2.5).g * 0.45), 1.0, smoothstep(5.0, 9.0, away / tele)); }
   }
   // Toward its rim it rounds over and thins, and the dark it lies on comes through.
   if (p.w < 0.5) { body *= mix(0.62, 1.0, smoothstep(0.02, 0.42, tint.b)); }
@@ -230,8 +232,10 @@ ${pics ? `
   // Snow lies everywhere and sends light back up and round into whatever is turned away from it.
   let fall = electric * up.rgb + sodium * (lamp * m.a) + about + night * (sky * ${picture ? '1.0' : '0.8'} + ${picture ? '0.22' : '0.34'} * clamp(0.75 - 0.45 * n0.y, 0.0, 1.0));
   // Televisions jump from shot to shot.
-  let shot = floor(t * 0.31 + ${f((circuit * 0.37) % 1)}) * 1.618 + floor(t * 0.83) * 0.7071; let flick = 0.25 + 0.75 * fract(sin(shot * 12.9898) * 43758.5453);
-  let screen = vec3f(0.9, 1.25, 1.9) * flick * up.a;
+  let shot = floor(t * 0.31 + ${f((circuit * 0.37) % 1)}) * 1.618 + floor(t * 0.83) * 0.7071; let cuts = 0.45 + 0.55 * fract(sin(shot * 12.9898) * 43758.5453);
+  // A yule log has no cuts: it wavers, and it is warm.
+  let blaze = 0.72 + 0.1 * sin(t * 5.3) + 0.09 * sin(t * 8.9 + 1.7) + 0.09 * sin(t * 2.1 + 0.6); let flick = ${tv.log ? 'blaze' : 'cuts'};
+  let screen = vec3f(${tv.light.map((x) => f(x)).join(', ')}) * flick * up.a;
   var sum = s.albedo * green * body * 0.3183 * (fall + screen * tv) * bend;
   if (s.kind > 1.5) {
     if (s.kind < 2.5) { let paint_ = max(mix(vec3f(dot(tint.rgb, vec3f(0.3, 0.6, 0.1))), tint.rgb, mix(0.94, 1.5, smoothstep(0.74, 0.92, 1.0 - tint.g / max(tint.r, 1e-3)))), vec3f(0.0));
@@ -245,24 +249,35 @@ ${pics ? `
   }
   // What is smooth mirrors the bright air round it, and the sky.
   let shine = 1.0 - s.rough;
-  if (shine > 0.45 && s.kind < 0.5${close ? '' : ' && away < 40.0'}) {
+  if (shine > 0.45 && s.kind < 0.5${close ? '' : ' && away < 40.0 * tele'}) {
     let r = reflect(v, s.n); let k = 0.04 + 0.6 * pow(1.0 - clamp(dot(-v, s.n), 0.0, 1.0), 5.0);
     sum += k * smoothstep(0.45, 0.85, shine) * (airAt(p.xyz + r * 2.5, sodium, air3, mains, smooth_) * 0.2 + heaven(r, night) * step(0.0, r.y));
   }
   return vec4f(max(sum, vec3f(0.0)), exp(-${DISTANCE} * away));
-}`, [covering as never, melts, crumbles, sprigs, keen, airAt, heaven, this.code as never])({ p, n0: n, uv, tint, gl, gl2, eye: cameraPosition, pixel: screenCoordinate.xy, share, night: v.night, t: v.clock, own, state: this.state, ...this.snow, ...(pics ? { ...pics, aS: sampler(pics.a) } : {}), ...this.stuff, ...this.light.place })) as never;
+}`, [covering as never, melts, crumbles, sprigs, keen, airAt, heaven, this.code as never])({ p, n0: n, uv, tint, gl, gl2, eye: cameraPosition, tele: v.tele, pixel: screenCoordinate.xy, share, night: v.night, t: v.clock, own, state: this.state, ...this.snow, ...(pics ? { ...pics, aS: sampler(pics.a) } : {}), ...this.stuff, ...this.light.place })) as never;
     return m;
+  }
+
+  /** What the television of a house throws into its room, and whether it shows a fire. */
+  private television(circuit: number): { light: number[]; log: boolean } {
+    const all = this.world.crate.get<Float32Array>('lamp');
+    for (let i = 0; i < all.length; i += 9) if (all[i + 8] === 5 && Math.round(all[i + 6]) === circuit) {
+      const [r, g, b] = [all[i + 3], all[i + 4], all[i + 5]], y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      return { light: [r, g, b].map((x) => (x / y) * 1.05), log: r > 1.4 * b };
+    }
+    return { light: [0.8, 1.05, 1.5], log: false };
   }
 
   private has(part: Part): boolean { return [...this.world.yards.values()].some((y) => Object.values(y.parts).includes(part)); }
 
   /** Shows what is in the picture, each at its nearest copy, near or far version or both while they change places. */
-  follow(eye: Vector3, sight: Frustum): void {
+  follow(eye: Vector3, sight: Frustum, tele: number): void {
     for (const o of this.things) {
       const x = eye.x + way(eye.x, o.at.x + o.mid.x, W) - o.mid.x, z = eye.z + way(eye.z, o.at.z + o.mid.z, D) - o.mid.z;
       this.box.copy(o.box).translate(o.spot.value.set(x, o.at.y, z));
-      const d = this.box.distanceToPoint(eye), k = (o.swap + MELT / 2 - d) / MELT;
-      o.share.value = o.only ? 1 : o.level === 'near' ? Math.min(1, k) : k <= 0 ? 1 : k >= 1 ? 0 : -k;
+      const d = this.box.distanceToPoint(eye), k = (o.swap + MELT / 2 - d / tele) / MELT, there = Math.min(1, (REACH - d) / FADE);
+      // Out of the snow in the air, not out of nothing: at the end of what is drawn everything dissolves.
+      o.share.value = Math.min(there, o.only ? 1 : o.level === 'near' ? Math.min(1, k) : k <= 0 ? 1 : k >= 1 ? 0 : -k);
       // Glass goes with the house it is in, as far as anyone could make it out.
       // The first time everything is drawn, so that no shader is left to be built during the walk.
       o.mesh.visible = !this.shown || ((o.level === 'near' || o.only ? k > 0 || o.only : k < 1) && d < REACH && sight.intersectsBox(this.box));
