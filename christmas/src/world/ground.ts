@@ -61,6 +61,8 @@ export class GroundMesh {
   readonly meshes: Mesh[] = [];
   /** What a mirror in the ice has to know. */
   readonly ice: Record<string, unknown>;
+  /** What stands in the snow has to know: how loose snow lies, and how high. */
+  readonly snow: { loose: unknown; land: unknown };
   private pieces: { x: number; z: number; low: number; high: number }[] = [];
   private spots: InstancedBufferAttribute[] = [];
   private owned: { dispose(): void }[] = [];
@@ -93,6 +95,7 @@ export class GroundMesh {
 
     const { grain, lumps } = snowfield(), fine = texture(grain), broad = texture(lumps);
     const sharp = texture(prints.sharp.target.texture), middle = texture(prints.middle.target.texture), wide = texture(prints.wide.texture), kind = texture(sort), lands = texture(land), dirs = texture(toward), a = texture(world.ground.a), b = texture(world.ground.b), m = world.head.most;
+    this.snow = { loose: fine, land: lands };
     this.ice = { kind, kindS: sampler(kind), broad, tile: sampler(broad) };
     const place = varyingProperty('vec3', 'vGround');
     const lay = shader(`
@@ -201,7 +204,7 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
   let l1s = (l_1.rg * 2.0 - 1.0) * L1 * ${f(LUMPS)}; let l2s = (l_2.rg * 2.0 - 1.0) * L2 * ${f(LUMPS * 2.63)};
   // What the wind has shaped: long low swells, a few metres from one to the next.
   let l_3 = textureSampleGrad(broad, tile, L3 * q, L3 * dx, L3 * dy); let l3s = (l_3.rg * 2.0 - 1.0) * L3 * ${f(LUMPS * 4.7)};
-  slope += (g1s * 0.8 + g2s * 0.6) * mix(mix(0.3, 0.15, smoothstep(1.5, 6.0, away)), 0.5, max(pressed, packed * 0.6)) + (l1s * 0.4 + l2s * 0.6 + l3s * 0.9) * loose;
+  slope += (g1s * 0.8 + g2s * 0.6) * mix(mix(0.36, 0.16, smoothstep(2.0, 9.0, away)), 0.5, max(pressed, packed * 0.6)) + (l1s * 0.4 + l2s * 0.6 + l3s * 0.9) * loose;
   let swell = ground.yz + (l1s * 0.4 + l2s * 0.6 + l3s * 0.9) * loose;
   let blotch = (l_1.a + l_2.a - 1.0) * 2.7;
   let lump = (l_1.b + l_2.b - 1.0) * ${f(LUMPS_TALL)};
@@ -214,7 +217,7 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
   let high = sqrt(max(0.06, 1.0 - min(flat * flat, 0.94)));
   // Snow is lit through as well as on: light creeps round into what leans away.
   let lean = clamp((1.0 + dot(tilt, main) / high) / sqrt(1.0 + dot(slope, slope)), 0.12, 2.6);
-  let shade = 1.0 - (0.68 - 0.3 * far.y) * smoothstep(0.35 * high / max(flat, 0.05), 1.7 * high / max(flat, 0.05), ledge);
+  let shade = 1.0 - (0.58 - 0.25 * far.y) * smoothstep(0.35 * high / max(flat, 0.05), 1.7 * high / max(flat, 0.05), ledge);
   // White under coloured lamps is still seen as white: as on houses and trees.
   let seen_ = mix(electric, dot(electric, vec3f(0.45, 0.45, 0.1)) * vec3f(1.12, 0.9, 0.7), 0.4);
   let direct = (seen_ + lamp) * (0.72 * lean * shade + 0.28 * open);

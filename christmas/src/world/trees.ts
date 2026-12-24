@@ -26,7 +26,7 @@ export class Trees {
   private shown = false;
   private order: { k: number; i: number; d: number }[] = [];
 
-  constructor(private view: View, private world: World, private light: Light) {
+  constructor(private view: View, private world: World, private light: Light, private loose: unknown) {
     const list = world.crate.get('trees'), n = list.length / 6;
     world.trees.forEach((m, k) => {
       const spots = [], one = m.parts.near;
@@ -71,10 +71,10 @@ fn grow(place: vec4u, normal: vec4f, coords: vec4f, spot: vec4f, turn: vec4f, ey
     const metres = this.world.head.palette.map((q) => f(q[0])), needles = 16;
     const cut = `  let atx = dpdx(at); let aty = dpdy(at); let px = dpdx(p.xyz); let py = dpdy(p.xyz); let rim = vec3f(tint.b, dpdx(tint.b), dpdy(tint.b)) * 2.0;
   if (p.w > ${(this.world.head.palette.length - 1.5).toFixed(1)}) { cover &= sprigs(at, atx, aty, layer, relief, smp); }
-  if (p.w < 0.5 && tint.b < 0.498) { cover &= crumbles(p.xyz, px, py, normalize(n0.xyz), normalize(p.xyz - eye), rim, away, colour, smp); }
+  if (p.w < 0.5 && tint.b < 0.498) { cover &= crumbles(p.xyz, px, py, normalize(n0.xyz), normalize(p.xyz - eye), rim, away, loose, smp); }
 `;
     m.fragmentNode = new Covered(shader(`
-fn drawTree(p: vec4f, face: f32, n0: vec4f, uv: vec2f, tint: vec4f, lit: vec3f, eye: vec3f, pixel: vec2f, night: vec3f, colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler) -> vec4f {
+fn drawTree(p: vec4f, face: f32, n0: vec4f, uv: vec2f, tint: vec4f, lit: vec3f, eye: vec3f, pixel: vec2f, night: vec3f, colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler, loose: texture_2d<f32>) -> vec4f {
   let away = distance(p.xyz, eye);
   cover = melts(pixel, n0.w);
   let layer = i32(p.w + 0.5); let at = uv * vec2f(1.0, -1.0) / METRES[layer];
@@ -93,7 +93,7 @@ ${level === 0 ? cut : ''}  if (cover == 0u) { discard; }
   // Of the light that passes a spot from all round, a face gets about a third.
   let near_ = lit * mix(0.5, 0.4, snow) * (0.35 + 0.65 * open);
   return vec4f(c * 0.3183 * (sky + near_), exp(-${DISTANCE} * away));
-}`, [covering as never, melts, crumbles, sprigs, heaven, wgsl(`const METRES = array<f32, ${metres.length}>(${metres.join(', ')});`) as never])({ p, face: frontFacing.select(1, -1), n0: n, uv, tint, lit, eye: cameraPosition, pixel: screenCoordinate.xy, night: v.night, colour, relief: texture(this.world.stuff.relief), smp: sampler(colour) })) as never;
+}`, [covering as never, melts, crumbles, sprigs, heaven, wgsl(`const METRES = array<f32, ${metres.length}>(${metres.join(', ')});`) as never])({ p, face: frontFacing.select(1, -1), n0: n, uv, tint, lit, eye: cameraPosition, pixel: screenCoordinate.xy, night: v.night, colour, relief: texture(this.world.stuff.relief), smp: sampler(colour), loose: this.loose })) as never;
     m.side = DoubleSide;
     return m;
   }

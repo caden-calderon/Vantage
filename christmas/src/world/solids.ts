@@ -39,7 +39,7 @@ fn stuffAt(mat: f32, tile: vec2f, tx: vec2f, ty: vec2f, n0: vec3f, px: vec3f, py
   let across = cross(py, n0) * dx.x + cross(n0, px) * dy.x; let along = cross(py, n0) * dx.y + cross(n0, px) * dy.y;
   let k = inverseSqrt(max(max(dot(across, across), dot(along, along)), 1e-20));
   // Snow lies loose: its grain stands out more than its picture has it.
-  let o = clamp((r.xy * 2.0 - 1.0) * select(1.0, 2.4, layer == 0), vec2f(-0.85), vec2f(0.85));
+  let o = clamp((r.xy * 2.0 - 1.0) * select(1.0, 1.5, layer == 0), vec2f(-0.85), vec2f(0.85));
   let n = normalize(n0 * sqrt(max(0.05, 1.0 - dot(o, o))) + across * k * o.x + along * k * o.y);
   // The pictures are sRGB, packed as they are.
   return Stuff(pow(c, vec3f(2.2)) * tint.rgb * 2.0, n, r.b, s.z);
@@ -47,21 +47,21 @@ fn stuffAt(mat: f32, tile: vec2f, tx: vec2f, ty: vec2f, n0: vec3f, px: vec3f, py
 
 /**
  * Whether a grain of snow is there: lumps end in crumbs, not in the edge of a polygon. inside: 0 at the rim of a lump, 1 well within it, as the builders painted it. Seen at a slant its outline crumbles too.
- * The needles' own picture, laid on in the world, is the noise: it has all sizes of blot in it.
+ * The noise is the height of loose snow itself, large and small: its lumps are round, so what breaks off is round, where a spiky noise would tear snow like paper.
  */
 export const crumbles = shader<'uint'>(`
-fn crumbles(p: vec3f, px: vec3f, py: vec3f, n: vec3f, v: vec3f, inside: vec3f, away: f32, colour: texture_2d_array<f32>, smp: sampler) -> u32 {
+fn crumbles(p: vec3f, px: vec3f, py: vec3f, n: vec3f, v: vec3f, inside: vec3f, away: f32, loose: texture_2d<f32>, smp: sampler) -> u32 {
   // Laid on from whichever side the snow faces: on steep loads one picture from above would run down in streaks.
   let face = abs(n);
   let slant = 0.25 + abs(dot(n, v)) * 2.6; let far = smoothstep(7.0, 14.0, away);
   // Grains smaller than a sample are not there one by one.
-  let lod = max(1.0, log2(max(length(px), length(py)) * 1.9 * f32(textureDimensions(colour).x)) - 0.7);
+  let lod = max(0.0, log2(max(length(px), length(py)) * 512.0 / 2.6) - 0.7);
   var there = 0u;
   for (var i = 0u; i < 4u; i++) {
     let o = SPOTS[i]; let at = p + px * o.x + py * o.y;
-    let q = select(select(at.zy, at.xy, face.z > face.x), at.xz, face.y > max(face.x, face.z) * 0.8) * 1.9;
-    let blot = textureSampleLevel(colour, smp, q, 16, lod).g * 0.6 + textureSampleLevel(colour, smp, q.yx * 3.3 + 0.37, 16, lod + 1.7).g * 0.4;
-    let rough = clamp((blot - 0.12) * 4.2, 0.0, 1.0);
+    let q = select(select(at.zy, at.xy, face.z > face.x), at.xz, face.y > max(face.x, face.z) * 0.8) / 2.6;
+    let blot = (textureSampleLevel(loose, smp, q, lod).b - 0.5) * 2.4 + (textureSampleLevel(loose, smp, q.yx * 3.7 + 0.37, lod + 1.9).b - 0.5) * 1.1;
+    let rough = clamp(0.42 + blot, 0.0, 1.0);
     // Too far to make out grains, the rim just draws back a little.
     if (mix(rough, 0.3, far) * 0.95 <= min((inside.x + inside.y * o.x + inside.z * o.y) * 1.15, slant)) { there |= 1u << i; }
   }
@@ -97,7 +97,7 @@ export class Solids {
   /** What the page knows of each material, and how it is laid on: code every solid's shader starts with. */
   readonly code: unknown;
 
-  constructor(private view: View, private world: World, private light: Light, private power: Power, private state: unknown) {
+  constructor(private view: View, private world: World, private light: Light, private power: Power, private state: unknown, private snow: { loose: unknown; land: unknown }) {
     ({ code: this.code, inputs: this.stuff } = stuffOf(world));
     world.head.lots.forEach((l, i) => this.stand(world.houses[i], new Vector3(l.x, l.y, l.z), l.yaw, i + 1));
     for (const [i, yard] of world.yards) this.stand(yard, new Vector3(...yard.origin), 0, i < world.head.lots.length ? i + 1 : world.head.lots.length + 1);
@@ -181,7 +181,7 @@ fn putSolid(place: vec4u, spot: vec3f) -> vec4f {
     const [tl0, tl1, th0, th1] = part.tile, tile = [tl0, tl1, th0 - tl0, th1 - tl1].map(f);
     const pics = baked ? { a: texture(baked.a), b: texture(baked.b) } : null, own = texture(this.power.circuits);
     m.fragmentNode = new Covered(shader(`
-fn drawSolid(p: vec4f, n0: vec3f, uv: vec4f, tint: vec4f, gl: vec4f, gl2: vec4f, eye: vec3f, pixel: vec2f, share: f32, night: vec3f, t: f32, own: texture_2d<f32>, state: texture_2d<f32>, ${pics ? 'a: texture_2d<f32>, b: texture_2d<f32>, aS: sampler, ' : ''}colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler) -> vec4f {
+fn drawSolid(p: vec4f, n0: vec3f, uv: vec4f, tint: vec4f, gl: vec4f, gl2: vec4f, eye: vec3f, pixel: vec2f, share: f32, night: vec3f, t: f32, own: texture_2d<f32>, state: texture_2d<f32>, ${pics ? 'a: texture_2d<f32>, b: texture_2d<f32>, aS: sampler, ' : ''}colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler, loose: texture_2d<f32>, land: texture_2d<f32>, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler) -> vec4f {
   let away = distance(p.xyz, eye); let v = (p.xyz - eye) / away;
   cover = melts(pixel, share);
   let up = textureLoad(own, vec2i(${circuit}, 0), 0);
@@ -189,11 +189,15 @@ fn drawSolid(p: vec4f, n0: vec3f, uv: vec4f, tint: vec4f, gl: vec4f, gl2: vec4f,
   let tile = vec2f(${tile[0]}, ${tile[1]}) + uv.xy * vec2f(${tile[2]}, ${tile[3]}); let tx = dpdx(tile); let ty = dpdy(tile); let px = dpdx(p.xyz); let py = dpdy(p.xyz);
 ${pics ? '  let lx = dpdx(uv.zw); let ly = dpdy(uv.zw);\n' : ''}${close ? `  let rim = vec3f(tint.b, dpdx(tint.b), dpdy(tint.b)) * 2.0;
   if (PALETTE[i32(p.w + 0.5)].z > 4.5) { const over = vec2f(1.0, -1.0); cover &= sprigs(tile * over, tx * over, ty * over, i32(p.w + 0.5), relief, smp); }
-  if (p.w < 0.5 && tint.b < 0.498) { cover &= crumbles(p.xyz, px, py, normalize(n0), v, rim, away, colour, smp); }
+  if (p.w < 0.5 && tint.b < 0.498) { cover &= crumbles(p.xyz, px, py, normalize(n0), v, rim, away, loose, smp); }
 ` : ''}  if (cover == 0u) { discard; return vec4f(0.0); }
+  // Wind has laid powder against the foot of everything, in no straight line.
+  let foot = p.y - textureSampleLevel(land, smp, p.xz * vec2f(${f(1 / W)}, ${f(1 / D)}) + 0.5, 0.0).x;
+  let powder = select(0.0, 1.0 - smoothstep(-0.02, 0.02, foot - 0.05 - 0.14 * (textureSampleLevel(loose, smp, vec2f(p.x + p.z, p.y * 0.6) / 1.9, 1.0).b - 0.5) * 2.0), foot > -0.3 && away < 40.0 && p.w > 0.5 && PALETTE[i32(p.w + 0.5)].z < 0.5);
   // Snow keeps the distance from its rim in its tint's blue.
   let paint = select(tint, vec4f(tint.r, tint.g, tint.r, tint.a), p.w < 0.5);
-  let s = stuffAt(p.w, tile, tx, ty, normalize(n0), px, py, paint, colour, relief, smp);
+  var s = stuffAt(p.w, tile, tx, ty, normalize(n0), px, py, paint, colour, relief, smp);
+  if (powder > 0.0) { s.albedo = mix(s.albedo, vec3f(0.8), powder); s.n = normalize(mix(s.n, n0 + vec3f(0.0, 0.8, 0.0), powder)); s.rough = mix(s.rough, 1.0, powder); }
   var electric: vec3f; var sky: f32; var lamp: f32; var tv = 0.0;
 ${pics ? `
   let ea = clamp(textureSampleGrad(a, aS, uv.zw, lx, ly).rgb, vec3f(0.0), vec3f(1.0)); let eb = clamp(textureSampleGrad(b, aS, uv.zw, lx, ly).rgb, vec3f(0.0), vec3f(1.0));
@@ -203,13 +207,15 @@ ${pics ? `
   electric = g.rgb * g.rgb * ${f(glow)}; sky = g.a * g.a; lamp = g2 * g2 * ${f(glow)};`}
   let m = textureSampleLevel(mains, smooth_, p.xz * vec2f(${f(1 / W)}, ${f(1 / D)}) + 0.5, 0.0);
   // A string throws what it throws, but eyes even out what lies right behind it: walls and gutters must not outshine the glass.
-  let strong = dot(electric, vec3f(0.3, 0.5, 0.2)); electric *= 1.0 / (1.0 + 15.0 * max(strong - 0.005, 0.0) * smoothstep(0.03, 0.12, sky));
+  let strong = dot(electric, vec3f(0.3, 0.5, 0.2)); // Not so the white light of a porch lamp: a wall is hottest beside it, and falls off fast.
+  let porch = smoothstep(0.3, 0.4, electric.g / max(electric.r, 1e-6)) * step(electric.g, electric.r) * step(electric.b, electric.g);
+  electric *= 1.0 / (1.0 + mix(15.0, 2.5, porch) * max(strong - 0.005, 0.0) * smoothstep(0.03, 0.12, sky));
   // White under coloured lamps is still seen as white: snow gives up part of the colour that falls on it.
   if (p.w < 0.5) { electric = mix(electric, dot(electric, vec3f(0.45, 0.45, 0.1)) * vec3f(1.12, 0.9, 0.7), 0.5); }
   // A load of snow is thick: bright on its back, in its own shade below, and never quite smooth.
   var body = 1.0;
   if (p.w < 0.5) {
-    body = mix(0.42, 1.12, smoothstep(-0.55, 0.75, mix(normalize(n0).y, s.n.y, 0.25)));
+    body = mix(0.58, 1.1, smoothstep(-0.6, 0.6, mix(normalize(n0).y, s.n.y, 0.25)));
     if (away < 9.0) { let g = p.xz + p.yy * vec2f(0.8, 0.6); body *= mix(0.93 + 0.36 * (textureSampleLevel(colour, smp, g * 1.3, 16, 3.0).g * 0.55 + textureSampleLevel(colour, smp, g.yx * 5.0, 16, 2.5).g * 0.45), 1.0, smoothstep(5.0, 9.0, away)); }
   }
   // As in trees.ts: needles are the darkest green there is, not black; but only in the dark.
@@ -225,7 +231,8 @@ ${pics ? `
   let screen = vec3f(0.9, 1.25, 1.9) * flick * up.a;
   var sum = s.albedo * green * body * 0.3183 * (fall + screen * tv) * bend;
   if (s.kind > 1.5) {
-    if (s.kind < 2.5) { sum = tint.rgb * tint.a * 8.0 * up.rgb * 0.02 * keen(state) + sum * 0.2; }
+    if (s.kind < 2.5) { let paint_ = max(mix(vec3f(dot(tint.rgb, vec3f(0.3, 0.6, 0.1))), tint.rgb, 0.92), vec3f(0.0));
+      sum = paint_ * tint.a * 8.0 * up.rgb * 0.024 * keen(state) + sum * 0.2; }
     else if (s.kind < 3.5) {
       // The picture is painted into the tint; reception is poor, a bar of brightness rolls through it, and now and then it is all snow.
       let speck = fract(sin(dot(floor(uv.xy * 5200.0), vec2f(12.9898, 78.233)) + floor(t * 24.0) * 1.7) * 43758.5453); let lost = step(0.86, fract(sin(floor(t * 0.07 + ${f((circuit * 0.71) % 1)}) * 91.7) * 43758.5453));
@@ -240,7 +247,7 @@ ${pics ? `
     sum += k * smoothstep(0.45, 0.85, shine) * (airAt(p.xyz + r * 2.5, sodium, air3, mains, smooth_) * 0.2 + heaven(r, night) * step(0.0, r.y));
   }
   return vec4f(max(sum, vec3f(0.0)), exp(-${DISTANCE} * away));
-}`, [covering as never, melts, crumbles, sprigs, keen, airAt, heaven, this.code as never])({ p, n0: n, uv, tint, gl, gl2, eye: cameraPosition, pixel: screenCoordinate.xy, share, night: v.night, t: v.clock, own, state: this.state, ...(pics ? { ...pics, aS: sampler(pics.a) } : {}), ...this.stuff, ...this.light.place })) as never;
+}`, [covering as never, melts, crumbles, sprigs, keen, airAt, heaven, this.code as never])({ p, n0: n, uv, tint, gl, gl2, eye: cameraPosition, pixel: screenCoordinate.xy, share, night: v.night, t: v.clock, own, state: this.state, ...this.snow, ...(pics ? { ...pics, aS: sampler(pics.a) } : {}), ...this.stuff, ...this.light.place })) as never;
     return m;
   }
 

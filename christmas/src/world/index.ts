@@ -64,8 +64,8 @@ export class Christmas {
     this.light = createLight(world, this.power);
     this.prints = new Prints(world.head);
     this.land = new GroundMesh(this.view, world, this.light, this.prints);
-    this.solids = new Solids(this.view, world, this.light, this.power, this.optics.state);
-    this.trees = new Trees(this.view, world, this.light);
+    this.solids = new Solids(this.view, world, this.light, this.power, this.optics.state, this.land.snow);
+    this.trees = new Trees(this.view, world, this.light, this.land.snow.loose);
     this.bulbs = new Bulbs(this.view, world, this.power, this.land.ice, this.optics.state);
     this.moving = new Moving(this.view, world, this.light, this.power);
     this.blocks = new Obstacles(world.head.solids);
