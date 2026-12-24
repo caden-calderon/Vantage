@@ -537,6 +537,8 @@ def world() -> None:
     most = [float(max(np.percentile(g[..., k], 99.95), 1e-3)) for k in range(5)]
     most[:3] = [max(most[:3])] * 3
     most[3] = 1.0
+    # What is brighter than the picture can hold loses light and not its colour: red alone cut off would leave green.
+    g[..., :3] /= np.maximum(1.0, g[..., :3].max(-1, keepdims=True) / most[0])
     root = np.round(np.sqrt(np.clip(g / np.array(most), 0, 1)) * 255).astype(np.uint8)
     picture(OUT / "ground_a.avif", root[..., :3], 88)
     picture(OUT / "ground_b.avif", np.stack([root[..., 3], root[..., 4], root[..., 4]], -1), 88)
