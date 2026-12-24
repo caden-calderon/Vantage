@@ -63,7 +63,7 @@ fn signal(light: vec3f, white: vec2f) -> vec3f {
   // Taken apart again, not all the way: at night the gain costs colour.
   var c = max(vec3f(dot(cells, vec3f(1.13, -0.12, -0.01)), dot(cells, vec3f(-0.09, 1.31, -0.22)), dot(cells, vec3f(-0.03, -0.14, 1.17))), vec3f(0.0));
   // The chip is half blind to blue, and gives it all the more noise.
-  c = max(c * vec3f(1.04 * exp(white.x), 0.95, 0.5 * exp(white.y)) - vec3f(${FLOOR}, ${FLOOR}, ${2 * FLOOR}), vec3f(0.0));
+  c = max(c * vec3f(1.04 * exp(white.x), 0.95, 0.5 * exp(white.y)) - vec3f(${FLOOR}, ${FLOOR}, ${0.8 * FLOOR}), vec3f(0.0));
   // The knee, again with most of the colour of what is far too bright.
   let top = max(c.r, max(c.g, c.b)); let knee = min(top, 0.66) + 0.3 * (1.0 - exp(-max(top - 0.66, 0.0) * 1.9));
   c = mix(min(c, vec3f(0.66)) + 0.3 * (1.0 - exp(-max(c - 0.66, vec3f(0.0)) * 1.9)), c * knee / max(top, 1e-4), 0.65 * smoothstep(0.7, 1.3, top));

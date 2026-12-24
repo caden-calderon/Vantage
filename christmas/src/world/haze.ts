@@ -102,7 +102,7 @@ fn compose(uv: vec2f, solid: vec4f, fog: texture_2d<f32>, eye: vec3f, right: vec
   if (omenLead.w > 0.0) {
     let a = length(v - normalize(omenLead.xyz - eye)); let b = length(v - normalize(omenLamp.xyz - eye)); let thin = 0.0009 + lens.y / pixels.y;
     let past = 1.0 - smoothstep(0.252, 0.278, solid.a);
-    seen += past * omenLead.w * (vec3f(1.0, 0.05, 0.02) * 0.004 * exp(-a * a / (thin * thin)) + vec3f(1.0, 0.45, 0.13) * 0.007 * exp(-b * b / (thin * thin)));
+    seen += past * omenLead.w * (vec3f(1.0, 0.05, 0.02) * 0.012 * exp(-a * a / (thin * thin)) + vec3f(1.0, 0.45, 0.13) * 0.022 * exp(-b * b / (thin * thin)));
   }
   return vec4f(seen + veil, 1.0);
 }`, [heaven, veils]);

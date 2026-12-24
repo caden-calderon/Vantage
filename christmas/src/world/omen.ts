@@ -14,7 +14,7 @@ const HIGH = 104, SPEED = 21, LASTS = 24;
 /** Metres off over the ground where it is nearest, and how wide the bow is that it flies. */
 const AWAY = 78, BOW = 420;
 /** A little larger than life, or nobody would see it at all. */
-const LARGE = 1.35;
+const LARGE = 1.9;
 /** Pairs of deer, metres from one to the next, and from the last to the sleigh. */
 const PAIRS = 4, APART = 2.45, BEHIND = 2.0;
 /** As far off as the page tells distances apart: whatever is farther is written as this, and takes the rest of the air on itself. */
@@ -79,11 +79,11 @@ ${runs ? `  // A gallop: the front pair nearly together, the hind pair half a st
 fn drawSky(p: vec3f, n: vec3f, tint: vec4f, mat: f32, eye: vec3f, night: vec3f, here: f32, lantern: vec4f) -> vec4f {
   let away = distance(p, eye); let v = (p - eye) / away; let sky = heaven(v, night);
   // The clouds above it glow a little, and so does the town under it: a back that is nearly the sky's own grey, a belly with a breath of orange, sides that are neither.
-  var body = tint.rgb * (night * 0.3183 * 0.55 * max(n.y, 0.0) + vec3f(1.0, 0.55, 0.28) * 0.0022 * max(0.3 - 0.7 * n.y, 0.0));
+  var body = tint.rgb * (night * 0.3183 * 0.55 * max(n.y, 0.0) + vec3f(1.0, 0.55, 0.28) * 0.006 * pow(max(0.25 - 0.75 * n.y, 0.0), 1.5));
   let to = lantern.xyz - p; let far = dot(to, to);
-  body += tint.rgb * vec3f(1.0, 0.45, 0.13) * 0.035 * max(0.0, dot(n, normalize(to)) * 0.7 + 0.3) / (0.6 + far);
+  body += tint.rgb * vec3f(1.0, 0.45, 0.13) * 0.12 * max(0.0, dot(n, normalize(to)) * 0.7 + 0.3) / (0.8 + far);
   // What the page takes for ${SEEN} metres off keeps only the light that comes through the rest.
-  let through = exp(-0.0105 * max(0.0, away - ${SEEN.toFixed(1)})) * here;
+  let through = exp(-0.005 * max(0.0, away - ${SEEN.toFixed(1)})) * here;
   return vec4f(mix(sky, body, through), exp(-${DISTANCE} * min(away, ${SEEN.toFixed(1)})));
 }`, [heaven])({ p, n: nrm, tint, mat, eye: cameraPosition, night: v.night, here: this.here, lantern: this.lantern }) as never;
     const mesh = new Mesh(g, n);

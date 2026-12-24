@@ -32,14 +32,17 @@ that is still moving. Another stops in the middle of the grandmother's lawn besi
 When the street goes dark, the pond still shows the lights. The snowman in the park looks at the houses.
 
 ## Speed (T550, 1680x945, walking, at a fixed 1650 MHz)
-Opening view 7.9 ms median, 9.4 to 10.1 at the 95th percentile. Woods 8.3 and 10.1, a little over the goal of 8. Right under the great tree, the dearest place there is, 9.3 and 10.7. A frame at 60 a second has 16.7.
-30 seconds of walking through a power cut, the flyover and both looks: no late frame out of 1,800. 610 MB on the card, 71 MB in `public/world`. Measure with `scripts/bench.mjs time` on built pages, one view at a time, and give it
+Through the camcorder, as it is seen by default, 3.7 ms on the street and 3.4 in the woods, 5.5 at the 95th percentile. By eye 7.2 and 8.0, 9.6 and up to 13.8. A frame at 60 a second has 16.7.
+26 seconds of walking with every key, zoom, flyover and power cut among them: 1,559 frames, the longest 33 ms. 675 MB on the card, 88 MB in `public/world`. Measure with `scripts/bench.mjs time` on built pages, one view at a time, and give it
 the same build twice when in doubt: now and then one of its two slots shows a tail of 20 ms that belongs to the measuring and to neither build.
 
 ## What blind reviewers said
 Eight rounds by new Opus agents and by Neon, who saw only pictures (`out/review/`, not in git). Marks out of 10 hardly move from round to round (last: light 4.5 to 6, snow 3.5 to 4, period 7.5 to 8, emotion 7), so ask for pairs instead:
 the same views before and after, shuffled (`out/review/ask_ab.txt`). On December 24 the evening's version beat the morning's as a photograph in ten pairs of ten for Opus and nine of ten for Neon.
 Always praised: the street lamps, the blue night, rooms behind glass, the emptiness. Always last: snow on plants from less than 3 m.
+
+Round two, ninth review (evening of December 24): against round one, Opus took the new version in ten pairs of ten, Neon in six; Neon's four went to milky car windows, a railway signal beside a car, a television without picture and streamers.
+All but the streamers were changed after that. Through the tape both found lamplit snow too brown, flakes too hard and bulbs too white; that was changed as well and nobody new has looked since.
 
 ## Weak spots
 1. Nobody has listened to any of it: levels and character of every sound were judged by numbers and spectrograms.

@@ -81,9 +81,9 @@ export function earlier(world: Place): Stamp[] {
   for (const car of world.things) {
     if (!DRIVEN.has(car.asset) || !car.lot) continue;
     const c = Math.cos(car.yaw), s = Math.sin(car.yaw), by = (x: number, z: number): [number, number] => [car.x + x * c + z * s, car.z - x * s + z * c];
-    const door = at(car.lot, 0.2, 1.9), far = (p: [number, number]) => Math.hypot(p[0] - door[0], p[1] - door[1]), end = far(by(1.4, 2.9)) < far(by(1.4, -2.9)) ? 2.9 : -2.9, old = 0.15 + 0.45 * rand(), shoe = boot();
-    for (const k of [-1, 1]) { const [x, z] = by(1.22 + 0.05 * rand(), 0.6 + k * 0.13); out.push({ x, z, heading: car.yaw - Math.PI / 2 + k * 0.12, size: shoe.size, mirror: k, cell: shoe.cell, fill: old, depth: 0.05 }); }
-    walk([by(1.4, 0.6 + Math.sign(end) * 0.4), by(1.45, end), door], 0.045, old, shoe);
+    const door = at(car.lot, 0.2, 1.9), far = (p: [number, number]) => Math.hypot(p[0] - door[0], p[1] - door[1]), end = far(by(1.4, 2.9)) < far(by(1.4, -2.9)) ? 2.9 : -2.9, old = 0.05 + 0.3 * rand(), shoe = boot();
+    for (const k of [-1, 1]) { const [x, z] = by(1.22 + 0.05 * rand(), 0.6 + k * 0.13); out.push({ x, z, heading: car.yaw - Math.PI / 2 + k * 0.12, size: shoe.size, mirror: k, cell: shoe.cell, fill: old, depth: 0.085 }); }
+    walk([by(1.4, 0.6 + Math.sign(end) * 0.4), by(1.45, end), door], 0.075, old, shoe);
   }
   // Children: all over their own lawn, round the fort, and to and from the angels.
   for (let k = 0; k < 15; k++) {
