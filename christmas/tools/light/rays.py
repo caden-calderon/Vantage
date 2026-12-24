@@ -15,9 +15,9 @@ import numpy as np
 # NixOS keeps the card's driver where nothing looks for it: loaded here by hand, warp finds it by name.
 if (driver := Path("/run/opengl-driver/lib/libcuda.so.1")).exists():
     ctypes.CDLL(str(driver), mode=ctypes.RTLD_GLOBAL)
-import warp as wp  # noqa: E402
+import warp as wp
 
-from world import CONE, D, W, Light, Solid  # noqa: E402
+from world import CONE, D, Light, Solid, W
 
 wp.config.quiet = True
 wp.init()
@@ -76,17 +76,17 @@ class Hit:
 
 def tree(lights: list[Light], ratio: float = 0.08, gap: float = 0.03, small: float = 0.01) -> Tree:
     """ratio: how wide a branch may look (over its distance) and still stand for its bulbs."""
-    at = np.array([l.at for l in lights], np.float64).reshape(-1, 3)
+    at = np.array([one.at for one in lights], np.float64).reshape(-1, 3)
     much = np.zeros((len(lights), 4))
-    for i, l in enumerate(lights):
-        out = 1 - 0.5 * l.buried
-        if l.kind == "sodium":
-            much[i, 3] = l.rgb.max() * out
+    for i, one in enumerate(lights):
+        out = 1 - 0.5 * one.buried
+        if one.kind == "sodium":
+            much[i, 3] = one.rgb.max() * out
         else:
-            much[i, :3] = l.rgb * out
-    size = np.array([l.size for l in lights])
-    gaps = np.array([gap + l.size + 0.15 * l.buried for l in lights])
-    circuits = np.array([l.circuit for l in lights], int)
+            much[i, :3] = one.rgb * out
+    size = np.array([one.size for one in lights])
+    gaps = np.array([gap + one.size + 0.15 * one.buried for one in lights])
+    circuits = np.array([one.circuit for one in lights], int)
     weight = much @ np.array([0.2126, 0.7152, 0.0722, 0.3985]) + 1e-12
     cols: dict[str, list] = {k: [] for k in ("at", "much", "wide", "size", "gap", "skip", "circuit", "first", "last")}
     leaves: list[int] = []
@@ -122,7 +122,7 @@ def tree(lights: list[Light], ratio: float = 0.08, gap: float = 0.03, small: flo
     t = Tree()
     t.count = len(cols["at"])
     t.ratio, t.small = ratio, small
-    arr = lambda v, k: wp.array(np.asarray(v), dtype=k, device=CARD)  # noqa: E731
+    arr = lambda v, k: wp.array(np.asarray(v), dtype=k, device=CARD)
     t.at, t.much = arr(np.array(cols["at"], np.float32).reshape(-1, 3), wp.vec3), arr(np.array(cols["much"], np.float32).reshape(-1, 4), wp.vec4)
     for k in ("wide", "size", "gap"):
         setattr(t, k, arr(np.array(cols[k], np.float32), float))
@@ -173,7 +173,7 @@ def look(id: wp.uint64, start: wp.vec3, d: wp.vec3, far: float) -> Hit:
     h = Hit()
     h.face = -1
     o = home(start)
-    rest, run = float(far), float(0.0)
+    rest, run = float(far), wp.float32(0.0)
     for _ in range(4):
         t = leave(o, d)
         q = wp.mesh_query_ray(id, o, d, wp.min(rest, t))
@@ -243,25 +243,34 @@ def facing(sodium: float, d: wp.vec3, n: wp.vec3, flat: float) -> float:
 
 
 @wp.func
-def direct(id: wp.uint64, t: Tree, p: wp.vec3, n: wp.vec3, flat: float, soft: float, lift: float, seed: wp.uint32) -> Got:
-    """Straight light at p. flat 1: on a surface facing n; 0: through the point from all round. soft: square of how near a light can count as being."""
-    g = Got()
-    rng = wp.uint32(seed)
-    # First without shade, to know how much there could be; then rays only for what matters, and for one in so many of the faint ones, which counts for the rest.
-    could = float(0.0)
-    i = int(0)
+def least(t: Tree, p: wp.vec3, n: wp.vec3, flat: float, soft: float) -> float:
+    """What counts as faint at p: a share of what there would be without any shade."""
+    could = wp.float32(0.0)
+    i = wp.int32(0)
     while i < t.count:
         v = shift(t.at[i] - p)
         far = wp.length(v)
-        if t.skip[i] != i + 1 and t.wide[i] > t.ratio * far:
+        if t.skip[i] != i + 1 and t.wide[i] > 2.0 * t.ratio * far:
             i += 1
             continue
         could += brightest(t.much[i]) * facing(t.much[i][3], v / wp.max(far, 1.0e-4), n, flat) / (4.0 * PI * wp.max(far * far, soft + t.size[i] * t.size[i]))
         i = int(t.skip[i])
-    least = wp.max(could * t.small, 1.0e-9)
-    # Taken in turn as they add up, not by lot: neighbours in the tree are neighbours in space, so the choice is even.
+    return wp.max(could * t.small, 1.0e-9)
+
+
+@wp.func
+def direct(id: wp.uint64, t: Tree, p: wp.vec3, n: wp.vec3, flat: float, soft: float, lift: float, seed: wp.uint32) -> Got:
+    return straight(id, t, p, n, flat, soft, lift, least(t, p, n, flat, soft), seed)
+
+
+@wp.func
+def straight(id: wp.uint64, t: Tree, p: wp.vec3, n: wp.vec3, flat: float, soft: float, lift: float, faint: float, seed: wp.uint32) -> Got:
+    """Straight light at p. flat 1: on a surface facing n; 0: through the point from all round. soft: square of how near a light can count as being. Every light brighter than `faint`
+    gets a ray; of the others one in so many, which counts for the rest. They are taken in turn as they add up, not by lot: neighbours in the tree are neighbours in space, so the choice is even."""
+    g = Got()
+    rng = wp.uint32(seed)
     due = wp.randf(rng)
-    i = int(0)
+    i = wp.int32(0)
     while i < t.count:
         v = shift(t.at[i] - p)
         far = wp.length(v)
@@ -284,12 +293,12 @@ def direct(id: wp.uint64, t: Tree, p: wp.vec3, n: wp.vec3, flat: float, soft: fl
         most = brightest(w) * face
         if most <= 0.0:
             continue
-        if most < least:
-            due += most / least
+        if most < faint:
+            due += most / faint
             if due < 1.0:
                 continue
             due -= 1.0
-            w = w * (least / most)
+            w = w * (faint / most)
         end = far - t.gap[k]
         if end > lift and blocked(id, p + d * lift, d, end - lift):
             continue
@@ -304,12 +313,12 @@ def direct(id: wp.uint64, t: Tree, p: wp.vec3, n: wp.vec3, flat: float, soft: fl
 
 
 @wp.func
-def from_snow(p: wp.vec3, n: wp.vec3, at: wp.array(dtype=wp.vec3), much: wp.array(dtype=wp.vec3)) -> wp.vec3:
+def from_snow(p: wp.vec3, n: wp.vec3, at: wp.array(dtype=wp.vec3), much: wp.array(dtype=wp.vec3), soft: float) -> wp.vec3:
     """Light coming out of snow from the bulbs it covers. As through_snow in air.py."""
     sum = wp.vec3()
     for i in range(at.shape[0]):
         v = p - at[i]
-        r = wp.max(wp.length(v), 0.022)
+        r = wp.max(wp.sqrt(wp.dot(v, v) + soft * soft), 0.022)
         if r < 0.7:
             z = wp.max(wp.dot(v, n), 0.02)
             sum += much[i] * (z / (2.0 * PI * r * r * r) * (1.0 + r / REACH) * wp.exp(-r / REACH))

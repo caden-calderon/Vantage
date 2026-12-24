@@ -30,9 +30,10 @@ import warp as wp
 from scipy import ndimage
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import rays  # noqa: E402
-from rays import CARD, Tree, ball, direct, look, over  # noqa: E402
-from world import LIGHT, SNOW, D, W, everything, heights, indoors, lights, solid  # noqa: E402
+import rays
+from rays import CARD, Tree, ball, direct, look, over
+
+from world import LIGHT, SNOW, D, W, everything, heights, indoors, lights, solid
 
 wp.set_module_options({"enable_backward": False})
 FINE, NX, NZ = 8, 2048, 1792
@@ -128,7 +129,7 @@ def ground_round(id: wp.uint64, h: wp.array2d(dtype=float), kind: wp.array(dtype
     p = wp.vec3(x, ground_at(h, x, z), z) + n * 0.03
     rng = wp.rand_init(turn * 7919 + 5, (row + j) * NX + i)
     sum = wp.vec4()
-    open, inside = float(0.0), float(0.0)
+    open, inside = wp.float32(0.0), wp.float32(0.0)
     for a in range(side):
         for b in range(side):
             d = over(n, (float(a) + wp.randf(rng)) / float(side), (float(b) + wp.randf(rng)) / float(side))
@@ -160,7 +161,7 @@ def air_direct(id: wp.uint64, t: Tree, h: wp.array2d(dtype=float), house: wp.arr
             return
         many = 3
     out, within = wp.vec4(), wp.vec4()
-    a, b = float(0.0), float(0.0)
+    a, b = wp.float32(0.0), wp.float32(0.0)
     for k in range(many):
         x = float(i) + wp.frac((float(k) + 0.5) * 0.7549 + wp.randf(rng) * 0.3) - TW * 0.5
         z = float(j) + wp.frac((float(k) + 0.5) * 0.5698 + wp.randf(rng) * 0.3) - TD * 0.5
@@ -191,7 +192,7 @@ def air_round(id: wp.uint64, h: wp.array2d(dtype=float), kind: wp.array(dtype=wp
     x, z = float(i) + 0.5 - TW * 0.5, float(j) + 0.5 - TD * 0.5
     p = wp.vec3(x, wp.max(LOW + TALL * (float(layer) + 0.5), ground_at(h, x, z) + 0.1), z)
     sum = wp.vec4()
-    open = float(0.0)
+    open = wp.float32(0.0)
     for a in range(side):
         for b in range(side):
             hit = look(id, p, ball((float(a) + wp.randf(rng)) / float(side), (float(b) + wp.randf(rng)) / float(side)), 70.0)
@@ -299,9 +300,9 @@ def main() -> None:
         c = ndimage.gaussian_filter(coarse, (sigma, sigma, 0)[: coarse.ndim], mode="wrap")
         at = [(np.arange(n) + 0.5) / k - 0.5 for n in (NZ, NX)]
         lo = [np.floor(v).astype(int) for v in at]
-        fz, fx = ((v - l).reshape(sh).astype(np.float32) for v, l, sh in zip(at, lo, ((-1, 1, 1)[: c.ndim], (1, -1, 1)[: c.ndim])))
+        fz, fx = ((v - low_).reshape(sh).astype(np.float32) for v, low_, sh in zip(at, lo, ((-1, 1, 1)[: c.ndim], (1, -1, 1)[: c.ndim])))
         n = c.shape
-        take = lambda a, b: c[np.ix_((lo[0] + a) % n[0], (lo[1] + b) % n[1])]  # noqa: E731
+        take = lambda a, b: c[np.ix_((lo[0] + a) % n[0], (lo[1] + b) % n[1])]
         big = (take(0, 0) * (1 - fx) + take(0, 1) * fx) * (1 - fz) + (take(1, 0) * (1 - fx) + take(1, 1) * fx) * fz
         m = np.repeat(np.repeat(worth, FINE, 0), FINE, 1)
         big[m] = full[m]
@@ -415,7 +416,7 @@ def main() -> None:
     air = air + glow
     nearest(solidly, air, airsky, sampling=(TALL, 1, 1))
     LIGHT.mkdir(parents=True, exist_ok=True)
-    half = lambda v: np.clip(v, -6e4, 6e4).astype(np.float16)  # noqa: E731
+    half = lambda v: np.clip(v, -6e4, 6e4).astype(np.float16)
     np.savez(LIGHT / "ground.npz", ground=half(np.concatenate([ground[..., :3], sky[..., None], ground[..., 3:]], -1)), toward=half(toward), shares=shares, shares_all=shares_all, cover=cover.astype(np.float16))
     np.savez(LIGHT / "air.npz", air=half(air), sky=np.round(np.clip(airsky, 0, 1) * 255).astype(np.uint8))
     lap("fill and write")
@@ -429,7 +430,7 @@ def main() -> None:
 def glow_in_snow(ground: np.ndarray, h: np.ndarray, lamp) -> None:
     if lamp.buried <= 0:
         return
-    k = lambda v, n: np.arange(int(v * FINE) - 6, int(v * FINE) + 7) % n  # noqa: E731
+    k = lambda v, n: np.arange(int(v * FINE) - 6, int(v * FINE) + 7) % n
     i, j = k(lamp.at[0] + W / 2, NX), k(lamp.at[2] + D / 2, NZ)
     level = h[int((lamp.at[2] + D / 2) * 4) % h.shape[0], int((lamp.at[0] + W / 2) * 4) % h.shape[1]]
     deep = level - lamp.at[1]

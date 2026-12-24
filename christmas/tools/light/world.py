@@ -7,6 +7,7 @@ surface there shows that number times NIGHT; its sky, on open ground, is SKY in 
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import sys
@@ -18,7 +19,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 KIT, LIGHT, PLAN = ROOT / "out/kit", ROOT / "out/light", ROOT / "plan"
 sys.path.insert(0, str(ROOT / "tools/kit"))
-from palette import PALETTE, SIZE, strength  # noqa: E402
+from palette import PALETTE, SIZE, strength
 
 NAMES = list(PALETTE)
 KIND = [s.kind for s in PALETTE.values()]
@@ -94,7 +95,7 @@ def everything(stand_ins: bool = False, say: bool = True, swap: dict[str, str] |
                 continue
         if name not in cache:
             cache[name] = pk["asset"](name)
-        parts, info = cache[name]
+        parts, info = cache[name][:2]
         i = -1 if tree or t["asset"] in pk["LOTS"] else pk["PLAN"]["things"].index(t)
         out.append(Placed(name, circuit, pk["turn"](t["yaw"], t["scale"]), np.array([t["x"], t["y"], t["z"]], float), i, tree, not there, parts, info))
     old = sorted({p.asset for p in out if not p.stand_in and (KIT / f"{p.asset}.json").stat().st_mtime > (KIT / f"{p.asset}.npz").stat().st_mtime + 5})
@@ -137,6 +138,11 @@ def albedo(mat: int) -> np.ndarray:
     return _mean[mat]
 
 
+def mark(part: dict[str, np.ndarray]) -> str:
+    """Knows a shape again: light worked out for another one must not be laid on it."""
+    return hashlib.sha1(part["pos"].tobytes() + part["corner"].tobytes()).hexdigest()[:16]
+
+
 def heights() -> np.ndarray:
     return np.load(PLAN / "ground.npy").astype(np.float32)
 
@@ -144,8 +150,8 @@ def heights() -> np.ndarray:
 def land(step: int = 4, sink: float = 0.04) -> tuple[np.ndarray, np.ndarray]:
     """The ground as triangles over exactly one tile, `step` of the plan's cells wide. Coarse and sunk a little for shade: rays to far lights skim the ground, and on the plan's own
     1.8 million triangles they took ten times as long."""
-    h, near = heights(), range(1 - step // 2, step // 2 + 1)
-    v = sum(np.roll(h, (a, b), (0, 1)) for a in near for b in near)[::step, ::step] / step**2
+    h, near = heights(), range(1 - step // 2, step // 2 + 1) if step > 1 else range(2)
+    v = sum(np.roll(h, (a, b), (0, 1)) for a in near for b in near)[::step, ::step] / len(near) ** 2
     v = np.pad(v, ((0, 1), (0, 1)), mode="wrap") - sink
     nz, nx = v.shape
     x, z = np.meshgrid(np.linspace(-W / 2, W / 2, nx), np.linspace(-D / 2, D / 2, nz))
@@ -175,7 +181,7 @@ def solid(placed: list[Placed], ground: bool = True, near: set[str] | None = Non
     through = np.array([k in ("lit", "screen") for k in KIND])
     cloth = np.array([k == "cloth" for k in KIND])
     ready: dict[tuple[str, str], tuple] = {}
-    lamps = np.array([l.at for l in lights(placed)]) if sparse else np.zeros((0, 3))
+    lamps = np.array([one.at for one in lights(placed)]) if sparse else np.zeros((0, 3))
     lamps = np.unique(np.round(lamps[:, [0, 2]] / 4), axis=0) * 4
     for o in placed:
         part = "near" if near and o.asset in near or "far" not in o.parts else "far"

@@ -31,9 +31,11 @@ export function earlier(world: Place): Stamp[] {
   const drive = (points: [number, number][], fill: number, depth: number, closed = false) => {
     for (let i = 0; i < points.length - (closed ? 0 : 1); i++) {
       const [x0, z0] = points[i], [x1, z1] = points[(i + 1) % points.length], long = Math.hypot(x1 - x0, z1 - z0), heading = Math.atan2(-(x1 - x0), -(z1 - z0));
-      for (let s = 0; s < long; s += 0.38) for (const side of [-0.73, 0.73]) {
+      for (let s = 0; s < long; s += 0.2) for (const side of [-0.73, 0.73]) {
         const x = x0 + ((x1 - x0) * s) / long, z = z0 + ((z1 - z0) * s) / long;
-        out.push({ x: x + Math.cos(heading) * side, z: z - Math.sin(heading) * side, heading, size: 1, mirror: 1, cell: CELLS.tyre, fill: Math.min(0.9, Math.max(0, fill + 0.12 * Math.sin(s * 0.7 + i) * rand())), depth });
+        // Never quite in the same rut, now deeper and now drifted over.
+        const off = side + 0.022 * Math.sin((i * 4 + s) * 1.3 + side) + 0.015 * normal(), snowed = 0.16 * Math.sin((i * 4 + s) * 0.31 + side * 2) + 0.1 * Math.sin((i * 4 + s) * 1.7);
+        out.push({ x: x + Math.cos(heading) * off, z: z - Math.sin(heading) * off, heading: heading + 0.02 * normal(), size: 1, mirror: rand() < 0.5 ? 1 : -1, cell: CELLS.tyre, fill: Math.min(0.93, Math.max(0, fill + snowed)), depth, wide: 0.1 * rand() });
       }
     }
   };
@@ -44,8 +46,8 @@ export function earlier(world: Place): Stamp[] {
     return [x + (-(b - d) / l) * wander, z + ((a - c) / l) * wander];
   });
   // Cars came home hours ago, in the two ruts everyone keeps to, and one or two since.
-  drive(lane(1.55), 0.72, 0.045, true); drive(lane(-1.5), 0.76, 0.045, true);
-  drive(lane(1.3), 0.5, 0.04, true); drive(lane(-1.75, 40, 70), 0.55, 0.04);
+  drive(lane(1.7), 0.56, 0.045, true); drive(lane(-1.65), 0.62, 0.045, true); drive(lane(1.42), 0.8, 0.045, true); drive(lane(-1.3), 0.82, 0.045, true);
+  drive(lane(1.55), 0.45, 0.034, true); drive(lane(-1.75, 40, 70), 0.55, 0.034);
   // Someone has walked a dog round the block, on the road.
   walk([...lane(2.9), lane(2.9)[0]], 0.03, 0.62);
 

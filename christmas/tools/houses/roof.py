@@ -38,6 +38,8 @@ class Roof:
     m: np.ndarray = field(default_factory=lambda: np.eye(4))
     seed: float = 0.0
     fascia: float = 0.16
+    walls: tuple[float, float, float, float] = (0, 0, 0, 0)
+    """what stands below it: x0, x1, y0, y1 in its own frame"""
 
     def deck(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
         x, y = np.asarray(x, float), np.asarray(y, float)
@@ -84,6 +86,11 @@ class Roof:
         inside = (x > self.x0 + 0.02) & (x < self.x1 - 0.02) & (y > self.y0 + 0.02) & (y < self.y1 - 0.02)
         return np.where(inside, self.rounded(x, y) + self.m[2, 3] + self.thick, -1e3)
 
+    def within(self, xw: np.ndarray, yw: np.ndarray) -> np.ndarray:
+        """Places inside the walls under this roof, not just under its eaves."""
+        x, y = np.tensordot(np.linalg.inv(self.m), np.stack([xw, yw, np.zeros_like(xw), np.ones_like(xw)]), 1)[:2]
+        return (x > self.walls[0] + 0.12) & (x < self.walls[1] - 0.12) & (y > self.walls[2] + 0.12) & (y < self.walls[3] - 0.12)
+
 
 def roof(h: House, x0: float, x1: float, y0: float, y1: float, z: float, pitch: float, hips: tuple[bool, bool] = (False, False), shed: bool = False, walls: tuple[float, float, float, float] | None = None, tint: Tint = PLAIN,
          trim: Tint = WHITE, gutters: Sequence[tuple[float, float]] | None = None, back_gutter: bool = True, fascia: float = 0.16, rakes: tuple[bool, bool] = (True, True), **more: object) -> Roof:
@@ -97,7 +104,7 @@ def roof(h: House, x0: float, x1: float, y0: float, y1: float, z: float, pitch: 
     if not back_gutter:
         r.over = (r.over[0], 0.05, *r.over[2:])
     h.roofs.append(r)
-    wx0, wx1, wy0, wy1 = walls or (x0 + 0.3, x1 - 0.3, y0 + 0.4, y1 - 0.4)
+    r.walls = wx0, wx1, wy0, wy1 = walls or (x0 + 0.3, x1 - 0.3, y0 + 0.4, y1 - 0.4)
     ym = y1 if shed else (y0 + y1) / 2
     top = r.ridge
     inset = (y1 - y0) / 2
@@ -119,7 +126,7 @@ def roof(h: House, x0: float, x1: float, y0: float, y1: float, z: float, pitch: 
         if hip:
             q = [(x, y1, low), (x, y0, low), (x, y0, z), (x, y1, z)]
             m.poly(q if s < 0 else q[::-1], "trim", trim)
-            q = [(x, y0, low + 0.015), (x, y1, low + 0.015), (wx, y1, low + 0.015), (wx, y0, low + 0.015)]
+            q = [(x, wy0, low + 0.015), (x, wy1, low + 0.015), (wx, wy1, low + 0.015), (wx, wy0, low + 0.015)]
             m.poly(q if s < 0 else q[::-1], "trim", trim)
             continue
         if not on:
@@ -235,7 +242,7 @@ def blanket(h: House, r: Roof, others: Sequence[Roof] = (), cell: tuple[float, f
     for o in others:
         d = zw - o.above(xw, yw)
         zw = zw + np.where(d < 50, 0.12 * np.log1p(np.exp(-np.abs(np.clip(d, -9, 9)) / 0.12)), 0) * (keep > 0.5)
-        gone |= (d < -clear) & (d > -50)
+        gone |= (d < -clear) & (d > -50) & o.within(xw, yw)
     q = np.stack([xw, yw, zw], -1)
     nx, ny = len(X), len(Y)
     run = lambda ax: np.concatenate([np.zeros_like(q[:1, :, 0] if ax == 0 else q[:, :1, 0]), np.cumsum(np.linalg.norm(np.diff(q, axis=ax), axis=-1), axis=ax)], axis=ax)  # noqa: E731

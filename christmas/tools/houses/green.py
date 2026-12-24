@@ -36,7 +36,7 @@ def sprig(m: object, at: np.ndarray, way: np.ndarray, long: float, wide: float, 
 def clump(m: object, at: np.ndarray, out: np.ndarray, r: float, rng: np.random.Generator) -> None:
     """A handful of snow lodged on the shoots: a lopsided dome sunk into the green, leaning the way the bush does there."""
     yaw, lean = math.degrees(math.atan2(out[1], out[0])), math.degrees(math.acos(float(np.clip(out[2], -1, 1))))
-    n = 6
+    n = 8 if r > 0.075 else 6
     a = np.arange(n) / n * 2 * math.pi
     wob = 1 + 0.16 * np.sin(a * 2 + rng.uniform(0, 6)) + 0.1 * np.sin(a * 3 + rng.uniform(0, 6))
     rings = [np.stack([q * wob * np.cos(a), q * wob * np.sin(a), z + 0 * a], -1) for q, z in ((1.02, -0.45), (0.95, 0.12), (0.58, 0.56))]
@@ -132,8 +132,8 @@ def bush(h: House, x: float, y: float, w: float, d: float, tall: float, power: f
             took = np.empty((0, 3))
             want = nn[:, 2] + 0.25 * lumps(pp, 0.6, s + 7) + cover
             for k in np.flatnonzero(seen & (want > 0.05) & (tt < snow * 0.93)):
-                r = (0.052 + 0.055 * float(smooth(0.1, 0.9, want[k])) + rng.uniform(-0.016, 0.022)) * max(1.0, area) ** 0.25
-                if len(took) and np.linalg.norm(took - pp[k], axis=1).min() < r * 1.55:
+                r = (0.056 + 0.06 * float(smooth(0.1, 0.9, want[k])) + rng.uniform(-0.016, 0.022)) * max(1.0, area) ** 0.25
+                if len(took) and np.linalg.norm(took - pp[k], axis=1).min() < r * 1.7:
                     continue
                 if hot and min(np.linalg.norm(q - pp[k]) for q in hot) < r + 0.012:
                     continue
@@ -145,7 +145,7 @@ def bush(h: House, x: float, y: float, w: float, d: float, tall: float, power: f
                         g = float(np.clip(rng.normal(0.72, 0.18), 0.3, 1.0))
                         way = nn[k] + side * t * 0.9 - (0, 0, rng.uniform(-0.1, 0.5))
                         sprig(m, pp[k] + side * t * r * 0.8 - (0, 0, r * 0.35), way, r + rng.uniform(0.02, 0.06), rng.uniform(0.012, 0.02), (g * tint[0] * 2, g * tint[1] * 2, g * tint[2] * 2, 0), rng.uniform(0, 6))
-                if len(took) > 44 * area**0.7:
+                if len(took) > 36 * area**0.7:
                     break
             tips = np.flatnonzero(seen & (tt < 0.0))
             for k in tips[: round(170 * shoots * area**0.8)]:
@@ -196,13 +196,13 @@ def _thrown(h: House, where: list, o: dict) -> None:
 def wreath(h: House, x: float, z: float, y: float = -0.04, r: float = 0.25, bow: str | None = "#a11218", lights: dict | None = None, thick: float = 0.055) -> None:
     """On the wall in front of us, facing out."""
     m = h.m
-    n, k = (20, 6) if h.fine else (10, 3)
+    n, k = (20 if r > 0.2 else 14, 6 if r > 0.2 else 5) if h.fine else (8, 3)
     a, b = np.linspace(0, 2 * np.pi, n + 1), np.linspace(0, 2 * np.pi, k + 1)
     ring = [np.stack([x + (r + thick * 0.9 * np.cos(b)) * math.cos(t), y - thick * 0.6 - thick * 0.8 * np.sin(b), z + (r + thick * 0.9 * np.cos(b)) * math.sin(t)], -1) for t in a]
     m.add(np.vstack(ring), [(i * (k + 1) + j, i * (k + 1) + j + 1, (i + 1) * (k + 1) + j + 1, (i + 1) * (k + 1) + j) for i in range(n) for j in range(k)], "needles", (0.36, 0.36, 0.36, 0), smooth=True)
     rng = h.rand(f"wreath{x:.2f}{z:.2f}")
     if h.fine:
-        for t in np.linspace(0, 2 * np.pi, 84, endpoint=False):
+        for t in np.linspace(0, 2 * np.pi, round(340 * r), endpoint=False):
             f = rng.uniform(-0.6, 3.7)
             c = np.array([x + r * math.cos(t), y - thick * 0.6, z + r * math.sin(t)])
             out = np.array([math.cos(t) * math.cos(f), -abs(math.sin(f)) - 0.15, math.sin(t) * math.cos(f)])

@@ -45,7 +45,7 @@ class Loan(NamedTuple):
 # Only what is worth its triangles: carved, turned and woven things. Boxy things are cheaper and cleaner made by hand in things.py.
 LOANS: dict[str, Loan] = {
     "sofa": Loan("sofa_03", 1500, ("cloth_plain",), lift=1.5),
-    "armchair": Loan("ArmChair_01", 700, ("cloth_plain", "walnut"), lift=1.0),
+    "armchair": Loan("ArmChair_01", 1050, ("cloth_plain", "walnut"), lift=1.0),
     "rocker": Loan("Rockingchair_01", 700, ("walnut",), lift=1.6),
     "chair": Loan("painted_wooden_chair_01", 230, ("trim",)),
     "ottoman": Loan("Ottoman_01", 220, ("cloth_plain",)),

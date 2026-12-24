@@ -102,7 +102,7 @@ fn compose(uv: vec2f, solid: vec4f, fog: texture_2d<f32>, eye: vec3f, right: vec
   if (omenWay.w > 0.0) {
     // Whatever passes over keeps the light of the clouds beyond it from coming through; what is on this side of it still does.
     let thing = omen(eye, v, omenAt, omenWay, t) * open;
-    seen *= 1.0 - 0.42 * thing.x;
+    seen *= 1.0 - 0.5 * thing.x;
     seen += vec3f(1.0, 0.05, 0.02) * 0.0011 * thing.y;
   }
   return vec4f(seen + veil, 1.0);

@@ -2,7 +2,6 @@ import { HalfFloatType, LinearFilter, Node, NodeMaterial, NodeUpdateType, QuadMe
 import { passTexture, sampler, screenCoordinate, texture, uniform } from 'three/tsl';
 import { shader } from '../core/shader';
 import { mist } from './breath';
-import { DISTANCE } from './haze';
 import type { Optics } from './optics';
 
 /*
@@ -17,17 +16,17 @@ const WIDE = 720, ROWS = 240;
 /** Middle against corners: how much the wide end of the zoom bends the picture. */
 const BARREL = 0.028;
 /** How bright it is set against what eyes make of the same light, and what it takes for black. */
-const SPEED = 0.85, FLOOR = 0.012;
+const SPEED = 1, FLOOR = 0.018;
 /** Half the lens' opening in metres: how fast things go soft for each dioptre out of focus. */
 const OPENING = 0.0014;
 /** Light a cell of the chip holds before it is full, against white, before colours are told apart. */
-const WELL = 1.7;
+const WELL = 1.7, SPILL = 8.5;
 /** What leaks from a lamp into its whole column while the charge is moved out, and the light that is not worth mentioning. */
-const LEAK = 0.011, FAINT = 3;
-/** Black of the tape, as the screen shows it: never quite black, a little cold. */
-const BLACK = [0.03, 0.034, 0.033];
+const LEAK = 0.005, FAINT = 3;
+/** Black of the tape, as the screen shows it: never quite black, a little brown. */
+const BLACK = [0.036, 0.035, 0.031];
 /** Noise of the gain at night: grain in the brightness, clouds in the colour. */
-const GRAIN = 0.046, CLOUDS = 0.06;
+const GRAIN = 0.046, CLOUDS = 0.043;
 /** Samples the colour comes late, and how far it runs to either side. */
 const LATE = 3.5, RUNS = 5.5;
 /** Lines of a field in which the heads change over. */
@@ -49,9 +48,25 @@ fn dice(at: vec3f) -> vec3f {
 /** How much of the page the 4:3 picture takes, across and down. */
 const share = shader<'vec2'>('fn share(lens: vec2f) -> vec2f { return min(vec2f(1.0), vec2f(4.0 / 3.0 * lens.y / lens.x, 0.75 * lens.x / lens.y)); }');
 
-/** Glass and chip: light on each cell of this field, counted in whites, before anything is lost. */
+/** The camera's electronics: full cells, colours told apart badly, white balance, knee, gamma. */
+const signal = shader<'vec3'>(`
+fn signal(light: vec3f, white: vec2f) -> vec3f {
+  // A full cell spills no further than its neighbours: past this a lamp mostly looks larger, and keeps some colour at its rim.
+  let much = max(max(light.r, light.g), max(light.b, 1e-5)) / ${SPILL}; let lamp = light * select(1.0, pow(max(much, 1.0), -0.76), much > 1.0);
+  // The filters over the cells let a good deal of each other's light through. So a red lamp fills the green and blue cells too, in the end.
+  let cells = min(vec3f(dot(lamp, vec3f(0.9, 0.09, 0.01)), dot(lamp, vec3f(0.08, 0.85, 0.07)), dot(lamp, vec3f(0.03, 0.12, 0.85))), vec3f(${WELL}));
+  // Taken apart again, not all the way: at night the gain costs colour.
+  var c = max(vec3f(dot(cells, vec3f(1.13, -0.12, -0.01)), dot(cells, vec3f(-0.09, 1.17, -0.08)), dot(cells, vec3f(-0.03, -0.14, 1.17))), vec3f(0.0));
+  // The chip is half blind to blue, and gives it all the more noise.
+  c = max(c * vec3f(1.04 * exp(white.x), 0.95, 0.5 * exp(white.y)) - vec3f(${FLOOR}, ${FLOOR}, ${2 * FLOOR}), vec3f(0.0));
+  c = min(c, vec3f(0.66)) + 0.3 * (1.0 - exp(-max(c - 0.66, vec3f(0.0)) * 1.9));
+  c = min(c * 1.09, vec3f(1.0));
+  return select(1.099 * pow(max(c, vec3f(1e-5)), vec3f(0.45)) - 0.099, c * 4.5, c < vec3f(0.018));
+}`);
+
+/** Glass, chip and electronics: what the camera sends on for each cell of this field, and in alpha how much its cell runs over, in whites. */
 const sense = shader(`
-fn sense(pixel: vec2f, hdr: texture_2d<f32>, smp: sampler, halo: texture_2d<f32>, solid: texture_2d<f32>, state: texture_2d<f32>, exposure: f32, odd: f32, frame: f32,
+fn sense(pixel: vec2f, hdr: texture_2d<f32>, smp: sampler, halo: texture_2d<f32>, haze: texture_2d<f32>, columns: texture_2d<f32>, state: texture_2d<f32>, exposure: f32, odd: f32, frame: f32,
   eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, lens: vec2f, moved: vec3f, right0: vec3f, up0: vec3f, ahead0: vec3f, feet: vec3f, night: vec3f, t: f32,
   b0: vec4f, b1: vec4f, b2: vec4f, b3: vec4f, thickness: vec4f, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler, cloud: texture_3d<f32>, cloudS: sampler) -> vec4f {
   let size = vec2f(textureDimensions(hdr));
@@ -66,7 +81,8 @@ fn sense(pixel: vec2f, hdr: texture_2d<f32>, smp: sampler, halo: texture_2d<f32>
 
   let q = vec2f(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0) * lens;
   let v = normalize(ahead + right * q.x + up * q.y);
-  let d = min(80.0, -log(max(textureSampleLevel(solid, smp, at, 0.0).a, 0.0001)) / ${DISTANCE});
+  // The haze keeps distance too, at half the size: a quarter of the reading.
+  let d = clamp(textureSampleLevel(haze, smp, at, 0.0).a, 0.05, 80.0);
   // Where this was in the frame when the shutter opened.
   let p = v * d + moved; let w = max(dot(p, ahead0), 0.05);
   let q0 = vec2f(dot(p, right0), dot(p, up0)) / w / lens;
@@ -76,15 +92,18 @@ fn sense(pixel: vec2f, hdr: texture_2d<f32>, smp: sampler, halo: texture_2d<f32>
   let disc = ${OPENING} * abs(1.0 / d - focus.x) / (2.0 * lens.y);
   let reach = sqrt(vec2f(1.1 / ${WIDE}.0, 1.25 / ${ROWS * 2}.0) * vec2f(1.1 / ${WIDE}.0, 1.25 / ${ROWS * 2}.0) + vec2f(disc * 0.75, disc) * vec2f(disc * 0.75, disc) + r2 * r2 * 1.2e-6) * part;
   let long = max(length(smear * size), length(reach * size) * 2.0);
-  let taps = select(select(12, 20, long > 9.0), 32, long > 22.0); let n = f32(taps);
+  let blurred = length(reach * size) > 4.0;
+  let taps = select(select(12, 20, long > 9.0), 32, long > 22.0 || blurred); let n = f32(taps);
   let jitter = fract(52.9829189 * fract(dot(pixel + 5.588238 * (frame % 8.0), vec2f(0.06711056, 0.00583715))));
-  var x = vec3f(0.0);
+  // A wide disc is turned from cell to cell, or a lamp out of focus would be a flower.
+  let turn = select(0.6, jitter * 6.2832, blurred);
+  var x = vec3f(0.0); var way = vec2f(cos(turn), sin(turn)); let step_ = 1.0 / n; let path = smear * step_;
   for (var i = 0; i < taps; i++) {
-    let a = f32(i) * 2.39996 + 0.6;
-    let o = vec2f(cos(a), sin(a)) * sqrt((f32(i) + 0.5) / n);
-    x += textureSampleLevel(hdr, smp, at + o * reach + smear * ((f32(i * 7 % taps) + jitter) / n), 0.0).rgb;
+    x += textureSampleLevel(hdr, smp, at + way * sqrt((f32(i) + 0.5) * step_) * reach + path * (f32(i * 7 % taps) + jitter), 0.0).rgb;
+    // On by the golden angle.
+    way = vec2f(way.x * -0.73737 - way.y * 0.67549, way.x * 0.67549 + way.y * -0.73737);
   }
-  x /= n;
+  x *= step_;
 
   if (d < 4.0) {
     let g = eye + v * d - feet;
@@ -95,31 +114,19 @@ fn sense(pixel: vec2f, hdr: texture_2d<f32>, smp: sampler, halo: texture_2d<f32>
   // Old coatings: light strays over the whole picture, and most of it stays near the lamp.
   let stray = textureSampleLevel(halo, smp, at, 0.0).rgb * 0.3;
   x = (mix(x, stray, 0.12) + stray * 0.16) * ${SPEED} * exposure * exp(seen) * (1.0 - 0.3 * r2);
-  return vec4f(min(x, vec3f(4000.0)), 1.0);
-}`, [share, mist]);
+  // What ran down this column while the last field was moved out: nearly white, whatever the lamp.
+  let leak = textureLoad(columns, vec2i(i32(pixel.x), 0), 0).x * ${LEAK};
+  return vec4f(signal(x + leak * vec3f(1.0, 0.86, 1.1), textureLoad(state, vec2i(1, 0), 0).xy), min(max(dot(x, vec3f(0.4, 0.4, 0.2)) - ${FAINT.toFixed(1)}, 0.0), 600.0));
+}`, [share, signal, mist]);
 
 /** What each column of the chip collects on its way out. */
 const drain = shader(`
 fn drain(pixel: vec2f, cells: texture_2d<f32>) -> vec4f {
   let x = i32(pixel.x);
-  var sum = vec3f(0.0);
-  for (var y = 0; y < ${ROWS}; y++) { sum += min(max(textureLoad(cells, vec2i(x, y), 0).rgb - ${FAINT.toFixed(1)}, vec3f(0.0)), vec3f(600.0)); }
+  var sum = 0.0;
+  for (var y = 0; y < ${ROWS}; y++) { sum += textureLoad(cells, vec2i(x, y), 0).a; }
   // Less than that never shows; only a lamp that fills some of the column does.
-  return vec4f(max(sum / ${ROWS}.0 - 1.2, vec3f(0.0)), 1.0);
-}`);
-
-/** The camera's electronics: full cells, colours told apart badly, white balance, knee, gamma. */
-const signal = shader<'vec3'>(`
-fn signal(light: vec3f, white: vec2f) -> vec3f {
-  // The filters over the cells let a good deal of each other's light through. So a red lamp fills the green and blue cells too, in the end.
-  let cells = min(vec3f(dot(light, vec3f(0.86, 0.12, 0.02)), dot(light, vec3f(0.09, 0.82, 0.09)), dot(light, vec3f(0.035, 0.14, 0.825))), vec3f(${WELL}));
-  // Taken apart again, not all the way: at night the gain costs colour.
-  var c = max(vec3f(dot(cells, vec3f(1.16, -0.15, -0.01)), dot(cells, vec3f(-0.1, 1.18, -0.08)), dot(cells, vec3f(-0.03, -0.17, 1.2))), vec3f(0.0));
-  // The chip is half blind to blue, and gives it all the more noise.
-  c = max(c * vec3f(exp(white.x), 1.0, 0.52 * exp(white.y)) - ${FLOOR}, vec3f(0.0));
-  c = min(c, vec3f(0.66)) + 0.3 * (1.0 - exp(-max(c - 0.66, vec3f(0.0)) * 1.9));
-  c = min(c * 1.09, vec3f(1.0));
-  return select(1.099 * pow(max(c, vec3f(1e-5)), vec3f(0.45)) - 0.099, c * 4.5, c < vec3f(0.018));
+  return vec4f(max(sum / ${ROWS}.0 - 0.9, 0.0), 0.0, 0.0, 1.0);
 }`);
 
 /** Clouds of false colour: some fifteen samples wide, a few lines tall, slower than the fields because the camera averages them. */
@@ -136,10 +143,10 @@ fn clouds(at: vec2f, time: f32) -> vec2f {
   return (sum - 0.5) / sqrt(1.0 - 1.9 * turn * (1.0 - turn));
 }`, [dice]);
 
-/** Electronics and tape: brightness of some 400 lines, colour of some 50, late, and all that comes off a tape with them. */
+/** Tape: brightness of some 400 lines, colour of some 50, late, and all that comes off a tape with them. */
 const record = shader(`
-fn record(pixel: vec2f, cells: texture_2d<f32>, smp: sampler, columns: texture_2d<f32>, state: texture_2d<f32>, odd: f32, frame: f32) -> vec4f {
-  let row = floor(pixel.y); let line = (row + 0.5) / ${ROWS}.0; let white = textureLoad(state, vec2i(1, 0), 0).xy; let gain = exp(textureLoad(state, vec2i(0, 0), 0).x);
+fn record(pixel: vec2f, cells: texture_2d<f32>, smp: sampler, state: texture_2d<f32>, odd: f32, frame: f32) -> vec4f {
+  let row = floor(pixel.y); let line = (row + 0.5) / ${ROWS}.0; let gain = exp(textureLoad(state, vec2i(0, 0), 0).x);
   let luck = dice(vec3f(row, odd + 7.0, frame));
   // Every line starts a hair early or late. In the last ones the other head takes over, and has not found its place yet.
   let last = clamp((row - ${(ROWS - SWITCH).toFixed(1)}) / ${SWITCH}, 0.0, 1.0);
@@ -147,21 +154,18 @@ fn record(pixel: vec2f, cells: texture_2d<f32>, smp: sampler, columns: texture_2
   let x = pixel.x + (luck.x - 0.5) * 0.45 + torn + 0.7 * exp(-row * 0.5);
   let across = 1.0 / ${WIDE}.0;
 
-  let leak = textureSampleLevel(columns, smp, vec2f(x * across, 0.5), 0.0).rgb;
-  let fall = ${LEAK} * mix(leak, vec3f(dot(leak, vec3f(0.4, 0.4, 0.2))) * vec3f(1.0, 0.86, 1.2), 0.8);
-
   // Brightness: held to the band of the tape, then edges are drawn round again, and too much of it.
   var y = 0.0;
   var narrow = array<f32, 7>(-0.045, -0.13, 0.275, 0.8, 0.275, -0.13, -0.045);
   for (var i = 0; i < 7; i++) {
-    let s = signal(textureSampleLevel(cells, smp, vec2f((x + f32(i - 3) * 1.15) * across, line), 0.0).rgb + fall, white);
+    let s = textureSampleLevel(cells, smp, vec2f((x + f32(i - 3) * 1.15) * across, line), 0.0).rgb;
     y += narrow[i] * dot(s, vec3f(0.299, 0.587, 0.114));
   }
   // Colour: next to nothing of it fits. It smears both ways, comes in behind the brightness, and is shared by two lines.
   var hue = vec2f(0.0); var total = 0.0;
   for (var i = -5; i <= 5; i++) {
     let o = f32(i) * 0.5; let w = exp(-0.5 * o * o);
-    let s = signal(textureSampleLevel(cells, smp, vec2f((x - ${LATE} + o * ${RUNS}) * across, (row + 0.5 - f32(abs(i) % 2)) / ${ROWS}.0), 0.0).rgb + fall, white);
+    let s = textureSampleLevel(cells, smp, vec2f((x - ${LATE} + o * ${RUNS}) * across, (row + 0.5 - f32(abs(i) % 2)) / ${ROWS}.0), 0.0).rgb;
     let b = dot(s, vec3f(0.299, 0.587, 0.114));
     hue += w * vec2f(s.b - b, s.r - b); total += w;
   }
@@ -186,7 +190,7 @@ fn record(pixel: vec2f, cells: texture_2d<f32>, smp: sampler, columns: texture_2
   // The ends of a line ramp up and down.
   c *= smoothstep(0.5, 5.0, pixel.x) * (1.0 - smoothstep(${WIDE}.0 - 4.0, ${WIDE}.0 - 0.5, pixel.x));
   return vec4f(clamp(c, vec3f(0.0), vec3f(1.0)), 1.0);
-}`, [dice, signal, clouds]);
+}`, [dice, clouds]);
 
 /** Both fields woven, in the middle of the page. Beside it there is nothing. */
 export const play = shader<'vec3'>(`
@@ -226,9 +230,9 @@ export class Camcorder extends Node {
     const quad = (fragment: unknown) => { const m = new NodeMaterial(); m.fragmentNode = fragment as never; return new QuadMesh(m); };
     const cells = texture(this.cells.texture), columns = texture(this.columns.texture), pixel = screenCoordinate.xy, { odd, count: frame } = this, o = optics;
     this.chain = [
-      [quad(sense({ pixel, odd, frame, state: o.state, moved: o.moved, right0: o.right, up0: o.up, ahead0: o.ahead, feet: o.feet, ...light })), () => this.cells],
+      [quad(sense({ pixel, columns, odd, frame, state: o.state, moved: o.moved, right0: o.right, up0: o.up, ahead0: o.ahead, feet: o.feet, ...light })), () => this.cells],
       [quad(drain({ pixel, cells })), () => this.columns],
-      [quad(record({ pixel, cells, smp: sampler(cells), columns, state: o.state, odd, frame })), () => this.fields[this.odd.value]],
+      [quad(record({ pixel, cells, smp: sampler(cells), state: o.state, odd, frame })), () => this.fields[this.odd.value]],
     ];
     // Read as a pass is, so that whoever reads them has them drawn first.
     const [even, uneven] = this.fields.map((f) => passTexture(this as unknown as PassNode, f.texture)) as unknown as TextureNode[];

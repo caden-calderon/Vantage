@@ -13,6 +13,7 @@ A .crate is gzip over: length of the head (u32), the head as JSON {name: [type, 
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 import sys
 import zlib
@@ -40,6 +41,7 @@ MOVING: set[str] = {"train_engine", "train_car", "swing_seat", "swing_seat_snow"
 """Drawn one by one, since they move."""
 TYPES = {"uint8": "u8", "uint16": "u16", "uint32": "u32", "int8": "i8", "int16": "i16", "float32": "f32", "float16": "f16"}
 missing: list[str] = []
+STAMPS: dict[str, dict[str, str]] = json.loads(f.read_text()) if (f := LIGHT / "things.json").exists() else {}
 
 
 def crate(path: Path, arrays: dict[str, np.ndarray], more: dict | None = None) -> None:
@@ -149,7 +151,8 @@ def stand_in(name: str) -> tuple[dict[str, dict[str, np.ndarray]], dict]:
 cache: dict[str, tuple] = {}
 
 
-def asset(name: str) -> tuple[dict[str, dict[str, np.ndarray]], dict]:
+def asset(name: str) -> tuple[dict[str, dict[str, np.ndarray]], dict, dict[str, str]]:
+    """Its parts, what is known of it, and a stamp of each part's shape, by which light knows what it was worked out for."""
     if name not in cache:
         f = KIT / f"{name}.npz"
         if f.exists():
@@ -158,9 +161,10 @@ def asset(name: str) -> tuple[dict[str, dict[str, np.ndarray]], dict]:
             for k in z.files:
                 part, _, what = k.partition("_")
                 parts.setdefault(part, {})[what] = z[k]
-            cache[name] = parts, json.loads((KIT / f"{name}.json").read_text())
+            stamp = {part: hashlib.sha1(a["pos"].tobytes() + a["corner"].tobytes()).hexdigest()[:16] for part, a in parts.items()}
+            cache[name] = parts, json.loads((KIT / f"{name}.json").read_text()), stamp
         else:
-            cache[name] = stand_in(name)
+            cache[name] = (*stand_in(name), {})
     return cache[name]
 
 
@@ -321,7 +325,12 @@ def corner_light(i: int, name: str, part: str, corners: np.ndarray) -> np.ndarra
     if f.exists():
         z = np.load(f)
         if part in z.files:
-            v = z[part][corners]
+            v = z[part]
+            if STAMPS.get(f"{i:03d}_{name}", {}).get(part) != asset(name)[2].get(part):
+                # The shape has changed since: the thing's mean light will do until it is worked out anew.
+                missing.append(f"light of {name} {i}")
+                v = np.tile(v.mean(0), (corners.max() + 1, 1))
+            v = v[corners]
             return np.round(np.sqrt(np.clip(v / np.array([GLOW, GLOW, GLOW, 1, GLOW]), 0, 1)) * 255).astype(np.uint8)
     return np.tile(np.array([30, 18, 12, 200, 20], np.uint8), (len(corners), 1))
 
@@ -376,7 +385,7 @@ def assets(names: list[str]) -> None:
     for k, lot in enumerate(PLAN["lots"]):
         if names and lot["name"] not in names:
             continue
-        parts, info = asset(lot["name"])
+        parts, info, _ = asset(lot["name"])
         arrays, heads = {}, {}
         for part, p in parts.items():
             a, heads[part] = shape([glazed(placed(p, np.eye(3), np.zeros(3))) if part == "pane" else placed(p, np.eye(3), np.zeros(3))], part)
@@ -410,7 +419,7 @@ def assets(names: list[str]) -> None:
             some = []
             for i in members:
                 t = things[i]
-                parts, _ = asset(t["asset"])
+                parts, *_ = asset(t["asset"])
                 p = parts.get(part, parts["near"])
                 some.append(placed(p, turn(t["yaw"], t["scale"]), np.array([t["x"], t["y"], t["z"]]) - origin, corner_light(i, t["asset"], part, p["corner"])))
             a, heads[part] = shape(some, part)
@@ -419,7 +428,7 @@ def assets(names: list[str]) -> None:
     for name in sorted({t["kind"] for t in PLAN["trees"]} | {m for m in MOVING if (KIT / f"{m}.npz").exists()}):
         if names and name not in names:
             continue
-        parts, _ = asset(name)
+        parts, *_ = asset(name)
         arrays, heads = {}, {}
         for part, p in parts.items():
             a, heads[part] = shape([placed(p, np.eye(3), np.zeros(3))], part)
@@ -470,7 +479,7 @@ def world() -> None:
         if tree and "scale" in t and not (KIT / f"{t['asset']}.npz").exists() and t["where"] == "woods":
             solids.append({"at": [t["x"], t["z"]], "r": round(0.3 * t["scale"], 2), "top": 9})
             continue
-        _, info = asset(t["asset"])
+        _, info, _ = asset(t["asset"])
         m, at = turn(t["yaw"], t["scale"]), np.array([t["x"], t["y"], t["z"]])
         put = lambda p: page(np.array(p, float)) @ m.T + at  # noqa: E731, B023
         for b in info["bulbs"]:

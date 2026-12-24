@@ -83,11 +83,11 @@ export function bootSheet(): DataTexture {
         up[k] = (Math.exp(-(((d - 0.012) / 0.0105) ** 2)) * Math.max(0, 0.3 + 1.7 * broad + 1.3 * n1 + 0.6 * n2) + Math.max(0, n2 - 0.1) * step(0.04, 0.008, d) * step(-0.002, 0.006, d)) * inside;
         grey[k] = Math.max(deep * (1 - 0.6 * floor[k]) * (1 + 0.5 * n1), scrape * 0.5);
       } else if (cell === CELLS.tyre) {
-        // Runs on into the next stretch: nothing fades toward its ends. Blocks in the middle, a ridge pushed up on either side.
-        const u = Math.abs(x) / 0.085, edge = step(1.08, 0.9, u + n1 * 0.14), block = step(0.35, 0.75, wave((y + Math.abs(x) * 0.5) / 0.035)) * step(0.1, 0.3, Math.abs(Math.sin(x * 74)));
+        // Each stretch lies half over the one before and fades out toward both ends, so no seam shows. Blocks in the middle, a ridge pushed up here and there on either side.
+        const u = Math.abs(x) / 0.085, run = step(1, 0.35, Math.abs(y) / 0.205), edge = step(1.12, 0.84, u + n1 * 0.3 + broad * 0.25) * run, block = step(0.35, 0.75, wave((y + Math.abs(x) * 0.5) / 0.035)) * step(0.1, 0.3, Math.abs(Math.sin(x * 74)));
         cover[k] = edge * (0.8 + 0.25 * broad);
         floor[k] = Math.max(0, 0.45 * block + (n1 + n2) * 0.35);
-        up[k] = Math.max(0, 0.6 + 1.6 * broad + 0.8 * n1) * Math.exp(-(((u - 1.13) / 0.1) ** 2)) * 0.7;
+        up[k] = Math.max(0, 0.1 + 2.2 * broad + 1.4 * n1) * Math.exp(-(((u - 1.15) / 0.12) ** 2)) * 0.45 * run;
         grey[k] = edge * (0.75 - 0.3 * block + 0.3 * n1);
       } else if (cell === CELLS.scuff) {
         const lane = noise2(x * 130 + seed, y * 9) - 0.5, wide = step(1, 0.35, Math.hypot(x / 0.055, y / 0.15) + n1 * 0.6 + lane * 0.7);

@@ -17,8 +17,8 @@ fn tone(light: vec3f) -> vec3f {
   // Used to lamplight: not all the way, or it would be noon.
   let lamp = light * vec3f(0.82, 1.0, 1.35);
   let least = max(lamp.r, max(lamp.g, lamp.b));
-  let rods = 0.9 * (1.0 - smoothstep(0.06, ${DUSK}, least));
-  let x = max(mix(lamp, dot(lamp, vec3f(0.03, 0.55, 0.42)) * vec3f(0.33, 0.56, 1.42), rods), vec3f(0.0));
+  let rods = 0.94 * (1.0 - smoothstep(0.06, ${DUSK}, least));
+  let x = max(mix(lamp, dot(lamp, vec3f(0.03, 0.55, 0.42)) * vec3f(0.3, 0.57, 1.42), rods), vec3f(0.0));
   let m = max(max(x.r, x.g), max(x.b, 1e-6));
   let e = pow(m, ${STEEP}); let own = pow(x, vec3f(${STEEP}));
   let whole = x / m * (e / (e + ${HALF})); let apart = own / (own + ${HALF});
@@ -62,7 +62,7 @@ fn develop(uv: vec2f, pixel: vec2f, hdr: texture_2d<f32>, smp: sampler, halo: te
   x = x * (1.0 - fog.a) + fog.rgb;
   // Light strays inside any eye: over a wide disc from every lamp, and round the very brightest a small red halo, as film gives them, where it went through and came back.
   let stray = textureSampleLevel(halo, smp, uv, 0.0).rgb * 0.3333 * gain;
-  x = x * gain * 0.9 + stray * 0.1 + max(stray - 0.25, vec3f(0.0)) * 0.105;
+  x = x * gain * 0.9 + stray * 0.1 + max(stray - 0.25, vec3f(0.0)) * 0.075;
   let far = max(max(stray.r, max(stray.g, stray.b)) - 1.2, 0.0);
   x += 0.1 * far / (1.0 + 0.25 * far) * vec3f(1.0, 0.22, 0.06);
   // Brow, hood and cheeks: never quite seen, only darker there.

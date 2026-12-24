@@ -12,11 +12,11 @@ from shell import BLACK, WHITE, House, Tint, hue
 
 
 def stoop(h: House, x0: float, x1: float, back: float, deep: float, z: float, risers: int, tread: float = 0.28, steps: tuple[float, float] | None = None, mat: str = "brick", tint: Tint = PLAIN, top: str = "concrete",
-          top_tint: Tint = PLAIN, snow: float = 0.055, solid: bool = True, open_under: bool = False) -> list[tuple[float, float]]:
+          top_tint: Tint = PLAIN, snow: float = 0.055, solid: bool = True, closed: bool = False) -> list[tuple[float, float]]:
     """A platform against the wall at y = back and steps down from its front. Gives the (y, z) of every nosing, from the platform down."""
     m, front = h.m, back - deep
     a, b = steps or (x0, x1)
-    m.box((x0, front, -0.3), (x1, back, z - 0.06), mat, tint, skip="kbt")
+    m.box((x0, front, -0.3), (x1, back, z - 0.06), mat, tint, skip="bt" if closed else "kbt")
     m.box((x0 - 0.02, front - 0.025, z - 0.06), (x1 + 0.02, back, z), top, top_tint, skip="k" if h.fine else "kb")
     heap(h, x0 - 0.02, x1 + 0.02, front - 0.025, back - 0.01, z, snow, 0.012, 0.45, coarse=True, seed=1.1)
     if solid and h.fine:
@@ -32,6 +32,12 @@ def stoop(h: House, x0: float, x1: float, back: float, deep: float, z: float, ri
             h.a.solid_box(a, y, b, y + tread, t + snow * 0.6)
         noses.append((y, t))
     return noses
+
+
+def back_stoop(h: House, x0: float, x1: float, wall: float, z: float, risers: int, snow: float = 0.1) -> None:
+    """The kitchen door's step, behind the house: nobody has been out there today."""
+    with h.at((0, wall, 0), 180):
+        stoop(h, -x1, -x0, 0, 1.0, z, risers, mat="concrete", snow=snow)
 
 
 def bar(h: House, a: Sequence[float], b: Sequence[float], w: float, mat: str, tint: Tint) -> None:

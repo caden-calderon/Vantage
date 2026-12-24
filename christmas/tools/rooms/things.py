@@ -329,8 +329,8 @@ def afghan(p: Mesh, x: float, wide: float, colours: Sequence[str], deep: float =
     q = np.array(path)
     run = np.r_[0, np.cumsum(np.hypot(*np.diff(q, axis=0).T))]
     long = run[-1]
-    nu = max(8, round(wide / 0.058))
-    nv = max(8, round(long / 0.058))
+    nu = max(8, round(wide / 0.066))
+    nv = max(8, round(long / 0.066))
     dye = [srgb(c, "wool") for c in colours]
 
     def f(u: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -474,33 +474,50 @@ def picture(p: Mesh, w: float, h: float, kind: str, rng: Rng, frame: str = "waln
 
 
 def paint(p: Mesh, a: float, c: float, kind: str, rng: Rng, y: float = 0) -> None:
-    """The painting itself, half sizes a and c: colours run between the corners of a coarse grid, as in anything seen through a window at three metres."""
+    """The painting itself, half sizes a and c: a sky that fades, and a few plain shapes before it, for three metres of night air lie between. All our own."""
+    ink = lambda s: srgb(s, "paper")
     if kind.startswith("#"):
-        quad(p, -a, -c, a, c, "paper", srgb(kind, "paper"), y)
+        quad(p, -a, -c, a, c, "paper", ink(kind), y)
         return
-    nu, nv = (8, 6) if a > 0.1 else (5, 4)
-    u, v = np.meshgrid(np.linspace(0, 1, nu + 1), np.linspace(0, 1, nv + 1))
-    ph = rng.uniform(0, 6.28, 3)
-    ridge = 0.5 + 0.12 * np.sin(u * 5 + ph[0]) + 0.05 * np.sin(u * 13 + ph[1])
-    mix = lambda q, r, t: q + (r - q) * np.clip(t, 0, 1)[..., None]
-    col = lambda s: np.array(srgb(s, "paper")[:3])
-    if kind == "family":
-        px = np.tile(col("#6b5a4a"), (*u.shape, 1))
-        for i, (cx, top, dress) in enumerate(((0.27, 0.72, "#7a2a2a"), (0.52, 0.82, "#24344f"), (0.76, 0.66, "#3c5a3e"))):
-            px = np.where(((np.abs(u - cx) < 0.17) & (v < top - 0.18))[..., None], col(dress), px)
-            px = np.where((((u - cx) / 0.09) ** 2 + ((v - top + 0.08) / 0.12) ** 2 < 1)[..., None], col("#c99a78"), px)
-    else:
-        sky0, sky1, far, near = {"landscape": ("#d9c79a", "#7f96a0", "#59664a", "#3c3d22"), "snow": ("#c6b3b0", "#50608a", "#59698a", "#c9ced8"), "sea": ("#e0cfae", "#6f93a8", "#3f6a78", "#c2ab80")}.get(
-            kind, ("#d9c79a", "#7f96a0", "#59664a", "#3c3d22"))
-        px = mix(np.tile(col(sky0), (*u.shape, 1)), col(sky1), (v - ridge) * 2.2)
-        px = np.where((v < ridge)[..., None], mix(np.tile(col(far), (*u.shape, 1)), col(near), (ridge - v) * 3), px)
-        px = px * (1 + 0.14 * rng.standard_normal(u.shape))[..., None]
-        if kind == "landscape":
-            px = np.where(((v < ridge) & (np.abs(u - 0.55 - 0.3 * (0.3 - v)) < 0.07))[..., None], col("#b7b48c"), px)
-    t = np.concatenate([np.clip(px, 0.01, 1), np.zeros((*u.shape, 1))], -1).reshape(-1, 4)
-    q = np.c_[(u.ravel() * 2 - 1) * a, np.full(u.size, y), (v.ravel() * 2 - 1) * c]
-    n = nu + 1
-    p.add(q, [(j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i) for j in range(nv) for i in range(nu)], "paper", t)
+    if kind == "wreath":
+        kind = "snow"
+    low, high = {"landscape": ("#d8c08c", "#6f8a98"), "snow": ("#c4a8a4", "#44557e"), "sea": ("#e0c89c", "#5f86a0"), "family": ("#5a4a3c", "#857058")}[kind]
+    t = np.array([ink(low), ink(low), ink(high), ink(high)])
+    p.add(np.array([(-a, y, -c), (a, y, -c), (a, y, c), (-a, y, c)]), [range(4)], "paper", t)
+    n = 0
+
+    def shape(points: Sequence[tuple[float, float]], hue: str, k: float = 1.0) -> None:  # in halves of the picture, -1 to 1
+        nonlocal n
+        n += 1
+        p.poly([(u * a, y - 0.0007 * n, v * c) for u, v in points], "paper", dim(ink(hue), k))
+
+    def round_(u: float, v: float, r: float, hue: str, sides: int = 8) -> None:
+        shape([(u + r / a * c * math.cos(q), v + r * math.sin(q)) for q in np.arange(sides) / sides * 2 * math.pi], hue)
+
+    if kind == "family":  # best jumpers, a grey cloth behind them, one of them not looking
+        for u, top, r, jumper, hair in ((-0.42, 0.42, 0.2, "#24344f", "#2a1c12"), (0.4, 0.36, 0.19, "#7a2a2a", "#6a4424"), (0.0, -0.08, 0.17, "#3c5a3e", "#8a6030")):
+            w = r * 2.1 * c / a
+            shape([(u - w, -1), (u + w, -1), (u + w * 0.9, top - r * 1.9), (u + w * 0.35, top - r * 1.15), (u - w * 0.35, top - r * 1.15), (u - w * 0.9, top - r * 1.9)], jumper)
+            round_(u, top + r * 0.18, r * 1.12, hair)
+            round_(u + 0.01, top - r * 0.12, r * 0.92, "#c09070")
+        return
+    far, near = {"landscape": ("#59694e", "#3f4424"), "snow": ("#6d7d9c", "#c2c8d4"), "sea": ("#41707e", "#b79f70")}[kind]
+    wob = float(rng.uniform(-0.1, 0.1))
+    if kind == "sea":
+        shape([(-1, -1), (1, -1), (1, -0.05), (-1, -0.05)], far)
+        shape([(-1, -1), (1, -1), (1, -0.72), (0.2, -0.6), (-1, -0.42)], near)
+        shape([(-0.1, -0.16), (0.26, -0.16), (0.32, -0.04), (-0.18, -0.04)], "#4a2a1c")
+        shape([(0.06, 0.0), (0.3, 0.02), (0.08, 0.62)], "#e0d8c4")
+        shape([(0.02, 0.0), (0.03, 0.5), (-0.16, 0.02)], "#cfc4aa")
+        return
+    shape([(-1, -1), (1, -1), (1, 0.12), (0.62, 0.34 + wob), (0.2, 0.1), (-0.3, 0.42 - wob), (-0.7, 0.16), (-1, 0.26)], far)
+    shape([(-1, -1), (1, -1), (1, -0.34), (0.3, -0.12), (-0.4, -0.3), (-1, -0.14)], near)
+    shape([(-0.1, -1), (0.4, -1), (0.2, -0.45), (0.34, -0.2), (0.28, -0.2), (0.08, -0.5)], "#b3a87c" if kind == "landscape" else "#93a3bd")
+    shape([(0.34, -0.3), (0.62, -0.3), (0.62, -0.04), (0.34, -0.04)], "#7a3a28")
+    shape([(0.3, -0.06), (0.66, -0.06), (0.48, 0.16)], "#3a2a22" if kind == "landscape" else "#dde1e8")
+    shape([(0.43, -0.22), (0.53, -0.22), (0.53, -0.1), (0.43, -0.1)], "#e8b050")
+    for u, v, k in ((-0.72, -0.42, 0.62), (-0.5, -0.36, 0.46), (0.82, -0.4, 0.55)):
+        shape([(u - k * 0.26, v), (u + k * 0.26, v), (u, v + k * 1.5)], "#24381f" if kind == "landscape" else "#33474a", 1 + k * 0.2)
 
 
 # --- Light
@@ -799,7 +816,7 @@ def vase_plant(p: Mesh, rng: Rng, kind: str = "poinsettia", pot: Tint | None = N
                     leaf(c - (0, 0, 0.05), np.array([math.cos(t), math.sin(t), -0.05]), 0.12, 0.06, srgb("#28482a"), 0.35)
                 ball(p, c + (0, 0, 0.012), 0.012, "paint", srgb("#c8a020"), 4, 2)
         elif kind == "fern":
-            for i in range(26):
+            for i in range(20):
                 t, up = i * 2.4, rng.uniform(0.1, 1.2)
                 leaf(np.array([0, 0, 0.12]), np.array([math.cos(t), math.sin(t), up]), rng.uniform(0.2, 0.36), 0.055, dim(srgb("#3c6434"), rng.uniform(0.7, 1.3)), rng.uniform(0.2, 0.8))
         else:

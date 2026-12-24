@@ -15,7 +15,7 @@ const SHUTTER = 1 / 60;
 /** Seconds until eyes have closed most of the way to a brighter place, and opened to a darker one. */
 const CLOSE = 2.2, OPEN = 9;
 /** Seconds between the times a flake near the glass takes the autofocus with it, about, and how hard it is thrown, dioptres a second. */
-const FLAKE = 26, THROW = 13;
+const FLAKE = 26, THROW = 42;
 
 /**
  * Seeing as a thing with a past, three pixels of it.
@@ -72,14 +72,14 @@ fn meter(pixel: vec2f, halo: texture_2d<f32>, smp: sampler, solid: texture_2d<f3
     if (dt <= 0.0) { return vec4f(found, 0.0, found, level); }
     let goal = select(was.z, found, abs(found - was.z) > 0.055);
     let speed = was.y + (12.0 * (goal - was.x) - 4.1 * was.y) * dt;
-    return vec4f(was.x + speed * dt, speed, goal, level);
+    return vec4f(clamp(was.x + speed * dt, -1.0, 0.7), clamp(speed, -9.0, 9.0), goal, level);
   }
   let found = clamp(off * 0.42, -0.7, 0.55);
   // A cut: already used to it.
   if (dt <= 0.0) { return vec4f(found, found, found, level); }
   // Twice slowed, so it neither starts nor stops with a jerk.
   let trail = was.y + (found - was.y) * (1.0 - exp(-dt / 0.9));
-  return vec4f(was.x + (trail - was.x) * (1.0 - exp(-dt / select(${OPEN.toFixed(1)}, ${CLOSE.toFixed(1)}, trail < was.x))), trail, found, level);
+  return vec4f(clamp(was.x + (trail - was.x) * (1.0 - exp(-dt / select(${OPEN.toFixed(1)}, ${CLOSE.toFixed(1)}, trail < was.x))), -1.0, 0.7), clamp(trail, -1.0, 0.7), found, level);
 }`);
 
 /** What the looking adds to the scene: which look, exposure over time, the shutter, the visitor's breath and shade. */

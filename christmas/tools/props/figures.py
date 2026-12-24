@@ -2,7 +2,34 @@
 
 from __future__ import annotations
 
-from shape import WARM, Asset, Coat, Field, Fine, Fn, Sculpt, Vec, ball, between, blender, both, clay, cord, every, either, grown, inside, lay, milk, np, plain, rgb, settled, snowed, strand, watts
+from shape import (
+    WARM,
+    Asset,
+    Coat,
+    Field,
+    Fine,
+    Fn,
+    Sculpt,
+    Vec,
+    ball,
+    between,
+    blender,
+    both,
+    clay,
+    cord,
+    either,
+    every,
+    grown,
+    inside,
+    lay,
+    milk,
+    np,
+    plain,
+    rgb,
+    settled,
+    snowed,
+    watts,
+)
 
 # What the lamp inside looks like through each paint (linear). Black and brown let next to nothing through: they are ordinary painted plastic.
 WHITE = WARM
@@ -26,7 +53,7 @@ def show(m: Fine, field: Field, coats: list[Coat], bulbs: list[tuple[Vec, float]
         # Where the halves of the mould met: a thin ridge down each side, a little brighter where the plastic was scraped clean.
         light = glow
         coats = [Coat(lambda p: np.abs(p[:, 2]) - 0.0028, "lit", base, 9, False, [(lambda p: p[:, 2], None)]), *coats]
-        glow = lambda p, n: light(p, n) * np.where(np.abs(p[:, 2]) < 0.0035, 0.72, 1.0)  # noqa: E731
+        glow = lambda p, n: light(p, n) * np.where(np.abs(p[:, 2]) < 0.0035, 0.72, 1.0)
     given = lay(m, field, far_n if far else near_n, "lit", base, coats, glow, far, longest=0.075)
     if snow:
         snowed(m, field, caps // 6 if far else caps, settled(field, snow, round_=snow * 0.8, lip=0.006, seed=seed, least=0.05, **{"steep": 1.25, **more}), far)
@@ -80,7 +107,7 @@ def figure_santa() -> Asset:
     c.blob((0, 0.865, 0.01), (0.088, 0.095, 0.085), k=0.02)
     face = every(ball((0, 0.878, 0.075), (0.066, 0.046, 0.07)), lambda p: 0.03 - p[:, 2])
     beard = [c.blob((0, 0.775, 0.082), (0.098, 0.082, 0.06), k=0.012), c.blob((0.0, 0.705, 0.105), (0.062, 0.075, 0.05), k=0.02)]
-    beard += [c.blob((s * 0.078, 0.845, 0.032), (0.03, 0.062, 0.045), k=0.012) for s in (-1, 1)] + [c.blob((0, 0.84, -0.03), (0.1, 0.08, 0.075), k=0.02)]
+    beard += [c.blob((s * 0.078, 0.845, 0.032), (0.03, 0.062, 0.045), k=0.012) for s in (-1, 1)] + [c.blob((0, 0.84, -0.03), (0.1, 0.08, 0.075), k=0.02)] + [c.blob((s * 0.076, 0.9, 0.026), (0.026, 0.034, 0.048), k=0.012) for s in (-1, 1)]
     for x, y, lean in ((-0.055, 0.77, 0.012), (-0.022, 0.73, 0.006), (0.02, 0.735, -0.004), (0.055, 0.77, -0.014)):
         z = c.skin((x, y, 0.03), (0, 0, 1))[2]
         c.limb([(x, y + 0.035, z + 0.002, 0.003), (x + lean, y, z + 0.004, 0.007), (x + lean * 0.4, y - 0.045, z - 0.004, 0.003)], 0.01, "carve")
@@ -92,7 +119,7 @@ def figure_santa() -> Asset:
     c.limb([(0, 0.93, -0.012, 0.088), (0, 0.985, -0.022, 0.072), (0.028, 1.035, -0.03, 0.046), (0.082, 1.04, -0.03, 0.028), (0.112, 1.0, -0.025, 0.02)], 0.01)
     hat = [c.ring((0, 0.932, -0.006), (0.078, 0.075), (0.024, 0.025), clay.rotation(pitch=8), k=0.005), c.blob((0.118, 0.975, -0.022), 0.03, k=0.005)]
     f = c.field()
-    coats = [Coat(either(*(grown(g, 0.003) for g in fur + beard + hat)), "lit", WHITE, 0.016), Coat(front, "lit", WHITE, 0.02),
+    coats = [Coat(between(1, -1, 0.024), "lit", WHITE, 0.03), Coat(either(*(grown(g, 0.003) for g in fur + hat), *(grown(g, 0.007) for g in beard)), "lit", WHITE, 0.016), Coat(front, "lit", WHITE, 0.02),
              Coat(face, "lit", SKIN, 0.012), Coat(either(*(grown(b, 0.002) for b in brows)), "lit", WHITE, 0.008, False), Coat(either(*(grown(k, -0.001) for k in cheeks), grown(nose, 0.001)), "lit", CHEEK, 0.009, False),
              Coat(grown(mouth, 0.003), "lit", (0.3, 0.02, 0.01), 0.006, False),
              Coat(grown(either(*mitts), 0.003), "lit", GREEN, 0.016), Coat(every(grown(belt, 0.006), lambda p: np.abs(p[:, 1] - 0.505) - 0.027), "plastic", BLACK, 0.018),
@@ -287,7 +314,7 @@ def figure_deer() -> Asset:
     rng = np.random.default_rng(3)
     spots = [ball((x, y, z), r) for x, y, z, r in zip(rng.uniform(-0.23, 0.12, 22), rng.uniform(0.575, 0.65, 22), np.tile((0.075, -0.075), 11), rng.uniform(0.013, 0.02, 22))]
     # Fawn sprayed over the back and neck, belly and throat left bare.
-    saddle: Fn = lambda p: (0.535 + 0.03 * np.sin(p[:, 0] * 17) + np.clip(p[:, 0] - 0.17, 0, 1) * 1.2 + np.clip(p[:, 2], 0, 1) * 0.35 - p[:, 1])  # noqa: E731
+    saddle: Fn = lambda p: (0.535 + 0.03 * np.sin(p[:, 0] * 17) + np.clip(p[:, 0] - 0.17, 0, 1) * 1.2 + np.clip(p[:, 2], 0, 1) * 0.35 - p[:, 1])
     coats = [Coat(every(saddle, grown(tail, 9)), "lit", TAN, 0.03), Coat(either(*spots), "lit", WHITE, 0.011, False), Coat(grown(either(*horn), 0.004), "lit", BROWN, 0.012), Coat(grown(either(*inner), 0.0), "lit", CHEEK, 0.01, False),
              Coat(grown(nose, 0.002), "plastic", BLACK, 0.007, False), Coat(every(grown(either(*hoof), 0.004), between(1, -1, 0.055)), "plastic", rgb("#33211a"), 0.014)]
     given = []
@@ -324,7 +351,7 @@ def person(m: Fine, far: bool, tall: float, robe: tuple[float, ...], cloak: tupl
     face = c._own(every(ball((0, -0.004, 0.024), (0.054, 0.064, 0.066)), lambda p: 0.024 - p[:, 2]), (0, 0, 0), None)
     nose = c.blob((0, -0.004, 0.075), (0.009, 0.013, 0.009), k=0.006)
     whisk = c.blob((0, -0.05, 0.05), (0.042, 0.045, 0.032), k=0.008) if beard else None
-    eyes = [c.limb([(s * 0.031, 0.006, 0.066, 0.0035), (s * 0.021, 0.001, 0.074, 0.0045), (s * 0.012, 0.004, 0.075, 0.003)], 0.002, "carve") for s in (-1, 1)]
+    eyes = [c.limb([(s * 0.033, -0.001, 0.064, 0.0028), (s * 0.0225, -0.0065, 0.0725, 0.0036), (s * 0.012, -0.001, 0.075, 0.0028)], 0.002, "carve") for s in (-1, 1)]
     c.pop()
     for s in (-1, 1):
         c.limb([(s * 0.105, 0.55 + y, 0, 0.056), (s * 0.135, 0.43 + y, 0.05, 0.052), (s * 0.055, 0.435 + y, 0.125, 0.042)], 0.02)
@@ -408,7 +435,7 @@ def figure_star() -> Asset:
     c.f = np.maximum(np.maximum(np.abs(z) - np.clip(-d * 0.95, 0, 0.075)[..., None], d[..., None]), -0.05).astype(np.float32)
     f = c.field()
     core = ball((0, 1.42, 0), 0.105)
-    rim: Fn = lambda p: -0.012 - flat(p)  # noqa: E731
+    rim: Fn = lambda p: -0.012 - flat(p)
     given = []
 
     def draw(m: Fine, far: bool) -> None:

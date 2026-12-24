@@ -2,7 +2,7 @@
 
 usage: tools/blender.sh -b --factory-startup -P tools/kit/export.py -- [NAME ...]     (all that are newer than their arrays, without names)
 Writes out/kit/NAME.npz: for each part (near, far, speck, pane) PART_pos, _nrm, _tile, _light, _tint (bytes, as painted), _mat (palette numbers), _index (triangles), and _corner:
-which corner of the mesh in the .blend each vertex came from, so that light worked out on corners finds its way. Blender axes.
+which corner of the mesh in the .blend each vertex came from, so that light worked out on corners finds its way, and _loops, how many corners it had. Blender axes.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ def arrays(ob: bpy.types.Object) -> dict[str, np.ndarray]:
     p = out["pos"][first]
     area = np.linalg.norm(np.cross(p[index[:, 1]] - p[index[:, 0]], p[index[:, 2]] - p[index[:, 0]]), axis=1)
     index = index[area > 1e-9]
-    return {k: v[first] for k, v in out.items()} | {"index": index.astype(np.uint32), "corner": first.astype(np.uint32)}
+    return {k: v[first] for k, v in out.items()} | {"index": index.astype(np.uint32), "corner": first.astype(np.uint32), "loops": np.array([n], np.uint32)}
 
 
 def main() -> None:

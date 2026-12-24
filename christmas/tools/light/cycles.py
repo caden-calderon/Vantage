@@ -22,8 +22,8 @@ from mathutils import Matrix, Vector
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "kit"), str(HERE)]
-import kit  # noqa: E402
-import night  # noqa: E402
+import kit
+import night
 
 NIGHT = night.LIGHT / math.pi
 SKY = (0.13 * 0.028, 0.24 * 0.028, 0.62 * 0.028)
@@ -126,7 +126,7 @@ def pixels(img: bpy.types.Image) -> np.ndarray:
 
 
 def bake(job: dict, made: dict[str, bpy.types.Object], rows: np.ndarray) -> None:
-    sc, c = bpy.context.scene, bpy.context.scene.cycles
+    c = bpy.context.scene.cycles
     c.max_bounces = c.diffuse_bounces = 6
     c.transmission_bounces = c.transparent_max_bounces = 4
     c.use_adaptive_sampling = False

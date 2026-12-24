@@ -12,8 +12,8 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kit"))
-import kit  # noqa: E402
-from kit import Asset, Mesh, fresh, srgb  # noqa: E402
+import kit
+from kit import Asset, Mesh, fresh, srgb
 
 
 def unwrap(ob: bpy.types.Object, size: int) -> None:
@@ -69,11 +69,11 @@ def house_shape(m: Mesh, fine: bool) -> None:
             a, b, c, e = (w + 0.3, d + 0.45, h - 0.1), (-w - 0.3, d + 0.45, h - 0.1), (-w - 0.3, d / 2, r), (w + 0.3, d / 2, r)
         m.poly([a, b, c, e], "shingle")
         m.poly([(*p[:2], p[2] - 0.08) for p in (e, c, b, a)], "trim")
-        up = lambda p: (p[0], p[1], p[2] + 0.02)  # noqa: E731
+        up = lambda p: (p[0], p[1], p[2] + 0.02)
         m.snow([up(a), up(b), up(c), up(e)], 0.15, 0.05, 0.3 if fine else 1.2)
     m.poly([(w, 0, h), (w, d, h), (w, d / 2, r - 0.1)], "siding", green)
     m.poly([(-w, d, h), (-w, 0, h), (-w, d / 2, r - 0.1)], "siding", green)
-    heap = lambda k, z, kind, n: m.lathe([(k * math.sin(a) + 1e-4, z + 0.62 * k * (1 - math.cos(a))) for a in np.linspace(math.pi, 0, n)][::-1], kind, 20 if fine else 10, (3.2, -0.9, 0))  # noqa: E731
+    heap = lambda k, z, kind, n: m.lathe([(k * math.sin(a) + 1e-4, z + 0.62 * k * (1 - math.cos(a))) for a in np.linspace(math.pi, 0, n)][::-1], kind, 20 if fine else 10, (3.2, -0.9, 0))
     heap(0.62, 0.0, "needles", 12 if fine else 7)
     m.lathe([(0.62 * math.sin(a) + 1e-4, 0.384 + 0.47 * math.cos(a)) for a in np.linspace(1.75, 0.0, 14 if fine else 7)], "snow", 36 if fine else 12, (3.2, -0.9, 0))
 

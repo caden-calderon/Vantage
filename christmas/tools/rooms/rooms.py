@@ -275,7 +275,7 @@ def fireplace(c: Room, wide: float = 1.5, brick: str = "brick", fire: str = "bur
             for s_, k in ((0, 0.75), (0.3, 1.0), (0.62, 0.55)):
                 mid = fx + bend * math.sin(s_ * 2.6)
                 v += [(mid - wide_ * k, fy, fz + tall * s_), (mid + wide_ * k, fy, fz + tall * s_)]
-                hot += [glow(("#ffb03c", "#ff8418", "#ff5a0c")[len(hot) // 2], (1.5, 1.0, 0.6)[len(hot) // 2])] * 2
+                hot += [glow(("#ff9a28", "#ff6a0c", "#ff4004")[len(hot) // 2], (0.75, 0.5, 0.3)[len(hot) // 2])] * 2
             v.append((fx + bend * 0.4 + float(rng.uniform(-0.02, 0.02)), fy, fz + tall))
             p.add(np.array(v), [(0, 1, 3, 2), (2, 3, 5, 4), (4, 5, 6)], "lit", np.array([*hot, glow("#ff3a06", 0.25)]), smooth=True)
     if fire != "out" and c.lit("fire"):
@@ -357,8 +357,8 @@ def tv_centre(c: Room, wide: float = 1.45, tall: float = 1.72, on: str = "snowma
             with at(p, (0, deep + 0.08, z + 0.02)):
                 books(p, m + 0.03, x - 0.1, rng, min(0.26, tall - z - 0.06), tapes=tall - z < 0.27)
     if top:
-        with at(p, (-x + 0.22, deep + 0.22, tall + 0.045)):
-            vase_plant(p, rng, "ivy", srgb("#c8bca0", "plastic"))
+        with at(p, (-x + 0.22, deep + 0.13, tall + 0.045)):
+            vase_plant(p, rng, "fern", srgb("#c8bca0", "plastic"), 1.15)
         for i, (hx, hue) in enumerate(((0.12, "#d8c8a8"), (0.33, "#8a3a30"), (0.52, "#c8b890"))):  # the little lit village
             with at(p, (hx, deep + 0.2 + 0.05 * (i % 2), tall + 0.045), (-14, 8, 20)[i]):
                 cottage(p, 0.9 + 0.15 * (i == 1), hue)
@@ -459,6 +459,9 @@ def living(c: Room) -> None:
             c.gifts([(tx - 0.42, ty - 0.62), (tx + 0.02, ty - 0.82), (tx + 0.45, ty - 0.7), (tx + 0.82, ty - 0.42), (tx + 0.75, ty - 0.02), (tx + 0.2, ty - 0.5)], 1.12, 0)
             with c.on("left", d * 0.8, 1.5):
                 picture(p, 0.62, 0.46, "landscape", rng)
+        if w > 5.3:
+            with c.on("back", w * 0.545, 1.56):
+                picture(p, 0.7, 0.52, "snow", rng)
         with at(p, (w * 0.695, d - 0.06, 0), -4):
             tv_centre(c, 1.3, on=tv)
         with c.on("right", d - 1.42):
@@ -1155,15 +1158,19 @@ def bedroom(c: Room) -> None:
         with c.on("right", d * 0.52):
             door(p, mat="oak", tint=wood, w=0.7)
             with at(p, (0, -0.03, 1.78)):
-                red, fur = srgb("#96141a", "cloth_plain"), (0.95, 0.92, 0.86, 0)
-                p.tube([(0, -0.02, 0.1), (0.02, -0.02, 0.07), (0, -0.02, 0.0)], 0.004, "chrome", 3, caps=False)
-                coat(p, red, 0.86, rng, 0.46)
-                p.tube([(-0.25, -0.1, -0.84), (-0.1, -0.16, -0.85), (0.1, -0.16, -0.85), (0.25, -0.1, -0.84)], 0.045, "wool", 7, fur)
-                p.tube([(0, -0.155, -0.12), (0, -0.17, -0.45), (0, -0.175, -0.82)], 0.028, "wool", 6, fur, caps=False)
-                p.box((-0.25, -0.172, -0.56), (0.25, -0.05, -0.5), "plastic", srgb("#141414", "plastic"), skip="k")
-                quad(p, -0.045, -0.565, 0.045, -0.495, "chrome", srgb("#c8a040", "chrome"), -0.176)
+                red, fur = srgb("#96141a", "cloth_plain"), (0.7, 0.67, 0.6, 0)
+                coat(p, red, 0.92, rng, 0.52)
+                n = 9  # fur along the hem and down the front, lying on the cloth
+                hem = [(-0.28 + 0.56 * i / (n - 1), -(0.06 + 0.1 * math.sin(i / (n - 1) * math.pi)) - 0.01, -0.9) for i in range(n)]
+                p.tube(hem, 0.034, "wool", 6, fur)
+                p.tube([(0, -0.07, -0.05), (0, -0.14, -0.2), (0, -0.155, -0.5), (0, -0.165, -0.89)], 0.022, "wool", 6, fur, caps=False)
+                p.tube([(x * 0.93, y, -0.56) for x, y, _ in hem], 0.022, "plastic", 5, srgb("#141414", "plastic"), caps=False)
+                p.box((-0.04, -0.2, -0.59), (0.04, -0.17, -0.53), "chrome", srgb("#b08a30", "chrome"), skip="k")
                 for sx in (-1, 1):
-                    p.tube([(sx * 0.255, -0.09, -0.56), (sx * 0.252, -0.092, -0.63)], 0.062, "wool", 7, fur)
+                    p.tube([(sx * 0.287, -0.092, -0.58), (sx * 0.285, -0.094, -0.64)], 0.055, "wool", 7, fur)
+                p.tube([(-0.02, -0.07, 0.03), (0.0, -0.11, -0.03), (0.07, -0.13, -0.1), (0.12, -0.13, -0.2)], [0.085, 0.07, 0.04, 0.015], "cloth_plain", 7, dim(red, 1.15), caps=False)
+                p.tube([(-0.09, -0.06, 0.03), (0.0, -0.15, 0.02), (0.09, -0.06, 0.03)], 0.026, "wool", 6, fur)
+                ball(p, (0.125, -0.13, -0.225), 0.03, "wool", fur, 6, 4)
         for i, yaw in enumerate((-96, -78)):
             with at(p, (w - 0.24, d * 0.52 - 0.1 + 0.17 * i, 0), yaw, scale=1.1):
                 boot(p, srgb("#141414", "plastic"))
@@ -1293,7 +1300,7 @@ def kidsroom(c: Room) -> None:
             with c.on("back", x, 1.38 - 0.02 * i, 0.004), at(p, roll=(-1.5, 2)[i]):
                 poster(p, w_, h_, pics[i], rng)
     with c.on("left", d * 0.42, 1.4, 0.004):
-        poster(p, 0.6, 0.44, pics[0 if bunk else 1], rng)
+        poster(p, 0.6, 0.44, pics[0 if bunk or theme == "horses" else 1], rng)
     # Bookcase and chest on the far right
     chest = float(np.clip(w - 2.55, 0.7, 0.95))
     bx, half = w - 0.14 - chest / 2, chest / 2
@@ -1591,8 +1598,8 @@ def hall(c: Room) -> None:
                 p.box((-0.03 + 0.014 * i, -0.02 + 0.01 * i, 0), (-0.022 + 0.014 * i, 0.03, 0.004), "chrome", skip="b")
     with c.on("left", d - 0.62, 1.62):
         put(p, borrow("mirror"), (0, -0.02, -0.38), scale=0.95)
-    # A sledge against the wall by the stairs, still wet, and one mitten on the floor
-    with at(p, (x0 - 0.1, y0 + 0.75, 0), 90, pitch=-10):
+    # A sledge against the far wall by the door, still wet, and one mitten on the floor
+    with at(p, (min(dx + 0.68, x0 - 0.2), d - 0.24, 0), -6, pitch=-9, scale=0.84):
         for i in range(4):
             p.box((-0.17 + 0.09 * i, 0, 0.05), (-0.095 + 0.09 * i, 0.015, 1.0), "oak", (0.5, 0.36, 0.24, 0))
         for z in (0.2, 0.8):

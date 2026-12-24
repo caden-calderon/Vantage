@@ -235,7 +235,7 @@ YARDS = {
     "den": [("pickup", 5.6, 6.0, 3.14), ("snowman_a", -5.2, 6.8, 0.1)],
     "dinner": [("sedan_new", -9.2, 5.8, 3.14), ("sedan_old", -9.2, 0.4, 3.14)],
     # Someone was up there a moment ago.
-    "ladder": [("ladder", -3.6, 0.55, 0), ("lightbox", -2.6, 1.6, 0.3), ("wagon", 6.6, 5.2, 3.14)],
+    "ladder": [("ladder_leaning", -3.6, 0.55, 0), ("lightbox", -2.6, 1.6, 0.3), ("wagon", 6.6, 5.2, 3.14)],
 }
 for name, yard in YARDS.items():
     for asset, lx, lz, yaw in yard:

@@ -7,12 +7,15 @@ Cars stand with their middle on the origin and their nose toward -y; everything 
 """
 
 import importlib
+import os
 import sys
 import time
 from pathlib import Path
 
+# numpy would wake every core for each tiny product.
+os.environ.update(OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / "kit")]
-from kit import fresh  # noqa: E402
+from kit import fresh
 
 FILES = ("figures", "snowmen", "cars", "park", "street")
 MADE = {fn.__name__: fn for name in FILES if (Path(__file__).parent / f"{name}.py").exists() for fn in importlib.import_module(name).ASSETS}

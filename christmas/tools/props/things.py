@@ -5,9 +5,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 import bpy
-from shape import Array, Fine, Vec, clay, np, plain, thin
-
 from kit import ROOT
+from shape import Array, Fine, Vec, clay, np, plain, thin
 
 
 def heap(m: Fine, at: Vec, r: float | tuple[float, float], tall: float, far: bool = False, seed: int = 0, square: float = 1.0, n: int = 0) -> None:
@@ -43,7 +42,7 @@ def ridge(m: Fine, points: Sequence[Vec], wide: float | Array, tall: float, far:
     v = p[:, None] + side[:, None] * (np.cos(a)[None, :, None] * (np.broadcast_to(wide, len(p)) / 2 * np.sqrt(size))[:, None, None]) + np.array([0, 0, 1.0]) * ((np.sin(a) * tall)[None] * size[:, None])[..., None]
     k = len(a)
     v = v.reshape(-1, 3)
-    m.add(v, [(i * k + j, i * k + j + 1, (i + 1) * k + j + 1, (i + 1) * k + j)[::-1] for i in range(len(p) - 1) for j in range(k - 1)], "snow", uv=v[:, :2] + v[:, 2:], smooth=True)
+    m.add(v, [(i * k + j, i * k + j + 1, (i + 1) * k + j + 1, (i + 1) * k + j) for i in range(len(p) - 1) for j in range(k - 1)], "snow", uv=v[:, :2] + v[:, 2:], smooth=True)
 
 
 def line(a: Vec, b: Vec, n: int) -> Array:
@@ -72,8 +71,9 @@ def icicle(m: Fine, at: Vec, long: float, r: float, sides: int = 5, lean: float 
     m.tube([(at[0] + lean * long * v * v, at[1], at[2] - long * v) for v in t], [r, r * 0.82, r * 0.5, r * 0.28, r * 0.05], "ice", sides, (0.75, 0.78, 0.82, 0), caps=False)
 
 
-def scanned(name: str, triangles: int, tall: float) -> tuple[Array, Array, Array]:
-    """A model from docs/research/assets.md (Poly Haven, CC0): corners in metres standing on the origin, `tall` high, its triangles and smooth normals. Only its shape is used."""
+def scanned(name: str, triangles: int, tall: float, only: int = 0) -> tuple[Array, Array, Array]:
+    """A model from docs/research/assets.md (Poly Haven, CC0): corners in metres standing on the origin, `tall` high, its triangles and smooth normals. Only its shape is used.
+    only: where the file holds two side by side, -1 for the left one, 1 for the right."""
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=str(next((ROOT / f"out/assets/models/{name}").glob("*.gltf"))))
     vs, fs, n = [], [], 0
@@ -92,6 +92,12 @@ def scanned(name: str, triangles: int, tall: float) -> tuple[Array, Array, Array
     _, first, back = np.unique(np.round(v, 5), axis=0, return_index=True, return_inverse=True)
     v, f = v[first], back.reshape(-1)[f]
     f = f[(f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 2] != f[:, 0])]
+    if only:
+        ax = int(np.ptp(v[:, :2], axis=0).argmax())
+        mid = (v[:, ax].min() + v[:, ax].max()) / 2
+        f = f[((v[:, ax] - mid) * only > 0)[f].all(1)]
+        used, f = np.unique(f, return_inverse=True)
+        v, f = v[used], f.reshape(-1, 3)
     lo, hi = v.min(0), v.max(0)
     v = (v - [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]]) * tall / (hi[2] - lo[2])
     v, f = thin(v, f, triangles)

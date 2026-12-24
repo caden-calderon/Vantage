@@ -1,5 +1,5 @@
-import { Box3, type BufferGeometry, type Frustum, InstancedBufferAttribute, type InstancedBufferGeometry, Mesh, NodeMaterial, Scene, type Vector3 } from 'three/webgpu';
-import { Fn as flow, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, sampler, screenCoordinate, texture, varyingProperty, wgsl } from 'three/tsl';
+import { Box3, type BufferGeometry, DoubleSide, type Frustum, InstancedBufferAttribute, type InstancedBufferGeometry, Mesh, NodeMaterial, Scene, type Vector3 } from 'three/webgpu';
+import { Fn as flow, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, frontFacing, sampler, screenCoordinate, texture, varyingProperty, wgsl } from 'three/tsl';
 import { shader } from '../core/shader';
 import type { Part, World } from './data';
 import { DISTANCE } from './haze';
@@ -68,19 +68,22 @@ fn grow(place: vec4u, normal: vec4f, coords: vec4f, spot: vec4f, turn: vec4f, ey
     })();
     const metres = this.world.head.palette.map((q) => f(q[0]));
     m.fragmentNode = shader(`
-fn drawTree(p: vec4f, n0: vec4f, uv: vec2f, tint: vec4f, lit: vec3f, eye: vec3f, pixel: vec2f, night: vec3f, colour: texture_2d_array<f32>, smp: sampler) -> vec4f {
+fn drawTree(p: vec4f, face: f32, n0: vec4f, uv: vec2f, tint: vec4f, lit: vec3f, eye: vec3f, pixel: vec2f, night: vec3f, colour: texture_2d_array<f32>, smp: sampler) -> vec4f {
   let away = distance(p.xyz, eye);
   if (n0.w < 1.0) { if (melts(pixel, n0.w) < 0.5) { discard; } }
   let layer = i32(p.w + 0.5); let at = uv / METRES[layer];
   let c = ${level < 2 ? 'pow(textureSample(colour, smp, at, layer).rgb, vec3f(2.2))' : 'pow(textureSampleLevel(colour, smp, at, layer, 5.0).rgb, vec3f(2.2))'} * tint.rgb * 2.0;
-  let n = normalize(n0.xyz); let snow = step(p.w, 0.5);
+  let snow = step(p.w, 0.5);
+  // Twigs and sprigs are thin and seen from both sides; needles carry normals of their own, that are right either way.
+  let n = normalize(n0.xyz) * mix(1.0, face, snow);
   // Alpha of a tree's tint is how open a spot is to the outside.
   let open = tint.a;
   let sky = night * (0.35 + 0.65 * clamp(n.y * 0.6 + 0.4, 0.0, 1.0)) * open;
   // Of the light that passes a spot from all round, a face gets about a third.
-  let near_ = lit * 0.36 * (0.35 + 0.65 * open) * mix(1.0, 1.15, snow);
+  let near_ = lit * 0.36 * (0.35 + 0.65 * open) * mix(0.9, 1.15, snow);
   return vec4f(c * 0.3183 * (sky + near_), exp(-${DISTANCE} * away));
-}`, [melts, heaven, wgsl(`const METRES = array<f32, ${metres.length}>(${metres.join(', ')});`) as never])({ p, n0: n, uv, tint, lit, eye: cameraPosition, pixel: screenCoordinate.xy, night: v.night, colour, smp: sampler(colour) }) as never;
+}`, [melts, heaven, wgsl(`const METRES = array<f32, ${metres.length}>(${metres.join(', ')});`) as never])({ p, face: frontFacing.select(1, -1), n0: n, uv, tint, lit, eye: cameraPosition, pixel: screenCoordinate.xy, night: v.night, colour, smp: sampler(colour) }) as never;
+    m.side = DoubleSide;
     return m;
   }
 

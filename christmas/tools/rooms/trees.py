@@ -43,8 +43,8 @@ def frond(p: Mesh, root: np.ndarray, way: np.ndarray, long: float, wide: float, 
     p.add(np.array(v), faces, "needles", np.array(t), smooth=True)
 
 
-def tree(a: Asset, room: str, rng: np.random.Generator, h: float = 2.05, r: float = 0.68, green: Tint = (0.34, 0.6, 0.5, 0), mat: str = "needles", fronds: int = 255, lights: str = "multi", minis: int = 90, c7: int = 0,
-         balls: int = 60, tinsel: int = 4, top: str = "star", lean: float = 1.6, seen: float = -90, stand: float = 0.13, strands: int = 0, skirt: str = "#8c1c20", dyes: Sequence[str] | None = None,
+def tree(a: Asset, room: str, rng: np.random.Generator, h: float = 2.05, r: float = 0.68, green: Tint = (0.34, 0.6, 0.5, 0), mat: str = "needles", fronds: int = 225, lights: str = "multi", minis: int = 90, c7: int = 0,
+         balls: int = 56, tinsel: int = 4, top: str = "star", lean: float = 1.6, seen: float = -90, stand: float = 0.13, strands: int = 0, skirt: str = "#8c1c20", dyes: Sequence[str] | None = None,
          odd: bool = True, string: int = 60) -> None:
     """At the origin, h high over the floor with its topper. seen: direction (degrees) the viewer is in; its far side is left bare. tinsel: turns of garland. strands: hanging foil icicles.
     lean: degrees off plumb, for no one ever got it straight. top: star, angel, or none."""
@@ -74,7 +74,7 @@ def tree(a: Asset, room: str, rng: np.random.Generator, h: float = 2.05, r: floa
         return r * (np.clip(1.04 - s, 0, 1) ** 0.86) * (0.86 + 0.14 * np.clip(s / 0.12, 0, 1)) * (1 + 0.045 * np.sin(s * 34 + 1))
 
     # the dark heart, so nobody sees through it
-    p.lathe([(reach(0.0) * 0.4, 0.05), (reach(0.04) * 0.55, 0.09), (reach(0.4) * 0.5, 0.4 * body), (reach(0.8) * 0.35, 0.8 * body), (0.004, 0.97 * body)], mat, 9, tint=dim(green, 0.22 if mat == "needles" else 0.5))
+    p.lathe([(reach(0.0) * 0.35, 0.05), (reach(0.04) * 0.45, 0.09), (reach(0.4) * 0.36, 0.4 * body), (reach(0.8) * 0.22, 0.8 * body), (0.004, 0.97 * body)], mat, 9, tint=dim(green, 0.22 if mat == "needles" else 0.5))
     # Boughs in rough storeys, fewer and shorter toward the top. Two in five lift, the rest hang.
     for i in range(fronds):
         s = 1 - (1 - (i + 0.5) / fronds * 0.985) ** 0.62
@@ -93,6 +93,18 @@ def tree(a: Asset, room: str, rng: np.random.Generator, h: float = 2.05, r: floa
         shade = float(rng.uniform(0.72, 1.3))
         t = (min(1, green[0] * shade * float(rng.uniform(0.8, 1.3))), min(1, green[1] * shade), min(1, green[2] * shade * float(rng.uniform(0.8, 1.15))), 0)
         frond(p, tip - way * long, way, long, 0.07 + long * 0.42, t, 0.1 if lift else -0.22, 5, 0.22 if mat == "needles" else 0.62)
+    # More on the side one looks at, hanging steeply: boughs that point at the eye hide little of the heart.
+    toward = math.atan2(view[1], view[0])
+    more = fronds // 6
+    for i in range(more):
+        s = 0.1 + 0.8 * (i + 0.5) / more
+        ang = toward + (((i * 0.618) % 1) * 2 - 1) * 1.05
+        out = np.array([math.cos(ang), math.sin(ang), 0])
+        big = float(reach(s))
+        long = max(0.16, min(0.4, big * 0.75)) * float(rng.uniform(0.9, 1.15))
+        way = out * 0.62 + np.cross((0, 0, 1), out) * float(rng.uniform(-0.55, 0.55)) + (0, 0, -1.0)
+        way /= np.linalg.norm(way)
+        frond(p, out * big * 0.82 + (0, 0, s * body + 0.02) - way * long, way, long, 0.09 + long * 0.5, dim(green, float(rng.uniform(0.7, 1.15))), -0.2, 5, 0.3 if mat == "needles" else 0.62)
     # the leader
     for ang in (0.3, 2.4, 4.5):
         frond(p, np.array([0, 0, body * 0.9]), np.array([math.cos(ang) * 0.22, math.sin(ang) * 0.22, 1.0]), body * 0.12 + 0.03, 0.1, green, 0, 3)

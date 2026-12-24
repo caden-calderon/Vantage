@@ -11,15 +11,15 @@ const SPRING = 11, DAMP = 0.68, FOLLOW = 0.7;
 /** The share of a sudden start or stop that its weight keeps to itself at first. */
 const HEFT = 0.3;
 /** Radians: slow sway of the aim, what each step does to it, and the tremor of cold hands. Seen through a lens this narrow a little is plenty. */
-const SWAY = 0.0068, STEP = 0.0016, TREMOR = 0.00028;
+const SWAY = 0.009, STEP = 0.0016, TREMOR = 0.00028;
 
 const limit = (x: number, most: number) => Math.max(-most, Math.min(most, x));
 const cap = (x: number, most: number) => most * Math.tanh(x / most);
 
 /**
  * The same body seen two ways. Eyes counter-turn so that whatever is looked at holds still, and only nearer and
- * farther things slide past it. A camcorder is part of the head and
- * two hands: no stabiliser worth the name, but its own weight.
+ * farther things slide past it. A camcorder rests on the brow and in both hands: no stabiliser worth the name, but
+ * its own weight.
  */
 export class Gaze {
   readonly offset: Offset = { right: 0, up: 0, ahead: 0, yaw: 0, pitch: 0, roll: 0 };
@@ -37,6 +37,7 @@ export class Gaze {
     const o = this.offset, { right, up, ahead } = body.head, t = body.age;
     this.near *= Math.exp(Math.log(Math.min(60, Math.max(2.4, sight)) / this.near) * (1 - Math.exp(-dt * 5)));
     if (look === 'eyes') {
+      this.lower();
       o.right = right; o.up = up; o.ahead = ahead;
       // The reflex is quick but not perfect.
       const held = 0.96 / this.near, across = up * Math.cos(pitch) - ahead * Math.sin(pitch);
@@ -63,5 +64,8 @@ export class Gaze {
     return o;
   }
 
-  reset(): void { this.yaw = this.yawing = this.tip = this.pitching = this.panned = this.tilted = 0; this.near = 30; }
+  /** Nobody holds a camera now, so the next one to do so starts from rest. */
+  private lower(): void { this.yaw = this.yawing = this.tip = this.pitching = this.panned = this.tilted = 0; }
+
+  reset(): void { this.lower(); this.near = 30; }
 }

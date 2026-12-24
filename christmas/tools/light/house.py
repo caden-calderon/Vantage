@@ -11,7 +11,7 @@ What comes straight from bulbs, lamps and sky is worked out by our own rays, exa
 out/light/NAME_near_a.png 2048, NAME_far_a.png 1024   16 bits, rgb: electric light, its own circuit's and everyone else's, without televisions
 out/light/NAME_near_b.png 1024, NAME_far_b.png 512    16 bits: red sky (1 is all of it), green sodium, blue television
 out/light/NAME.json   {"most": {"near_a": [r, g, b], "near_b": ..., ...}, "television": [r, g, b], ...}: value = most * (texel / 65535) ** 2, in the units of world.py.
-The first row of a picture is the top one, v = 1, as Blender saves them. Curtains hold what they show from either side: 0.45 of the light before them and 0.55 of that behind.
+The first row of a picture is the top one, v = 1, as Blender saves them. `hash` is the shape each was worked out for, as in things.json. Curtains hold what they show from either side: 0.45 of the light before them and 0.55 of that behind.
 Snow over buried bulbs holds its glow in the electric light.
 """
 
@@ -30,9 +30,23 @@ import warp as wp
 from scipy import ndimage
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import rays  # noqa: E402
-from rays import CARD, Tree, direct, from_snow, over  # noqa: E402
-from world import KIND, KIT, LIGHT, NAMES, ROOT, SNOW, D, W, everything, land, lights, solid  # noqa: E402
+import rays
+from rays import CARD, Tree, direct, from_snow, over
+
+from world import (
+    KIND,
+    KIT,
+    LIGHT,
+    NAMES,
+    ROOT,
+    SNOW,
+    D,
+    W,
+    everything,
+    land,
+    lights,
+    solid,
+)
 
 wp.set_module_options({"enable_backward": False})
 
@@ -63,6 +77,7 @@ def texels(id: wp.uint64, t: Tree, tv: Tree, pos: wp.array(dtype=wp.vec3), nrm: 
     g = wp.normalize(wp.cross(pos[c1] - pos[c0], pos[c2] - pos[c0]))
     what = kind[c0]
     got, more = wp.vec4(), wp.vec2()
+    faint = wp.float32(0.0)
     for k in range(many):
         u, v = uv[first + i][0], uv[first + i][1]
         if many > 1 and wp.abs(det) > 1.0e-14:
@@ -78,20 +93,22 @@ def texels(id: wp.uint64, t: Tree, tv: Tree, pos: wp.array(dtype=wp.vec3), nrm: 
             o = -g
         seed = wp.rand_init(int(rng) + 77 * k, i)
         start = p + o * 0.004
-        light = direct(id, t, start, n, 1.0, 0.0001, 0.004, seed).light
+        if k == 0:
+            faint = rays.least(t, start, n, 1.0, 0.0001)
+        light = rays.straight(id, t, start, n, 1.0, 0.0001, 0.004, faint, seed).light
         screen = direct(id, tv, start, n, 1.0, 0.0001, 0.004, seed).light[0]
         if what == wp.uint8(2):
             light = light * 0.45 + 0.55 * direct(id, t, p - o * 0.004, -n, 1.0, 0.0001, 0.004, seed).light
             screen = screen * 0.45 + 0.55 * direct(id, tv, p - o * 0.004, -n, 1.0, 0.0001, 0.004, seed).light[0]
         if what == wp.uint8(3) and snow_at.shape[0] > 0:
-            glow = from_snow(p, n, snow_at, snow_much)
+            glow = from_snow(p, n, snow_at, snow_much, 0.0)
             light += wp.vec4(glow[0], glow[1], glow[2], 0.0)
         got += light
         more += wp.vec2(screen, 0.0)
         if k == 0:
             where[i] = p
             way[i] = n
-            free = float(0.0)
+            free = wp.float32(0.0)
             for x in range(side):
                 for y in range(side):
                     d = over(n, (float(x) + wp.randf(rng)) / float(side), (float(y) + wp.randf(rng)) / float(side))
@@ -109,7 +126,7 @@ def png(path: Path, a: np.ndarray) -> None:
     up = raw.copy()
     up[1:] -= raw[:-1]
     body = np.concatenate([np.full((h, 1), 2, np.uint8), up], 1).tobytes()
-    chunk = lambda tag, d: struct.pack(">I", len(d)) + tag + d + struct.pack(">I", zlib.crc32(tag + d))  # noqa: E731
+    chunk = lambda tag, d: struct.pack(">I", len(d)) + tag + d + struct.pack(">I", zlib.crc32(tag + d))
     path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 16, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(body, 3)) + chunk(b"IEND", b""))
 
 
@@ -147,7 +164,7 @@ def halve(a: np.ndarray) -> np.ndarray:
 
 def job(placed: list, lamps: list, me, asset: str, quick: bool, folder: Path) -> dict:
     """What Cycles needs to see: the house, what stands within reach of it, the ground there and the lights that matter."""
-    away = lambda at: np.hypot((at[0] - me.at[0] + W / 2) % W - W / 2, (at[2] - me.at[2] + D / 2) % D - D / 2)  # noqa: E731
+    away = lambda at: np.hypot((at[0] - me.at[0] + W / 2) % W - W / 2, (at[2] - me.at[2] + D / 2) % D - D / 2)
     things = []
     for p in placed:
         if p is me or p.stand_in or away(p.at) > (24 if p.tree else 34):
@@ -163,14 +180,14 @@ def job(placed: list, lamps: list, me, asset: str, quick: bool, folder: Path) ->
     used, back = np.unique(index, return_inverse=True)
     np.savez(folder / "ground.npz", pos=pos[used], index=back.reshape(-1, 3))
     rows = []
-    for l in lamps:
-        far = away(l.at)
-        if l.kind == "sodium" and far < 70:
-            rows.append([*l.at, l.rgb.max(), 0, 0, l.size, 1.5])
-        elif l.kind == "tv" and l.circuit == me.circuit:
-            rows.append([*l.at, 0, l.rgb.max(), 0, l.size, 1])
-        elif l.kind not in ("sodium", "tv") and far < 26:
-            rows.append([*l.at, *(l.rgb * (1 - 0.5 * l.buried)), max(l.size, 0.012), 0])
+    for one in lamps:
+        far = away(one.at)
+        if one.kind == "sodium" and far < 70:
+            rows.append([*one.at, one.rgb.max(), 0, 0, one.size, 1.5])
+        elif one.kind == "tv" and one.circuit == me.circuit:
+            rows.append([*one.at, 0, one.rgb.max(), 0, one.size, 1])
+        elif one.kind not in ("sodium", "tv") and far < 26:
+            rows.append([*one.at, *(one.rgb * (1 - 0.5 * one.buried)), max(one.size, 0.012), 0])
     np.save(folder / "lights.npy", np.array(rows, np.float64).reshape(-1, 8))
     n = 32 if quick else 96
     return {"ground": str(folder / "ground.npz"), "things": things, "lights": str(folder / "lights.npy"),
@@ -198,10 +215,10 @@ def denoise(a: np.ndarray, there: np.ndarray, place: np.ndarray, way: np.ndarray
 @wp.kernel
 def even(grid: wp.uint64, p: wp.array(dtype=wp.vec3), n: wp.array(dtype=wp.vec3), v: wp.array(dtype=wp.vec3), reach: float, step: int, out: wp.array(dtype=wp.vec3)):
     i = wp.tid()
-    sum, all = wp.vec3(), float(0.0)
+    sum, all = wp.vec3(), wp.float32(0.0)
     q = wp.hash_grid_query(grid, p[i], reach)
-    k = int(0)
-    count = int(0)
+    k = wp.int32(0)
+    count = wp.int32(0)
     while wp.hash_grid_query_next(q, k):
         d = p[k] - p[i]
         far = wp.length(d)
@@ -217,6 +234,11 @@ def even(grid: wp.uint64, p: wp.array(dtype=wp.vec3), n: wp.array(dtype=wp.vec3)
                 if count > 400:
                     break
     out[i] = sum / wp.max(all, 1.0e-6)
+
+
+def bake(folder: Path) -> subprocess.Popen:
+    return subprocess.Popen([str(ROOT / "tools/blender-gpu.sh"), "-b", "--factory-startup", "-P", str(ROOT / "tools/light/cycles.py"), "--", str(folder / "job.json")],
+                            stdout=(folder / "blender.log").open("w"), stderr=subprocess.STDOUT)
 
 
 def main() -> None:
@@ -243,20 +265,19 @@ def main() -> None:
         for f in folder.glob("*_[01].npy"):
             f.unlink()
         # Blender takes its time to start: it runs while our own rays do.
-        blender = subprocess.Popen([str(ROOT / "tools/blender-gpu.sh"), "-b", "--factory-startup", "-P", str(ROOT / "tools/light/cycles.py"), "--", str(folder / "job.json")],
-                                   stdout=(folder / "blender.log").open("w"), stderr=subprocess.STDOUT)
-    away = lambda at: np.hypot((at[0] - me.at[0] + W / 2) % W - W / 2, (at[2] - me.at[2] + D / 2) % D - D / 2)  # noqa: E731
+        blender = bake(folder)
+    away = lambda at: np.hypot((at[0] - me.at[0] + W / 2) % W - W / 2, (at[2] - me.at[2] + D / 2) % D - D / 2)
     close = [p for p in placed if away(p.at) < 80]
-    tree = rays.tree([l for l in lamps if l.kind != "tv"], 0.08, 0.02, 0.02)
-    tvs = [l for l in lamps if l.kind == "tv" and l.circuit == me.circuit]
+    tree = rays.tree([one for one in lamps if one.kind != "tv"], 0.1, 0.02, 0.02)
+    tvs = [one for one in lamps if one.kind == "tv" and one.circuit == me.circuit]
     if not tvs:
         tvs = [type(lamps[0])(me.at + (0, 1, 0), np.array([1e-9] * 3), 0.1, me.circuit, "tv")]
-    for l in tvs:
-        l.rgb = np.array([l.rgb.max(), 0, 0])
+    for one in tvs:
+        one.rgb = np.array([one.rgb.max(), 0, 0])
     tv = rays.tree(tvs, 0.06, 0.05)
-    own = [l for l in lamps if l.buried > 0 and away(l.at) < 20]
-    snow_at = wp.array(np.array([l.at for l in own], np.float32).reshape(-1, 3), dtype=wp.vec3, device=CARD)
-    snow_much = wp.array(np.array([l.rgb * l.buried / SNOW for l in own], np.float32).reshape(-1, 3), dtype=wp.vec3, device=CARD)
+    own = [one for one in lamps if one.buried > 0 and away(one.at) < 20]
+    snow_at = wp.array(np.array([one.at for one in own], np.float32).reshape(-1, 3), dtype=wp.vec3, device=CARD)
+    snow_much = wp.array(np.array([one.rgb * one.buried / SNOW for one in own], np.float32).reshape(-1, 3), dtype=wp.vec3, device=CARD)
     lap("gather")
     got = {}
     cloth = np.array([k == "cloth" for k in KIND])
@@ -292,39 +313,48 @@ def main() -> None:
             o[there, : v.shape[1]] = v
         got[part] = outs
         lap(f"straight light, {part}")
+    def finish(bounced: bool) -> None:
+        most = {}
+        for part, size in (("near", 2048), ("far", 1024)):
+            a, b, where, way = got[part]
+            there = where[..., 3] > 0
+            half = there.reshape(size // 2, 2, size // 2, 2).any((1, 3))
+            electric, rest = a[..., :3].copy(), np.stack([b[..., 1], a[..., 3], b[..., 0]], -1)
+            if bounced:
+                small = halve(np.where(there[..., None], where, 0))
+                n_small = halve(np.where(there[..., None], way, 0))
+                place = small[..., :3] / np.maximum(small[..., 3:], 1e-9)
+                n_small /= np.maximum(np.linalg.norm(n_small, axis=-1, keepdims=True), 1e-9)
+                soft = [np.load(folder / f"{part}_{g}.npy") for g in (0, 1)]
+                soft[1] = soft[1][..., [2, 0, 1]]
+                soft = [fill(denoise(np.maximum(v, 0), half, place, n_small), half) for v in soft]
+                electric += grow(soft[0], size)
+                rest += grow(soft[1], size)
+            electric = fill(electric, there)
+            rest = fill(halve(np.where(there[..., None], rest, 0)) / np.maximum(there.reshape(size // 2, 2, size // 2, 2).mean((1, 3)), 1e-9)[..., None], half)
+            for which, v, on in (("a", electric, there), ("b", rest, half)):
+                top = np.maximum(np.percentile(v[on], 99.95, axis=0), 1e-6)
+                most[f"{part}_{which}"] = [round(float(x), 7) for x in top]
+                png(LIGHT / f"{asset}_{part}_{which}.png", np.round(np.sqrt(np.clip(v / top, 0, 1)) * 65535)[::-1])
+            lap(f"finish {part}" + ("" if bounced else ", straight only"))
+        lamp = next((x for x in me.info["lamps"] if x["kind"] == "tv"), None)
+        television = (np.array(lamp["color"]) / max(lamp["color"])).round(4).tolist() if lamp else [0.35, 0.55, 1.0]
+        used = wp.get_mempool_used_mem_high(CARD)
+        (LIGHT / f"{asset}.json").write_text(json.dumps({"most": most, "hash": {k: mark(me.parts[k]) for k in ("near", "far")}, "television": television, "sodium": [1, 0.26, 0], "seconds": clock, "card_MB": round(used / 1e6), "bounced": bounced, "quick": quick}, indent=1))
+        print(f"{asset}: {time.time() - t0:.0f} s, {used / 1e6:.0f} MB on the card besides Blender; most {most}", flush=True)
+
+    # Other agents' Blenders may be ahead of ours for minutes: until then the house is lit by its lamps alone.
+    if not blender or "stage:" not in (folder / "blender.log").read_text():
+        finish(False)
     if blender:
+        if blender.wait():
+            # On a machine shared with others it may be shot by mistake: once more, then give up.
+            print((folder / "blender.log").read_text()[-400:], flush=True)
+            blender = bake(folder)
         if blender.wait():
             raise SystemExit(f"Blender failed: {folder / 'blender.log'}")
         lap("waiting for Cycles")
-    most = {}
-    for part, size in (("near", 2048), ("far", 1024)):
-        a, b, where, way = got[part]
-        there = where[..., 3] > 0
-        half = there.reshape(size // 2, 2, size // 2, 2).any((1, 3))
-        electric, rest = a[..., :3].copy(), np.stack([b[..., 1], a[..., 3], b[..., 0]], -1)
-        if blender:
-            small = halve(np.where(there[..., None], where, 0))
-            n_small = halve(np.where(there[..., None], way, 0))
-            place = small[..., :3] / np.maximum(small[..., 3:], 1e-9)
-            n_small /= np.maximum(np.linalg.norm(n_small, axis=-1, keepdims=True), 1e-9)
-            soft = [np.load(folder / f"{part}_{g}.npy") for g in (0, 1)]
-            soft[1] = soft[1][..., [2, 0, 1]]
-            soft = [fill(denoise(np.maximum(v, 0), half, place, n_small), half) for v in soft]
-            electric += grow(soft[0], size)
-            rest += grow(soft[1], size)
-        electric = fill(electric, there)
-        rest = fill(halve(np.where(there[..., None], rest, 0)) / np.maximum(there.reshape(size // 2, 2, size // 2, 2).mean((1, 3)), 1e-9)[..., None], half)
-        for which, v, on in (("a", electric, there), ("b", rest, half)):
-            top = np.maximum(np.percentile(v[on], 99.95, axis=0), 1e-6)
-            most[f"{part}_{which}"] = [round(float(x), 7) for x in top]
-            png(LIGHT / f"{asset}_{part}_{which}.png", np.round(np.sqrt(np.clip(v / top, 0, 1)) * 65535)[::-1])
-        lap(f"finish {part}")
-    lamp = next((x for x in me.info["lamps"] if x["kind"] == "tv"), None)
-    television = (np.array(lamp["color"]) / max(lamp["color"])).round(4).tolist() if lamp else [0.35, 0.55, 1.0]
-    used = wp.get_mempool_used_mem_high(CARD)
-    (LIGHT / f"{asset}.json").write_text(json.dumps({"most": most, "television": television, "sodium": [1, 0.26, 0], "seconds": clock, "card_MB": round(used / 1e6), "bounced": blender is not None, "quick": quick}, indent=1))
-    print(f"{asset}: {time.time() - t0:.0f} s, {used / 1e6:.0f} MB on the card besides Blender; most {most}", flush=True)
-    if blender:
+        finish(True)
         print((folder / "blender.log").read_text()[-600:])
 
 

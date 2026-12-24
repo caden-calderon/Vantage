@@ -18,9 +18,11 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kit"))
-import clay  # noqa: E402
-from fewer import fewer  # noqa: E402
-from kit import Asset, Mesh, srgb  # noqa: E402
+import itertools
+
+import clay
+from fewer import fewer
+from kit import Asset, Mesh, srgb
 
 Array = np.ndarray
 Vec = Sequence[float]
@@ -49,7 +51,7 @@ def strand(points: Sequence[Vec], n: int = 0) -> Fn:
 
     def fn(p: Array) -> Array:
         best = np.full(len(p), 9.0)
-        for a, b in zip(q[:-1], q[1:]):
+        for a, b in itertools.pairwise(q):
             d = b[:3] - a[:3]
             t = np.clip((p - a[:3]) @ d / max(d @ d, 1e-12), 0, 1)
             best = np.minimum(best, np.linalg.norm(p - a[:3] - t[:, None] * d, axis=1) - (a[3] + t * (b[3] - a[3])))
@@ -258,8 +260,8 @@ def divide(v: Array, f: Array, e: Array, points: Array) -> tuple[Array, Array]:
     return np.vstack([v, points]), np.vstack([six[code == c][:, list(t)] for c, many in SPLIT.items() for t in many])
 
 
-def cut(v: Array, f: Array, fn: Fn, where: Fn | None = None, near: float = 0.28) -> tuple[Array, Array]:
-    """Faces cut where fn changes sign (and `where` is negative). Corners closer to the line than `near` of their edge are moved onto it, so no slivers are left."""
+def cut(v: Array, f: Array, fn: Fn, where: Fn | None = None, near: float = 0.28, most: float = 1.0) -> tuple[Array, Array]:
+    """Faces cut where fn changes sign (and `where` is negative). Corners closer to the line than `near` of their edge, and than `most` metres, are moved onto it."""
     s = fn(v)
     some = (s[f].min(1) < 0) & (s[f].max(1) > 0)
     if not some.any():
@@ -277,7 +279,8 @@ def cut(v: Array, f: Array, fn: Fn, where: Fn | None = None, near: float = 0.28)
     # Each corner goes to the crossing nearest to it, if that is near.
     who, d, to = np.concatenate([e[:, 0], e[:, 1]]), np.concatenate([t, 1 - t]), np.vstack([points, points])
     order = np.argsort(-d)
-    order = order[d[order] < near]
+    long = np.linalg.norm(v[e[:, 0]] - v[e[:, 1]], axis=1)
+    order = order[(d[order] < near) & (d[order] * np.r_[long, long][order] < most)]
     v = v.copy()
     v[who[order]], s[who[order]] = to[order], 0
     a, b = s[e[:, 0]], s[e[:, 1]]
@@ -309,7 +312,7 @@ def seam(line: Sequence[tuple[float, float]], half: float, axes: tuple[int, int]
         d = (b - a) / np.linalg.norm(b - a)
         long = np.linalg.norm(b - a)
         return (lambda p: (p[:, ax] - a) @ np.array([-d[1], d[0]])), (lambda p: np.maximum(np.abs((p[:, ax] - a) @ d - long / 2) - long / 2 - half, only(p)))
-    parts = [part(a, b) for a, b in zip(q[:-1], q[1:])]
+    parts = [part(a, b) for a, b in itertools.pairwise(q)]
     return Coat(lambda p: np.min([np.maximum(np.abs(f(p)) - half, w(p)) for f, w in parts], 0), mat, rgb_, 9, False, parts)
 
 
@@ -323,6 +326,17 @@ class Fine(Mesh):
     def add(self, verts: Array, faces: Sequence[Sequence[int]], mat: str, tint: Sequence[float] | Array = (0.5, 0.5, 0.5, 0.0), uv: Array | None = None, smooth: bool = False) -> None:
         super().add(verts, faces, mat, tint, uv, smooth)
         self.normals += [np.zeros((len(f), 3)) for f in self.faces[len(self.normals):]]
+
+    def bevel_box(self, lo: Vec, hi: Vec, r: float, mat: str, tint: Sequence[float] = (0.5, 0.5, 0.5, 0.0)) -> None:
+        """The kit's, with every face looking outward: there some chamfers look in."""
+        old = len(self.faces)
+        super().bevel_box(lo, hi, r, mat, tint)
+        mid = self.world((np.asarray(lo, float) + np.asarray(hi, float)) / 2)
+        v, base = self.verts[-1], self.count - len(self.verts[-1])
+        for i in range(old, len(self.faces)):
+            p = v[[j - base for j in self.faces[i]]]
+            if np.cross(p[1] - p[0], p[2] - p[0]) @ (p.mean(0) - mid) < 0:
+                self.faces[i], self.uvs[i], self.tints[i] = self.faces[i][::-1], self.uvs[i][::-1], self.tints[i][::-1]
 
     def triangles_of(self, v: Array, f: Array, mats: Sequence[str], tint: Array, normal: Array) -> None:
         """Smooth triangles: tint (faces, 3, 4), normal for each corner. Textures are laid on from the side each face looks to."""
@@ -385,7 +399,7 @@ def lay(m: Fine, field: Field, triangles: int, mat: str = "snow", rgb: Sequence[
         for c in used:
             for middle, where in c.spine:
                 v, f = cut(v, f, middle, where, 0.15)
-            v, f = cut(v, f, c.fn, near=0.02 if c.spine else 0.28)
+            v, f = cut(v, f, c.fn, near=0.02 if c.spine else 0.28, most=0.25 * field.h)
         f = f[area(v[f]) > 1e-10]
         v, f, which = fewer(v, f, painted(v, f, used), triangles, longest=longest * (3 if far else 1))
         v = field.rest(v, 1)
@@ -420,8 +434,9 @@ def lay(m: Fine, field: Field, triangles: int, mat: str = "snow", rgb: Sequence[
 
 
 def watts(given: float) -> float:
-    """The lamp, against one of 60 W, that gives as much light as a glowing skin does."""
-    return round(math.pi * given / LIGHT, 4)
+    """The lamp, against one of 60 W, that stands for a glowing skin. Twice what the skin itself is painted to give: the skin is held down so that its colours stay colours,
+    the snow round it should get what two C7 bulbs behind milky plastic really send out (0.02 to 0.05)."""
+    return round(2 * math.pi * given / LIGHT, 4)
 
 
 def milk(field: Field, bulbs: Sequence[tuple[Vec, float]], soak: float = 0.16, near: float = 0.11, deep: float = 0.03) -> Callable[[Array, Array], Array]:
@@ -463,7 +478,7 @@ def soft(a: Array, passes: int) -> Array:
         for ax in (0, 1):
             n = a.shape[ax]
             p = np.concatenate([np.take(a, [0], ax), a, np.take(a, [-1], ax)], ax)
-            a = 0.25 * np.take(p, range(0, n), ax) + 0.5 * a + 0.25 * np.take(p, range(2, n + 2), ax)
+            a = 0.25 * np.take(p, range(n), ax) + 0.5 * a + 0.25 * np.take(p, range(2, n + 2), ax)
     return a
 
 
@@ -555,5 +570,41 @@ def rgb(color: str, mat: str = "plastic") -> tuple[float, ...]:
     return srgb(color, mat)[:3]
 
 
-__all__ = ["Array", "Asset", "Coat", "Field", "Fine", "Fn", "Sculpt", "Vec", "WARM", "area", "ball", "between", "blender", "both", "clay", "cord", "cut", "either", "every", "grown", "inside", "lay", "math",
-           "milk", "nearest", "np", "plain", "rgb", "rough", "seam", "settled", "snowed", "soft", "srgb", "strand", "watts"]
+__all__ = [
+    "WARM",
+    "Array",
+    "Asset",
+    "Coat",
+    "Field",
+    "Fine",
+    "Fn",
+    "Sculpt",
+    "Vec",
+    "area",
+    "ball",
+    "between",
+    "blender",
+    "both",
+    "clay",
+    "cord",
+    "cut",
+    "either",
+    "every",
+    "grown",
+    "inside",
+    "lay",
+    "math",
+    "milk",
+    "nearest",
+    "np",
+    "plain",
+    "rgb",
+    "rough",
+    "seam",
+    "settled",
+    "snowed",
+    "soft",
+    "srgb",
+    "strand",
+    "watts",
+]

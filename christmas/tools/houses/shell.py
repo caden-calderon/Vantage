@@ -168,6 +168,8 @@ class House:
                 self._bar((a, g - 0.01, c, g + 0.01), y + 0.004, tint)
 
     def _bar(self, r: Rect, y: float, tint: Tint) -> None:
+        if r[2] - r[0] > r[3] - r[1]:
+            y += 0.002  # behind the upright ones: two faces in one place are black
         if self.fine:
             self.m.box((r[0], y, r[1]), (r[2], y + 0.014, r[3]), "trim", tint, skip="kbt" if r[3] - r[1] > r[2] - r[0] else "klr")
         else:
@@ -212,7 +214,7 @@ class House:
                 self.m.poly([(x0 + 0.045, -0.026, p), (x1 - 0.045, -0.026, p), (x1 - 0.045, -0.006, q), (x0 + 0.045, -0.006, q)], *paint)
 
     # --- What stands close behind the glass where nobody gets to look into a room
-    def behind(self, r: Rect, style: str, y: float = 0.13, much: float = 0.1, tint: Tint | None = None, depth: float = 0.75, pad: tuple[float, float, float, float] = (0.3, 0.35, 0.3, 0.25), wall: Tint = ROOM,
+    def behind(self, r: Rect, style: str, y: float = 0.13, much: float = 0.1, cloth: Tint | None = None, depth: float = 0.75, pad: tuple[float, float, float, float] = (0.3, 0.35, 0.3, 0.25), wall: Tint = ROOM,
                lamp: str = "table", candles: int = 0, down: float = 0.5, color: Sequence[float] = (1, 0.42, 0.10), room: str = "", at: float | None = None, high: float = 0.45, gap: float = 0.0) -> None:
         """curtain (sheer, drawn), tied (two, held back), blind (slats), shade (roller, `down` of the way), open (nothing); add a lamp (`much`) in a shallow box, or none: dark."""
         m, (x0, z0, x1, z1) = self.m, r
@@ -228,7 +230,7 @@ class House:
         m.poly([(a, y, b), (c, y, b), (c, back, b), (a, back, b)], "carpet")
         m.poly([(a, back, d), (c, back, d), (c, y, d), (a, y, d)], "plaster", wall)
         lay(m, b, [(a, d), (c, d)], [r], [(-1e9, -1e9, 1e9, 1e9, "plaster", wall)], y=y, flip=True)
-        t = tint or hue("#efe4cb", "curtain")
+        t = cloth or hue("#efe4cb", "curtain")
         e = 0.03
         if style == "curtain":
             if gap:
@@ -274,9 +276,9 @@ class House:
             return np.stack([x, y + deep * np.sin(u * folds * 2 * np.pi + s + 0.5 * np.sin(u * 13 + s)), z], -1)
 
         if self.fine:
-            self.m.grid(at, folds * 4 if not tie else folds * 3, 7 if tie else 1, mat, tint)
+            self.m.grid(at, folds * 4 if not tie else round(folds * 2.2), 5 if tie else 1, mat, tint)
         else:
-            self.m.grid(at, 2 if not tie else 3, 5 if tie else 1, mat, tint)
+            self.m.grid(at, 2, 3 if tie else 1, mat, tint)
 
     def slats(self, r: Rect, y: float, tint: Tint) -> None:
         x0, z0, x1, z1 = r
@@ -319,6 +321,7 @@ class House:
                 a, b, c, d = windows[0]
                 options.setdefault("window", ((a + c) / 2 - x0, c - a, d - b, b - floor))
                 got = furnish_preset(self.a, preset, x1 - x0, deep, ceil - floor, **options) if preset else furnish(self.a, kind, x1 - x0, deep, ceil - floor, seed, **options)
+                m.uvs[i:] = [np.nan_to_num(q) for q in m.uvs[i:]]  # faces without area come with no direction
                 self.rooms[name] = (m.faces[i:], m.uvs[i:], m.mats[i:], m.tints[i:], m.smooth[i:], np.vstack(m.verts[j:]), k)
                 self.strings = max([self.strings, *(b["string"] + 1 for b in self.a.bulbs)])
                 print(f"  room {name}: {got.get('triangles', '?')} triangles")
@@ -406,7 +409,7 @@ class House:
                 m.push((kx, y, z + dz), 0, 90)
                 m.lathe([(0.032, 0), (0.03, 0.008), (0.012, 0.014), (0.012, 0.03), (rad, 0.04), (rad * 0.85, 0.056), (0, 0.06)] if dz < 1 else [(0.026, 0), (0.024, 0.014), (0, 0.016)], "metal", 10, tint=gold)
                 m.pop()
-            m.box((x0 + 0.03, y - 0.003, z + 0.02), (x1 - 0.03, y, z + 0.17), "metal", gold, skip="kb")
+            m.box((x0 + 0.03, y - 0.003, z + 0.02), (x1 - 0.03, y, z + 0.17), "metal", (*(v * 0.55 for v in hue("#a58a5a", "metal")[:3]), 0.2), skip="kb")
         if step:
             m.box((a, -0.04, z - 0.03), (b, 0.09, z + 0.012), "metal", hue("#8a7a58", "metal"), skip="kb")
         if storm:

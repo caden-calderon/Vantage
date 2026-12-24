@@ -47,7 +47,8 @@ async function main(): Promise<void> {
   const walker = new Walker(scene.camera, scene.ground, renderer.domElement);
   const sound = new Sound(renderer.domElement, { tile: world.head.tile, sources: world.head.sounds });
   walker.onStep = (s) => { scene.step(s); sound.step(s, scene.under(s.x, s.z)); };
-  scene.power.onCut = () => sound.cut();
+  // While the street is dark, one might look up.
+  scene.power.onCut = () => { sound.cut(); setTimeout(() => scene.omen.pass(scene.view.eye.value, walker.yaw), 7500); };
   scene.power.onBack = (circuit) => sound.back(circuit);
   scene.omen.onPass = (from, seconds) => sound.bells(from, seconds);
   walker.look = look;

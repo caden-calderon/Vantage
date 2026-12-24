@@ -13,7 +13,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from world import LIGHT, NIGHT, SKY  # noqa: E402
+from world import LIGHT, NIGHT, SKY
 
 AMBER = np.array([1.0, 0.26, 0.0])
 
@@ -31,7 +31,7 @@ def main() -> None:
     out = LIGHT / "look"
     out.mkdir(exist_ok=True)
     e = g["ground"].astype(np.float32)
-    lit = lambda v: v[..., :3] * NIGHT + v[..., -1:] * AMBER * NIGHT  # noqa: E731
+    lit = lambda v: v[..., :3] * NIGHT + v[..., -1:] * AMBER * NIGHT
     Image.fromarray(eye(0.8 * (lit(e) + e[..., 3:4] * SKY * NIGHT))[::2, ::2]).save(out / "map_ground.png")
     Image.fromarray((np.clip(e[..., 3], 0, 1) * 255).astype(np.uint8)[::2, ::2]).save(out / "map_sky.png")
     t = g["toward"].astype(np.float32)

@@ -2,10 +2,26 @@
 
 from __future__ import annotations
 
-from shape import Asset, Coat, Fine, Sculpt, both, clay, every, grown, lay, np, plain, rgb, rough, settled, snowed
+from shape import (
+    Asset,
+    Coat,
+    Fine,
+    Sculpt,
+    both,
+    clay,
+    every,
+    grown,
+    lay,
+    np,
+    plain,
+    rgb,
+    rough,
+    settled,
+    snowed,
+)
 from things import heap, icicle, line, log, ridge, scanned, wire
 
-RED_BROWN = (0.40, 0.155, 0.115, 0.3)
+RED_BROWN = (0.66, 0.225, 0.15, 0.3)
 
 
 def hut() -> Asset:
@@ -70,7 +86,7 @@ def hut() -> Asset:
         half = np.hypot(D / 2 + over, (D / 2 + over) * slope)
 
         def snow(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-            ease = lambda q: 0.5 - 0.5 * np.cos(np.pi * (0.5 - 0.5 * np.cos(np.pi * q)))  # noqa: E731
+            ease = lambda q: 0.5 - 0.5 * np.cos(np.pi * (0.5 - 0.5 * np.cos(np.pi * q)))
             u, v = 0.35 * ease(u) + 0.65 * u, 0.35 * ease(v) + 0.65 * v
             x, r = (u - 0.5) * 2 * (W + 0.33), (v - 0.5) * 2 * (half + 0.035)
             e = np.minimum(W + 0.33 - np.abs(x), half + 0.035 - np.abs(r))
@@ -123,11 +139,11 @@ def hut() -> Asset:
                 for z in (z0, zm + 0.015):
                     a0, a1 = np.linspace(x0, x1, 4)[i : i + 2]
                     for c, s in ((a0 + 0.013, 1), (a1 - 0.013, -1)):
-                        r1, r2 = rng.uniform(0.05, 0.14), rng.uniform(0.05, 0.12)
+                        r1, r2 = rng.uniform(0.02, 0.085), rng.uniform(0.03, 0.10)
                         q = [(c, 0.02, z), (c + s * r1, 0.02, z), (c + s * r1 * 0.45, 0.02, z + r2 * 0.4), (c, 0.02, z + r2)]
                         m.poly(q if s > 0 else q[::-1], "snow")
         # Indoors, as much as a passer-by sees.
-        warm = (0.62, 0.42, 0.26, 0)
+        warm = (0.95, 0.74, 0.5, 0)
         wall_front(m, 0.1, 1, "planks", warm)
         m.poly([(-W + 0.05, D - 0.05, 0), (W - 0.05, D - 0.05, 0), (W - 0.05, D - 0.05, H), (-W + 0.05, D - 0.05, H)], "planks", warm)
         for s in (-1, 1):
@@ -196,7 +212,7 @@ def hut() -> Asset:
         m.bevel_box((door[0] - 0.05, -0.42, -0.05), (door[1] + 0.05, -0.03, 0.06), 0.02, "planks", (0.4, 0.33, 0.27, 0.4))
         m.snow([(door[0] - 0.03, -0.4, 0.06), (door[1] + 0.03, -0.4, 0.06), (door[1] + 0.03, -0.05, 0.06), (door[0] - 0.03, -0.05, 0.06)], 0.045, 0.01, 0.2, 0.012, 3)
     both(a, draw)
-    a.lamp("table", (1.05, 0.33, 0.97), 0.55, (1, 0.40, 0.09), 0.025, "hut")
+    a.lamp("table", (1.05, 0.33, 0.97), 1.0, (1, 0.40, 0.09), 0.025, "hut")
     a.lamp("fire", (-0.86, 1.62, 0.42), 0.12, (1, 0.16, 0.015), 0.08, "hut")
     a.solid_box(-W - 0.05, -0.03, W + 0.05, D + 0.03)
     a.solid_box(W, 0.2, W + 0.52, 1.55, 0.95)
@@ -278,7 +294,7 @@ def bench_skates() -> Asset:
     a, _, f, _, paint = log_bench("bench_skates", 8, 0.95)
     white = settled(f, 0.13, round_=0.1, lip=0.014, steep=0.9, bumps=0.09, size=0.4, seed=12, keep=lambda x, z, y: (y > 0.38) * (1 - 0.42 * np.exp(-(((x - 0.33) / 0.17) ** 2 + ((z - 0.02) / 0.16) ** 2) ** 2)))
     ys = np.arange(0.43, 0.6, 0.002)
-    level = lambda x, z: float(ys[np.argmax(white.at(np.stack([np.full_like(ys, x), ys, np.full_like(ys, z)], -1)) > 0)])  # noqa: E731
+    level = lambda x, z: float(ys[np.argmax(white.at(np.stack([np.full_like(ys, x), ys, np.full_like(ys, z)], -1)) > 0)])
 
     def draw(m: Fine, far: bool) -> None:
         lay(m, f, 260 if far else 1300, "bark_maple", (0.5, 0.45, 0.4), paint, far=far)
@@ -386,7 +402,7 @@ def sled_wood() -> Asset:
 
     def draw(m: Fine, far: bool) -> None:
         red = plain("#a31d1b", "metal")
-        m.push((0, 0, -0.02), pitch=1.5)
+        m.push((0, 0, -0.004), pitch=1.2)
         for x, w, y0 in ((0, 0.1, -0.52), (-0.1, 0.07, -0.44), (0.1, 0.07, -0.44), (-0.185, 0.07, -0.34), (0.185, 0.07, -0.34)):
             if far:
                 m.box((x - w / 2, y0, 0.158), (x + w / 2, 0.55, 0.172), "oak", (0.62, 0.55, 0.45, 0))
@@ -396,7 +412,7 @@ def sled_wood() -> Asset:
         for y in (-0.25, 0.08, 0.42):
             m.box((-0.22, y - 0.02, 0.138), (0.22, y + 0.02, 0.158), "oak", (0.5, 0.42, 0.33, 0))
         for s in (-1, 1):
-            path = [(s * 0.2, 0.62, 0.03), (s * 0.2, 0.5, 0.012), (s * 0.2, -0.3, 0.012), (s * 0.195, -0.5, 0.03), (s * 0.18, -0.63, 0.085), (s * 0.16, -0.665, 0.15), (s * 0.13, -0.6, 0.172)]
+            path = [(s * 0.2, 0.62, 0.04), (s * 0.2, 0.5, 0.02), (s * 0.2, -0.3, 0.02), (s * 0.2, -0.5, 0.036), (s * 0.19, -0.62, 0.085), (s * 0.175, -0.64, 0.145), (s * 0.15, -0.56, 0.178), (s * 0.14, -0.45, 0.176)]
             m.tube(clay.smooth(path, 7 if far else 20), 0.0085, "metal", 4 if far else 6, red)
             for y in (-0.25, 0.08, 0.42):
                 m.tube([(s * 0.2, y - 0.05, 0.015), (s * 0.19, y, 0.14), (s * 0.2, y + 0.05, 0.015)], 0.0065, "metal", 3 if far else 5, red)
@@ -499,12 +515,12 @@ def train() -> Asset:
             ph = rng.uniform(0, 6.28, 4)
 
             def bed(u: np.ndarray, v: np.ndarray, o0: float = o0, o1: float = o1, ph: np.ndarray = ph) -> np.ndarray:
-                wob = 0.018 * np.sin(u * 60 + ph[0]) + 0.012 * np.sin(u * 141 + ph[1])
+                wob = 0.018 * np.sin(u * 18 * np.pi + ph[0]) + 0.012 * np.sin(u * 44 * np.pi + ph[1])
                 inner, outer = (o0 + wob, o1) if o0 > 0 else (o0, o1 + wob)
                 off = inner + (outer - inner) * v
                 p = np.concatenate([oval(np.array([a_]), b_)[0] for a_, b_ in zip(u, off)])
                 e = np.minimum(v, 1 - v) * (outer - inner) / 0.05
-                return np.c_[p, 0.033 + (0.036 + 0.01 * np.sin(u * 47 + ph[2])) * np.sqrt(np.clip(1 - (1 - np.clip(e, 0, 1)) ** 2, 0, 1))]
+                return np.c_[p, 0.033 + (0.036 + 0.01 * np.sin(u * 14 * np.pi + ph[2])) * np.sqrt(np.clip(1 - (1 - np.clip(e, 0, 1)) ** 2, 0, 1))]
             m.grid(lambda u, v, bed=bed: bed(1 - u, v), 24 if far else 84, 2 if far else 6, "snow")
         # Rails, sleepers
         for o in (-0.0225, 0.0225) if not far else (0.0,):
@@ -564,7 +580,7 @@ def truck(m: Fine, y: float, r: float, far: bool, spokes: bool = False) -> None:
     """A pair of wheels on the rails."""
     for s in (-1, 1):
         m.push((s * 0.0225, y, RAIL + r), roll=90 * s)
-        m.lathe([(r * 1.16, -0.006), (r * 1.16, -0.003), (r, -0.002), (r, 0.006), (r * 0.8, 0.007), (r * 0.72, 0.004), (0, 0.005)], "metal", 6 if far else 12, tint=plain("#2a2a2c", "metal") if not spokes else plain("#8e1d1a", "metal"))
+        m.lathe([(r * 1.1, -0.006), (r, 0.007), (0, 0.007)] if far else [(r * 1.16, -0.006), (r * 1.16, -0.003), (r, -0.002), (r, 0.006), (r * 0.8, 0.007), (r * 0.72, 0.004), (0, 0.005)], "metal", 6 if far else 12, tint=plain("#2a2a2c", "metal") if not spokes else plain("#8e1d1a", "metal"))
         m.pop()
 
 
@@ -682,15 +698,14 @@ def payphone() -> Asset:
                 q = [in_[i], in_[j], out[j], out[i]]
                 m.poly(q if s < 0 else q[::-1], "metal", (0.42, 0.42, 0.44, 0))
         box((-0.36, -0.215, 2.02), (0.36, 0.215, 2.15), 0.015, "plastic", blue)
-        glow = (1.0, 0.66, 0.34)
+        glow = (1.0, 0.6, 0.27)
         m.poly([(-0.32, -0.19, 2.018), (-0.32, 0.15, 2.018), (0.32, 0.15, 2.018), (0.32, -0.19, 2.018)], "lit", (*glow, 0.32))
         # The sign over the opening: a plain lit strip with a receiver's outline.
-        m.poly([(-0.31, -0.217, 2.04), (0.31, -0.217, 2.04), (0.31, -0.217, 2.13), (-0.31, -0.217, 2.13)], "lit", (0.9, 0.62, 0.36, 0.14))
+        m.poly([(-0.31, -0.217, 2.04), (0.31, -0.217, 2.04), (0.31, -0.217, 2.13), (-0.31, -0.217, 2.13)], "lit", (0.9, 0.56, 0.27, 0.12))
         if not far:
-            for x in (-0.2, 0.2):
-                m.bevel_box((x - 0.055, -0.221, 2.092), (x + 0.055, -0.217, 2.108), 0.0015, "plastic", dark)
-                for s in (-1, 1):
-                    m.bevel_box((x + s * 0.043 - 0.014, -0.221, 2.062), (x + s * 0.043 + 0.014, -0.217, 2.1), 0.0015, "plastic", dark)
+            m.tube([(0.1 * np.sin(q), -0.219, 2.055 + 0.05 * np.cos(q)) for q in np.linspace(-1.25, 1.25, 9)], [0.0135, 0.0115, 0.0085, 0.0075, 0.0075, 0.0075, 0.0085, 0.0115, 0.0135], "plastic", 6, dark)
+            for s in (-1, 1):
+                m.bevel_box((s * 0.095 - 0.021, -0.226, 2.05), (s * 0.095 + 0.021, -0.212, 2.076), 0.005, "plastic", dark)
         # The set
         box((-0.125, 0.03, 1.22), (0.125, 0.175, 1.78), 0.012, "metal", (0.3, 0.3, 0.32, 0.1))
         if not far:
@@ -719,7 +734,7 @@ def payphone() -> Asset:
         m.snow([(-0.3, -0.13, 1.06), (0.05, -0.13, 1.06), (0.02, -0.02, 1.06), (-0.3, -0.03, 1.06)], 0.022, 0.004, 0.3 if far else 0.1, 0.004, 5)
         heap(m, (0, 0.1, 0.0), (0.38, 0.34), 0.11, far, 7)
     both(a, draw)
-    a.lamp("porch", (0, -0.02, 1.98), 0.3, (1, 0.62, 0.3), 0.1)
+    a.lamp("porch", (0, -0.02, 1.98), 0.3, (1, 0.58, 0.25), 0.1)
     a.solid_box(-0.36, -0.2, 0.36, 0.24)
     a.sound("hum", (0, 0, 2.0))
     return a
@@ -729,7 +744,7 @@ def hydrant() -> Asset:
     a = Asset("hydrant")
 
     def draw(m: Fine, far: bool) -> None:
-        v, f, n = scanned("fire_hydrant", 300 if far else 1900, 0.78)
+        v, f, n = scanned("fire_hydrant", 300 if far else 1900, 0.78, -1)
         mid = v[f].mean(1)
         cap = mid[:, 2] > 0.6
         colour = np.where(cap[:, None], plain("#c9c4b4", "paint")[:3], plain("#a8231c", "paint")[:3])

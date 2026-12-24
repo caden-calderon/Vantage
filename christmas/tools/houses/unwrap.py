@@ -33,6 +33,8 @@ def unwrap(ob: bpy.types.Object, size: int) -> None:
     me.uv_layers["tile"].data.foreach_get("uv", tile)
     me.loops.foreach_get("vertex_index", vert)
     tile = tile.reshape(-1, 2)
+    if not np.isfinite(tile).all():
+        raise SystemExit(f"{ob.name}: a tile map that is not a number")
     start, total, mat = (np.empty(polys, np.int32) for _ in range(3))
     me.polygons.foreach_get("loop_start", start)
     me.polygons.foreach_get("loop_total", total)

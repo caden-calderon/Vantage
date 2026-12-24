@@ -193,6 +193,12 @@ def lantern(h: House, x: float, z: float, y: float = 0.0, tall: float = 0.36, ti
     c = y - 0.13 if not hang else y
     s = tall / 0.36
     base = z - 0.12 * s
+    if not h.fine:  # from the street: a hood, a glow, a foot
+        m.lathe([(0.1 * s, 0.2 * s), (0.03 * s, 0.28 * s)], "metal", 4, (x, c, base), t)
+        m.lathe([(0.055 * s, -0.02 * s), (0.055 * s, 0.01)], "metal", 4, (x, c, base), t)
+        glow = (1.0, 0.5, 0.17, min(1.0, 0.42 * much)) if much > 0 else (0.2, 0.2, 0.18, 0.0)
+        m.lathe([(0.015, 0.015), (0.032, 0.07), (0.0, 0.11)], "lit" if much > 0 else "plastic", 4, (x, c, base), glow)
+        return
     if not hang:
         m.box((x - 0.045, y - 0.02, z - 0.12), (x + 0.045, y, z + 0.1), "metal", t, skip="k")
         m.tube([(x, y, z + 0.06), (x, y - 0.06, z + 0.13 * s), (x, c, z + 0.2 * s)], 0.01, "metal", 5 if h.fine else 3, t, caps=False)

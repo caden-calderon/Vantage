@@ -24,10 +24,25 @@ from PIL import Image
 from scipy import ndimage
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import rays  # noqa: E402
-from maps import AMBER, eye  # noqa: E402
-from rays import CARD  # noqa: E402
-from world import KIT, KIND, LIGHT, NAMES, NIGHT, PALETTE, ROOT, SKY, SNOW, D, W, everything, land, lights  # noqa: E402
+from maps import AMBER, eye
+from rays import CARD
+
+from world import (
+    KIND,
+    KIT,
+    LIGHT,
+    NAMES,
+    NIGHT,
+    PALETTE,
+    ROOT,
+    SKY,
+    SNOW,
+    D,
+    W,
+    everything,
+    land,
+    lights,
+)
 
 wp.set_module_options({"enable_backward": False})
 VIEWS = {"street": "couple:-14,1.7,17>4,1.6,2@62", "yard": "show:-4,1.6,11>1,1.4,0@60", "door": "show:0.5,1.6,5>-0.5,1.5,0@65", "park": "1,2.2,-3.5>9,3,8@65", "woods": "-6,2,72>-4,1.5,30@60", "above": "0,60,75>0,0,2@60"}
@@ -149,11 +164,11 @@ class Scene:
         hit = np.flatnonzero(face >= 0)
         tri = c["index"][face[hit]]
         w = np.c_[uvt[hit, 0], uvt[hit, 1], 1 - uvt[hit, 0] - uvt[hit, 1]].astype(np.float32)
-        mix = lambda k: (c[k][tri] * w[..., None]).sum(1)  # noqa: E731
+        mix = lambda k: (c[k][tri] * w[..., None]).sum(1)
         p, tint, mat, owner, far[hit] = mix("pos"), mix("tint"), c["mat"][tri[:, 0]], c["owner"][tri[:, 0]], uvt[hit, 2]
         lit, tile = mix("lit").astype(np.float32), mix("tile")
         light = np.zeros((len(hit), 3), np.float32)
-        five = lambda v: v[:, :3] + v[:, 3:4] * SKY + v[:, 4:5] * AMBER  # noqa: E731
+        five = lambda v: v[:, :3] + v[:, 3:4] * SKY + v[:, 4:5] * AMBER
         tone = np.full((len(hit), 3), SNOW, np.float32)
         for m in np.unique(mat[owner > 0]) if (owner > 0).any() else ():
             k = (mat == m) & (owner > 0)
@@ -206,22 +221,22 @@ def bulbs(img: np.ndarray, far: np.ndarray, lamps: list, a: np.ndarray, axes: np
     h, w, _ = img.shape
     t = np.tan(np.radians(fov) / 2)
     glow = np.zeros_like(img)
-    for l in lamps:
-        if l.kind != "bulb":
+    for one in lamps:
+        if one.kind != "bulb":
             continue
-        v = l.at - a
+        v = one.at - a
         v = axes @ (v - [W * np.round(v[0] / W), 0, D * np.round(v[2] / D)])
         if v[2] < 0.1:
             continue
-        x, y, r = (v[0] / v[2] / t + 1) * w / 2, (1 - v[1] / v[2] / t * w / h) * h / 2, max(l.size / v[2] / t * w / 2, 0.8)
+        x, y, r = (v[0] / v[2] / t + 1) * w / 2, (1 - v[1] / v[2] / t * w / h) * h / 2, max(one.size / v[2] / t * w / 2, 0.8)
         if not (0 <= x < w and 0 <= y < h):
             continue
         reach = int(np.ceil(r)) + 1
         j, i = np.mgrid[max(0, int(y) - reach) : min(h, int(y) + reach + 1), max(0, int(x) - reach) : min(w, int(x) + reach + 1)]
         free = far[j, i] > np.linalg.norm(v) - 0.06
-        k = np.clip(r + 0.5 - np.hypot(i + 0.5 - x, j + 0.5 - y), 0, 1) * free * min(1, (l.size / v[2] / t * w / 2 / 0.8) ** 1.2 + 0.25) * (1 - 0.7 * l.buried)
-        c = l.rgb / l.rgb.max()
-        glow[j, i] = np.maximum(glow[j, i], k[..., None] * c * 0.55 * (l.rgb.max() / 0.09) ** 0.3)
+        k = np.clip(r + 0.5 - np.hypot(i + 0.5 - x, j + 0.5 - y), 0, 1) * free * min(1, (one.size / v[2] / t * w / 2 / 0.8) ** 1.2 + 0.25) * (1 - 0.7 * one.buried)
+        c = one.rgb / one.rgb.max()
+        glow[j, i] = np.maximum(glow[j, i], k[..., None] * c * 0.55 * (one.rgb.max() / 0.09) ** 0.3)
     img[:] = np.maximum(img, glow) + sum(ndimage.gaussian_filter(glow, (s, s, 0)) * f for s, f in ((2, 0.12), (8, 0.08), (24, 0.05)))
 
 
@@ -235,13 +250,13 @@ def reference(name: str, scene: Scene, lamps: list, a: np.ndarray, b: np.ndarray
     np.savez(folder / f"{name}_ground.npz", pos=pos[used], index=back.reshape(-1, 3))
     things = [{"asset": p.asset, "part": part if part in p.parts else "near", "x": p.at[0], "y": p.at[1], "z": p.at[2], "yaw": float(np.arctan2(p.turn[0, 2], p.turn[0, 0])), "scale": float(np.linalg.norm(p.turn[:, 0]))}
               for p, part in scene.placed if not p.stand_in]
-    rows = [[*l.at, *((AMBER * l.rgb.max()) if l.kind == "sodium" else l.rgb * (1 - 0.5 * l.buried)), max(l.size, 0.012), 1.5 if l.kind == "sodium" else 0] for l in lamps]
+    rows = [[*one.at, *((AMBER * one.rgb.max()) if one.kind == "sodium" else one.rgb * (1 - 0.5 * one.buried)), max(one.size, 0.012), 1.5 if one.kind == "sodium" else 0] for one in lamps]
     np.save(folder / f"{name}_lights.npy", np.array(rows, np.float64))
     job = {"ground": str(folder / f"{name}_ground.npz"), "things": things, "lights": str(folder / f"{name}_lights.npy"), "flat": True,
            "views": [{"from": a.tolist(), "to": b.tolist(), "fov": fov, "size": size, "samples": samples, "out": str(folder / name)}]}
     (folder / f"{name}.json").write_text(json.dumps(job))
     with (folder / f"{name}.log").open("w") as log:
-        done = subprocess.run([str(ROOT / "tools/blender-gpu.sh"), "-b", "--factory-startup", "-P", str(ROOT / "tools/light/cycles.py"), "--", str(folder / f"{name}.json")], stdout=log, stderr=subprocess.STDOUT)
+        done = subprocess.run([str(ROOT / "tools/blender-gpu.sh"), "-b", "--factory-startup", "-P", str(ROOT / "tools/light/cycles.py"), "--", str(folder / f"{name}.json")], stdout=log, stderr=subprocess.STDOUT, check=False)
     if done.returncode or not (folder / f"{name}.npy").exists():
         raise SystemExit(f"Blender failed: {folder / name}.log")
     return np.load(folder / f"{name}.npy")
@@ -249,7 +264,7 @@ def reference(name: str, scene: Scene, lamps: list, a: np.ndarray, b: np.ndarray
 
 def compare(ours: np.ndarray, theirs: np.ndarray, what: np.ndarray, block: int = 12) -> None:
     h, w = (n // block * block for n in ours.shape[:2])
-    cut = lambda v: v[:h, :w].reshape(h // block, block, w // block, block, -1)  # noqa: E731
+    cut = lambda v: v[:h, :w].reshape(h // block, block, w // block, block, -1)
     for k, name in ((1, "ground"), (2, "houses"), (3, "things"), (4, "trees, by the air")):
         m = ndimage.binary_erosion(what == k, iterations=1)
         n = cut(m[..., None]).sum((1, 3))[..., 0]
@@ -290,7 +305,7 @@ def main() -> None:
         scene = Scene(placed, a)
         dirs, axes = ways(a, b, fov, w * 2, h * 2)
         out, far, what = scene.shade(a, dirs)
-        half = lambda x: x.reshape(h, 2, w, 2, -1).mean((1, 3))  # noqa: E731
+        half = lambda x: x.reshape(h, 2, w, 2, -1).mean((1, 3))
         ours, far, what = half(out), half(far)[..., 0], what.reshape(h * 2, w * 2)[::2, ::2]
         print(f"{name}: from {a.round(2)}, {time.time() - t0:.0f} s" + (f"; no light worked out yet for {', '.join(sorted(set(scene.unlit)))}" if scene.unlit else ""), flush=True)
         if "--cycles" in flags:

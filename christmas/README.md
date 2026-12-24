@@ -1,0 +1,43 @@
+# The neighborhood
+
+Christmas Eve, very late, in a suburb of the 1990s or 2000s as someone who was eight then remembers it. Every light is on, snow falls, nobody is anywhere. One of the places in
+[Vantage](../README.md). Every command and path here is from this folder.
+
+## Run
+```sh
+pnpm install
+pnpm play    # opens on the NVIDIA GPU, port 5220
+```
+Click to look around, WASD or arrows to walk, Shift for a brisker pace, M for music, Esc to let go of the mouse. Best with headphones.
+V changes between your own eyes and a camcorder of the time.
+
+You can go anywhere: up to the windows, over the pond, into the woods. Keep walking through the trees and see where you come out.
+
+| Key | What it does |
+|---|---|
+| 1 | The power goes. It comes back, house by house |
+| 2 | Something passes over. It also does so by itself while the street is dark |
+
+Address switches: `?at=park` (or street, show, tree, woods, hill, lamp ...) to start elsewhere, `?look=video`, `?px=1.2` (megapixels drawn), `?flakes=`, `?steps=`, `?fog=`, `?msaa=`.
+
+## The world is built, not drawn
+`public/world/` is made by the steps below and is not in git (about 40 MB). After a fresh clone, or after changing any of the parts:
+```sh
+uv run tools/plan.py                                        # road, lots, trees, the lie of the land: plan/, and a drawing in out/plan.png
+uv run tools/kit/textures.py                                # every material's texture, from the free ones listed in docs/research/assets.md
+tools/blender.sh -b --factory-startup -P tools/houses/build.py -- show       # likewise tools/props/build.py, tools/trees/build.py
+tools/refresh.sh                                            # arrays out of Blender, and the pack; LIGHT=1 before it also works out ground and air anew
+tools/bake.sh [NAME ...]                                    # the light on houses and things
+```
+How the parts fit together: [docs/PLAN.md](docs/PLAN.md). Where it stands: [docs/HANDOFF.md](docs/HANDOFF.md). Facts, assets and measurements: [docs/research](docs/research).
+
+## Look and measure
+```sh
+pnpm check && pnpm dev &
+scripts/four.sh out/r01 hero park tree woods                # views on one sheet; a view is a name or x,z,yaw,pitch
+node scripts/shoot.mjs out/r01 1280x720 c=walk@street@90    # a moving shot, frame by frame
+scripts/flashes.sh out/r01/c                                # looks for one-frame flashes in it
+node scripts/parts.mjs hero                                 # what each part of the picture costs
+node scripts/smoke.mjs                                      # the page as a visitor gets it: walking, every key
+node scripts/listen.mjs                                     # the sound, as WAVs and spectrograms
+```

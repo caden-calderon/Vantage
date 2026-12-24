@@ -16,8 +16,8 @@ import numpy as np
 from mathutils import Vector
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "kit")]
-import night  # noqa: E402
-from kit import KIT, ROOT, Mesh, fresh, load  # noqa: E402
+import night
+from kit import KIT, ROOT, Mesh, fresh, load
 
 SIDES = {"front": (0, -1, 0.15), "left": (-0.8, -0.75, 0.25), "right": (0.8, -0.75, 0.25), "back": (0.4, 1, 0.3), "side": (1, 0, 0.12), "three": (-0.62, -0.78, 0.22), "high": (-0.5, -0.7, 0.8)}
 
