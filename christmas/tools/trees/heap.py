@@ -20,7 +20,7 @@ from kit import KIT, PALETTE, Asset, Mesh, material, tris
 from palette import ORDER
 
 UP = np.array([0.0, 0, 1])
-LIT, GLOW = list(PALETTE).index("lit"), 0.4
+LIT, SNOW, GLOW = list(PALETTE).index("lit"), list(PALETTE).index("snow"), 0.4
 """The star at the top is the one thing that gives light by itself: there alpha is strength over 8, as everywhere in the kit."""
 
 
@@ -84,8 +84,44 @@ class Heap(Mesh):
     def whole(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         return np.vstack(self.verts), np.vstack(self.t), np.vstack(self.normal), np.concatenate(self.mat)
 
+    crumble = 0.04
+    """How far in from the rim of a lump of snow the page may break it up into grains, metres."""
+
+    def rims(self) -> None:
+        """Blue in the tint of snow says how far inside its lump a corner lies: 0 at the rim, 0.5 from `crumble` inward, or, in a lump too small for that, at its middle. What has no inner
+        corner at all (slivers for the distance) is 0.5 throughout, or nothing of it would be left."""
+        at = 0
+        for v, f, mat, tint in zip(self.verts, self.t, self.mat, self.tint):
+            f, at = f - at, at + len(v)
+            if mat[0] != SNOW:
+                continue
+            edge = np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), axis=1)
+            edge, many = np.unique(edge, axis=0, return_counts=True)
+            rim = edge[many == 1]
+            lump = np.arange(len(v))
+            while True:
+                least = np.minimum(lump[edge[:, 0]], lump[edge[:, 1]])
+                new = lump.copy()
+                np.minimum.at(new, edge[:, 0], least)
+                np.minimum.at(new, edge[:, 1], least)
+                if (new == lump).all():
+                    break
+                lump = new
+            tint[:, 2] = 0.5
+            for k in np.unique(lump[rim[:, 0]]):
+                own, e = np.flatnonzero(lump == k), rim[lump[rim[:, 0]] == k]
+                a, ab = v[e[:, 0]], v[e[:, 1]] - v[e[:, 0]]
+                ap = v[own][:, None] - a
+                t = np.clip((ap * ab).sum(2) / np.maximum((ab**2).sum(1), 1e-12), 0, 1)
+                d = np.linalg.norm(ap - t[..., None] * ab, axis=2).min(1)
+                d[np.isin(own, e)] = 0
+                if d.max() > 1e-4:
+                    x = np.clip(d / min(self.crumble, d.max()), 0, 1)
+                    tint[own, 2] = 0.5 * x * x * (3 - 2 * x)
+
     def object(self, name: str) -> bpy.types.Object:
         v, f, n, m = self.whole()
+        self.rims()
         tint, uv = np.vstack(self.tint), np.vstack(self.uv)
         alpha = getattr(self, "open", np.ones(len(v)))
         me = bpy.data.meshes.new(name)

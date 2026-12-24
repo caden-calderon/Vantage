@@ -31,6 +31,8 @@ def spruce_tree(name: str) -> tuple[Asset, Heap | None]:
     a, speck = Asset(name), None if great else Heap()
     a.near, a.far = Heap(), Heap()
     s = spruce.SHAPES[name]
+    if great:
+        a.near.crumble = a.far.crumble = 0.06
     spruce.build(s, a.near, a.far, speck)
     if great:
         spruce.wind(s, a, a.far)

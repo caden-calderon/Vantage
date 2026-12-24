@@ -172,7 +172,7 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
   let r2 = printAt(q + vec2f(0.05, 0.02) * reach, soft + 1.8, far, sharp, middle, wide, smp).x; let l2 = printAt(q - vec2f(0.05, 0.02) * reach, soft + 1.8, far, sharp, middle, wide, smp).x;
   let f2 = printAt(q + vec2f(-0.02, 0.05) * reach, soft + 1.8, far, sharp, middle, wide, smp).x; let b2 = printAt(q - vec2f(-0.02, 0.05) * reach, soft + 1.8, far, sharp, middle, wide, smp).x;
   let rim = max(0.0, 0.25 * (r2 + l2 + f2 + b2) - h) / (0.055 * reach);
-  let open = 1.0 / (1.0 + 1.1 * rim);
+  let open = 1.0 / (1.0 + 0.8 * rim);
 
   // Loose snow: two turned layers of each scale, so no tile shows. Trodden snow keeps less of it.
   const G1 = ${turned(GRAIN, 0.47)}; const G2 = ${turned(GRAIN * 1.7, 2.1)};
@@ -199,8 +199,10 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
   let high = sqrt(max(0.06, 1.0 - min(flat * flat, 0.94)));
   // Snow is lit through as well as on: light creeps round into what leans away.
   let lean = clamp((1.0 + dot(tilt, main) / high) / sqrt(1.0 + dot(slope, slope)), 0.12, 2.6);
-  let shade = 1.0 - (0.82 - 0.4 * far.y) * smoothstep(0.35 * high / max(flat, 0.05), 1.7 * high / max(flat, 0.05), ledge);
-  let direct = (electric + lamp) * (0.8 * lean * shade + 0.2 * open);
+  let shade = 1.0 - (0.68 - 0.3 * far.y) * smoothstep(0.35 * high / max(flat, 0.05), 1.7 * high / max(flat, 0.05), ledge);
+  // White under coloured lamps is still seen as white: as on houses and trees.
+  let seen_ = mix(electric, dot(electric, vec3f(0.45, 0.45, 0.1)) * vec3f(1.12, 0.86, 0.66), 0.3);
+  let direct = (seen_ + lamp) * (0.72 * lean * shade + 0.28 * open);
   let skylit = sky * open * (0.45 + 0.55 * n.y);
   let edge = clamp((h - 0.25 * (r2 + l2 + f2 + b2)) / 0.02, 0.0, 1.0) * (1.0 - far.x);
   let lit = (direct * (1.0 + 0.3 * edge) + skylit) * nook;

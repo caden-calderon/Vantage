@@ -96,7 +96,7 @@ export class Christmas {
     const sheet = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)), backdrop = new Mesh(sheet, behind);
     backdrop.frustumCulled = false; backdrop.renderOrder = -2;
     const smoke = new Smoke({ ...v, clear }, world, this.light, cloudTex);
-    this.snow.scene.add(backdrop, smoke.mesh);
+    this.snow.scene.add(backdrop, smoke.mesh, this.bulbs.halos(v, this.power, clear));
     this.disposables.push(smoke);
     const drawn = pass(this.snow.scene, this.camera, { samples: 0, depthBuffer: false }), hdr = drawn.getTextureNode(), glow = new Glow(drawn, deviceOf(this.renderer)), o = this.optics, [b0, b1, b2, b3] = o.breath.clouds;
     o.watch(glow.texture, solids.renderTarget.texture, v.lens);

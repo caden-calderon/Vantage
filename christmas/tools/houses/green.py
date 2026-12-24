@@ -8,7 +8,7 @@ from collections.abc import Callable, Sequence
 
 import numpy as np
 from lights import FACTORY, GREEN_WIRE, REACH, pick, socket
-from shell import House, Tint, hue
+from shell import House, Tint, hue, rimmed
 
 
 def lumps(p: np.ndarray, size: float, seed: int) -> np.ndarray:
@@ -224,7 +224,9 @@ def _pillows(h: House, b: Shrub, hides: Callable) -> None:
             out += [(c, e, rim(e, a)), (c, rim(e, a), rim(c, a))]
     used = sorted({i for f in out for i in f})
     index = {i: k for k, i in enumerate(used)}
+    first = len(h.m.faces)
     h.m.add(np.array(v)[used], [tuple(index[i] for i in f) for f in out], "snow", uv=np.array(uv)[used], smooth=True)
+    rimmed(h.m, first)
 
 
 def _boughs(h: House, b: Shrub, x: float, hides: Callable, tint: Tint, shoots: float) -> None:
@@ -286,7 +288,9 @@ def crumb(m: object, at: np.ndarray, r: float, rng: np.random.Generator) -> None
     v = np.vstack([low, mid, [(0, 0, 0.62 * r)]]) + at
     f = [(i, (i + 1) % k, k + (i + 1) % k, k + i) for i in range(k)] + [(k + i, k + (i + 1) % k, 2 * k) for i in range(k)]
     uv = np.vstack([low[:, :2] * 1.5, mid[:, :2], [(0, 0)]])
+    first = len(m.faces)  # type: ignore[attr-defined]
     m.add(v, f, "snow", uv=uv, smooth=True)  # type: ignore[attr-defined]
+    rimmed(m, first)  # type: ignore[arg-type]
 
 
 def _thrown(h: House, where: tuple[np.ndarray, ...], o: dict) -> None:

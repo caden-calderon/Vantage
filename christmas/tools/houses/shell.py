@@ -485,7 +485,37 @@ class House:
         k = len(section)
         v = np.concatenate([q + side * (a * w + o * over) + np.stack([0 * s, 0 * s, amp * b - (0.004 if b == 0 else 0)], -1) for a, b, o in section])
         r = len(s)
+        first = len(self.m.faces)
         self.m.add(v, [(c * r + i, (c + 1) * r + i, (c + 1) * r + i + 1, c * r + i + 1)[::-1] for c in range(k - 1) for i in range(r - 1)], "snow", PLAIN, smooth=True)
+        rimmed(self.m, first)
+
+
+def rimmed(m: Mesh, first: int, lowest: Sequence[tuple[int, int]] = (), wide: float = 0.04) -> None:
+    """Tells the page where a lump of snow ends, so that it can crumble it into grains there: blue of the tint is 0 along the edge of what was added last (its faces from `first` on), 0.5 from
+    `wide` metres inward. lowest: further lines that count as its edge, as pairs of its corners, for sheets that roll in under themselves."""
+    v = m.verts[-1]
+    base = m.count - len(v)
+    _, same = np.unique(np.round(v, 5), axis=0, return_inverse=True)
+    same = same.ravel()
+    met: dict[tuple[int, int], int] = {}
+    ends: dict[tuple[int, int], tuple[int, int]] = {}
+    for f in m.faces[first:]:
+        for i, j in zip(f, (*f[1:], f[0]), strict=True):
+            a, b = int(same[i - base]), int(same[j - base])
+            if a != b:
+                key = (min(a, b), max(a, b))
+                met[key] = met.get(key, 0) + 1
+                ends[key] = (i - base, j - base)
+    line = np.array([ends[k] for k, n in met.items() if n == 1] + list(lowest))
+    if not len(line):
+        return
+    a, along = v[line[:, 0]], v[line[:, 1]] - v[line[:, 0]]
+    t = np.clip(((v[:, None] - a[None]) * along[None]).sum(-1) / np.maximum((along**2).sum(-1), 1e-12), 0, 1)
+    far = np.linalg.norm(v[:, None] - a[None] - along[None] * t[..., None], axis=-1).min(1)
+    blue = 0.5 * smooth(0, wide, far)
+    for k in range(first, len(m.faces)):
+        m.tints[k] = np.array(m.tints[k])
+        m.tints[k][:, 2] = blue[[i - base for i in m.faces[k]]]
 
 
 # --- Flat things

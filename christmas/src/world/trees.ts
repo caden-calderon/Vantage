@@ -5,7 +5,7 @@ import type { Part, World } from './data';
 import { DISTANCE } from './haze';
 import { D, REACH, W, way } from './layout';
 import { type Light, airAt, heaven } from './light';
-import { melts, shapeOf } from './solids';
+import { crumbles, melts, shapeOf } from './solids';
 import type { View } from './view';
 
 const Fn = flow as unknown as (f: () => unknown) => () => never;
@@ -79,7 +79,8 @@ fn drawTree(p: vec4f, face: f32, n0: vec4f, uv: vec2f, tint: vec4f, lit: vec3f, 
   let layer = i32(p.w + 0.5); let at = uv * vec2f(1.0, -1.0) / METRES[layer];
 ${level === 0 ? cut : ''}  // Needles would be black at night to a camera; to eyes they are the darkest green there is.
   let green = step(abs(p.w - ${needles}.0), 0.5) + step(${(this.world.head.palette.length - 1.5).toFixed(1)}, p.w);
-  let c = (1.0 + 1.3 * green) * ${level < 2 ? 'pow(textureSample(colour, smp, at, layer).rgb, vec3f(2.2))' : 'pow(textureSampleLevel(colour, smp, at, layer, 5.0).rgb, vec3f(2.2))'} * tint.rgb * 2.0;
+${level === 0 ? '  if (p.w < 0.5 && tint.b < 0.498) { if (crumbles(p.xyz, normalize(n0.xyz), normalize(p.xyz - eye), tint.b * 2.0, away, colour, smp) < 0.5) { discard; } }\n' : ''}  let paint = select(tint.rgb, tint.rgr, p.w < 0.5);
+  let c = (1.0 + 1.3 * green) * ${level < 2 ? 'pow(textureSample(colour, smp, at, layer).rgb, vec3f(2.2))' : 'pow(textureSampleLevel(colour, smp, at, layer, 5.0).rgb, vec3f(2.2))'} * paint * 2.0;
   let snow = step(p.w, 0.5);
   // Twigs and sprigs are thin and seen from both sides; needles carry normals of their own, that are right either way.
   let n = normalize(n0.xyz) * mix(1.0, face, snow);
@@ -90,7 +91,7 @@ ${level === 0 ? cut : ''}  // Needles would be black at night to a camera; to ey
   // Of the light that passes a spot from all round, a face gets about a third.
   let near_ = lit * mix(0.5, 0.4, snow) * (0.35 + 0.65 * open);
   return vec4f(c * 0.3183 * (sky + near_), exp(-${DISTANCE} * away));
-}`, [melts, heaven, wgsl(`const METRES = array<f32, ${metres.length}>(${metres.join(', ')});`) as never])({ p, face: frontFacing.select(1, -1), n0: n, uv, tint, lit, eye: cameraPosition, pixel: screenCoordinate.xy, night: v.night, colour, relief: texture(this.world.stuff.relief), smp: sampler(colour) }) as never;
+}`, [melts, crumbles, heaven, wgsl(`const METRES = array<f32, ${metres.length}>(${metres.join(', ')});`) as never])({ p, face: frontFacing.select(1, -1), n0: n, uv, tint, lit, eye: cameraPosition, pixel: screenCoordinate.xy, night: v.night, colour, relief: texture(this.world.stuff.relief), smp: sampler(colour) }) as never;
     m.side = DoubleSide;
     return m;
   }

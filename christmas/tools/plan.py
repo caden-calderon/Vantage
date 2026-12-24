@@ -49,6 +49,30 @@ HOUSES = [
 ]
 
 
+CARS = {"van", "wagon", "sedan_old", "sedan_new", "sedan_buried", "pickup"}
+"""Drawn up on drives; the rest of what stands in the yards is below."""
+YARDS = {
+    # A front lawn full of plastic people, all lit.
+    "show": [("figure_santa", -7.6, 3.4, 0.2), ("figure_snowman", -2.4, 3.0, -0.1), ("figure_deer", -5.0, 4.6, 0.35), ("figure_deer", -4.0, 5.0, 0.2), ("figure_candle", -1.2, 1.6, 0),
+             ("figure_candle", 1.4, 1.6, 0), ("figure_nativity", -8.6, 6.6, 0.4), ("figure_cane", -3.0, 6.4, 0), ("figure_cane", -6.6, 6.4, 0), ("snowman_a", -4.6, 8.0, 0.25), ("van", 5.9, 6.2, 3.14)],
+    "couple": [("sedan_old", 9.0, -3.0, 3.14), ("birdbath", -5.2, 5.4, 0)],
+    "icicles": [("sapling_lit", -6.0, 5.0, 0), ("sapling_lit", 2.2, 5.2, 0.8), ("wagon", 6.2, 5.6, 0)],
+    # Nobody has shovelled here for days; the paper lies where it was thrown.
+    "dark": [("newspapers", 3.4, 8.6, 0.4), ("sedan_buried", 6.2, 5.0, 3.14)],
+    "candles": [("sedan_new", 8.8, 4.0, 3.14)],
+    "kids": [("snowfort", 4.6, 6.6, 0.3), ("snowman_b", 1.0, 7.4, -0.3), ("snowman_small", 2.2, 8.0, -0.2), ("sled_plastic", 6.8, 4.0, 1.2), ("van", -6.0, 5.4, 3.14), ("hoop", -9.6, 3.0, 0)],
+    "blue": [("sedan_old", 7.4, 4.4, 3.14)],
+    "engineer": [("wagon", -6.0, 6.0, 0), ("figure_star", 4.6, 5.4, 0)],
+    # Company: more cars than the drive can hold.
+    "party": [("sedan_new", -9.6, 6.6, 3.14), ("sedan_old", -7.0, 6.0, 3.14), ("cooler", 1.6, 1.4, 0.2)],
+    "grandmother": [("figure_nativity", 3.4, 4.2, 0), ("birdbath", -2.6, 6.2, 0)],
+    "den": [("pickup", 5.6, 6.0, 3.14), ("snowman_a", -5.2, 6.8, 0.1)],
+    "dinner": [("sedan_new", -9.2, 5.8, 3.14), ("sedan_old", -9.2, 0.4, 3.14)],
+    # Someone was up there a moment ago.
+    "ladder": [("ladder_leaning", -3.6, 0.55, 0), ("lightbox", -2.6, 1.6, 0.3), ("wagon", 6.6, 5.2, 3.14)],
+}
+
+
 def road(t: np.ndarray) -> np.ndarray:
     """The road's middle, t from 0 to 2 pi."""
     c, s, e = np.cos(t), np.sin(t), 2 / POWER
@@ -190,6 +214,20 @@ for x, z, r in ((*TREE, 2.7), (-35.5, 5.5, 2.6), (21.0, -20.5, 1.6), (38.5, 12.5
     pad = smooth(r + 2.6, r, np.hypot(gx - x, gz - z))
     height = height * (1 - pad) + level * pad
 
+# A car stands level, and has pressed the snow under it.
+for lot in lots:
+    for asset, lx, lz, yaw in YARDS[lot["name"]]:
+        if asset not in CARS:
+            continue
+        x, z = place(lot["x"], lot["z"], lot["yaw"], lx, lz)
+        a = lot["yaw"] + yaw
+        dx, dz = gx - x, gz - z
+        u, v = np.abs(dx * np.cos(a) - dz * np.sin(a)), np.abs(dx * np.sin(a) + dz * np.cos(a))
+        i, j = int((z + D / 2) * FINE), int((x + W / 2) * FINE)
+        level = float(height[i - 8 : i + 9, j - 8 : j + 9].mean())
+        pad = smooth(1.4, 0.0, np.hypot(np.maximum(u - 0.95, 0), np.maximum(v - 2.4, 0)))
+        height = height * (1 - pad) + level * pad
+
 # Banks the plough threw up, broken where driveways come out.
 bank = 0.32 * np.exp(-(((off - ROAD - 0.55) / 0.42) ** 2)) * (0.75 + 0.35 * np.clip(noise(2.2, 4), -1.5, 1.5)) * (1 - drive)
 height = height + bank
@@ -236,26 +274,6 @@ for lot in lots:
     way = 1 if lot["drive"] > 0 else -1
     lot_put(lot, "mailbox_brick" if lot["type"] in ("colonial-brick", "ranch-brick", "front-gable") else "mailbox", lot["drive"] + way * (lot["wide"] / 2 + 0.7), SETBACK - ROAD - 0.75)
 
-YARDS = {
-    # A front lawn full of plastic people, all lit.
-    "show": [("figure_santa", -7.6, 3.4, 0.2), ("figure_snowman", -2.4, 3.0, -0.1), ("figure_deer", -5.0, 4.6, 0.35), ("figure_deer", -4.0, 5.0, 0.2), ("figure_candle", -1.2, 1.6, 0),
-             ("figure_candle", 1.4, 1.6, 0), ("figure_nativity", -8.6, 6.6, 0.4), ("figure_cane", -3.0, 6.4, 0), ("figure_cane", -6.6, 6.4, 0), ("snowman_a", -4.6, 8.0, 0.25), ("van", 5.9, 6.2, 3.14)],
-    "couple": [("sedan_old", 9.0, -3.0, 3.14), ("birdbath", -5.2, 5.4, 0)],
-    "icicles": [("sapling_lit", -6.0, 5.0, 0), ("sapling_lit", 2.2, 5.2, 0.8), ("wagon", 6.2, 5.6, 0)],
-    # Nobody has shovelled here for days; the paper lies where it was thrown.
-    "dark": [("newspapers", 3.4, 8.6, 0.4), ("sedan_buried", 6.2, 5.0, 3.14)],
-    "candles": [("sedan_new", 8.8, 4.0, 3.14)],
-    "kids": [("snowfort", 4.6, 6.6, 0.3), ("snowman_b", 1.0, 7.4, -0.3), ("snowman_small", 2.2, 8.0, -0.2), ("sled_plastic", 6.8, 4.0, 1.2), ("van", -6.0, 5.4, 3.14), ("hoop", -9.6, 3.0, 0)],
-    "blue": [("sedan_old", 7.4, 4.4, 3.14)],
-    "engineer": [("wagon", -6.0, 6.0, 0), ("figure_star", 4.6, 5.4, 0)],
-    # Company: more cars than the drive can hold.
-    "party": [("sedan_new", -9.6, 6.6, 3.14), ("sedan_old", -7.0, 6.0, 3.14), ("cooler", 1.6, 1.4, 0.2)],
-    "grandmother": [("figure_nativity", 3.4, 4.2, 0), ("birdbath", -2.6, 6.2, 0)],
-    "den": [("pickup", 5.6, 6.0, 3.14), ("snowman_a", -5.2, 6.8, 0.1)],
-    "dinner": [("sedan_new", -9.2, 5.8, 3.14), ("sedan_old", -9.2, 0.4, 3.14)],
-    # Someone was up there a moment ago.
-    "ladder": [("ladder_leaning", -3.6, 0.55, 0), ("lightbox", -2.6, 1.6, 0.3), ("wagon", 6.6, 5.2, 3.14)],
-}
 for name, yard in YARDS.items():
     for asset, lx, lz, yaw in yard:
         lot_put(by[name], asset, lx, lz, yaw)
@@ -388,7 +406,7 @@ for t in things:
         heap(t["x"], t["z"], 0.5, 0.1)
 for t in [*things, *trees]:
     # Trees stand a little into the snow, or the heaps at their feet lie on it like plates.
-    t["y"] = round(stand[id(t)] - (0.05 * t["scale"] if "kind" in t else 0), 3)
+    t["y"] = round(stand[id(t)] - (0.2 * t["scale"] if "kind" in t else 0.045 if t["asset"] in CARS else 0), 3)
 for o in lots:
     for k_ in ("x", "z", "yaw", "u", "rise", "y"):
         o[k_] = round(o[k_], 4)

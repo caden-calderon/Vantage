@@ -6,7 +6,7 @@ import math
 from collections.abc import Sequence
 
 import numpy as np
-from shell import BLACK, WHITE, House, Tint, hue
+from shell import BLACK, WHITE, House, Tint, hue, rimmed
 
 FACTORY = ("red", "blue", "green", "orange", "amber")
 GREEN_WIRE, WHITE_WIRE = hue("#0d1a10", "plastic"), hue("#c9c5b8", "plastic")
@@ -236,7 +236,9 @@ def lantern(h: House, x: float, z: float, y: float = 0.0, tall: float = 0.36, ti
         # In front of the glass bulb, not inside it, where it would be shut in.
         h.a.lamp("porch", (x, c - 0.045, base + 0.1 * s), much, (1, 0.42, 0.10), 0.03)
     if snow and h.fine and not hang:
+        first = len(m.faces)
         m.lathe([(0.1 * s, -0.035 * s), (0.108 * s, -0.01), (0.085 * s, 0.03), (0.045 * s, 0.055), (0, 0.062)], "snow", 8, (x, c, base + 0.24 * s))
+        rimmed(m, first)
 
 
 __all__ = ["BLACK", "EAVE", "FACTORY", "GREEN_WIRE", "ORANGE_CORD", "REACH", "WHITE", "WHITE_WIRE", "cord", "fallen", "icicle_lights", "lantern", "outlet", "pick", "socket", "spiral", "string"]

@@ -56,8 +56,8 @@ fn drawSmoke(p: vec4f, at: vec4f, t: f32, clear: f32, air: vec3f, night: vec3f, 
   let a = textureSampleLevel(cloud, cloudS, q * vec3f(1.0, 0.8, 1.0), 0.0).x; let b = textureSampleLevel(cloud, cloudS, q * 2.3 + vec3f(a * 0.25, 0.0, 0.3), 0.0).x;
   let body = 1.0 - smoothstep(0.05, 0.62, abs(x + (a - 0.5) * 1.3 * h));
   let puff = select(1.0, smoothstep(0.35, 0.6, sin(t * 0.23 + at.z) * 0.5 + 0.5), small);
-  let thick = body * smoothstep(0.2, 0.75, a * 0.6 + b * 0.5 + 0.35 * (1.0 - h)) * smoothstep(0.0, 0.05, h) * (1.0 - smoothstep(0.12, 0.85, h)) * puff;
-  let cover = thick * 0.55 * shown;
+  let thick = body * smoothstep(0.2, 0.75, a * 0.6 + b * 0.5 + 0.35 * (1.0 - h)) * smoothstep(0.0, 0.05, h) * (1.0 - smoothstep(0.05, 0.6, h)) * puff;
+  let cover = thick * 0.3 * smoothstep(0.35, 0.62, b + 0.25 * (1.0 - h)) * shown;
   let lit = airAt(p.xyz, sodium, air3, mains, smooth_) * 0.14 + heaven(vec3f(0.0, 0.4, 0.0), night) * 2.6;
   return vec4f(lit * exp(-air.x * p.w), 1.0) * cover;
 }`, [airAt, heaven])({ p, at, t: v.clock, clear: v.clear, air: v.air, night: v.night, ...light.place, cloud, cloudS: sampler(cloud as never) }) as never;

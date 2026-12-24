@@ -54,6 +54,20 @@ fn stuffAt(mat: f32, tile: vec2f, n0: vec3f, p: vec3f, tint: vec4f, colour: text
   return Stuff(pow(c, vec3f(2.2)) * tint.rgb * 2.0, n, r.b, s.z);
 }`;
 
+/**
+ * Whether a grain of snow is there: lumps end in crumbs, not in the edge of a polygon. inside: 0 at the rim of a lump, 1 well within it, as the builders painted it. Seen at a slant its outline crumbles too.
+ * The needles' own picture, laid on in the world, is the noise: it has all sizes of blot in it.
+ */
+export const crumbles = shader<'float'>(`
+fn crumbles(p: vec3f, n: vec3f, v: vec3f, inside: f32, away: f32, colour: texture_2d_array<f32>, smp: sampler) -> f32 {
+  let q = p.xz * 1.9 + p.yy * vec2f(1.3, 1.7);
+  let blot = textureSampleLevel(colour, smp, q, 16, 1.0).g * 0.6 + textureSampleLevel(colour, smp, q.yx * 3.3 + 0.37, 16, 1.0).g * 0.4;
+  let rough = clamp((blot - 0.12) * 4.2, 0.0, 1.0);
+  let whole = min(inside * 1.15, 0.25 + abs(dot(n, v)) * 2.6);
+  // Too far to make out grains, the rim just draws back a little.
+  return step(mix(rough, 0.3, smoothstep(7.0, 14.0, away)) * 0.95, whole);
+}`);
+
 /** What a shader needs to draw the palette's materials: code to include, and its inputs. */
 export function stuffOf(world: World): { code: unknown; inputs: Record<string, unknown> } {
   const colour = texture(world.stuff.colour), relief = texture(world.stuff.relief);
@@ -116,7 +130,7 @@ fn drawPane(p: vec3f, n0: vec3f, at: vec4f, size: vec4f, eye: vec3f, night: vec3
   // How far in from the sash, in metres; frost creeps in from the lower corners first.
   let wide = size.xy * 4.0; let q = at.zw * wide; let e = min(min(q.x, wide.x - q.x), min(q.y, (wide.y - q.y) * 1.8));
   let low = 1.0 - at.w; let side = 1.0 - min(at.z, 1.0 - at.z) * 2.0;
-  let much = ${f(old)} * (0.35 + 0.65 * fract(size.b * 7.31)) * (0.25 + 0.75 * low * low) * (0.35 + 0.65 * side * side);
+  let much = ${f(old)} * (0.35 + 0.65 * fract(size.b * 7.31)) * (0.32 + 0.8 * low * low) * (0.4 + 0.75 * side * side);
   // The ice's own picture, whose cracks and clouds pass for ferns.
   const layer = 22;
   let fern = textureSampleLevel(colour, smp, q * 1.7 + size.b * 3.0, layer, 0.0).g * 0.6 + textureSampleLevel(colour, smp, q.yx * 4.6 + size.b * 7.0, layer, 0.0).g * 0.4;
@@ -160,12 +174,13 @@ fn drawSolid(p: vec4f, n0: vec3f, uv: vec4f, tint: vec4f, gl: vec4f, gl2: vec4f,
   let away = distance(p.xyz, eye); let v = (p.xyz - eye) / away;
   if (share < 1.0) { if (melts(pixel, share) < 0.5) { discard; } }
   let up = textureLoad(own, vec2i(${circuit}, 0), 0);
-  let s = stuffAt(p.w, vec2f(${tile[0]}, ${tile[1]}) + uv.xy * vec2f(${tile[2]}, ${tile[3]}), normalize(n0), p.xyz, tint, colour, relief, smp);
+  // Snow keeps the distance from its rim in its tint's blue.
+  let paint = select(tint, vec4f(tint.r, tint.g, tint.r, tint.a), p.w < 0.5);
+  let s = stuffAt(p.w, vec2f(${tile[0]}, ${tile[1]}) + uv.xy * vec2f(${tile[2]}, ${tile[3]}), normalize(n0), p.xyz, paint, colour, relief, smp);
 ${close ? `  // Sprays of needles are cut out of their picture.
   if (s.kind > 4.5 && sprigAt(uv.xy * vec2f(${tile[2]}, ${tile[3]}) + vec2f(${tile[0]}, ${tile[1]}), i32(p.w + 0.5), relief, smp) < 0.5) { discard; }
-` : ''}  // As in trees.ts: needles are the darkest green there is, not black.
-  let green = 1.0 + 1.3 * (step(abs(p.w - 16.0), 0.5) + step(4.5, s.kind));
-  var electric: vec3f; var sky: f32; var lamp: f32; var tv = 0.0;
+` : ''}${close ? `  if (p.w < 0.5 && tint.b < 0.498) { if (crumbles(p.xyz, normalize(n0), v, tint.b * 2.0, away, colour, smp) < 0.5) { discard; } }
+` : ''}  var electric: vec3f; var sky: f32; var lamp: f32; var tv = 0.0;
 ${pics ? `
   let ea = clamp(textureSample(a, aS, uv.zw).rgb, vec3f(0.0), vec3f(1.0)); let eb = clamp(textureSample(b, aS, uv.zw).rgb, vec3f(0.0), vec3f(1.0));
   electric = ea * ea * vec3f(${baked!.most.a.map(f).join(', ')}); let rest = eb * eb * vec3f(${baked!.most.b.map(f).join(', ')});
@@ -173,6 +188,12 @@ ${pics ? `
   let g = clamp(gl, vec4f(0.0), vec4f(1.0)); let g2 = clamp(gl2.x, 0.0, 1.0);
   electric = g.rgb * g.rgb * ${f(glow)}; sky = g.a * g.a; lamp = g2 * g2 * ${f(glow)};`}
   let m = textureSampleLevel(mains, smooth_, p.xz * vec2f(${f(1 / W)}, ${f(1 / D)}) + 0.5, 0.0);
+  // A string throws what it throws, but eyes even out what lies right behind it: walls and gutters must not outshine the glass.
+  let strong = dot(electric, vec3f(0.3, 0.5, 0.2)); electric *= 1.0 / (1.0 + 9.0 * max(strong - 0.006, 0.0));
+  // White under coloured lamps is still seen as white: snow gives up part of the colour that falls on it.
+  if (p.w < 0.5) { electric = mix(electric, dot(electric, vec3f(0.45, 0.45, 0.1)) * vec3f(1.12, 0.86, 0.66), 0.3); }
+  // As in trees.ts: needles are the darkest green there is, not black; but only in the dark.
+  let green = 1.0 + 1.3 * (step(abs(p.w - 16.0), 0.5) + step(4.5, s.kind)) * (1.0 - smoothstep(0.002, 0.012, strong));
   // Relief finer than the baked light: as if most of it came from out in front and above.
   let bend = clamp(0.72 + 0.55 * dot(s.n, normalize(n0 + vec3f(0.0, 0.35, 0.0))) - 0.27 * dot(n0, normalize(n0 + vec3f(0.0, 0.35, 0.0))), 0.35, 1.3);
   let round_ = ${picture ? '0.0' : '0.05'}; var about = vec3f(0.0);
@@ -199,7 +220,7 @@ ${pics ? `
     sum += k * smoothstep(0.45, 0.85, shine) * (airAt(p.xyz + r * 2.5, sodium, air3, mains, smooth_) * 0.2 + heaven(r, night) * step(0.0, r.y));
   }
   return vec4f(max(sum, vec3f(0.0)), exp(-${DISTANCE} * away));
-}`, [melts, airAt, heaven, this.code as never])({ p, n0: n, uv, tint, gl, gl2, eye: cameraPosition, pixel: screenCoordinate.xy, share, night: v.night, t: v.clock, own, ...(pics ? { ...pics, aS: sampler(pics.a) } : {}), ...this.stuff, ...this.light.place }) as never;
+}`, [melts, crumbles, airAt, heaven, this.code as never])({ p, n0: n, uv, tint, gl, gl2, eye: cameraPosition, pixel: screenCoordinate.xy, share, night: v.night, t: v.clock, own, ...(pics ? { ...pics, aS: sampler(pics.a) } : {}), ...this.stuff, ...this.light.place }) as never;
     return m;
   }
 

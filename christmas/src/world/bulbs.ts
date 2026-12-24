@@ -11,7 +11,7 @@ import type { View } from './view';
 /** three's typings know nothing of functions that hand back a matrix's columns. */
 const Fn = flow as unknown as (f: () => unknown) => () => never;
 /** What a bulb shows of its real brightness, which is some thousand times that of the snow round it: enough to be the brightest thing there, not so much that its glow swallows the tree it hangs in. */
-const SHOWN = 0.42;
+const SHOWN = 0.012;
 /** Metres within which a bulb is a thing of glass, and beyond which it is a spark. They overlap by nothing: each knows its own. */
 const CLOSE = 7;
 const near = shader<'vec3'>(NEAREST);
@@ -86,11 +86,12 @@ fn spark(corner: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: vec
   let p = proj * c;
   let scale = proj[1][1] * pixels.y / d;
   // Seen as film and wet eyes see them: rounder and fatter than the glass is.
-  let real = vec2f(kind.x * 1.5, way.w * 0.5) * scale;
+  let real = vec2f(kind.x * 1.9, way.w * 0.62) * scale;
   let up = normalize((view * vec4f(way.xyz, 0.0)).xy + vec2f(1e-5));
   let long = length((view * vec4f(way.xyz, 0.0)).xy);
-  let half = vec2f(max(real.x, 0.95), max(mix(real.x, real.y, long), 0.95));
-  let less = min(1.0, real.x * mix(real.x, real.y, long) / (half.x * half.y));
+  let half = vec2f(max(real.x, 1.05), max(mix(real.x, real.y, long), 1.05));
+  // Dimmed by as much as it was enlarged, though not all the way: a far string is still a string.
+  let less = pow(min(1.0, real.x * mix(real.x, real.y, long) / (half.x * half.y)), 0.6);
   let o = vec2f(up.y, -up.x) * corner.x * half.x + up * corner.y * half.y;
   // Fades before its next copy could be as near, and is not there where it does not burn.
   let edge = 1.0 - smoothstep(${(REACH - 14).toFixed(1)}, ${REACH.toFixed(1)}, d);
@@ -108,9 +109,9 @@ fn drawSpark(lit: vec3f, form: vec4f, away: f32) -> vec4f {
   let whole = select(1.0, 1.27, form.w <= 1.4);
   let most = dot(lit, vec3f(0.62, 0.4, 0.05)); let heart = exp(-r * 4.0);
   // The wire is the same hot thing in every bulb, whatever the glass: it shows as a warm heart, less so through the painted ones, and hardly at all through blue.
-  let wire = vec3f(1.0, 0.62, 0.3) * most * mix(0.35, 0.8, form.z);
+  let wire = vec3f(1.0, 0.62, 0.3) * most * mix(0.5, 1.6, form.z);
   let glass = lit * mix(1.0, 0.75 + 0.9 * heart, smoothstep(1.2, 3.0, form.w));
-  return vec4f((glass + wire * mix(0.3, heart, smoothstep(1.2, 3.0, form.w))) / whole, exp(-${DISTANCE} * away));
+  return vec4f((glass + wire * mix(0.12, heart, smoothstep(1.4, 3.0, form.w))) / whole, exp(-${DISTANCE} * away));
 }`)({ lit, form, away }) as never;
     this.sparks = new Mesh(quad, m);
     this.sparks.frustumCulled = false;
@@ -151,7 +152,7 @@ fn drawGlass(seen: vec4f, form: vec4f, inside: vec3f, right: vec3f, up: vec3f, a
   let wire = exp(-pow(length(vec2f(dot(inside.xz, normalize(right.xz + vec2f(1e-4))) * 1.0, (inside.y - 0.42) * 3.0)) * 2.6, 2.0)) * facing * facing;
   let clear = light * (0.35 + 0.75 * (1.0 - facing)) + (light * 2.0 + vec3f(1.0, 0.62, 0.3) * most * 2.2) * smoothstep(0.35, 0.95, wire);
   let shine = pow(max(0.0, dot(reflect(ahead, n), normalize(vec3f(0.3, 0.8, 0.5)))), 24.0) * 0.0012;
-  return vec4f(mix(painted, clear, form.w) * 0.35 + vec3f(0.0006, 0.0007, 0.001) + shine, exp(-${DISTANCE} * seen.w));
+  return vec4f(mix(painted, clear, form.w) * 0.8 + vec3f(0.0006, 0.0007, 0.001) + shine, exp(-${DISTANCE} * seen.w));
 }`)({ seen, form, inside: side, right: v.right, up: v.up, ahead: v.ahead }) as never;
     this.glass = new Mesh(shape, g);
     this.glass.frustumCulled = false;
@@ -198,6 +199,41 @@ fn drawStreak(seen: vec4f, form: vec4f, air: vec3f, kind: texture_2d<f32>, kindS
     this.mirrored.frustumCulled = false; this.mirrored.renderOrder = 6;
     this.pond = [pond.x, pond.z];
     this.owned = [quad, m, shape, g, streaks, mm];
+  }
+
+  /** The light each bulb strews in the snowy air round it, and in the eye: a soft disc in its own colour, drawn over the air. `clear`: distance to what stands there, as the solids keep it. */
+  halos(v: View, power: Power, clear: unknown): Mesh {
+    const from = this.sparks.geometry as InstancedBufferGeometry, g = new InstancedBufferGeometry(), m = new NodeMaterial();
+    for (const n of ['position', 'bAt', 'bWay', 'bKind', 'bHue']) g.setAttribute(n, from.getAttribute(n));
+    g.setIndex(from.getIndex()); g.instanceCount = from.instanceCount;
+    const lit = varyingProperty('vec4', 'vHaloLit'), at = varyingProperty('vec3', 'vHaloAt');
+    const halo = shader<'mat4'>(`
+fn halo(corner: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: vec3f, view: mat4x4f, proj: mat4x4f, pixels: vec2f, t: f32, circuits: texture_2d<f32>) -> mat4x4f {
+  let mid = nearest(at.xyz + way.xyz * way.w * 0.45, eye); let d = distance(mid, eye);
+  let gone = mat4x4f(vec4f(0.0, 0.0, -2.0, 1.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
+  if (d > 70.0 || d < 0.3 || kind.x > 0.05) { return gone; }
+  let light = hue.rgb * textureLoad(circuits, vec2i(i32(kind.y), 0), 0).rgb * alive(at.w, kind.w, kind.z, t);
+  if (max(light.r, max(light.g, light.b)) <= 1e-7) { return gone; }
+  let p = proj * view * vec4f(mid, 1.0); let scale = proj[1][1] * pixels.y / d;
+  // About as wide as a hand held round it.
+  let r = clamp(0.115 * scale * smoothstep(0.0, 0.014, kind.x), 3.5, 90.0);
+  let much = 0.09 * (1.0 - smoothstep(45.0, 70.0, d)) * min(1.0, 0.115 * scale / r) * smoothstep(0.3, 1.5, d);
+  return mat4x4f(vec4f(p.xy + corner.xy * r / pixels * p.w, p.z, p.w), vec4f(light * much, d), vec4f(corner.xy, 0.0, 0.0), vec4f(0.0));
+}`, [near, alive]);
+    const k = halo({ corner: positionGeometry, at: attribute('bAt', 'vec4'), way: attribute('bWay', 'vec4'), kind: attribute('bKind', 'vec4'), hue: attribute('bHue', 'vec4'), eye: v.eye, view: cameraViewMatrix, proj: cameraProjectionMatrix, pixels: v.pixels, t: v.clock, circuits: texture(power.circuits) }).toVar() as never as { element(i: number): { xyz: never } };
+    m.vertexNode = Fn(() => { lit.assign(k.element(1) as never); at.assign(k.element(2).xyz); return k.element(0) as never; })();
+    m.fragmentNode = shader(`
+fn drawHalo(lit: vec4f, at: vec3f, clear: f32) -> vec4f {
+  let r2 = dot(at.xy, at.xy); if (r2 >= 1.0) { return vec4f(0.0); }
+  let behind = -log(max(clear, 0.0001)) / ${DISTANCE};
+  let soft = (1.0 / (1.0 + 14.0 * r2) - 0.0667) * (1.0 - r2);
+  return vec4f(lit.rgb * soft * smoothstep(-0.35, -0.05, behind - lit.w), 0.0);
+}`)({ lit, at, clear }) as never;
+    m.transparent = true; m.depthTest = m.depthWrite = false; m.side = DoubleSide; m.blending = CustomBlending; m.blendSrc = OneFactor; m.blendDst = OneFactor;
+    const mesh = new Mesh(g, m);
+    mesh.frustumCulled = false; mesh.renderOrder = -1;
+    this.owned.push(g, m);
+    return mesh;
   }
 
   private cell(x: number, z: number): number { return (Math.floor(((x + W / 2 + W) % W) / 4) % 64) * 64 + (Math.floor(((z + D / 2 + D) % D) / 4) % 56); }

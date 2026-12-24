@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 from kit import PLAIN, srgb
-from shell import BLACK, WHITE, House, Tint, hue, ripple, smooth
+from shell import BLACK, WHITE, House, Tint, hue, rimmed, ripple, smooth
 
 SNOW = 0.225
 """How thick it lies on a cold roof, metres."""
@@ -257,7 +257,17 @@ def blanket(h: House, r: Roof, others: Sequence[Roof] = (), cell: tuple[float, f
     f = [(j * nx + i, j * nx + i + 1, (j + 1) * nx + i + 1, (j + 1) * nx + i) for j in range(ny - 1) for i in range(nx - 1)
          if not (under[j, i] and under[j, i + 1] and under[j + 1, i] and under[j + 1, i + 1])]
     h.m.frames.append(np.eye(4))
+    first = len(h.m.faces)
     h.m.add(q.reshape(-1, 3), f, "snow", PLAIN, uv, smooth=True)
+    # What one sees as its edge from below is the lowest line of the roll, not only where the sheet ends underneath.
+    k, lowest = len(turns), []
+    for rows in (np.arange(k), np.arange(ny - k, ny)):
+        j = rows[np.argmin(zw[rows], axis=0)]
+        lowest += [(int(j[i] * nx + i), int(j[i + 1] * nx + i + 1)) for i in range(nx - 1)]
+    for columns in (np.arange(k), np.arange(nx - k, nx)):
+        i = columns[np.argmin(zw[:, columns], axis=1)]
+        lowest += [(int(j * nx + i[j]), int((j + 1) * nx + i[j + 1])) for j in range(ny - 1)]
+    rimmed(h.m, first, lowest)
     h.m.frames.pop()
 
 
