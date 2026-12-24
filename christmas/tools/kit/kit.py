@@ -337,6 +337,7 @@ class Asset:
         self.solids: list[dict] = []
         self.sounds: list[dict] = []
         self.rooms: list[dict] = []
+        self.floors: list[dict] = []
         self._ratio: float | None = None
 
     def bulb(self, kind: str, color: str, at: Vec, dir: Vec = (0, 0, -1), string: int = 0, dead: bool = False, blink: int = 0, buried: float = 0, clear: bool = False) -> None:
@@ -358,6 +359,10 @@ class Asset:
 
     def solid_circle(self, at: tuple[float, float], r: float, top: float = 9) -> None:
         self.solids.append({"at": [round(float(v), 3) for v in self.near.world((*at, 0))[:2]], "r": r, "top": top})
+
+    def floor(self, poly: Sequence[tuple[float, float]], z: float, kind: str = "carpet") -> None:
+        """Where one can walk inside a house, and what is underfoot: carpet, wood, lino, tile, concrete, snow."""
+        self.floors.append({"poly": [[round(float(v), 3) for v in self.near.world((*p, 0))[:2]] for p in poly], "z": round(float(self.near.world((0, 0, z))[2]), 3), "kind": kind})
 
     def sound(self, kind: str, at: Vec) -> None:
         self.sounds.append({"kind": kind, "at": [round(float(v), 3) for v in self.near.world(at)]})
@@ -393,7 +398,7 @@ class Asset:
         if self.house:
             for part in ("near", "far"):
                 unwrap(made[part], picture)
-        info = {"name": self.name, "house": self.house, "bulbs": self.bulbs, "lamps": self.lamps, "solids": self.solids, "sounds": self.sounds, "rooms": self.rooms, "picture": picture if self.house else 0,
+        info = {"name": self.name, "house": self.house, "bulbs": self.bulbs, "lamps": self.lamps, "solids": self.solids, "sounds": self.sounds, "rooms": self.rooms, "floors": self.floors, "picture": picture if self.house else 0,
                 "triangles": {k: tris(o) for k, o in made.items()}}
         box = np.array([v.co for v in made["near"].data.vertices])
         info["box"] = [np.round(box.min(0), 3).tolist(), np.round(box.max(0), 3).tolist()]
