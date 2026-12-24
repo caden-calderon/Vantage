@@ -15,8 +15,8 @@ import bpy
 from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kit"))
-from kit import KIT, ROOT, Mesh, fresh, load  # noqa: E402
-from night import lights  # noqa: E402
+from kit import KIT, ROOT, Mesh, fresh, load
+from night import lights
 
 
 def main() -> None:

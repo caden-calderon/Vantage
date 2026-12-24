@@ -141,7 +141,10 @@ class Mesh:
         for s in np.ndindex(2, 2, 2):
             q = [index[(*s, k)] for k in range(3)]
             faces.append(q if sum(s) % 2 else q[::-1])
-        self.add(np.array(v), faces, mat, tint, smooth=True)
+        # Every face looks outward, whichever way it was put together.
+        p = np.array(v)
+        faces = [q if np.cross(p[q[1]] - p[q[0]], p[q[2]] - p[q[0]]) @ (p[q].mean(0) - mid) > 0 else q[::-1] for q in faces]
+        self.add(p, faces, mat, tint, smooth=True)
 
     def tube(self, points: Sequence[Vec], radius: float | Sequence[float], mat: str, sides: int = 8, tint: Tint = PLAIN, caps: bool = True) -> None:
         """A round bar along the points."""

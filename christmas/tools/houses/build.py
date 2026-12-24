@@ -10,12 +10,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 for p in (HERE, HERE.parent / "kit", HERE.parent / "rooms"):
     sys.path.insert(0, str(p))
-import homes  # noqa: E402
-import kit  # noqa: E402
-from kit import Asset, fresh  # noqa: E402
-from roof import snowfall  # noqa: E402
-from shell import House  # noqa: E402
-from unwrap import unwrap  # noqa: E402
+import homes
+import kit
+from kit import Asset, fresh
+from roof import snowfall
+from shell import House
+from unwrap import unwrap
 
 kit.unwrap = unwrap
 
@@ -29,6 +29,12 @@ def build(name: str, far: bool = True) -> None:
         homes.HOMES[name](h)
         snowfall(h)
         assert len(h.m.frames) == 1, "a frame was left open"
+        if fine:  # rooms bring their own sounds: ours give way
+            heard: list[dict] = []
+            for s in a.sounds:
+                if not any(s["kind"] == o["kind"] and sum((p - q) ** 2 for p, q in zip(s["at"], o["at"], strict=True)) < 49 for o in heard):
+                    heard.append(s)
+            a.sounds[:] = heard
         by = collections.Counter()
         for f, mat in zip(h.m.faces, h.m.mats):
             by[mat] += len(f) - 2

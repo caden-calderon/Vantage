@@ -2,12 +2,13 @@
 # requires-python = ">=3.12,<3.14"
 # dependencies = ["numpy", "scipy", "pillow", "numba", "warp-lang==1.20.1"]
 # ///
-"""The light of one placed house, as pictures over its `light` coordinates.
+"""The light of one placed house, as pictures over its `light` coordinates. All of it by our own rays: straight from bulbs, lamps and sky without noise, by way of other
+surfaces in rounds, each reading the light of the last from the house's own picture.
 
-usage: ~/.cache/vantage-agents/cpu uv run tools/light/house.py NAME [--as ASSET] [--quick] [--straight]
-NAME: a lot of plan.json. --as: another asset stands there instead, and its pictures are called after it. --straight: without Cycles, straight light and sky only.
+usage: ~/.cache/vantage-agents/gpu uv run tools/light/house.py NAME [--as ASSET] [--quick] [--cycles]
+NAME: a lot of plan.json. --as: another asset stands there instead, and its pictures are called after it. --cycles: what comes by way of other surfaces is baked by Cycles
+instead and set beside ours. Needs air.py's ground and air.
 
-What comes straight from bulbs, lamps and sky is worked out by our own rays, exactly and without noise; what comes by way of other surfaces Cycles bakes at half the size.
 out/light/NAME_near_a.png 2048, NAME_far_a.png 1024   16 bits, rgb: electric light, its own circuit's and everyone else's, without televisions
 out/light/NAME_near_b.png 1024, NAME_far_b.png 512    16 bits: red sky (1 is all of it), green sodium, blue television
 out/light/NAME.json   {"most": {"near_a": [r, g, b], "near_b": ..., ...}, "television": [r, g, b], ...}: value = most * (texel / 65535) ** 2, in the units of world.py.
@@ -31,7 +32,8 @@ from scipy import ndimage
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rays
-from rays import CARD, Tree, direct, from_snow, over
+from air import bounced, texture
+from rays import CARD, Tree, direct, from_snow, look, over
 
 from world import (
     KIND,
@@ -41,10 +43,12 @@ from world import (
     ROOT,
     SNOW,
     D,
+    Solid,
     W,
     everything,
     land,
     lights,
+    mark,
     solid,
 )
 
@@ -81,7 +85,7 @@ def texels(id: wp.uint64, t: Tree, tv: Tree, pos: wp.array(dtype=wp.vec3), nrm: 
     for k in range(many):
         u, v = uv[first + i][0], uv[first + i][1]
         if many > 1 and wp.abs(det) > 1.0e-14:
-            dx, dy = (float(k % 2) - 0.5) * 0.5 * texel, (float((k / 2) % 2) - 0.5) * 0.5 * texel
+            dx, dy = (float(k % 2) - 0.5) * 0.5 * texel, (float((k / 2 + k) % 2) - 0.5) * 0.5 * texel
             u = wp.clamp(u + (dx * e1[1] - dy * e1[0]) / det, 0.0, 1.0)
             v = wp.clamp(v + (dy * e0[0] - dx * e0[1]) / det, 0.0, 1.0)
             u, v = u / wp.max(1.0, u + v), v / wp.max(1.0, u + v)
@@ -117,6 +121,86 @@ def texels(id: wp.uint64, t: Tree, tv: Tree, pos: wp.array(dtype=wp.vec3), nrm: 
             more += wp.vec2(0.0, float(many) * free / float(side * side))
     a[i] = got / float(many)
     b[i] = more / float(many)
+
+
+@wp.kernel
+def round_about(id: wp.uint64, kind: wp.array(dtype=wp.uint8), tone: wp.array(dtype=wp.vec3), own: wp.array(dtype=int), index: wp.array(dtype=int), points: wp.array(dtype=wp.vec3), st: wp.array(dtype=wp.vec3),
+                house_index: wp.array(dtype=int), light: wp.array2d(dtype=wp.vec4), more: wp.array2d(dtype=wp.vec2), ground: wp.array2d(dtype=wp.vec4), sky: wp.array2d(dtype=float), air: wp.Texture3D,
+                airsky: wp.Texture3D, at: wp.array(dtype=wp.vec3), way: wp.array(dtype=wp.vec3), cloth: wp.array(dtype=wp.uint8), side: int, turn: int, a: wp.array(dtype=wp.vec4), b: wp.array(dtype=wp.vec2)):
+    """What comes to a texel by way of other surfaces. Where a ray meets the house itself, the light there is read from the house's own picture so far."""
+    i = wp.tid()
+    rng = wp.rand_init(turn * 6151 + 41, i)
+    sum, rest = wp.vec4(), wp.vec2()
+    size = light.shape[0]
+    for x in range(side):
+        for y in range(side):
+            n = way[i]
+            # Cloth shows what falls on either side of it.
+            if cloth[i] > wp.uint8(0) and wp.randf(rng) < 0.55:
+                n = -n
+            hit = look(id, at[i] + n * 0.006, over(n, (float(x) + wp.randf(rng)) / float(side), (float(y) + wp.randf(rng)) / float(side)), 60.0)
+            if hit.face < 0:
+                continue
+            t = own[hit.face]
+            c = tone[hit.face]
+            if t >= 0:
+                p0, p1, p2 = points[index[hit.face * 3]], points[index[hit.face * 3 + 1]], points[index[hit.face * 3 + 2]]
+                e0, e1, e = p1 - p0, p2 - p0, hit.at - p0
+                d00, d01, d11, d20, d21 = wp.dot(e0, e0), wp.dot(e0, e1), wp.dot(e1, e1), wp.dot(e, e0), wp.dot(e, e1)
+                det = wp.max(d00 * d11 - d01 * d01, 1.0e-16)
+                v, w = (d11 * d20 - d01 * d21) / det, (d00 * d21 - d01 * d20) / det
+                q = st[house_index[t * 3]] * (1.0 - v - w) + st[house_index[t * 3 + 1]] * v + st[house_index[t * 3 + 2]] * w
+                col, row = wp.clamp(int(q[0] * float(size)), 0, size - 1), wp.clamp(int(q[1] * float(size)), 0, size - 1)
+                l4, l2 = light[row, col], more[row, col]
+                # The inside of a wall seen from behind holds the light of its front: it is dark in there.
+                if hit.back == 1 and kind[hit.face] != wp.uint8(2):
+                    continue
+                sum += wp.vec4(l4[0] * c[0], l4[1] * c[1], l4[2] * c[2], l4[3] * (0.8 * c[0] + 0.2 * c[1]))
+                rest += wp.vec2(l2[0] * c[1], l2[1] * c[2])
+            else:
+                u4, s = bounced(id, hit, kind, tone, ground, sky, air, airsky)
+                sum += u4
+                rest += wp.vec2(0.0, s)
+    f = 1.0 / float(side * side)
+    a[i] = sum * f
+    b[i] = rest * f
+
+
+def bounces(s: Solid, mesh: wp.Mesh, part: dict, st: wp.array, index: wp.array, outs: list[np.ndarray], outside: list, quick: bool) -> list[np.ndarray]:
+    """The light by way of other surfaces on the picture's half size: [electric rgb, (sky, sodium, television)]. Four rounds, each from the light found so far; what later ones would add is guessed from
+    how fast they shrink."""
+    a, b, where, way = outs
+    n = a.shape[0] // 2
+    there = where[..., 3] > 0
+    pick = there.reshape(n, 2, n, 2).transpose(0, 2, 1, 3).reshape(n, n, 4)
+    half, first = pick.any(-1), pick.argmax(-1)
+    one = lambda v: np.take_along_axis(v.reshape(n, 2, n, 2, -1).transpose(0, 2, 1, 3, 4).reshape(n, n, 4, -1), first[..., None, None], 2)[:, :, 0]
+    mean = lambda v: halve(np.where(there[..., None], v, 0)) / np.maximum(pick.mean(-1), 1e-9)[..., None]
+    place, face = one(where)[..., :3], one(way)
+    straight = np.concatenate([mean(a), mean(b)], -1)
+    arr = lambda v, k: wp.array(v, dtype=k, device=CARD)
+    cloth = np.array([k == "cloth" for k in KIND])
+    # Which texels are cloth: asked of the picture's triangles once more, on the half size.
+    f_, u_ = wp.zeros((n, n), dtype=int, device=CARD), wp.zeros((n, n), dtype=wp.vec2, device=CARD)
+    flat = wp.Mesh(points=st, indices=index, bvh_constructor="sah", bvh_leaf_size=2)
+    wp.launch(lay, (n, n), [flat.id, n, 1.5 / n], [f_, u_], device=CARD)
+    is_cloth = cloth[part["mat"][part["index"][np.maximum(f_.numpy(), 0), 0]]][half]
+    fixed = [mesh.id, arr(s.kind, wp.uint8), arr(s.albedo, wp.vec3), arr(s.own, int), mesh.indices, mesh.points, st, index]
+    at, to, cl = arr(place[half].astype(np.float32), wp.vec3), arr(face[half].astype(np.float32), wp.vec3), arr(is_cloth.astype(np.uint8), wp.uint8)
+    soft, was, step = np.zeros((n, n, 6), np.float32), None, 0.0
+    for turn, side in enumerate((3, 3, 3, 4) if quick else (4, 4, 5, 8)):
+        total = fill(straight + soft, half).astype(np.float32)
+        x, y = wp.zeros(len(at), dtype=wp.vec4, device=CARD), wp.zeros(len(at), dtype=wp.vec2, device=CARD)
+        wp.launch(round_about, len(at), [*fixed, arr(total[..., :4], wp.vec4), arr(total[..., 4:], wp.vec2), *outside, at, to, cl, side, turn], [x, y], device=CARD)
+        new = np.zeros((n, n, 6), np.float32)
+        new[half] = np.c_[x.numpy(), y.numpy()]
+        new = np.concatenate([denoise(new[..., :3], half, place, face), denoise(new[..., 3:], half, place, face)], -1)
+        grown = new[half].sum(0) - soft[half].sum(0)
+        if was is not None:
+            step = np.clip(grown / np.maximum(was, 1e-9), 0, 0.7)
+        was, last, soft = grown, soft, new
+    soft = np.maximum(soft + (soft - last) * step / (1 - step), 0)
+    return [soft[..., :3], np.stack([soft[..., 5], soft[..., 3], soft[..., 4]], -1)]
 
 
 def png(path: Path, a: np.ndarray) -> None:
@@ -243,7 +327,7 @@ def bake(folder: Path) -> subprocess.Popen:
 
 def main() -> None:
     args = sys.argv[1:]
-    quick, straight_only = "--quick" in args, "--straight" in args
+    quick, by_cycles = "--quick" in args, "--cycles" in args
     lot = args[0]
     asset = args[args.index("--as") + 1] if "--as" in args else lot
     if not (KIT / f"{asset}.npz").exists():
@@ -260,7 +344,12 @@ def main() -> None:
     folder = LIGHT / "work" / asset
     folder.mkdir(parents=True, exist_ok=True)
     blender = None
-    if not straight_only:
+    stamp = " ".join(mark(me.parts[k]) for k in ("near", "far"))
+    known = folder / "baked.txt"
+    if by_cycles and known.exists() and known.read_text() == stamp:
+        print("  Cycles has baked this very shape before: taken as it is", flush=True)
+    elif by_cycles:
+        known.unlink(missing_ok=True)
         (folder / "job.json").write_text(json.dumps(job(placed, lamps, me, asset, quick, folder)))
         for f in folder.glob("*_[01].npy"):
             f.unlink()
@@ -279,10 +368,13 @@ def main() -> None:
     snow_at = wp.array(np.array([one.at for one in own], np.float32).reshape(-1, 3), dtype=wp.vec3, device=CARD)
     snow_much = wp.array(np.array([one.rgb * one.buried / SNOW for one in own], np.float32).reshape(-1, 3), dtype=wp.vec3, device=CARD)
     lap("gather")
-    got = {}
+    got, soft = {}, {}
+    g_, a_ = np.load(LIGHT / "ground.npz"), np.load(LIGHT / "air.npz")
+    e = g_["ground"].astype(np.float32)
+    outside = [wp.array(e[..., [0, 1, 2, 4]], dtype=wp.vec4, device=CARD), wp.array(e[..., 3], dtype=float, device=CARD), texture(a_["air"]), texture(a_["sky"] / 255.0)]
     cloth = np.array([k == "cloth" for k in KIND])
     for part, size in (("near", 2048), ("far", 1024)):
-        s = solid(close, near={asset} if part == "near" else set())
+        s = solid(close, near={asset} if part == "near" else set(), whose=me)
         mesh = rays.mesh(s)
         a = me.parts[part]
         what = np.where(cloth[a["mat"]], 2, np.where(a["mat"] == NAMES.index("snow"), 3, 1)).astype(np.uint8)
@@ -306,46 +398,53 @@ def main() -> None:
         for first in range(0, len(flats[0]), step):
             n = min(step, len(flats[0]) - first)
             bufs = [wp.zeros(n, dtype=k, device=CARD) for k in (wp.vec4, wp.vec2, wp.vec3, wp.vec3)]
-            wp.launch(texels, n, [mesh.id, tree, tv, pos, nrm, st, index, kind, snow_at, snow_much, face, bary, first, 1 / size, 1 if quick else 4, 5], bufs, device=CARD)
+            wp.launch(texels, n, [mesh.id, tree, tv, pos, nrm, st, index, kind, snow_at, snow_much, face, bary, first, 1 / size, 1 if quick else 2, 5], bufs, device=CARD)
             for o, b in zip(flats, bufs):
                 o[first : first + n] = b.numpy()
         for o, v in zip(outs, flats):
             o[there, : v.shape[1]] = v
         got[part] = outs
         lap(f"straight light, {part}")
-    def finish(bounced: bool) -> None:
+        soft[part] = bounces(s, mesh, a, st, index, outs, outside, quick)
+        lap(f"bounces, {part}")
+        np.savez(folder / f"{part}_own.npz", a=soft[part][0], b=soft[part][1], there=outs[2][..., 3] > 0)
+    def finish(cycles: bool) -> None:
         most = {}
         for part, size in (("near", 2048), ("far", 1024)):
             a, b, where, way = got[part]
             there = where[..., 3] > 0
             half = there.reshape(size // 2, 2, size // 2, 2).any((1, 3))
             electric, rest = a[..., :3].copy(), np.stack([b[..., 1], a[..., 3], b[..., 0]], -1)
-            if bounced:
+            if cycles:
                 small = halve(np.where(there[..., None], where, 0))
                 n_small = halve(np.where(there[..., None], way, 0))
                 place = small[..., :3] / np.maximum(small[..., 3:], 1e-9)
                 n_small /= np.maximum(np.linalg.norm(n_small, axis=-1, keepdims=True), 1e-9)
-                soft = [np.load(folder / f"{part}_{g}.npy") for g in (0, 1)]
-                soft[1] = soft[1][..., [2, 0, 1]]
-                soft = [fill(denoise(np.maximum(v, 0), half, place, n_small), half) for v in soft]
-                electric += grow(soft[0], size)
-                rest += grow(soft[1], size)
+                baked = [np.load(folder / f"{part}_{g}.npy") for g in (0, 1)]
+                baked[1] = baked[1][..., [2, 0, 1]]
+                round_ = [fill(denoise(np.maximum(v, 0), half, place, n_small), half) for v in baked]
+                for k, name in enumerate(("electric rgb", "sky, sodium, television")):
+                    o, c = soft[part][k][half], round_[k][half]
+                    big = c.max(1) > np.median(c.max(1))
+                    print(f"  {part}, {name}, bounced: ours over Cycles {(o.sum(0) / np.maximum(c.sum(0), 1e-9)).round(3)}; texel by texel off by {np.median(np.abs(o - c)[big].sum(1) / c[big].sum(1)):.0%} (median, brighter half)", flush=True)
+            else:
+                round_ = [fill(v, half) for v in soft[part]]
+            electric += grow(round_[0], size)
+            rest += grow(round_[1], size)
             electric = fill(electric, there)
             rest = fill(halve(np.where(there[..., None], rest, 0)) / np.maximum(there.reshape(size // 2, 2, size // 2, 2).mean((1, 3)), 1e-9)[..., None], half)
             for which, v, on in (("a", electric, there), ("b", rest, half)):
                 top = np.maximum(np.percentile(v[on], 99.95, axis=0), 1e-6)
                 most[f"{part}_{which}"] = [round(float(x), 7) for x in top]
                 png(LIGHT / f"{asset}_{part}_{which}.png", np.round(np.sqrt(np.clip(v / top, 0, 1)) * 65535)[::-1])
-            lap(f"finish {part}" + ("" if bounced else ", straight only"))
+            lap(f"finish {part}" + (", by Cycles" if cycles else ""))
         lamp = next((x for x in me.info["lamps"] if x["kind"] == "tv"), None)
         television = (np.array(lamp["color"]) / max(lamp["color"])).round(4).tolist() if lamp else [0.35, 0.55, 1.0]
         used = wp.get_mempool_used_mem_high(CARD)
-        (LIGHT / f"{asset}.json").write_text(json.dumps({"most": most, "hash": {k: mark(me.parts[k]) for k in ("near", "far")}, "television": television, "sodium": [1, 0.26, 0], "seconds": clock, "card_MB": round(used / 1e6), "bounced": bounced, "quick": quick}, indent=1))
+        (LIGHT / f"{asset}.json").write_text(json.dumps({"most": most, "hash": {k: mark(me.parts[k]) for k in ("near", "far")}, "television": television, "sodium": [1, 0.26, 0], "seconds": clock, "card_MB": round(used / 1e6), "cycles": cycles, "quick": quick}, indent=1))
         print(f"{asset}: {time.time() - t0:.0f} s, {used / 1e6:.0f} MB on the card besides Blender; most {most}", flush=True)
 
-    # Other agents' Blenders may be ahead of ours for minutes: until then the house is lit by its lamps alone.
-    if not blender or "stage:" not in (folder / "blender.log").read_text():
-        finish(False)
+    finish(False)
     if blender:
         if blender.wait():
             # On a machine shared with others it may be shot by mistake: once more, then give up.
@@ -353,7 +452,9 @@ def main() -> None:
             blender = bake(folder)
         if blender.wait():
             raise SystemExit(f"Blender failed: {folder / 'blender.log'}")
+        known.write_text(stamp)
         lap("waiting for Cycles")
+    if by_cycles:
         finish(True)
         print((folder / "blender.log").read_text()[-600:])
 

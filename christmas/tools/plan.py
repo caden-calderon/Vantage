@@ -183,6 +183,13 @@ for lot in lots:
         door = np.maximum(np.abs(lx) - 0.6, np.maximum(-lz, lz - 2.5))
         walk = np.maximum(walk, smooth(0.3, 0.0, np.minimum(path, door)))
 
+# Level ground under whatever was built on it, blending into the slope round it.
+for x, z, r in ((*TREE, 2.7), (-35.5, 5.5, 2.6), (21.0, -20.5, 1.6), (38.5, 12.5, 0.7), (-18.5, 18.9, 1.0), (-1.2, 14.2, 1.0)):
+    i, j = int((z + D / 2) * FINE), int((x + W / 2) * FINE)
+    level = float(height[i - 6 : i + 7, j - 6 : j + 7].mean())
+    pad = smooth(r + 2.6, r, np.hypot(gx - x, gz - z))
+    height = height * (1 - pad) + level * pad
+
 # Banks the plough threw up, broken where driveways come out.
 bank = 0.26 * np.exp(-(((off - ROAD - 0.55) / 0.55) ** 2)) * (0.75 + 0.35 * np.clip(noise(2.2, 4), -1.5, 1.5)) * (1 - drive)
 height = height + bank
@@ -261,6 +268,11 @@ put("payphone", 38.5, 12.5, -1.1)
 put("snowman_watching", 24.5, 17.0, -1.9)
 put("hydrant", *at(0.36, ROAD + 1.1)[:2], at(0.36, 0)[2])
 put("hydrant", *at(0.9, ROAD + 1.1)[:2], at(0.9, 0)[2])
+
+# Things found by looking: at the end of the list, so that what is before keeps its number.
+for name, asset, lx, lz, yaw in (("den", "bicycle", 10.4, -1.2, 1.7), ("couple", "firewood", -9.3, -1.0, 1.57), ("grandmother", "firewood", 9.8, -2.0, 1.57), ("grandmother", "paper_bag", 5.7, 11.0, 0.5), ("show", "trashcan", 9.6, -1.5, 0.2),
+                                 ("party", "trashcan", 3.0, 0.9, 1.0), ("party", "trashcan", 3.7, 1.0, 0.3), ("dinner", "trashcan", 8.7, -2.2, 0.6), ("kids", "trashcan", 9.7, -3.0, 0.1), ("ladder", "firewood", 9.6, -3.4, 1.57)):
+    lot_put(by[name], asset, lx, lz, yaw)
 
 # Trees: kept off houses, drives, the road, the pond and one another. Woods fill whatever the neighborhood leaves.
 taken = [(t["x"], t["z"], {"streetlamp": 2.0, "hut": 5.0, "great_spruce": 9.0, "swings": 4.0}.get(t["asset"], 1.8)) for t in things]

@@ -1256,7 +1256,7 @@
    "z": 5.5,
    "yaw": 1.35,
    "scale": 1.0,
-   "y": 0.324
+   "y": 0.298
   },
   {
    "asset": "bench_skates",
@@ -1264,7 +1264,7 @@
    "z": 18.9,
    "yaw": 3.2616,
    "scale": 1.0,
-   "y": -0.334
+   "y": -0.305
   },
   {
    "asset": "bench_log",
@@ -1272,7 +1272,7 @@
    "z": 14.2,
    "yaw": -2.3,
    "scale": 1.0,
-   "y": -0.499
+   "y": -0.454
   },
   {
    "asset": "swings",
@@ -1280,7 +1280,7 @@
    "z": -20.5,
    "yaw": 0.35,
    "scale": 1.0,
-   "y": 0.317
+   "y": 0.331
   },
   {
    "asset": "sled_wood",
@@ -1296,7 +1296,7 @@
    "z": 12.5,
    "yaw": -1.1,
    "scale": 1.0,
-   "y": 0.359
+   "y": 0.364
   },
   {
    "asset": "snowman_watching",
@@ -1321,6 +1321,96 @@
    "yaw": -0.7129,
    "scale": 1.0,
    "y": 0.03
+  },
+  {
+   "asset": "bicycle",
+   "x": 36.032,
+   "z": -49.826,
+   "yaw": 1.4646,
+   "scale": 1.0,
+   "lot": "den",
+   "y": 0.226
+  },
+  {
+   "asset": "firewood",
+   "x": 59.786,
+   "z": 37.509,
+   "yaw": -1.1138,
+   "scale": 1.0,
+   "lot": "couple",
+   "y": 0.844
+  },
+  {
+   "asset": "firewood",
+   "x": 4.442,
+   "z": -55.495,
+   "yaw": 1.6063,
+   "scale": 1.0,
+   "lot": "grandmother",
+   "y": 0.646
+  },
+  {
+   "asset": "paper_bag",
+   "x": 0.817,
+   "z": -42.354,
+   "yaw": 0.5363,
+   "scale": 1.0,
+   "lot": "grandmother",
+   "y": 0.078
+  },
+  {
+   "asset": "trashcan",
+   "x": 69.626,
+   "z": 27.425,
+   "yaw": -1.6736,
+   "scale": 1.0,
+   "lot": "show",
+   "y": 0.845
+  },
+  {
+   "asset": "trashcan",
+   "x": -32.818,
+   "z": -48.721,
+   "yaw": 1.392,
+   "scale": 1.0,
+   "lot": "party",
+   "y": 0.707
+  },
+  {
+   "asset": "trashcan",
+   "x": -32.133,
+   "z": -48.896,
+   "yaw": 0.692,
+   "scale": 1.0,
+   "lot": "party",
+   "y": 0.707
+  },
+  {
+   "asset": "trashcan",
+   "x": 62.008,
+   "z": -34.454,
+   "yaw": -0.0885,
+   "scale": 1.0,
+   "lot": "dinner",
+   "y": 0.756
+  },
+  {
+   "asset": "trashcan",
+   "x": -73.913,
+   "z": 20.737,
+   "yaw": 2.2883,
+   "scale": 1.0,
+   "lot": "kids",
+   "y": 0.502
+  },
+  {
+   "asset": "firewood",
+   "x": 77.652,
+   "z": -4.676,
+   "yaw": 0.2675,
+   "scale": 1.0,
+   "lot": "ladder",
+   "y": 0.638
   }
  ],
  "trees": [

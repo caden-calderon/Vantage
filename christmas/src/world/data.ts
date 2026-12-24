@@ -11,7 +11,7 @@ export interface Baked { near: { a: number[]; b: number[] }; far: { a: number[];
 export interface Head {
   tile: [number, number]; lots: Lot[]; pond: { x: number; z: number; a: number; b: number; y: number }; road: { half: number; line: [number, number][] }; kinds: string[]; most: number[]; solids: Solid[]; sounds: Source[];
   things: { asset: string; x: number; y: number; z: number; yaw: number }[]; yards: number[]; moving: string[]; palette: [number, number, number][]; glow: number;
-  bulbs: { kinds: string[]; size: [number, number][]; colors: number[][]; strength: number[][][] };
+  bulbs: { kinds: string[]; size: [number, number][]; strength: number[][][] };
 }
 /** A house, a yard or a tree: its shapes by level of detail, and for houses the light on them. */
 export interface Model { crate: Crate; parts: Record<string, Part>; origin: [number, number, number]; swap: number; light: Partial<Record<'near' | 'far', { a: Texture; b: Texture; most: { a: number[]; b: number[] } }>> }

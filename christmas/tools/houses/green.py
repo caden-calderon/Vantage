@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Sequence
 
@@ -52,10 +53,12 @@ def bush(h: House, x: float, y: float, w: float, d: float, tall: float, power: f
     m, fine = h.m, h.fine
     e, zc = 2 / power, tall * 0.42
     s = seed * 13 + int(abs(x) * 100)
+    if not fine:  # the handfuls on the tips, all in one skin
+        snow, cover = snow + 0.045, cover + 0.16
     size = min(w, d, tall)
 
     def body(phi: np.ndarray, el: np.ndarray, rough: float = 1.0) -> np.ndarray:
-        q = lambda v: np.sign(v) * np.abs(v) ** e  # noqa: E731
+        q = lambda v: np.sign(v) * np.abs(v) ** e
         r = q(np.cos(el))
         up = q(np.sin(el))
         p = np.stack([w / 2 * r * q(np.cos(phi)), d / 2 * r * q(np.sin(phi)), zc + np.where(up > 0, (tall - zc) * up, zc * 1.75 * up)], -1)
@@ -98,22 +101,27 @@ def bush(h: House, x: float, y: float, w: float, d: float, tall: float, power: f
         phi, el = np.interp(put, run, phi), np.interp(put, run, el)
         p, nn = body(phi, el), normal(phi, el)
         if kind in ("c9", "c7"):
-            hot = list(p)
-        where = [p, nn, lies(p, nn)]
+            deep = lies(p, nn)
+            # Four in ten of those the snow reaches are under a handful of it and light it from inside; the others have melted themselves free.
+            under = (deep > 0.012) & (rng.random(len(p)) < 0.42)
+            hot = list(p[~under])
+        else:
+            under = np.zeros(len(p), bool)
+        where = [p, nn, lies(p, nn), under]
 
     # The snow's skin and what shows of the green under it.
     ring = 2 * (w + d) * 0.8
     if fine:
         nu, nv = max(14, round(ring / 0.14)), max(6, round((tall * 1.1 + size / 2) / 0.14))
     else:
-        nu, nv = 11, 6
+        nu, nv = 13, 7
     phi, el = np.meshgrid(np.linspace(0, 2 * np.pi, nu + 1), np.linspace(-0.75, math.pi / 2 - 1e-3, nv + 1))
     p, n = body(phi, el), normal(phi, el)
     t = lies(p, n)
     q = p + n * t[..., None] + np.stack([0 * t, 0 * t, 0.25 * np.maximum(t, 0)], -1)
     q[:, -1], t[:, -1] = q[:, 0], t[:, 0]
-    faces = lambda keep: [(j * (nu + 1) + i, j * (nu + 1) + i + 1, (j + 1) * (nu + 1) + i + 1, (j + 1) * (nu + 1) + i) for j in range(nv) for i in range(nu) if keep(j, i)]  # noqa: E731
-    corner = lambda v, j, i: (v[j, i], v[j, i + 1], v[j + 1, i], v[j + 1, i + 1])  # noqa: E731
+    faces = lambda keep: [(j * (nu + 1) + i, j * (nu + 1) + i + 1, (j + 1) * (nu + 1) + i + 1, (j + 1) * (nu + 1) + i) for j in range(nv) for i in range(nu) if keep(j, i)]
+    corner = lambda v, j, i: (v[j, i], v[j, i + 1], v[j + 1, i], v[j + 1, i + 1])
     uv = np.stack([phi * ring / 6.28, el * size * 0.8], -1).reshape(-1, 2)
     with h.at((x, y, 0)):
         m.add(q.reshape(-1, 3), faces(lambda j, i: max(corner(t, j, i)) > -0.02), "snow", uv=uv, smooth=True)
@@ -130,6 +138,13 @@ def bush(h: House, x: float, y: float, w: float, d: float, tall: float, power: f
             seen = (pp[:, 2] > 0.0) & ~((y + pp[:, 1] > -0.02) & (y > -1.2))  # against the wall nobody looks
             # Snow in handfuls on the tips, larger on top, fewer and smaller down the sides.
             took = np.empty((0, 3))
+            size_of: list[float] = []
+            if lights:
+                for q, n_, u in zip(where[0], where[1], where[3], strict=True):
+                    if u:
+                        took, r = np.vstack([took, q + n_ * 0.03]), rng.uniform(0.085, 0.11)
+                        size_of.append(r)
+                        clump(m, q + n_ * 0.03, n_, r, rng)
             want = nn[:, 2] + 0.25 * lumps(pp, 0.6, s + 7) + cover
             for k in np.flatnonzero(seen & (want > 0.05) & (tt < snow * 0.93)):
                 r = (0.056 + 0.06 * float(smooth(0.1, 0.9, want[k])) + rng.uniform(-0.016, 0.022)) * max(1.0, area) ** 0.25
@@ -138,6 +153,7 @@ def bush(h: House, x: float, y: float, w: float, d: float, tall: float, power: f
                 if hot and min(np.linalg.norm(q - pp[k]) for q in hot) < r + 0.012:
                     continue
                 took = np.vstack([took, pp[k]])
+                size_of.append(r)
                 clump(m, pp[k] + nn[k] * max(tt[k], 0) * 0.8, nn[k], r, rng)
                 if tt[k] < 0.02:  # the shoots that carry it
                     side = np.array([-nn[k][1], nn[k][0], 0])
@@ -155,16 +171,16 @@ def bush(h: House, x: float, y: float, w: float, d: float, tall: float, power: f
         else:
             m.add(p.reshape(-1, 3), faces(lambda j, i: min(corner(t, j, i)) < 0.03), "needles", green, uv, smooth=True)
         if lights and fine:
-            _thrown(h, where, lights)
+            _thrown(h, where, lights, took, np.array(size_of))
     if solid and fine:
         h.a.solid_circle((x, y), min(w, d) / 2 * 0.9 if max(w, d) < 1.4 * min(w, d) else min(w, d) / 2, 2.0)
         if max(w, d) >= 1.4 * min(w, d):
             h.a.solid_box(x - w / 2 + 0.05, y - d / 2 + 0.05, x + w / 2 - 0.05, y + d / 2 - 0.05, 2.0)
 
 
-def _thrown(h: House, where: list, o: dict) -> None:
+def _thrown(h: House, where: list, o: dict, clumps: np.ndarray, sizes: np.ndarray) -> None:
     """A string thrown over a bush: bulbs at all angles, the cord in and out of the snow."""
-    p, n, t = where
+    p, n, t, under = where
     kind, colors = o.get("kind", "c9"), o.get("colors", FACTORY)
     rng = h.rand(f"thrown{p[0][0]:.3f}{p[0][1]:.3f}")
     sid, count = h.next_string(), 0
@@ -175,12 +191,20 @@ def _thrown(h: House, where: list, o: dict) -> None:
         if count and count % (50 if mini else 25) == 0:
             sid = h.next_string()
         way = n[k] + rng.normal(0, 0.45, 3) + (0, 0, 0.15 if t[k] > 0 else -0.25)
+        if under[k]:  # pressed flat by the snow on it
+            way = way - n[k] * (way @ n[k]) * 0.75
         way /= np.linalg.norm(way)
         base = p[k] + n[k] * (0.012 if mini else 0.02)
         color, dead = pick(rng, colors, count, o.get("wrong", 0.12), o.get("dead", 0.03))
         socket(h, base, way, kind, wire)
         out = 0.018 if mini else 0.034
-        h.a.bulb(kind, color, base + way * out, way, sid, dead, o.get("blink", 0), float(np.clip((t[k] - (0.012 if mini else 0.035)) / 0.085, 0, 1)), clear=mini)
+        tip = base + way * out * 1.4
+        depth = float(np.clip((t[k] - (0.006 if mini else 0.035)) / 0.07, 0, 1))
+        if len(clumps):  # how far inside a handful of snow the glass is
+            depth = max(depth, float(np.clip(1.15 - np.linalg.norm(clumps - tip, axis=1) / sizes, 0, 1).max()))
+        if not mini and not under[k] and depth < 0.3:
+            depth = 0.0
+        h.a.bulb(kind, color, base + way * out, way, sid, dead, o.get("blink", 0), depth, clear=mini)
         count += 1
         shows = t[k] < 0.03
         if line and k and not mini:
@@ -241,7 +265,7 @@ def garland(h: House, path: Sequence[Sequence[float]], r: float = 0.045, sag: fl
     """Artificial pine along a path; sag: drop in the middle of each leg."""
     p = np.asarray(path, float)
     pts = []
-    for a, b in zip(p, p[1:]):
+    for a, b in itertools.pairwise(p):
         n = max(2, round(np.linalg.norm(b - a) / (0.16 if h.fine else 0.7)))
         t = np.linspace(0, 1, n + 1)[: -1 if b is not p[-1] else None]
         pts.append(a + (b - a) * t[:, None] - np.stack([0 * t, 0 * t, sag * 4 * t * (1 - t)], -1))

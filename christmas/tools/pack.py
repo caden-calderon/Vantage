@@ -268,6 +268,7 @@ def shape(parts: list[dict[str, np.ndarray]], name: str) -> tuple[dict[str, np.n
     return out, {"lo": lo.round(4).tolist(), "hi": hi.round(4).tolist(), "tile": [*tl.round(4).tolist(), *th.round(4).tolist()], "triangles": len(index) // 3}
 
 
+SODIUM = (7.0, 1.82, 0.14)
 GLOW = 4.0
 """The most that light on a prop's corner can hold, in table lamps on a white surface a metre off; stored as a root in a byte."""
 
@@ -385,7 +386,7 @@ def assets(names: list[str]) -> None:
     for k, lot in enumerate(PLAN["lots"]):
         if names and lot["name"] not in names:
             continue
-        parts, info, _ = asset(lot["name"])
+        parts, info, stamp = asset(lot["name"])
         arrays, heads = {}, {}
         for part, p in parts.items():
             a, heads[part] = shape([glazed(placed(p, np.eye(3), np.zeros(3))) if part == "pane" else placed(p, np.eye(3), np.zeros(3))], part)
@@ -393,7 +394,10 @@ def assets(names: list[str]) -> None:
         f = LIGHT / f"{lot['name']}.json"
         baked = None
         if f.exists() and all((LIGHT / f"{lot['name']}_{p}_{w}.png").exists() for p in ("near", "far") for w in "ab") and (KIT / f"{lot['name']}.npz").exists():
-            most = json.loads(f.read_text())["most"]
+            known = json.loads(f.read_text())
+            most = known["most"]
+            if any(known.get("hash", {}).get(p) != stamp[p] for p in ("near", "far")):
+                missing.append(f"light of {lot['name']}, which has changed since")
             baked = {p: {w: most[f"{p}_{w}"] for w in "ab"} for p in ("near", "far")}
             for p in ("near", "far"):
                 for w in "ab":
@@ -490,6 +494,11 @@ def world() -> None:
         for lamp in info["lamps"]:
             y = 0.2126 * lamp["color"][0] + 0.7152 * lamp["color"][1] + 0.0722 * lamp["color"][2]
             rgb = [v / y * lamp["much"] for v in lamp["color"]]
+            if lamp["kind"] == "sodium":
+                # The lens one looks into: a bulb like the others, only large. SODIUM: its colour, by which src/world/power.ts knows it.
+                bulbs.append(put(lamp["at"]) + [0, 0.12, 0])
+                looks.append([0, -1, 0, len(KINDS), 0, c, 0, 0, 0, 0, 0])
+                power.append((0, 0, 0))
             lamps.append((put(lamp["at"]), rgb, lamp["kind"] == "sodium", lamp["kind"], c, lamp["size"], lamp.get("room", "")))
         for s in info["solids"]:
             if "poly" in s:
@@ -536,7 +545,7 @@ def world() -> None:
     arrays["trees"] = np.array(trees, np.float32)
     head = {"tile": [W, D], "lots": PLAN["lots"], "pond": PLAN["pond"], "road": PLAN["road"], "kinds": kinds, "most": [round(v, 5) for v in most], "solids": solids, "sounds": sounds,
             "things": [{k: t[k] for k in ("asset", "x", "y", "z", "yaw")} for t in PLAN["things"]], "moving": sorted(m for m in MOVING if (KIT / f"{m}.npz").exists()), "yards": sorted(int(f.stem.split("_")[1]) for f in OUT.glob("yard_*.crate")),
-            "bulbs": {"kinds": KINDS, "size": [SIZE[k] for k in KINDS], "colors": [BULB[c][0] for c in COLORS], "strength": [[strength(k, c) for c in COLORS] for k in KINDS]},
+            "bulbs": {"kinds": [*KINDS, "sodium"], "size": [*(SIZE[k] for k in KINDS), [0.1, 0.24]], "strength": [*([strength(k, c) for c in COLORS] for k in KINDS), [SODIUM]]},
             "palette": [[s.metres, s.rough, ["matt", "snow", "lit", "screen", "cloth"].index(s.kind)] for s in PALETTE.values()], "glow": GLOW}
     crate(OUT / "world.crate", arrays, head)
     print(f"world: {len(bulbs)} bulbs, {len(lamps)} lamps, {len(solids)} solids, {len(trees)} trees, {len(sounds)} sounds; ground light up to {most}")

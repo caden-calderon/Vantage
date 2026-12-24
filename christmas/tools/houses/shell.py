@@ -17,7 +17,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kit"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "rooms"))
-from kit import PLAIN, Asset, Mesh, srgb  # noqa: E402
+import itertools
+
+from kit import PLAIN, Asset, Mesh, srgb
 
 Rect = tuple[float, float, float, float]
 """x0, z0, x1, z1 on a wall"""
@@ -62,6 +64,8 @@ class House:
         self.holes: list[Rect] = []
         self.roofs: list = []
         self.strings = 0
+        self.lip = 0.062 if fine else 0.045
+        """how far into the wall a window's casing reaches; what stands behind begins there"""
         self.rooms = rooms
         """What the fine pass put in each room, for the coarse one to thin out."""
 
@@ -108,7 +112,7 @@ class House:
         m, fine = self.m, self.fine
         r = x0, z0, x1, z1 = (x - w / 2, sill, x + w / 2, sill + tall)
         self.holes.append(r)
-        ring(m, r, trim, -0.028, 0.0, "trim", tint, inner=0.06 if fine else 0.045, grow=True, arch=arch, fill=fill)
+        ring(m, r, trim, -0.028, 0.0, "trim", tint, inner=self.lip, grow=True, arch=arch, fill=fill)
         run = sum(k for _, k in units)
         at, n = x0, len(units)
         spring = z1 - w / 2 if arch else z1
@@ -155,7 +159,7 @@ class House:
         else:
             parts = [(r, 0.03, 0.045 if kind == "case" else 0.028)]
         for s, y, t in parts:
-            ring(self.m, s, t, y, y + 0.022, "trim", tint, inner=y + 0.022, sides="i" if self.fine else "")
+            ring(self.m, s, t, y, y + 0.022, "trim", tint, inner=y + 0.022, sides="fi" if self.fine else "f")
             a, b, c, d = s[0] + t, s[1] + t, s[2] - t, s[3] - t
             if self.fine:
                 self.a.pane.poly([(a, y + 0.012, b), (c, y + 0.012, b), (c, y + 0.012, d), (a, y + 0.012, d)], "glass_dark")
@@ -215,12 +219,12 @@ class House:
 
     # --- What stands close behind the glass where nobody gets to look into a room
     def behind(self, r: Rect, style: str, y: float = 0.13, much: float = 0.1, cloth: Tint | None = None, depth: float = 0.75, pad: tuple[float, float, float, float] = (0.3, 0.35, 0.3, 0.25), wall: Tint = ROOM,
-               lamp: str = "table", candles: int = 0, down: float = 0.5, color: Sequence[float] = (1, 0.42, 0.10), room: str = "", at: float | None = None, high: float = 0.45, gap: float = 0.0) -> None:
+               lamp: str = "table", candles: int = 0, down: float = 0.5, color: Sequence[float] = (1, 0.42, 0.10), room: str = "", at: float | None = None, high: float = 0.45, gap: float = 0.0, lip: float | None = None) -> None:
         """curtain (sheer, drawn), tied (two, held back), blind (slats), shade (roller, `down` of the way), open (nothing); add a lamp (`much`) in a shallow box, or none: dark."""
         m, (x0, z0, x1, z1) = self.m, r
         a, b, c, d = x0 - pad[0], z0 - pad[1], x1 + pad[2], z1 + pad[3]
         back = y + depth
-        tunnel(m, r, 0.045, y, "trim", WHITE)
+        tunnel(m, r, lip or self.lip, y, "trim", WHITE)
         dark = much <= 0 and not candles
         if dark and style in ("dark", "blind", "curtain", "shade") and not self.fine:
             back = y + 0.1
@@ -302,13 +306,13 @@ class House:
         return self.strings - 1
 
     # --- Rooms
-    def room(self, kind: str, x0: float, x1: float, deep: float, floor: float, ceil: float, windows: Sequence[Rect], seed: int = 0, y: float = 0.18, inside: tuple[str, Tint] = ("plaster", ROOM), preset: str = "", detail: int = 0, far: int = 1100,
+    def room(self, kind: str, x0: float, x1: float, deep: float, floor: float, ceil: float, windows: Sequence[Rect], seed: int = 0, y: float = 0.18, inside: tuple[str, Tint] = ("plaster", ROOM), preset: str = "", detail: int = 0, far: int = 1600,
              **options: object) -> None:
         """A real room behind windows of the wall being built, x0 to x1 along it. The window wall's inside and its reveals are ours, the rest is rooms.furnish's.
         detail: thin it to so many triangles even close by, for rooms nobody gets near."""
         lay(self.m, floor, [(x0, ceil), (x1, ceil)], list(windows), [(-1e9, -1e9, 1e9, 1e9, *inside)], y=y, flip=True)
         for r in windows:
-            tunnel(self.m, r, 0.045, y, "trim", WHITE)
+            tunnel(self.m, r, self.lip, y, "trim", WHITE)
         from thin import thinned
 
         name = str(options.get("name", kind))
@@ -386,7 +390,7 @@ class House:
         elif style == "lights":  # three small panes stepping up, as on ranches of the sixties
             p = []
         self.slab((x0, z + 0.01, x1, z1), y, p, *paint, 0.014)
-        warm = (1.0, 0.46, 0.14, 0.012 + 0.12 * min(hall, 0.5))
+        warm = (1.0, 0.36, 0.075, 0.006 + 0.05 * min(hall, 0.5))
         if style == "lights":
             for k in range(3):
                 q = (x - 0.27 + k * 0.19, z + 1.28 + k * 0.13, x - 0.11 + k * 0.19, z + 1.5 + k * 0.13)
@@ -428,7 +432,7 @@ class House:
             # The hall's light shows through the side panes: a shallow box with a thin curtain.
             d = 0.11
             for r_ in glass:
-                self.behind(r_, "curtain", y=d, much=hall * 0.5, depth=0.35, pad=(0.01, 0.01, 0.01, 0.01), high=0.7, at=(r_[0] + r_[2]) / 2)
+                self.behind(r_, "curtain", y=d, much=hall * 0.5, depth=0.35, pad=(0.01, 0.01, 0.01, 0.01), high=0.7, at=(r_[0] + r_[2]) / 2, lip=0.09)
         elif glass:
             for r_ in glass:
                 m.poly([(r_[0], 0.1, r_[1]), (r_[2], 0.1, r_[1]), (r_[2], 0.1, r_[3]), (r_[0], 0.1, r_[3])], "glass_dark")
@@ -437,7 +441,7 @@ class House:
     def garage(self, x: float, w: float, tall: float = 2.13, z: float = -0.12, cols: int = 8, rows: int = 4, paint: tuple[str, Tint] = ("trim", WHITE), trim: Tint = WHITE, windows: bool = False, flush: bool = False) -> Rect:
         """Four sections with pressed panels. windows: a row of small dark panes in the third section."""
         m = self.m
-        r = x0, z0, x1, z1 = (x - w / 2, z, x + w / 2, z + tall)
+        r = x0, z0, x1, _z1 = (x - w / 2, z, x + w / 2, z + tall)
         self.holes.append(r)
         ring(m, r, 0.1, -0.025, 0.0, "trim", trim, inner=0.12, grow=True)
         y, h, c = 0.09, tall / rows, w / cols
@@ -490,17 +494,17 @@ def lay(m: Mesh, z0: float, tops: Sequence[tuple[float, float]], holes: Sequence
     left, right = tops[0][0], tops[-1][0]
     top = max(z for _, z in tops)
     patches = skins[1:]
-    clip = lambda vals, lo, hi: sorted({round(min(max(v, lo), hi), 5) for v in vals})  # noqa: E731
+    clip = lambda vals, lo, hi: sorted({round(min(max(v, lo), hi), 5) for v in vals})
     xs = clip([left, right, *(v for h in holes for v in (h[0], h[2])), *(v for p in patches for v in (p[0], p[2])), *(x for x, _ in tops)], left, right)
     zs = clip([z0, top, *(v for h in holes for v in (h[1], h[3])), *(v for p in patches for v in (p[1], p[3])), *(z for _, z in tops)], z0, top)
     many: dict[int, tuple[dict, list]] = {}
-    for a, b in zip(xs, xs[1:]):
-        for c, d in zip(zs, zs[1:]):
+    for a, b in itertools.pairwise(xs):
+        for c, d in itertools.pairwise(zs):
             u, v = (a + b) / 2, (c + d) / 2
             if any(h[0] < u < h[2] and h[1] < v < h[3] for h in holes):
                 continue
             poly = [(a, c), (b, c), (b, d), (a, d)]
-            for (p, q), (r, s) in zip(tops, tops[1:]):
+            for (p, q), (r, s) in itertools.pairwise(tops):
                 if r > p + 1e-9:
                     poly = below(poly, p, q, (s - q) / (r - p))
             if len(poly) < 3:
@@ -528,8 +532,8 @@ def below(poly: list[tuple[float, float]], x: float, z: float, slope: float) -> 
     return out
 
 
-def ring(m: Mesh, r: Rect, t: float, y0: float, y1: float, mat: str, tint: Tint, inner: float | None = None, sides: str = "oi", grow: bool = False, arch: bool = False, fill: tuple[str, Tint] = ("trim", WHITE)) -> None:
-    """A frame. A sash lies inside r; a casing grows outward from the opening r by t. inner: how far back its inside goes."""
+def ring(m: Mesh, r: Rect, t: float, y0: float, y1: float, mat: str, tint: Tint, inner: float | None = None, sides: str = "foi", grow: bool = False, arch: bool = False, fill: tuple[str, Tint] = ("trim", WHITE)) -> None:
+    """A frame. A sash lies inside r; a casing grows outward from the opening r by t. inner: how far back its inside goes. sides: front, outside, inside."""
     x0, z0, x1, z1 = r
     o, i = ((x0 - t, z0 - t, x1 + t, z1 + t), r) if grow else (r, (x0 + t, z0 + t, x1 - t, z1 - t))
     inner = y1 if inner is None else inner
@@ -537,7 +541,7 @@ def ring(m: Mesh, r: Rect, t: float, y0: float, y1: float, mat: str, tint: Tint,
         n, w = 16, (x1 - x0) / 2
         a = np.linspace(0, math.pi, n + 1)
         c, s = (x0 + x1) / 2, z1 - w
-        outline = lambda g, bottom: [(x0 - g, bottom), (x1 + g, bottom), *((c + (w + g) * math.cos(q), s + (w + g) * math.sin(q)) for q in a)]  # noqa: E731
+        outline = lambda g, bottom: [(x0 - g, bottom), (x1 + g, bottom), *((c + (w + g) * math.cos(q), s + (w + g) * math.sin(q)) for q in a)]
         p, q = outline(t, z0 - t), outline(0, z0)
         # What the square hole leaves open above the arch.
         for k in range(n):
@@ -547,7 +551,7 @@ def ring(m: Mesh, r: Rect, t: float, y0: float, y1: float, mat: str, tint: Tint,
         p, q = [[(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])] for b in (o, i)]
     n = len(p)
     v = [(x, y0, z) for x, z in p] + [(x, y0, z) for x, z in q] + [(x, y1, z) for x, z in p] + [(x, inner, z) for x, z in q]
-    f = [(k, (k + 1) % n, n + (k + 1) % n, n + k) for k in range(n)]
+    f = [(k, (k + 1) % n, n + (k + 1) % n, n + k) for k in range(n)] if "f" in sides else []
     if "o" in sides:
         f += [(k, 2 * n + k, 2 * n + (k + 1) % n, (k + 1) % n) for k in range(n)]
     if "i" in sides:

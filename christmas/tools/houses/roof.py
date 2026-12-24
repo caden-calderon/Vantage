@@ -222,7 +222,7 @@ def blanket(h: House, r: Roof, others: Sequence[Roof] = (), cell: tuple[float, f
     dx, dy = np.meshgrid(ox, oy)
     a, b = np.meshgrid(hx, hy)
     # The rim is no ruler: it hangs further here, less there.
-    wave = lambda s, k: 1 + 0.38 * np.sin(s * 2.1 + k + r.seed) + 0.25 * np.sin(s * 5.3 + 2 * k + r.seed * 1.9)  # noqa: E731
+    wave = lambda s, k: 1 + 0.38 * np.sin(s * 2.1 + k + r.seed) + 0.25 * np.sin(s * 5.3 + 2 * k + r.seed * 1.9)
     px = x + dx * np.sqrt(b) * wave(y, 1.0)
     py = y + dy * np.sqrt(a) * wave(x, 4.0)
     keep = np.ones_like(x)
@@ -245,7 +245,7 @@ def blanket(h: House, r: Roof, others: Sequence[Roof] = (), cell: tuple[float, f
         gone |= (d < -clear) & (d > -50) & o.within(xw, yw)
     q = np.stack([xw, yw, zw], -1)
     nx, ny = len(X), len(Y)
-    run = lambda ax: np.concatenate([np.zeros_like(q[:1, :, 0] if ax == 0 else q[:, :1, 0]), np.cumsum(np.linalg.norm(np.diff(q, axis=ax), axis=-1), axis=ax)], axis=ax)  # noqa: E731
+    run = lambda ax: np.concatenate([np.zeros_like(q[:1, :, 0] if ax == 0 else q[:, :1, 0]), np.cumsum(np.linalg.norm(np.diff(q, axis=ax), axis=-1), axis=ax)], axis=ax)
     uv = np.stack([run(1), run(0)], -1).reshape(-1, 2)
     under = gone | (keep < 0.02)
     f = [(j * nx + i, j * nx + i + 1, (j + 1) * nx + i + 1, (j + 1) * nx + i) for j in range(ny - 1) for i in range(nx - 1)
@@ -367,10 +367,10 @@ def shed_porch(h: House, x0: float, x1: float, y0: float, y1: float, z: float, p
     """A porch roof leaning on the wall at y1, with a beam and a level ceiling."""
     r = roof(h, x0, x1, y0, y1, z, pitch, shed=True, walls=(x0 + 0.12, x1 - 0.12, y0 + 0.2, y1), back_gutter=False, **more)  # type: ignore[arg-type]
     m, low = h.m, z - 0.36
-    m.box((x0 + 0.12, y0 + 0.14, low), (x1 - 0.12, y0 + 0.26, z - 0.1), "trim", WHITE)
+    m.box((x0 + 0.12, y0 + 0.14, low), (x1 - 0.12, y0 + 0.26, z + pitch * 0.14 - 0.03), "trim", WHITE)
     c = ceiling or low + 0.18
     m.poly([(x0 + 0.12, y1, c), (x1 - 0.12, y1, c), (x1 - 0.12, y0 + 0.26, c), (x0 + 0.12, y0 + 0.26, c)], "trim", WHITE)
     for x, s in ((x0 + 0.12, -1), (x1 - 0.12, 1)):  # the ends, boarded
-        q = [(x, y1, low), (x, y0 + 0.2, low), (x, y0 + 0.2, z + pitch * 0.2 - 0.04), (x, y1, r.ridge - 0.04)]
+        q = [(x, y1, low), (x, y0 + 0.26, low), (x, y0 + 0.26, z + pitch * 0.26 - 0.04), (x, y1, r.ridge - 0.04)]
         m.poly(q if s < 0 else q[::-1], "trim", WHITE)
     return r

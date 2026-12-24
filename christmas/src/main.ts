@@ -33,7 +33,7 @@ async function main(): Promise<void> {
   const device = renderer.init().then(() => deviceOf(renderer)), world = await loadWorld(device);
   renderer.setClearColor(0x000000, 0);
   window.vantage = { stage: 'building' };
-  const quality: Quality = { flakes: num('flakes', 420000), fogScale: num('fog', 0.5), fogSteps: num('steps', 20), samples: num('msaa', 4) };
+  const quality: Quality = { flakes: num('flakes', 300000), fogScale: num('fog', 0.5), fogSteps: num('steps', 20), samples: num('msaa', 4) };
   const scene = new Christmas(renderer, quality, world);
   let look: Look = query.get('look') === 'video' ? 'video' : 'eyes';
   scene.look = look;

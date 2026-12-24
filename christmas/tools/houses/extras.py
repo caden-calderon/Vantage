@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Sequence
 
@@ -52,7 +53,7 @@ def rail(h: House, path: Sequence[Sequence[float]], tall: float = 0.86, kind: st
     t = tint or (WHITE if wood else BLACK)
     mat = "trim" if wood else "metal"
     p = [np.asarray(q, float) for q in path]
-    for a, b in zip(p, p[1:]):
+    for a, b in itertools.pairwise(p):
         long = float(np.linalg.norm(b - a))
         up = np.array([0, 0, 1.0])
         if wood:

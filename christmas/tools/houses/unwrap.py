@@ -57,7 +57,7 @@ def unwrap(ob: bpy.types.Object, size: int) -> None:
     isle = islands(tile)
     # A laid-out island bends (its faces look different ways) and is as large on the map as in the world, without lying over itself.
     after = np.where(np.arange(n) + 1 < first + total[face], np.arange(n) + 1, first)
-    cross = lambda p: np.bincount(face, (p[:, 0] * p[after][:, 1] - p[after][:, 0] * p[:, 1]), polys) / 2  # noqa: E731
+    cross = lambda p: np.bincount(face, (p[:, 0] * p[after][:, 1] - p[after][:, 0] * p[:, 1]), polys) / 2
     signed = cross(tile)
     ids, of = np.unique(isle, return_inverse=True)
     count = np.bincount(of)

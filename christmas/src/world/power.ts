@@ -84,6 +84,8 @@ export class Power {
         // Dark, then a cold blue flicker, then sodium's yellow, then its old orange.
         const s = t - this.back[c] - RESTRIKE, run = s / RUN_UP, k = t < 0.2 ? 1 - t / 0.2 : s < 0 ? 0 : s < 2 ? 0.012 * (Math.sin(s * 31) > -0.3 ? 1 : 0.2) : mix(0.03, 1, ease(0.05, 1, run) ** 1.3);
         this.up[c] = this.colour[o + 3] = k;
+        // The lens of each, in what its bulb is given as: see SODIUM in tools/pack.py.
+        const h = this.sodium.value; this.colour[o] = k * h.x; this.colour[o + 1] = (k * h.y) / 0.26; this.colour[o + 2] = (k * h.z) / 0.02;
         rest = Math.max(rest, this.back[c] + RESTRIKE + RUN_UP);
         if (c === this.park + 1) this.sodium.value.set(run < 0 && t > 0.2 ? 0.7 : 1, run < 0 && t > 0.2 ? 0.8 : mix(0.8, 0.26, ease(0.02, 0.6, run)) + (t <= 0.2 ? -0.54 : 0), run < 0 && t > 0.2 ? 1 : t <= 0.2 ? 0 : mix(0.9, 0, ease(0.02, 0.22, run)));
         continue;

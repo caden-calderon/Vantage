@@ -38,7 +38,7 @@ def string(h: House, path: Sequence[Sequence[float]], kind: str = "c9", space: f
     rng = h.rand(f"string{tag}{path[0][0]:.2f}{path[0][2]:.2f}")
     p = np.asarray(path, float)
     run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
-    at = lambda s: np.array([np.interp(s, run, p[:, k]) for k in range(3)])  # noqa: E731
+    at = lambda s: np.array([np.interp(s, run, p[:, k]) for k in range(3)])
     messy = 1 - neat
     n = int(run[-1] / space)
     if sets:
@@ -129,7 +129,7 @@ def icicle_lights(h: House, path: Sequence[Sequence[float]], every: float = 0.19
     rng = h.rand("icicle" + tag)
     p = np.asarray(path, float)
     run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
-    at = lambda s: np.array([np.interp(s, run, p[:, k]) for k in range(3)])  # noqa: E731
+    at = lambda s: np.array([np.interp(s, run, p[:, k]) for k in range(3)])
     lengths = (3, 5, 2, 4, 3, 5, 1, 4)
     top, s, k, sid, used = [], 0.05, 0, h.next_string(), 0
     while s < run[-1]:

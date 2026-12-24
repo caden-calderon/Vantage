@@ -169,14 +169,16 @@ class Solid:
     """Linear colour of each triangle, for light that bounces."""
     kind: np.ndarray
     """0 the ground, 1 a plain thing, 2 cloth, that lets light through."""
+    own: np.ndarray
+    """For the one thing asked about, which triangle of its own each is; -1 for everything else."""
 
 
-def solid(placed: list[Placed], ground: bool = True, near: set[str] | None = None, wrap: bool = True, sparse: bool = False) -> Solid:
+def solid(placed: list[Placed], ground: bool = True, near: set[str] | None = None, wrap: bool = True, sparse: bool = False, whose: Placed | None = None) -> Solid:
     """sparse: trees far from every light as mere specks. near: names of assets taken as seen close by; the others as from afar. Whatever hangs over the tile's edge comes in again on the other side."""
-    pos, index, colour, kind, at = [], [], [], [], 0
+    pos, index, colour, kind, own, at = [], [], [], [], [], 0
     if ground:
         p, f = land()
-        pos.append(p), index.append(f), colour.append(np.full((len(f), 3), SNOW)), kind.append(np.zeros(len(f), np.uint8))
+        pos.append(p), index.append(f), colour.append(np.full((len(f), 3), SNOW)), kind.append(np.zeros(len(f), np.uint8)), own.append(np.full(len(f), -1))
         at = len(p)
     through = np.array([k in ("lit", "screen") for k in KIND])
     cloth = np.array([k == "cloth" for k in KIND])
@@ -189,13 +191,14 @@ def solid(placed: list[Placed], ground: bool = True, near: set[str] | None = Non
             part = "speck"
         if (o.asset, part) not in ready:
             a = o.parts[part]
-            f = a["index"][~through[a["mat"][a["index"][:, 0]]]].astype(np.int64)
+            keep = np.flatnonzero(~through[a["mat"][a["index"][:, 0]]])
+            f = a["index"][keep].astype(np.int64)
             used, back = np.unique(f, return_inverse=True)
             m = a["mat"][f[:, 0]]
             tone = np.stack([albedo(int(k)) for k in range(int(m.max()) + 1)])[m] if len(m) else np.zeros((0, 3))
             tone = np.clip(tone * a["tint"][f].mean(1)[:, :3] / 127.5, 0, 0.92)
-            ready[o.asset, part] = a["pos"][used], back.reshape(-1, 3), tone, np.where(cloth[m], 2, 1).astype(np.uint8)
-        p, f, tone, k = ready[o.asset, part]
+            ready[o.asset, part] = a["pos"][used], back.reshape(-1, 3), tone, np.where(cloth[m], 2, 1).astype(np.uint8), keep
+        p, f, tone, k, keep = ready[o.asset, part]
         if not len(f):
             continue
         p = o.put(p)
@@ -203,9 +206,9 @@ def solid(placed: list[Placed], ground: bool = True, near: set[str] | None = Non
         for sx in (-W, 0, W) if wrap else (0,):
             for sz in (-D, 0, D) if wrap else (0,):
                 if lo[0] + sx < W / 2 and hi[0] + sx > -W / 2 and lo[2] + sz < D / 2 and hi[2] + sz > -D / 2:
-                    pos.append(p + (sx, 0, sz)), index.append(f + at), colour.append(tone), kind.append(k)
+                    pos.append(p + (sx, 0, sz)), index.append(f + at), colour.append(tone), kind.append(k), own.append(keep if o is whose else np.full(len(f), -1))
                     at += len(p)
-    return Solid(np.concatenate(pos).astype(np.float32), np.concatenate(index).astype(np.int32), np.concatenate(colour).astype(np.float32), np.concatenate(kind))
+    return Solid(np.concatenate(pos).astype(np.float32), np.concatenate(index).astype(np.int32), np.concatenate(colour).astype(np.float32), np.concatenate(kind), np.concatenate(own).astype(np.int32))
 
 
 def indoors(placed: list[Placed], per: int) -> np.ndarray:

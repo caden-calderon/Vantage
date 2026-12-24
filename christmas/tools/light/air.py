@@ -4,8 +4,8 @@
 # ///
 """Light on the ground and in the air, from every bulb and lamp of the plan, by shadow rays on the graphics card.
 
-usage: ~/.cache/vantage-agents/gpu uv run tools/light/air.py [--stand-ins] [--quick]
---stand-ins: what is not built yet is taken as tools/pack.py stands in for it; otherwise it is left out, and named. --quick: a quarter of the rays.
+usage: ~/.cache/vantage-agents/gpu uv run tools/light/air.py [--stand-ins] [--quick | --careful]
+--stand-ins: what is not built yet is taken as tools/pack.py stands in for it; otherwise it is left out, and named. --quick: fewer rays. --careful: more.
 
 out/light/ground.npz    ground float16 (1792, 2048, 5)   light on the snow: electric rgb, sky (1 is all of it), sodium; row 0 at z = -D/2, column 0 at x = -W/2, texel centres
                         toward float16 (896, 1024, 8)    where electric light comes from (x, z, up; unit) and how evenly from all round (0 one way, 1 all); then the same for sodium
@@ -73,7 +73,7 @@ def ground_direct(id: wp.uint64, t: Tree, h: wp.array2d(dtype=float), row: int, 
     tally = rays.Each()
     for k in range(many):
         x = (float(i) + (float(k % 2) + wp.randf(rng)) * 0.5) / float(per) - TW * 0.5
-        z = (float(row + j) + (float((k / 2) % 2) + wp.randf(rng)) * 0.5) / float(per) - TD * 0.5
+        z = (float(row + j) + (float((k / 2 + k) % 2) + wp.randf(rng)) * 0.5) / float(per) - TD * 0.5
         n = ground_normal(h, x, z)
         p = wp.vec3(x, ground_at(h, x, z), z) + n * 0.02
         g = direct(id, t, p, n, 1.0, 0.0004, 0.05, wp.rand_init(int(rng) + 77 * k, i))
@@ -247,7 +247,7 @@ def soften(a: np.ndarray, sigma: float) -> np.ndarray:
 
 def main() -> None:
     args = sys.argv[1:]
-    quick, t0 = "--quick" in args, time.time()
+    quick, careful, t0 = "--quick" in args, "--careful" in args, time.time()
     clock: dict[str, float] = {}
 
     def lap(name: str) -> None:
@@ -308,7 +308,7 @@ def main() -> None:
         big[m] = full[m]
         return big
 
-    straight_in = [mesh.id, t, H], [1 if quick else 4]
+    straight_in = [mesh.id, t, H], [1 if quick else 4 if careful else 2]
     kinds = [wp.vec4] * 3
     rough = paint(ground_direct, 2, straight_in, kinds, [each, fine])
     bright = ndimage.gaussian_filter(rough[0] @ np.append(LUM, 0.4), 1, mode="wrap").reshape(AZ, 2, AX, 2).max((1, 3)) > 8e-5
@@ -326,7 +326,7 @@ def main() -> None:
     air, inner, weight = np.zeros((AY, AZ, AX, 4), np.float32), np.zeros((AY, AZ, AX, 4), np.float32), np.zeros((AY, AZ, AX), np.float32)
     a, b, w = wp.zeros((AZ, AX), dtype=wp.vec4, device=CARD), wp.zeros((AZ, AX), dtype=wp.vec4, device=CARD), wp.zeros((AZ, AX), dtype=float, device=CARD)
     for k in range(AY):
-        wp.launch(air_direct, (AZ, AX), [mesh.id, ta, H, HOUSE, high, k, 2 if quick else 5], [a, b, w, fine], device=CARD)
+        wp.launch(air_direct, (AZ, AX), [mesh.id, ta, H, HOUSE, high, k, 2 if quick else 5 if careful else 3], [a, b, w, fine], device=CARD)
         air[k], inner[k], weight[k] = a.numpy(), b.numpy(), w.numpy()
     dim = np.broadcast_to(~worth, air.shape[:3]).copy()
     dim[19:] = True

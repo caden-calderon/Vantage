@@ -15,9 +15,9 @@ import { curtains, swirl } from './weather';
  * drawn close by; at a distance they are part of the haze.
  */
 const DEPTHS = [
-  { box: 32, reach: 20.5, size: [0.006, 0.019], share: 0.46 },
-  { box: 16, reach: 10.3, size: [0.004, 0.017], share: 0.46 },
-  { box: 6.4, reach: 4.1, size: [0.0024, 0.013], share: 0.08 },
+  { box: 32, reach: 20.5, size: [0.006, 0.03], share: 0.4 },
+  { box: 16, reach: 10.3, size: [0.004, 0.024], share: 0.5 },
+  { box: 6.4, reach: 4.1, size: [0.0024, 0.015], share: 0.1 },
 ];
 /** Room for this share of the flakes. About one in ten is in the picture; a very wide window shows more. */
 const SEEN = 0.3;
@@ -57,8 +57,8 @@ fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec
   let box = boxes[layer]; let reach = reaches[layer];
   let r1 = fract(seed.w * 37.0); let r2 = fract(seed.z * 91.7); let r3 = fract(seed.x * 57.3); let r4 = fract(seed.y * 73.1);
   // Big flakes are rare, and fall a little faster.
-  let across = mix(least[layer], most[layer], r2 * r2 * r2);
-  let pace = vec3f(0.8 + 0.4 * r1, 0.78 + 0.25 * r3 + 22.0 * across, 0.8 + 0.4 * r1);
+  let across = mix(least[layer], most[layer], r2 * r2 * r2 * r2);
+  let pace = vec3f(0.8 + 0.4 * r1, 0.78 + 0.25 * r3 + 13.0 * across, 0.8 + 0.4 * r1);
   let turn = seed.xyz * 6.2831853; let beat = vec3f(1.7, 2.3, 1.9) + 2.6 * vec3f(r3, r4, r1);
   let sway = vec3f(0.11, 0.05, 0.11) * (0.4 + r4);
   // Less the push the air gives near the eye, so the box surrounds where its flakes really end up.
@@ -106,7 +106,7 @@ fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec
   // A little kinder to small ones than their area, as a camera's sharpening is.
   // Near the lens a flake is a soft ghost, there for a frame or two.
   let ghost = mix(0.5, 1.0, smoothstep(0.5, 2.2, d));
-  let cover = min(1.0, 1.7 * pow(real / r, 1.5)) * there * ghost * exp(-air.x * d);
+  let cover = min(1.0, 1.25 * pow(real / r, 1.7)) * there * ghost * exp(-air.x * d) * (0.35 + 0.65 * r1);
   return mat4x4f(vec4f(0.5 * (pa + pb), dir), vec4f(light, cover, d, r), vec4f(half, seed.y, blur / r, hue), vec4f(f32(layer) + 1.0, 0.0, 0.0, 0.0));
 }`, [airAt, curtains, heaven, swirl]);
 

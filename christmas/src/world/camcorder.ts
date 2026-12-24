@@ -93,7 +93,7 @@ fn sense(pixel: vec2f, hdr: texture_2d<f32>, smp: sampler, halo: texture_2d<f32>
   let reach = sqrt(vec2f(1.1 / ${WIDE}.0, 1.25 / ${ROWS * 2}.0) * vec2f(1.1 / ${WIDE}.0, 1.25 / ${ROWS * 2}.0) + vec2f(disc * 0.75, disc) * vec2f(disc * 0.75, disc) + r2 * r2 * 1.2e-6) * part;
   let long = max(length(smear * size), length(reach * size) * 2.0);
   let blurred = length(reach * size) > 4.0;
-  let taps = select(select(12, 20, long > 9.0), 32, long > 22.0 || blurred); let n = f32(taps);
+  let taps = select(select(8, 16, long > 9.0), 32, long > 22.0 || blurred); let n = f32(taps);
   let jitter = fract(52.9829189 * fract(dot(pixel + 5.588238 * (frame % 8.0), vec2f(0.06711056, 0.00583715))));
   // A wide disc is turned from cell to cell, or a lamp out of focus would be a flower.
   let turn = select(0.6, jitter * 6.2832, blurred);

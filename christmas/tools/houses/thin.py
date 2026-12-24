@@ -9,7 +9,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kit"))
-from kit import Mesh  # noqa: E402
+from kit import Mesh
 
 Kept = tuple[list, list, list, list, list, np.ndarray, int]
 
@@ -43,30 +43,41 @@ def thinned(m: Mesh, kept: Kept, most: int) -> None:
         if mat in ("lit", "screen"):
             lit.add(p)
     size = {p: float(np.linalg.norm(hi[p] - lo[p])) + (1.5 if p in lit else 0) for p in lo}
-    # Plain large faces first, whole; then the large rich pieces, thinned to share what is left.
     order = sorted(size, key=lambda p: -size[p])
-    plain = [p for p in order if count[p] <= 12 and size[p] > 0.28]
-    keep, spent = set(), 0
+    # Walls, floor and ceiling keep their shape: only what lies in one plane is joined.
+    shell = {p for p in order if float(np.linalg.norm(hi[p] - lo[p])) > 2.3 and count[p] > 2 and p not in lit}
+    spent = less(m, verts, [(faces[k], uvs[k], mats[k], tints[k], smooth[k]) for k, p in enumerate(piece) if p in shell], flat=True) if shell else 0
+    # Plain large faces next, whole; then the large rich pieces, thinned to share what is left.
+    plain = [p for p in order if count[p] <= 12 and size[p] > 0.28 and p not in shell]
+    keep = set()
     for p in plain:
-        if spent + count[p] > most * 0.6:
+        if spent + count[p] > most * 0.65:
             break
         keep.add(p)
         spent += count[p]
-    rich = [p for p in order if count[p] > 12 and size[p] > 0.32]
+    rich = [p for p in order if count[p] > 12 and size[p] > 0.32 and p not in shell]
     rows = [k for k, p in enumerate(piece) if p in keep]
     put(m, verts, [(faces[k], uvs[k], mats[k], tints[k], smooth[k]) for k in rows])
     total = sum(count[p] for p in rich)
     if not total:
         return
     chosen = set(rich)
+    less(m, verts, [(faces[k], uvs[k], mats[k], tints[k], smooth[k]) for k, p in enumerate(piece) if p in chosen], max(0.02, min(1.0, (most - spent) / total)))
+
+
+def less(m: Mesh, verts: np.ndarray, rows: list[tuple], ratio: float = 1.0, flat: bool = False) -> int:
+    """Adds faces to m with corners taken away: a share of them, or (flat) those inside a plane. Gives the number of triangles added."""
     sub = Mesh()
-    rows = [k for k, p in enumerate(piece) if p in chosen]
-    put(sub, verts, [(faces[k], uvs[k], mats[k], tints[k], smooth[k]) for k in rows])
+    put(sub, verts, rows)
     ob = sub.object("thin")
     bpy.context.scene.collection.objects.link(ob)
     weld = ob.modifiers.new("weld", "WELD")
     weld.merge_threshold = 0.0005
-    ob.modifiers.new("less", "DECIMATE").ratio = min(1.0, (most - spent) / total)
+    mod = ob.modifiers.new("less", "DECIMATE")
+    if flat:
+        mod.decimate_type, mod.angle_limit, mod.delimit = "DISSOLVE", 0.03, {"MATERIAL"}
+    else:
+        mod.ratio = ratio
     me = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
     v = np.array([p.co for p in me.vertices])
     uv, tint = me.uv_layers["tile"].data, me.color_attributes["tint"].data
@@ -76,6 +87,7 @@ def thinned(m: Mesh, kept: Kept, most: int) -> None:
     ob.to_mesh_clear()
     bpy.data.objects.remove(ob)
     bpy.data.meshes.remove(data)
+    return sum(len(f) - 2 for f, *_ in out)
 
 
 def put(m: Mesh, verts: np.ndarray, rows: list[tuple]) -> None:

@@ -179,7 +179,7 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
   let loose = (1.0 - 0.65 * pressed) * mix(1.0, 0.55, packed);
   let g1s = (g1.rg * 2.0 - 1.0) * G1 * ${f(GRAIN)}; let g2s = (g2.rg * 2.0 - 1.0) * G2 * ${f(GRAIN * 1.7)};
   let l1s = (l_1.rg * 2.0 - 1.0) * L1 * ${f(LUMPS)}; let l2s = (l_2.rg * 2.0 - 1.0) * L2 * ${f(LUMPS * 2.63)};
-  slope += (g1s * 0.8 + g2s * 0.6) * mix(0.26, 0.5, max(pressed, packed * 0.6)) + (l1s + l2s) * loose * 1.25;
+  slope += (g1s * 0.8 + g2s * 0.6) * mix(0.26, 0.5, max(pressed, packed * 0.6)) + (l1s + l2s) * loose * 0.75;
   let blotch = (l_1.a + l_2.a - 1.0) * 2.7;
   let lump = (l_1.b + l_2.b - 1.0) * ${f(LUMPS_TALL)};
 
@@ -187,7 +187,7 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
   let n = normalize(vec3f(-whole.x, 1.0, -whole.y));
   // Against level snow: the baked light already knows the lie of the land, so only what is finer than that counts.
   let tilt = -slope;
-  let nook = clamp(1.0 + (g1.b - 0.5) * 0.45 + (g2.b - 0.5) * 0.3 + lump * 5.0, 0.72, 1.18);
+  let nook = clamp(1.0 + (g1.b - 0.5) * 0.45 + (g2.b - 0.5) * 0.3 + lump * 3.0, 0.78, 1.16);
   let high = sqrt(max(0.06, 1.0 - min(flat * flat, 0.94)));
   // Snow is lit through as well as on: light creeps round into what leans away.
   let lean = clamp((1.0 + dot(tilt, main) / high) / sqrt(1.0 + dot(slope, slope)), 0.12, 2.6);
