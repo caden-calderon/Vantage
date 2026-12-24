@@ -77,7 +77,6 @@ def streetlamp() -> Asset:
             r = np.interp(h, (0, 9.35), (0.135, 0.095)) + 0.02 * np.sqrt(np.clip(1 - (2 * u - 1) ** 2, 0, 1)) - 0.004
             return np.stack([0.012 * np.sin(h) + r * np.cos(g), 0.012 * np.cos(h * 0.7) + r * np.sin(g), h], -1)
         m.grid(stripe, 2 if far else 5, 6 if far else 34, "snow")
-        heap(m, (0, 0, -0.03), 0.42, 0.2, far, 5)
     both(a, draw)
     a.lamp("sodium", (0, -reach - 0.11, high - 0.08), 11.5, SODIUM, 0.09)
     a.solid_circle((0, 0), 0.17)
@@ -158,7 +157,6 @@ def mailbox() -> Asset:
                 m.tube([(0, -0.035, 0.875), (s * 0.05, -0.05, 0.91), (s * 0.09, -0.045, 0.89), (s * 0.06, -0.048, 0.86), (0, -0.035, 0.875)], [0.006, 0.013, 0.012, 0.012, 0.006], "cloth_plain", 6, red)
                 m.tube([(0, -0.04, 0.87), (s * 0.03, -0.045, 0.81), (s * 0.05, -0.04, 0.75)], [0.006, 0.012, 0.01], "cloth_plain", 5, red)
         m.pop()
-        heap(m, (0, 0.03, -0.03), 0.24, 0.12, far, 2)
     both(a, draw)
     a.solid_circle((0, 0), 0.14, 1.2)
     return a
@@ -247,13 +245,11 @@ def hoop() -> Asset:
             ridge(m, [(r * np.cos(u), cy + r * np.sin(u), 3.056) for u in t[:-1]], 0.028, 0.024, far, 5, taper=False)
         ridge(m, [(x, y, z) for x, z in ((-0.52, 3.5), (-0.44, 3.625), (-0.34, 3.69), (0, 3.69), (0.34, 3.69), (0.44, 3.625), (0.52, 3.5))] if far else
               [(x, y, 3.69 - 0.19 * np.clip((abs(x) - 0.34) / 0.19, 0, 1) ** 1.6) for x in np.linspace(-0.53, 0.53, 22)], 0.07, 0.085, far, 6)
-        heap(m, (0, 0, -0.03), 0.28, 0.13, far, 7)
         # The ball, where it stopped in October.
         if not far:
             t = np.linspace(-np.pi / 2, np.pi / 2, 9)
             m.lathe([(0.12 * np.cos(u), 0.12 * np.sin(u)) for u in t], "rubber", 14, (0.42, -0.5, 0.045), plain("#9a4a1e", "rubber"))
             heap(m, (0.42, -0.5, 0.1), 0.108, 0.1, far, 8)
-            heap(m, (0.42, -0.5, -0.03), 0.2, 0.07, far, 9)
     both(a, draw)
     a.solid_circle((0, 0), 0.09)
     return a
@@ -285,8 +281,6 @@ def ladder_leaning() -> Asset:
                 ridge(m, line(o - (w(z) - 0.02, 0, 0), o + (w(z) - 0.02, 0, 0), 4 if far else 9), 0.042, rng.uniform(0.022, 0.036), far, i)
                 m.push((0, -out, 0), pitch=-lean)
         m.pop()
-        for s in (-1, 1):
-            heap(m, (s * 0.235, -out, -0.03), 0.12, 0.08, far, s + 3)
         # The string: over the top rung, down one side, to the ground.
         top = 0.2 + 9 * 0.3
         ty, tz = -out + np.sin(np.radians(lean)) * top, np.cos(np.radians(lean)) * top
@@ -366,8 +360,6 @@ def lightbox() -> Asset:
             m.box((-0.09, -0.055, 0), (0.09, 0.055, 0.045), "paper", plain("#8a2420", "paper"), skip="b")
             m.snow([(-0.085, -0.05, 0.045), (0.085, -0.05, 0.045), (0.085, 0.05, 0.045), (-0.085, 0.05, 0.045)], 0.02, 0.003, 0.06, 0.003)
             m.pop()
-        for x, y, r, s in ((-0.27, 0.05, 0.16, 1), (0.05, 0.25, 0.2, 2)):
-            heap(m, (x, y, -0.03), r, 0.09, far, s)
     both(a, draw)
     sockets(a, many, 1, (4, 17))
     a.solid_box(-0.28, -0.22, 0.28, 0.22, 0.35)
@@ -424,7 +416,6 @@ def cooler() -> Asset:
             if not far:
                 m.lathe([(0.0315, 0.06), (0.0318, 0.12)], "paper", 11, tint=plain("#cfc7ae", "paper"))
             m.pop()
-            heap(m, (x, y, -0.02), 0.075, 0.05, far, i + 4)
         for x0, y0, x1, y1, s in ((-0.32, -0.17, 0.32, -0.19, 1), (-0.3, 0.18, 0.3, 0.2, 2)):
             ridge(m, line((x0, y0, -0.02), (x1, y1, -0.02), 4 if far else 9), 0.17, 0.08, far, s)
     both(a, draw)
@@ -457,7 +448,6 @@ def trashcan() -> Asset:
         if not far:
             for s in (-1, 1):
                 m.tube([(s * 0.258, -0.06, 0.47), (s * 0.3, -0.055, 0.46), (s * 0.3, 0.055, 0.46), (s * 0.258, 0.06, 0.47)], 0.007, "metal", 6, zinc)
-        heap(m, (0, 0, -0.03), 0.38, 0.13, far, 4)
     both(a, draw)
     a.solid_circle((0, 0), 0.3, 0.8)
     return a
@@ -528,8 +518,6 @@ def paper_bag() -> Asset:
         for turn in (1, -1):
             m.add(v, [(i, i + k, i + k + 1, i + 1)[::turn] for i in range(k - 1)], "cloth_plain", canvas, smooth=True)
         heap(m, (0.1, 0.05, 0.3), (0.12, 0.055), 0.05, far, 2)
-        heap(m, (0.0, 0.1, -0.03), (0.28, 0.13), 0.1, far, 3)
-        heap(m, (-0.15, -0.09, -0.03), (0.16, 0.08), 0.06, far, 4)
     both(a, draw)
     return a
 
@@ -617,8 +605,6 @@ def bicycle() -> Asset:
             return p
         m.grid(white, 6 if far else 16, 4 if far else 11, "snow")
         m.pop()
-        for x, y, s in ((back, -0.02, 1), (front, 0.0, 2), (-0.62, 0.22, 3)):
-            heap(m, (x, y, -0.03), (0.24, 0.17), 0.1, far, s)
     both(a, draw)
     a.solid_poly([(-0.75, -0.3), (0.0, -0.3), (0.7, -0.1), (0.7, 0.1), (0.0, 0.25), (-0.75, 0.25)], 0.8)
     return a

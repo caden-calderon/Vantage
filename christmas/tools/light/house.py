@@ -37,6 +37,7 @@ import rays
 from air import bounced, texture
 from rays import CARD, Tree, direct, from_snow, look, over, together
 
+from world import glow as pale  # noqa: E402
 from world import (
     KIND,
     KIT,
@@ -464,7 +465,7 @@ def light(street: Street, me, solids: dict[str, Solid], quick: bool, clock: Cloc
     own = [one for one in lamps if one.buried > 0 and away(one.at, me) < 20]
     arr = lambda v, k: wp.array(v, dtype=k, device=CARD)
     snow_at = arr(np.array([one.at for one in own], np.float32).reshape(-1, 3), wp.vec3)
-    snow_much = arr(np.array([glow(one.rgb) * one.buried / SNOW for one in own], np.float32).reshape(-1, 3), wp.vec3)
+    snow_much = arr(np.array([pale(one.rgb) * one.buried / SNOW for one in own], np.float32).reshape(-1, 3), wp.vec3)
     eyes = arr(street.eyes(me), wp.vec3)
     cloth = np.array([k == "cloth" for k in KIND])
     got = {}

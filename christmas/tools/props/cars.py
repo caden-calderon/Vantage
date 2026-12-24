@@ -198,7 +198,10 @@ def coats(c: Car) -> list[Coat]:
     glasses = [flank(w) for w in c.windows] + [glass(c.screen, 1)] * bool(c.screen) + [glass(c.back, -1)] * bool(c.back)
     rim = lambda p: np.min([g(p) for g in glasses], 0) - 0.016
     out.append(Coat(rim, *edge, 0.06, False))
-    out.append(Coat(lambda p: rim(p) + 0.016, "glass_dark", (0.5, 0.5, 0.5), 0.06))
+    pane = lambda p: rim(p) + 0.016
+    # As glossy as `glass_dark`, but that one is so black that no tint shows a slope on it: the panes wear car paint, dark blue-grey, and only what is behind them is glass_dark.
+    out.append(Coat(pane, "car", (0.13, 0.155, 0.185), 0.06, tone=sheen(c)))
+    out += [Coat(every(pane, fn), "glass_dark", (0.2, 0.2, 0.2), 0.04, False) for fn in within(c)]
     look = {"head": ("chrome", (0.62, 0.62, 0.6)), "amber": ("plastic", rgb("#c8641a")), "red": ("plastic", rgb("#a01616")), "white": ("plastic", rgb("#c9c6bf")), "grille": ("chrome", (0.3, 0.3, 0.3)),
             "dark": ("rubber", (0.35, 0.35, 0.35)), "chrome": ("chrome", (0.48, 0.48, 0.48)), "body": ("car", body)}
     for sign, many in ((1, c.lamps), (-1, c.tails)):
@@ -210,8 +213,69 @@ def coats(c: Car) -> list[Coat]:
     return out
 
 
-def wheel(m: Fine, c: Car, x: float, z: float, far: bool, rng: np.random.Generator) -> None:
-    """Tyre, rim and cover, turned round x; snow caught on the tread and packed into the cover."""
+def within(c: Car) -> list[Fn]:
+    """What stands behind the glass, as shapes on it, darker than the rest: front seats with their headrests, the bench behind, the steering wheel."""
+    out: list[Fn] = []
+
+    def aside(line: Line, round_: float) -> Fn:
+        own = outline(line, round_)
+        return lambda p: np.maximum(own(np.stack([p[:, 0], p[:, 1], bent(c, p[:, 0], p[:, 2])], -1)), 0.42 - np.abs(p[:, 0]))
+    for i, w in enumerate(c.windows):
+        back, front, low, tall = min(q[0] for q in w), max(q[0] for q in w), min(q[1] for q in w), max(q[1] for q in w) - min(q[1] for q in w)
+        s = back + (0.05 if i == 0 else 0.10)
+        t = low + tall * (0.46 if i == 0 else 0.34)
+        out.append(aside([(s + 0.27, low - 0.08), (s + 0.17, t), (s + 0.02, t), (s + 0.03, low - 0.08)], 0.025))
+        out.append(aside([(s + 0.15, t + 0.02), (s + 0.13, t + 0.03 + tall * 0.27), (s + 0.04, t + 0.03 + tall * 0.27), (s + 0.04, t + 0.02)], 0.02))
+        if i == 0:
+            z = front - (front - back) * 0.38
+            out.append(aside([(z + 0.10, low - 0.05), (z + 0.045, low + tall * 0.40), (z + 0.02, low + tall * 0.40), (z + 0.055, low - 0.05)], 0.01))
+    # Through the windscreen and the rear window, on both sides of the middle.
+    for sign, line in ((1, c.screen), (-1, c.back)):
+        low, tall = min(q[1] for q in line), max(q[1] for q in line) - min(q[1] for q in line)
+        for x0, x1, h0, h1 in ((0.18, 0.56, -0.1, 0.36), (0.27, 0.47, 0.42, 0.70)):
+            own = inside([(x0, low + tall * h0), (x1, low + tall * h0), (x1 - 0.03, low + tall * h1), (x0 + 0.03, low + tall * h1)], (0, 1), 0.02)
+            # Not on the side windows, which look the other way.
+            out.append(lambda p, own=own, sign=sign, line=line: np.maximum(own(np.stack([np.abs(p[:, 0]), p[:, 1], p[:, 2]], -1)), (0.02 - sign * (p[:, 2] - (c.windows[0][0][0] if sign > 0 else c.windows[-1][-1][0] - 0.05)))))
+    return out
+
+
+def sheen(c: Car) -> Fn:
+    """Glass is nearly black at the sill, where it shows the inside, and pale at the top, where it leans back and shows the sky."""
+    low, high = min(q[1] for w in c.windows for q in w), max(q[1] for w in c.windows for q in w)
+    return lambda p: 0.05 + 0.95 * np.clip((p[:, 1] - low) / (high - low), 0, 1) ** 1.2
+
+
+def slumped(m: Fine, c: Car, f: Field, far: bool, rng: np.random.Generator) -> None:
+    """Snow that slid down each side window and stayed in its lower corners."""
+    xs = np.arange(c.wide + 0.08, 0.4, -0.005)
+    for w in c.windows:
+        back, front, low = min(q[0] for q in w), max(q[0] for q in w), min(q[1] for q in w)
+        tall = max(q[1] for q in w) - low
+        for side in (-1, 1):
+            for z0, way in ((back, 1), (front, -1)):
+                long, high = min(rng.uniform(0.18, 0.42), 0.5 * (front - back)), tall * rng.uniform(0.18, 0.42)
+                if way < 0:  # The front pillar leans: less room there.
+                    high *= 0.6
+
+                def lump(u: Array, v: Array, z0: float = z0, way: int = way, long: float = long, high: float = high, side: int = side, low: float = low) -> Array:
+                    zw = z0 + way * (0.012 + u * long)
+                    top = high * (1 - u) ** 1.7 + 0.012
+                    y = low + 0.004 + v * top
+                    if way < 0:
+                        zw = zw - v * top * 0.95 * (1 - u)
+                    out = []
+                    for z_, y_ in zip(zw, y):
+                        hit = f.at(np.stack([side * xs, np.full_like(xs, y_), np.full_like(xs, z_)], -1)) < 0
+                        out.append(xs[np.argmax(hit)])
+                    thick = 0.03 * (1 - v) ** 0.6 * (1 - u) ** 0.4 + 0.004 - 0.012 * (v > 0.99) - 0.012 * (u > 0.99)
+                    return np.stack([side * (np.array(out) + thick), -zw, y], -1)
+                # Outward: along the car, then up, seen from the side it is on.
+                turn = side * way > 0
+                m.grid((lambda u, v, g=lump: g(1 - u, v)) if turn else lump, 3 if far else 7, 1 if far else 4, "snow")
+
+
+def wheel(m: Fine, c: Car, x: float, z: float, far: bool) -> None:
+    """Tyre, rim and cover, turned round x. It stands on the bare origin: the page heaps its own snow against it."""
     r, w = c.wheel, 0.19
     side = 1 if x > 0 else -1
     # Turned so that its own z points outward along the axle.
@@ -244,15 +308,6 @@ def wheel(m: Fine, c: Car, x: float, z: float, far: bool, rng: np.random.Generat
                 m.pop()
             m.lathe([(r * 0.2, w * 0.4), (r * 0.18, w * 0.49), (0, w * 0.5)], "metal", 10, tint=(0.5, 0.5, 0.51, 0))
     m.pop()
-    # The snow it stands in, blown against it.
-    n = 7 if far else 14
-    reach = rng.uniform(0.9, 1.15)
-
-    def drift(u: Array, v: Array) -> Array:
-        t = (u - 0.5) * 2 * side
-        prof = np.sin(np.clip(v, 0, 1) * np.pi) ** 0.8
-        return np.stack([x + side * (0.06 + (v - 0.5) * 0.36), -z + t * r * 1.5 * reach, -0.02 + (0.095 + 0.02 * np.sin(t * 5 + z * 3)) * prof * (1 - t**2) ** 0.7], -1)
-    m.grid(lambda u, v: drift(1 - u, v), n, 3 if far else 7, "snow")
 
 
 def snowcap(m: Fine, lo: tuple[float, float, float], hi: tuple[float, float, float], thick: float) -> None:
@@ -282,12 +337,12 @@ def finish(a: Asset, c: Car, f: Field, extra: Callable[[Fine, bool], None] | Non
     paint = coats(c)
 
     def draw(m: Fine, far: bool) -> None:
-        r = np.random.default_rng(c.seed + 1)
         lay(m, f, 1000 if far else 5600, "car", rgb(c.color, "car"), paint, far=far)
+        slumped(m, c, f, far, np.random.default_rng(c.seed + 2))
         snowed(m, f, 480 if far else 2300, white, far)
         for z in c.axles:
             for x in (-1, 1):
-                wheel(m, c, x * (c.wide - 0.115), z, far, r)
+                wheel(m, c, x * (c.wide - 0.115), z, far)
         # Mirrors
         mz = foot[0] - 0.42
         my = c.belt + 0.075
@@ -487,7 +542,7 @@ def sedan_buried() -> Asset:
         lay(m, g, 700 if far else 3600, "snow", drop=lambda p: p[:, 1] + 0.03)
         lay(m, f, 300 if far else 2600, "car", rgb(OLD.color, "car"), coats(OLD), far=far, drop=lambda p: g.at(p) + 0.09)
         if not far:
-            wheel(m, OLD, OLD.wide - 0.115, OLD.axles[0], False, rng)
+            wheel(m, OLD, OLD.wide - 0.115, OLD.axles[0], False)
             aerial(m, 0.64, 1.35, 1.0, 0.8)
             m.box((0.655, -1.27, 1.7), (0.66, -1.17, 1.76), "wool", plain("#b03030", "wool"))
     both(a, draw)

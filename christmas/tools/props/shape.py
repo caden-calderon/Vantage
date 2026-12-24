@@ -301,6 +301,8 @@ class Coat(NamedTuple):
     far: bool = True
     spine: Sequence[tuple[Fn, Fn | None]] = ()
     """For a line much thinner than the faces: where its middle runs (a function that changes sign there, and one that is negative where that counts)."""
+    tone: Fn | None = None
+    """How much of its colour it has from place to place."""
 
 
 def seam(line: Sequence[tuple[float, float]], half: float, axes: tuple[int, int], only: Fn, mat: str, rgb_: Sequence[float]) -> Coat:
@@ -420,6 +422,9 @@ def lay(m: Fine, field: Field, triangles: int, mat: str = "snow", rgb: Sequence[
     tint = np.concatenate([np.repeat(colour[:, None], 3, 1), np.full((len(f), 3, 1), wear)], -1)
     if shade is not None:
         tint[..., :3] *= shade(v, n)[f][..., None]
+    for i, c in enumerate(used):
+        if c.tone is not None:
+            tint[which == i, :, :3] *= c.tone(v)[f][which == i][..., None]
     given = 0.0
     lit = np.array([x == "lit" for x in names], bool)
     if glow is not None and lit.any():

@@ -248,8 +248,6 @@ def bench_log() -> Asset:
     def draw(m: Fine, far: bool) -> None:
         lay(m, f, 260 if far else 1300, "bark_maple", (0.5, 0.45, 0.4), paint, far=far)
         snowed(m, f, 150 if far else 900, white, far)
-        for x, s in ((-0.62, 1), (0.6, 2)):
-            heap(m, (x, 0.02, -0.03), (0.27, 0.24), 0.09, far, s)
     both(a, draw)
     a.solid_box(-0.88, -0.2, 0.88, 0.2, 0.45)
     return a
@@ -299,8 +297,6 @@ def bench_skates() -> Asset:
     def draw(m: Fine, far: bool) -> None:
         lay(m, f, 260 if far else 1300, "bark_maple", (0.5, 0.45, 0.4), paint, far=far)
         snowed(m, f, 150 if far else 900, white, far)
-        for x, s in ((-0.7, 1), (0.68, 2)):
-            heap(m, (x, 0.02, -0.03), (0.27, 0.24), 0.09, far, s)
         k = 1.12
         for i, (x, yaw, roll) in enumerate(((0.275, 14, -3), (0.40, -8, 7))):
             z0 = level(x, 0.0) - 0.012
@@ -335,7 +331,6 @@ def swings() -> Asset:
                 p[:, 2] += 0.022
                 if y < 0:
                     ridge(m, p, 0.036, 0.024, far, int(s + 3))
-                heap(m, (s * 1.85, 0.94 * y, -0.03), 0.14, 0.075, far, int(s * 2 + y + 5))
             m.tube([(s * 1.765, -0.6, 0.85), (s * 1.765, 0.6, 0.85)], 0.018, "metal", 4 if far else 8, green)
             ridge(m, line((s * 1.765, -0.58, 0.866), (s * 1.765, 0.58, 0.866), 4 if far else 9), 0.045, 0.04, far, 7)
         ridge(m, line((-1.73, 0, PIVOT + 0.055), (1.73, 0, PIVOT + 0.055), 6 if far else 26), 0.085, 0.075, far, 1)
@@ -503,25 +498,27 @@ def train() -> Asset:
             v = np.concatenate([np.c_[p, np.full(n + 1, z0)], np.c_[q, np.full(n + 1, z1)]])
             up = o1 > o0
             m.add(v, [((i, i + n + 1, i + n + 2, i + 1) if up else (i, i + 1, i + n + 2, i + n + 1)) for i in range(n)], mat, tint, smooth=True)
-        wood = (0.55, 0.47, 0.38, 0.3)
+        wood = (0.4, 0.31, 0.23, 0.4)
         band(-0.28, 0.30, 0.035, 0.035, "planks", wood)
         for o, s in ((0.30, 1), (-0.28, -1)):
             p = oval(t, o)[0]
             v = np.concatenate([np.c_[p, np.full(n + 1, -0.06)], np.c_[p, np.full(n + 1, 0.035)]])
             m.add(v, [(i, i + 1, i + n + 2, i + n + 1)[::s] for i in range(n)], "paint", plain("#2f5a3a", "paint"), smooth=True)
-        # Snow on the boards, brushed off the track.
+        # What is left of the snow on the boards: patches, the wood between them swept or melted bare by the lamps above.
         rng = np.random.default_rng(2)
-        for o0, o1, seed in ((0.062, 0.29, 1), (-0.27, -0.062, 2)):
-            ph = rng.uniform(0, 6.28, 4)
+        for o0, o1, many in ((0.075, 0.27, 11), (-0.26, -0.075, 9)):
+            for i in range(many):
+                t0, long = (i + rng.uniform(-0.3, 0.3)) / many, rng.uniform(0.012, 0.045)
+                mid, half = rng.uniform(o0 + 0.04, o1 - 0.04), rng.uniform(0.03, 0.085)
+                ph = rng.uniform(0, 6.28, 3)
 
-            def bed(u: np.ndarray, v: np.ndarray, o0: float = o0, o1: float = o1, ph: np.ndarray = ph) -> np.ndarray:
-                wob = 0.018 * np.sin(u * 18 * np.pi + ph[0]) + 0.012 * np.sin(u * 44 * np.pi + ph[1])
-                inner, outer = (o0 + wob, o1) if o0 > 0 else (o0, o1 + wob)
-                off = inner + (outer - inner) * v
-                p = np.concatenate([oval(np.array([a_]), b_)[0] for a_, b_ in zip(u, off)])
-                e = np.minimum(v, 1 - v) * (outer - inner) / 0.05
-                return np.c_[p, 0.033 + (0.036 + 0.01 * np.sin(u * 14 * np.pi + ph[2])) * np.sqrt(np.clip(1 - (1 - np.clip(e, 0, 1)) ** 2, 0, 1))]
-            m.grid(lambda u, v, bed=bed: bed(1 - u, v), 24 if far else 84, 2 if far else 6, "snow")
+                def patch(u: np.ndarray, v: np.ndarray, t0: float = t0, long: float = long, mid: float = mid, half: float = half, ph: np.ndarray = ph, o0: float = o0, o1: float = o1) -> np.ndarray:
+                    a_, r_ = v * 2 * np.pi, 1 - u
+                    r_ = r_ * (1 + 0.2 * np.sin(2 * a_ + ph[0]) + 0.13 * np.sin(5 * a_ + ph[1]))
+                    off = np.clip(mid + half * r_ * np.sin(a_), o0, o1)
+                    p = np.concatenate([oval(np.array([q]), w)[0] for q, w in zip(t0 + long * r_ * np.cos(a_), off)])
+                    return np.c_[p, 0.033 + 0.028 * np.sqrt(np.clip(1 - (1 - u) ** 2, 0, 1))]
+                m.grid(lambda u, v, g=patch: g(u, v), 1 if far else 4, 6 if far else 16, "snow", (0.42, 0.42, 0.43, 0))
         # Rails, sleepers
         for o in (-0.0225, 0.0225) if not far else (0.0,):
             w = 0.0022 if not far else 0.02
@@ -541,7 +538,7 @@ def train() -> Asset:
         # Fence
         many = 0 if far else 96
         p, ang = oval(np.arange(max(many, 1)) / max(many, 1), 0.272)
-        white = plain("#d8d4c8", "paint")
+        white = plain("#a8a294", "paint")
         for i in range(many):
             if 5 < i < 9:
                 continue  # A gate for small hands.
@@ -553,7 +550,7 @@ def train() -> Asset:
         rail_t = np.linspace(9.2 / 96, 1 + 4.8 / 96, 24 if far else 70)
         for z in ((0.1,) if far else (0.075, 0.12)):
             q = oval(rail_t, 0.28)[0]
-            v = np.concatenate([np.c_[q, np.full(len(q), z - (0.05 if far else 0.007))], np.c_[q, np.full(len(q), z + (0.05 if far else 0.007))]])
+            v = np.concatenate([np.c_[q, np.full(len(q), z - (0.012 if far else 0.007))], np.c_[q, np.full(len(q), z + (0.012 if far else 0.007))]])
             k = len(q)
             m.add(v, [(i, i + 1, i + k + 1, i + k) for i in range(k - 1)], "paint", white, smooth=True)
             m.add(v, [(i, i + 1, i + k + 1, i + k)[::-1] for i in range(k - 1)], "paint", white, smooth=True)
@@ -682,8 +679,8 @@ def payphone() -> Asset:
 
     def draw(m: Fine, far: bool) -> None:
         steel, dark, blue = (0.5, 0.5, 0.52, 0.1), plain("#1c1d20"), plain("#234a78")
-        m.bevel_box((-0.32, -0.3, -0.1), (0.32, 0.34, 0.03), 0.02, "concrete")
-        m.box((-0.09, 0.08, 0), (0.09, 0.2, 1.0), "metal", (0.32, 0.32, 0.34, 0.2), skip="b")
+        m.bevel_box((-0.32, -0.3, -0.18), (0.32, 0.34, -0.05), 0.02, "concrete")
+        m.box((-0.09, 0.08, -0.08), (0.09, 0.2, 1.0), "metal", (0.32, 0.32, 0.34, 0.2), skip="b")
         box = (lambda lo, hi, r, *q: m.box(lo, hi, *q)) if far else m.bevel_box
         # Hood: back, two wings cut away in front, a roof with the tube behind a milky panel.
         box((-0.35, 0.17, 0.98), (0.35, 0.21, 2.02), 0.01, "metal", steel)
@@ -732,7 +729,6 @@ def payphone() -> Asset:
         m.pop()
         m.snow([(-0.355, -0.21, 2.15), (0.355, -0.21, 2.15), (0.355, 0.21, 2.15), (-0.355, 0.21, 2.15)], 0.125, 0.02, 0.3 if far else 0.1, 0.01, 3)
         m.snow([(-0.3, -0.13, 1.06), (0.05, -0.13, 1.06), (0.02, -0.02, 1.06), (-0.3, -0.03, 1.06)], 0.022, 0.004, 0.3 if far else 0.1, 0.004, 5)
-        heap(m, (0, 0.1, 0.0), (0.38, 0.34), 0.11, far, 7)
     both(a, draw)
     a.lamp("porch", (0, -0.02, 1.98), 0.3, (1, 0.58, 0.25), 0.1)
     a.solid_box(-0.36, -0.2, 0.36, 0.24)
@@ -756,7 +752,6 @@ def hydrant() -> Asset:
         r = np.hypot(*v[(v[:, 2] > top - 0.09) & (v[:, 2] < top - 0.03)][:, :2].T).max()
         heap(m, (0, 0, top - 0.05), max(0.075, min(0.12, r)), 0.12, far, 2)
         m.pop()
-        heap(m, (0, 0, -0.03), 0.3, 0.1, far, 4)
         # The rod that shows the plough where it is.
         m.tube([(0.13, 0.1, 0), (0.15, 0.11, 0.8), (0.165, 0.12, 1.45)], 0.006, "plastic", 4 if far else 6, plain("#c8641a"))
         if not far:
@@ -789,7 +784,6 @@ def birdbath() -> Asset:
         for _ in range(3 if far else 9):
             t = rng.uniform(0, 6.28)
             icicle(m, (0.288 * np.cos(t), 0.288 * np.sin(t), 0.725), rng.uniform(0.03, 0.11), 0.007, 3 if far else 5)
-        heap(m, (0, 0, -0.03), 0.27, 0.12, far, 5)
     both(a, draw)
     a.solid_circle((0, 0), 0.26, 0.85)
     return a

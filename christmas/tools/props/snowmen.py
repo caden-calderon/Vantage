@@ -31,7 +31,7 @@ def packed(c: Sculpt, seed: int, lumps: float = 0.012) -> Field:
     # Torn loose and trodden round the foot, so it grows out of the lawn instead of standing on a plate.
     n = clay.noise(c.shape, 0.09, c.h, np.random.default_rng(seed + 3)) + 0.6 * clay.noise(c.shape, 0.2, c.h, np.random.default_rng(seed + 4))
     low = np.clip((0.11 - c.axes()[1]) / 0.11, 0, 1)
-    c.f = c.f + (0.012 + 0.034 * n) * low
+    c.f = c.f + 0.014 * n * low
     return c.field()
 
 
@@ -151,18 +151,6 @@ def scarf(m: Fine, f: Field, y: float, middle: Vec, tint: tuple[float, ...], far
                 m.tube([p + (0, 0, 0.01), p + (rng.normal(0, 0.004), -0.004, -0.03), p + (rng.normal(0, 0.009), 0.002, -0.062)], [0.0048, 0.0042, 0.002], "wool", 4, tint, caps=False)
 
 
-def lumps(m: Fine, rng: np.random.Generator, n: int, r0: float, r1: float, far: bool, big: float = 0.05) -> None:
-    """Crumbs of snow lying about its foot."""
-    if far:
-        return
-    for _ in range(n):
-        t, r, s = rng.uniform(0, 6.28), rng.uniform(r0, r1), big * rng.uniform(0.35, 1)
-        t_ = np.linspace(-0.35, np.pi / 2, 4)
-        m.push((r * np.cos(t), r * np.sin(t), -0.01), yaw=rng.uniform(0, 360), roll=rng.uniform(-15, 15), scale=(1, rng.uniform(0.6, 1), rng.uniform(0.5, 0.9)))
-        m.lathe([(s * np.cos(u), s * np.sin(u)) for u in t_], "snow", 7)
-        m.pop()
-
-
 def body(m: Fine, f: Field, n: int, far: bool) -> None:
     lay(m, f, n, "snow", far=far, shade=hollows(f))
 
@@ -171,7 +159,7 @@ def snowman_a() -> Asset:
     """The proper one: father's height of care, top hat, plaid-red scarf, a wide smile, a little off plumb."""
     a = Asset("snowman_a")
     c = Sculpt((-0.62, -0.1, -0.6), (0.62, 1.6, 0.62), 0.013)
-    c.blob((0, -0.02, 0), (0.56, 0.07, 0.53), k=0.16)
+    c.blob((0, 0.0, 0), (0.38, 0.14, 0.37), k=0.12)
     c.blob((0, 0.33, 0), (0.42, 0.38, 0.41), k=0.1)
     c.blob((0.015, 0.83, 0.01), (0.315, 0.29, 0.3), k=0.05)
     c.blob((-0.01, 1.235, 0.025), (0.215, 0.205, 0.21), k=0.035)
@@ -205,7 +193,6 @@ def snowman_a() -> Asset:
         if not far:
             m.lathe([(0.226, 0.018), (0.232, 0.034), (0.216, 0.05), (0.18, 0.058), (0.139, 0.054)], "snow", n)
         m.pop()
-        lumps(m, rng, 9, 0.5, 0.8, far)
     both(a, draw)
     a.solid_circle((0, 0), 0.42, 1.6)
     return a
@@ -215,7 +202,7 @@ def snowman_b() -> Asset:
     """Built in a hurry by two of them: fat, leaning back, laughing, a knitted cap with a bobble, odd arms."""
     a = Asset("snowman_b")
     c = Sculpt((-0.64, -0.1, -0.62), (0.64, 1.4, 0.64), 0.013)
-    c.blob((0, -0.02, 0), (0.58, 0.07, 0.55), k=0.16)
+    c.blob((0, 0.0, 0), (0.43, 0.14, 0.41), k=0.12)
     c.blob((0.0, 0.31, 0), (0.46, 0.36, 0.44), k=0.1)
     c.blob((-0.03, 0.75, -0.02), (0.33, 0.27, 0.32), clay.rotation(roll=8), k=0.05)
     c.blob((-0.075, 1.09, -0.045), (0.215, 0.195, 0.205), clay.rotation(pitch=8, roll=10), k=0.03)
@@ -244,7 +231,6 @@ def snowman_b() -> Asset:
         t = np.linspace(-1.2, np.pi / 2, 3 if far else 7)
         m.lathe([(0.052 * np.cos(u), 0.262 + 0.05 * np.sin(u)) for u in t], "wool", 7 if far else 12, tint=white)
         m.pop()
-        lumps(m, rng, 12, 0.52, 0.95, far, 0.06)
     both(a, draw)
     a.solid_circle((0, 0), 0.45, 1.4)
     return a
@@ -254,7 +240,7 @@ def snowman_small() -> Asset:
     """The youngest one's: two balls, bottle-cap eyes, a plastic bucket."""
     a = Asset("snowman_small")
     c = Sculpt((-0.36, -0.08, -0.36), (0.36, 0.72, 0.36), 0.009)
-    c.blob((0, -0.015, 0), (0.3, 0.045, 0.3), k=0.1)
+    c.blob((0, 0.0, 0), (0.215, 0.09, 0.21), k=0.07)
     c.blob((0, 0.19, 0), (0.235, 0.215, 0.23), clay.rotation(roll=5), k=0.05)
     c.blob((0.02, 0.475, 0.015), (0.155, 0.14, 0.15), k=0.03)
     f = packed(c, 31, 0.013)
@@ -282,7 +268,6 @@ def snowman_small() -> Asset:
         t = np.linspace(0, np.pi / 2, 3 if far else 6)
         m.lathe([(0.087 * np.cos(u) ** 0.6, 0.153 + 0.05 * np.sin(u)) for u in t], "snow", n)
         m.pop()
-        lumps(m, rng, 7, 0.28, 0.5, far, 0.035)
     both(a, draw)
     a.solid_circle((0, 0), 0.24, 0.72)
     return a
@@ -293,7 +278,7 @@ def snowman_watching() -> Asset:
     and his head is bent forward by a few degrees, as one does to see better."""
     a = Asset("snowman_watching")
     c = Sculpt((-0.56, -0.1, -0.56), (0.56, 1.9, 0.6), 0.013)
-    c.blob((0, -0.015, 0), (0.46, 0.05, 0.45), k=0.16)
+    c.blob((0, 0.0, 0), (0.34, 0.14, 0.335), k=0.12)
     c.blob((0, 0.36, 0), (0.37, 0.42, 0.365), k=0.1)
     c.blob((0, 0.95, 0.0), (0.275, 0.32, 0.265), k=0.09)
     c.push((0, 1.43, 0.06), clay.rotation(pitch=-11))
