@@ -60,7 +60,7 @@ fn meter(pixel: vec2f, halo: texture_2d<f32>, smp: sampler, solid: texture_2d<f3
   if (which == 1) {
     let c = max(sum / total, vec3f(1e-7));
     // It only believes in lamps between a cloudy window and a bulb at home, and goes four fifths of the way.
-    let found = vec2f(clamp(-0.8 * log(c.r / c.g), -0.46, 0.24), clamp(0.8 * log(c.g / c.b), -0.25, 0.62)) + mood;
+    let found = vec2f(clamp(-0.8 * log(c.r / c.g), -0.3, 0.24), clamp(0.8 * log(c.g / c.b), -0.25, 0.62)) + mood;
     if (dt <= 0.0) { return vec4f(found, found); }
     let goal = select(was.zw, found, length(found - was.zw) > 0.09);
     return vec4f(was.xy + (goal - was.xy) * (1.0 - exp(-dt / 2.6)), goal);

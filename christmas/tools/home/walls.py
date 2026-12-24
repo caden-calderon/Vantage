@@ -210,6 +210,8 @@ def leaf(p: Mesh, w: float, h: float, louvred: bool = False, tint: Tint = DOORS,
         for x0, z0, x1, z1 in ((0, 0.012, m, h), (w - m, 0.012, w, h), (m, 0.012, w - m, 0.16), (m, 0.98, w - m, 1.08), (m, h - 0.1, w - m, h)):
             p.box((x0, -t, z0), (x1, t, z1), mat, tint)
         for a, b in ((0.16, 0.98), (1.08, h - 0.1)):
+            # Something dark behind the slats: there is no furnace, and from above one would see through them and out of the house.
+            p.box((m, -0.002, a), (w - m, 0.002, b), "rubber", srgb("#0c0b0a", "rubber"))
             n = round((b - a) / 0.042)
             for i in range(n):
                 z = a + (b - a) * i / n

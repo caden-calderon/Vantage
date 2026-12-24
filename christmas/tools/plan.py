@@ -55,7 +55,7 @@ YARDS = {
     # A front lawn full of plastic people, all lit.
     "show": [("figure_santa", -7.6, 3.4, 0.2), ("figure_snowman", -2.4, 3.0, -0.1), ("figure_deer", -5.0, 4.6, 0.35), ("figure_deer", -4.0, 5.0, 0.2), ("figure_candle", -1.2, 1.6, 0),
              ("figure_candle", 1.4, 1.6, 0), ("figure_nativity", -8.6, 6.6, 0.4), ("figure_cane", -3.0, 6.4, 0), ("figure_cane", -6.6, 6.4, 0), ("snowman_a", -4.6, 8.0, 0.25), ("van", 5.9, 6.2, 3.14)],
-    "couple": [("sedan_old", 9.0, -3.0, 3.14), ("birdbath", -5.2, 5.4, 0)],
+    "couple": [("sedan_old", 9.0, 4.6, 3.14), ("birdbath", -5.2, 5.4, 0)],
     "icicles": [("sapling_lit", -6.0, 5.0, 0), ("sapling_lit", 2.2, 5.2, 0.8), ("wagon", 6.2, 5.6, 0)],
     # Nobody has shovelled here for days; the paper lies where it was thrown.
     "dark": [("newspapers", 3.4, 8.6, 0.4), ("sedan_buried", 6.2, 5.0, 3.14)],

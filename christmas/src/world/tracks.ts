@@ -5,7 +5,9 @@ import { mod } from './layout';
 /** heading: which way it points, as the walker's yaw. mirror: -1 for a left foot. fill: how far it has snowed in, 0 to 1. wide: how much wider than long it is stretched. */
 export interface Stamp { x: number; z: number; heading: number; size: number; mirror: number; cell: number; fill: number; depth: number; wide?: number; born?: number }
 
-interface Place { road: { line: [number, number][]; half: number }; trails: [number, number][][]; lots: { name: string; x: number; y: number; z: number; yaw: number; drive: number }[]; pond: { x: number; z: number; a: number; b: number } }
+interface Place { road: { line: [number, number][]; half: number }; trails: [number, number][][]; lots: { name: string; x: number; y: number; z: number; yaw: number; drive: number }[]; pond: { x: number; z: number; a: number; b: number }; things: { asset: string; x: number; z: number; yaw: number; lot?: string }[] }
+/** Cars somebody has got out of tonight: their snow is thin and their windscreens are swept. The others have stood. */
+const DRIVEN = new Set(['van', 'sedan_new']);
 
 /** Everyone and everything that went before you tonight. Each line of prints means something; nobody who made one is to be seen. */
 export function earlier(world: Place): Stamp[] {
@@ -74,6 +76,14 @@ export function earlier(world: Place): Stamp[] {
     drive([at(l.name, l.drive, 4), at(l.name, l.drive, 11), at(l.name, l.drive + 0.3, 13)], 0.45 + 0.3 * rand(), 0.04);
     walk([at(l.name, l.drive, 3.5), at(l.name, l.drive * 0.5, 2.1), at(l.name, 0.2, 1.9)], 0.035, 0.4 + 0.3 * rand());
     if (rand() < 0.6) walk([at(l.name, 0.1, 1.9), at(l.name, l.drive * 0.6, 2.2), at(l.name, l.drive + 1.4, 6), at(l.name, l.drive + 1.8, 10.6)], 0.05, 0.3 + 0.4 * rand());
+  }
+  // Out at the driver's door: both feet down facing away from the car, then along it and up to the house. Some came home hours ago.
+  for (const car of world.things) {
+    if (!DRIVEN.has(car.asset) || !car.lot) continue;
+    const c = Math.cos(car.yaw), s = Math.sin(car.yaw), by = (x: number, z: number): [number, number] => [car.x + x * c + z * s, car.z - x * s + z * c];
+    const door = at(car.lot, 0.2, 1.9), far = (p: [number, number]) => Math.hypot(p[0] - door[0], p[1] - door[1]), end = far(by(1.4, 2.9)) < far(by(1.4, -2.9)) ? 2.9 : -2.9, old = 0.15 + 0.45 * rand(), shoe = boot();
+    for (const k of [-1, 1]) { const [x, z] = by(1.22 + 0.05 * rand(), 0.6 + k * 0.13); out.push({ x, z, heading: car.yaw - Math.PI / 2 + k * 0.12, size: shoe.size, mirror: k, cell: shoe.cell, fill: old, depth: 0.05 }); }
+    walk([by(1.4, 0.6 + Math.sign(end) * 0.4), by(1.45, end), door], 0.045, old, shoe);
   }
   // Children: all over their own lawn, round the fort, and to and from the angels.
   for (let k = 0; k < 15; k++) {

@@ -46,7 +46,7 @@ export class Prints {
   private tick = 0;
   private rand = seeded(7);
 
-  constructor(world: { road: { line: [number, number][]; half: number }; trails: [number, number][][]; lots: { name: string; x: number; y: number; z: number; yaw: number; drive: number }[]; pond: { x: number; z: number; a: number; b: number } }) {
+  constructor(world: Parameters<typeof earlier>[0]) {
     const old = earlier(world).sort((a, b) => b.fill - a.fill);
     for (const s of old) this.shelve(s);
     this.lines = new InstancedInterleavedBuffer(new Float32Array(Math.max(30000, old.length * 1.3) * FLOATS), FLOATS);
