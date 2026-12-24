@@ -82,6 +82,12 @@ def less(m: Mesh, verts: np.ndarray, rows: list[tuple], ratio: float = 1.0, flat
     v = np.array([p.co for p in me.vertices])
     uv, tint = me.uv_layers["tile"].data, me.color_attributes["tint"].data
     out = [(tuple(p.vertices), np.array([uv[i].uv for i in p.loop_indices]), me.materials[p.material_index].name, np.array([tint[i].color for i in p.loop_indices]), p.use_smooth) for p in me.polygons]
+    # Thinning now and then throws a corner far away: no face may leave the room or be longer than anything that was in it.
+    was = verts[sorted({i for f, *_ in rows for i in f})]
+    low, high = was.min(0) - 0.01, was.max(0) + 0.01
+    longest = max(float(np.linalg.norm(np.ptp(verts[list(f)], axis=0))) for f, *_ in rows)
+    limit = 1e9 if flat else max(0.45, longest * 1.3)
+    out = [r for r in out if (v[list(r[0])] >= low).all() and (v[list(r[0])] <= high).all() and np.linalg.norm(np.ptp(v[list(r[0])], axis=0)) <= limit]
     put(m, v, out)
     data = ob.data
     ob.to_mesh_clear()

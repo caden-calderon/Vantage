@@ -24,9 +24,10 @@ async function main(): Promise<void> {
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) return fail('This place needs WebGPU, which this browser does not offer on this machine.');
   const renderer = new WebGPURenderer({ antialias: false, powerPreference: 'high-performance' });
-  let lost = false;
+  let lost = false, onLost = () => {};
   renderer.onDeviceLost = (info) => {
     lost = true;
+    onLost();
     console.error('GPU connection lost:', info.message);
     fail('The connection to the graphics card was lost. Reload to come back. On a laptop with two graphics chips, open it with "pnpm play".');
   };
@@ -50,8 +51,9 @@ async function main(): Promise<void> {
   const walker = new Walker(scene.camera, scene.ground, renderer.domElement);
   const sound = new Sound(renderer.domElement, { tile: world.head.tile, sources: world.head.sounds });
   walker.onStep = (s) => { scene.step(s); sound.step(s, scene.under(s.x, s.z)); };
-  // While the street is dark, one might look up.
-  scene.power.onCut = () => { sound.cut(); setTimeout(() => scene.omen.pass(scene.view.eye.value, walker.yaw), 7500); };
+  scene.power.onCut = () => sound.cut();
+  scene.power.onLull = () => scene.omen.pass(scene.view.eye.value, walker.yaw);
+  onLost = () => { sound.dispose(); walker.dispose(); };
   scene.power.onBack = (circuit) => sound.back(circuit);
   scene.omen.onPass = (from, seconds) => sound.bells(from, seconds);
   walker.look = look;

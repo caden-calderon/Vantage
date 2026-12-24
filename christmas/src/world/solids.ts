@@ -38,7 +38,9 @@ struct Stuff { albedo: vec3f, n: vec3f, rough: f32, kind: f32 };
 fn stuffAt(mat: f32, tile: vec2f, n0: vec3f, p: vec3f, tint: vec4f, colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler) -> Stuff {
   let layer = i32(mat + 0.5); let s = PALETTE[layer];
   let uv = tile / s.x; let dx = dpdx(uv); let dy = dpdy(uv);
-  let c = textureSampleGrad(colour, smp, uv, layer, dx, dy).rgb; let r = textureSampleGrad(relief, smp, uv, layer, dx, dy).rgb;
+  // Pictures have their top row first; the surface's own coordinates run up.
+  const over = vec2f(1.0, -1.0);
+  let c = textureSampleGrad(colour, smp, uv * over, layer, dx * over, dy * over).rgb; let r = textureSampleGrad(relief, smp, uv * over, layer, dx * over, dy * over).rgb;
   // The surface's own two ways, from how its coordinates run over it.
   let px = dpdx(p); let py = dpdy(p); let across = cross(py, n0) * dx.x + cross(n0, px) * dy.x; let along = cross(py, n0) * dx.y + cross(n0, px) * dy.y;
   let k = inverseSqrt(max(max(dot(across, across), dot(along, along)), 1e-20));
@@ -61,6 +63,7 @@ export class Solids {
   private things: { mesh: Mesh; box: Box3; mid: Vector3; at: Vector3; turn: number; level: 'near' | 'far'; share: { value: number }; spot: { value: Vector3 }; only: boolean; swap: number }[] = [];
   private owned: { dispose(): void }[] = [];
   private box = new Box3();
+  private shown = false;
   readonly stuff: Record<string, unknown>;
   /** What the page knows of each material, and how it is laid on: code every solid's shader starts with. */
   readonly code: unknown;
@@ -154,7 +157,7 @@ fn drawSolid(p: vec4f, n0: vec3f, uv: vec4f, tint: vec4f, gl: vec4f, gl2: vec4f,
   if (share < 1.0) { if (melts(pixel, share) < 0.5) { discard; } }
   let up = textureLoad(own, vec2i(${circuit}, 0), 0);
   let s = stuffAt(p.w, vec2f(${tile[0]}, ${tile[1]}) + uv.xy * vec2f(${tile[2]}, ${tile[3]}), normalize(n0), p.xyz, tint, colour, relief, smp);
-  var electric: vec3f; var sky: f32; var lamp: f32; var tv = 0.0;
+${close ? '  // Sprays of needles are cut out of their picture.\n  if (s.kind > 4.5 && s.rough < 0.42 - 0.02 * min(away, 12.0)) { discard; }\n' : ''}  var electric: vec3f; var sky: f32; var lamp: f32; var tv = 0.0;
 ${pics ? `
   let ea = clamp(textureSample(a, aS, uv.zw).rgb, vec3f(0.0), vec3f(1.0)); let eb = clamp(textureSample(b, aS, uv.zw).rgb, vec3f(0.0), vec3f(1.0));
   electric = ea * ea * vec3f(${baked!.most.a.map(f).join(', ')}); let rest = eb * eb * vec3f(${baked!.most.b.map(f).join(', ')});
@@ -202,9 +205,11 @@ ${pics ? `
       const d = this.box.distanceToPoint(eye), k = (o.swap + MELT / 2 - d) / MELT;
       o.share.value = o.only ? 1 : o.level === 'near' ? Math.min(1, k) : k <= 0 ? 1 : k >= 1 ? 0 : -k;
       // Glass goes with the house it is in, as far as anyone could make it out.
-      o.mesh.visible = (o.level === 'near' || o.only ? k > 0 || o.only : k < 1) && d < REACH && sight.intersectsBox(this.box);
+      // The first time everything is drawn, so that no shader is left to be built during the walk.
+      o.mesh.visible = !this.shown || ((o.level === 'near' || o.only ? k > 0 || o.only : k < 1) && d < REACH && sight.intersectsBox(this.box));
     }
     for (const g of this.panes) { const o = this.things[g.of]; g.spot.value.copy(o.spot.value); g.mesh.visible = o.mesh.visible; }
+    this.shown = true;
   }
 
   dispose(): void { for (const d of this.owned) d.dispose(); }

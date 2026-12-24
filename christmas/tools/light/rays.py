@@ -332,3 +332,16 @@ def from_snow(p: wp.vec3, n: wp.vec3, at: wp.array(dtype=wp.vec3), much: wp.arra
             z = wp.max(wp.dot(v, n), 0.02)
             sum += much[i] * (z / (2.0 * PI * r * r * r) * (1.0 + r / REACH) * wp.exp(-r / REACH))
     return sum
+
+
+def together(at: np.ndarray, way: np.ndarray) -> np.ndarray:
+    """An order in which neighbours in space, facing alike, follow one another: the card runs them side by side, and rays that go the same way go much faster."""
+    q = np.floor((at - at.min(0)) / 0.15).astype(np.uint64)
+    key = np.zeros(len(at), np.uint64)
+    for bit in range(9):
+        for k in range(3):
+            key |= ((q[:, k] >> np.uint64(bit)) & np.uint64(1)) << np.uint64(3 * bit + k)
+    side = np.abs(way).argmax(1)
+    face = (side * 2 + (np.take_along_axis(way, side[:, None], 1)[:, 0] > 0)).astype(np.uint64)
+    # Cells of 1.2 m, then the way they face, then the finer place.
+    return np.argsort((key >> np.uint64(9) << np.uint64(12)) | (face << np.uint64(9)) | (key & np.uint64(511)), kind="stable")

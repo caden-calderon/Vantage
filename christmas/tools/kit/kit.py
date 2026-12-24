@@ -307,7 +307,14 @@ def material(name: str) -> bpy.types.Material:
         b.inputs["Subsurface Weight"].default_value = 1.0
         b.inputs["Subsurface Radius"].default_value = (1.0, 0.9, 0.8)
         b.inputs["Subsurface Scale"].default_value = 0.03
-    if s.kind == "cloth":
+    if s.kind == "leaf":
+        # Cut out by how solid the picture says it is.
+        gap, mix = n("ShaderNodeBsdfTransparent"), n("ShaderNodeMixShader")
+        link(sep.outputs["Blue"], mix.inputs[0])
+        link(gap.outputs[0], mix.inputs[1])
+        link(b.outputs[0], mix.inputs[2])
+        link(mix.outputs[0], out.inputs["Surface"])
+    elif s.kind == "cloth":
         thin, mix = n("ShaderNodeBsdfTranslucent"), n("ShaderNodeMixShader")
         link(mul.outputs[0], thin.inputs["Color"])
         mix.inputs[0].default_value = 0.55

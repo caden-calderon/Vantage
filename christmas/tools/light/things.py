@@ -24,7 +24,7 @@ import warp as wp
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rays
 from air import bounced, ground_at, texture
-from rays import CARD, Tree, direct, from_snow, look, over
+from rays import CARD, Tree, direct, from_snow, look, over, together
 
 from world import LIGHT, NAMES, SNOW, everything, heights, lights, mark, solid
 
@@ -102,6 +102,8 @@ def main() -> None:
     lamps = lights(placed)
     tree = rays.tree(lamps, 0.1, 0.02, 0.015)
     own = [one for one in lamps if one.buried > 0]
+    snow_at = wp.array(np.array([one.at for one in own], np.float32).reshape(-1, 3), dtype=wp.vec3, device=CARD)
+    snow_much = wp.array(np.array([one.rgb * one.buried / SNOW for one in own], np.float32).reshape(-1, 3), dtype=wp.vec3, device=CARD)
     g, a = np.load(LIGHT / "ground.npz"), np.load(LIGHT / "air.npz")
     e = g["ground"].astype(np.float32)
     ground, sky = wp.array(e[..., [0, 1, 2, 4]], dtype=wp.vec4, device=CARD), wp.array(e[..., 3], dtype=float, device=CARD)
@@ -120,20 +122,26 @@ def main() -> None:
         mesh = rays.mesh(s)
         kind, tone = wp.array(s.kind, dtype=wp.uint8, device=CARD), wp.array(s.albedo, dtype=wp.vec3, device=CARD)
         print(f"  {part} ready: {time.time() - t0:.0f} s", flush=True)
-        for p in todo:
-            m = p.parts.get(part, p.parts["near"])
-            many = 6 if part == "near" else 12
-            at = p.put(points(m, many, np.random.default_rng(p.thing)))
-            n, all_ = len(m["pos"]), at.reshape(-1, 3)
-            mine = [one for one in own if np.hypot(one.at[0] - p.at[0], one.at[2] - p.at[2]) < 12]
-            nrm = np.tile(p.way(m["nrm"]), (many, 1)).astype(np.float32)
-            light, free = wp.zeros(len(all_), dtype=wp.vec4, device=CARD), wp.zeros(len(all_), dtype=float, device=CARD)
-            wp.launch(corners, len(all_), [mesh.id, tree, h, kind, tone, ground, sky, air, airsky, wp.array(all_.astype(np.float32), dtype=wp.vec3, device=CARD), wp.array(nrm, dtype=wp.vec3, device=CARD),
-                                           wp.array(np.tile(spans(m), many), dtype=float, device=CARD),
-                                           wp.array(np.tile(m["mat"] == NAMES.index("snow"), many).astype(np.uint8), dtype=wp.uint8, device=CARD),
-                                           wp.array(np.array([one.at for one in mine], np.float32).reshape(-1, 3), dtype=wp.vec3, device=CARD),
-                                           wp.array(np.array([one.rgb * one.buried / SNOW for one in mine], np.float32).reshape(-1, 3), dtype=wp.vec3, device=CARD), 3 if part == "near" else 4], [light, free], device=CARD)
-            v = np.c_[light.numpy(), free.numpy()].reshape(many, n, 5).mean(0)[:, [0, 1, 2, 4, 3]]
+        # All things in one batch, neighbours side by side: rays that go the same way go much faster.
+        many = 6 if part == "near" else 8
+        shapes = [p.parts.get(part, p.parts["near"]) for p in todo]
+        at = np.concatenate([p.put(points(m, many, np.random.default_rng(p.thing))).reshape(-1, 3) for p, m in zip(todo, shapes)]).astype(np.float32)
+        nrm = np.concatenate([np.tile(p.way(m["nrm"]), (many, 1)) for p, m in zip(todo, shapes)]).astype(np.float32)
+        wide = np.concatenate([np.tile(spans(m), many) for m in shapes])
+        snowy = np.concatenate([np.tile(m["mat"] == NAMES.index("snow"), many) for m in shapes]).astype(np.uint8)
+        order = together(at, nrm)
+        got, step = np.empty((len(at), 5), np.float32), 1 << 18
+        for first in range(0, len(at), step):
+            k = order[first : first + step]
+            light, free = wp.zeros(len(k), dtype=wp.vec4, device=CARD), wp.zeros(len(k), dtype=float, device=CARD)
+            wp.launch(corners, len(k), [mesh.id, tree, h, kind, tone, ground, sky, air, airsky, wp.array(at[k], dtype=wp.vec3, device=CARD), wp.array(nrm[k], dtype=wp.vec3, device=CARD),
+                                        wp.array(wide[k], dtype=float, device=CARD), wp.array(snowy[k], dtype=wp.uint8, device=CARD), snow_at, snow_much, 3], [light, free], device=CARD)
+            got[k] = np.c_[light.numpy(), free.numpy()]
+        done = 0
+        for p, m in zip(todo, shapes):
+            n = len(m["pos"])
+            v = got[done : done + many * n].reshape(many, n, 5).mean(0)[:, [0, 1, 2, 4, 3]]
+            done += many * n
             # Corners that differ only in their texture's place or tint are one spot, and must not show a seam.
             _, same = np.unique(np.c_[np.round(m["pos"] * 2000), np.round(m["nrm"] * 4)].astype(np.int64), axis=0, return_inverse=True)
             same = same.ravel()

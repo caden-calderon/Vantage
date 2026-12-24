@@ -152,7 +152,7 @@ fn pressed(uv: vec2f, sort: vec4f, sheet: texture_2d<f32>, smp: sampler, soften:
     this.press(stamp);
     // Lifted out again, the boot drags a little snow along.
     if (deep > 0.05) this.press({ ...stamp, x: s.x - Math.sin(s.heading) * 0.13, z: s.z - Math.cos(s.heading) * 0.13, cell: CELLS.scuff, size: 0.75, depth: deep * 0.4 });
-    if (this.own.length > MOST_OWN) {
+    while (this.own.length > MOST_OWN) {
       const gone = this.own.shift()!;
       this.bins(gone, (b) => { const i = this.shelf[b].indexOf(gone); if (i >= 0) this.shelf[b].splice(i, 1); });
       this.touch(gone);
@@ -165,7 +165,7 @@ fn pressed(uv: vec2f, sort: vec4f, sheet: texture_2d<f32>, smp: sampler, soften:
       const c = m.side / m.cells;
       for (const x of [s.x - r, s.x + r]) for (const z of [s.z - r, s.z + r]) m.stale.add(mod(Math.floor(z / c), D / c) * 4096 + mod(Math.floor(x / c), W / c));
     }
-    this.staleWide.add(mod(Math.floor(s.z / WIDE.cell), D / WIDE.cell) * 64 + mod(Math.floor(s.x / WIDE.cell), W / WIDE.cell));
+    for (const x of [s.x - r, s.x + r]) for (const z of [s.z - r, s.z + r]) this.staleWide.add(mod(Math.floor(z / WIDE.cell), D / WIDE.cell) * 64 + mod(Math.floor(x / WIDE.cell), W / WIDE.cell));
   }
 
   /** Keep the windows round the walker, and let prints age. */

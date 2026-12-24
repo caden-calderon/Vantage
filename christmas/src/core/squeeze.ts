@@ -13,7 +13,7 @@ struct Corner { @builtin(position) at: vec4f, @location(0) uv: vec2f }
 @fragment fn halve(c: Corner) -> @location(0) vec4f { return textureSampleLevel(source, soft, c.uv, 0.0); }
 // Light is stored as roots: four of them are averaged as the light they stand for, or bright spots would dim with distance.
 @fragment fn light(c: Corner) -> @location(0) vec4f {
-  let o = 0.25 / vec2f(textureDimensions(source)) * 2.0; var sum = vec4f(0.0);
+  let o = 1.0 / vec2f(textureDimensions(source)); var sum = vec4f(0.0);
   for (var i = 0; i < 4; i++) { let x = textureSampleLevel(source, soft, c.uv + o * (vec2f(f32(i & 1), f32(i >> 1)) - 0.5), 0.0); sum += x * x; }
   return sqrt(sum * 0.25);
 }`;

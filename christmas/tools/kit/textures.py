@@ -111,9 +111,15 @@ for name, s in PALETTE.items():
         xy = relief[..., :2] if relief is not None else np.full((N, N, 2), 0.5)
         r = r[..., 0] if r is not None else np.full((N, N), s.rough)
         r = np.clip(r - r.mean() + s.rough, 0.04, 1)
+        if s.kind == "leaf":
+            r = picture(folder, "opacity")[..., 0]
+            solid = r[..., None] > 0.5
+            # Between the needles the mean green, or their edges would be rimmed with the picture's ground.
+            c = np.where(solid, c, c[solid[..., 0]].mean(0))
         # Slow light and dark across a photograph gives its tile away.
         g = c.mean(-1)
-        c = c * (g.mean() / np.maximum(ndimage.gaussian_filter(g, N / 7, mode="wrap"), 1e-3))[..., None]
+        if s.kind != "leaf":
+            c = c * (g.mean() / np.maximum(ndimage.gaussian_filter(g, N / 7, mode="wrap"), 1e-3))[..., None]
     else:
         g, h, r = made(name, s.metres, s.rough)
         c = np.repeat(np.broadcast_to(g, (N, N))[..., None], 3, -1).copy()

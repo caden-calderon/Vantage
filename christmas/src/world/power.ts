@@ -7,7 +7,7 @@ import { D, W } from './layout';
 /** Circuits: 1 to 13 are the houses, then the park, then the street lamps. 0 is nothing. */
 export const MOST = 24;
 /** Seconds a sodium lamp stays dark before it strikes again, and how long it takes to come up. Really minutes; the walker is not kept that long. */
-const RESTRIKE = 16, RUN_UP = 55;
+const RESTRIKE = 16, RUN_UP = 55, LULL = 7.5;
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t, ease = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -25,6 +25,8 @@ export class Power {
   readonly up = new Float32Array(MOST).fill(1);
   onCut: () => void = () => {};
   onBack: (circuit: number) => void = () => {};
+  /** Some seconds into the dark, on the scene's own clock: when one might look up. */
+  onLull: () => void = () => {};
   /** Lamps that burn on in the ice while the street is dark. */
   readonly houses: number;
   private park: number;
@@ -58,7 +60,8 @@ export class Power {
     let t = 21;
     order.forEach((c, i) => { this.back[c] = t; this.waver[c] = 0.5 + rand() * 1.4; t += i === 0 ? 6.5 : 0.5 + 2.6 * rand() * rand() + (i === 4 ? 2.5 : 0); });
     this.back[this.park] = t - 1.5; this.waver[this.park] = 2.4;
-    for (let c = this.park + 1; c < MOST; c++) this.back[c] = this.back[order[5]] + rand() * 1.5;
+    // The street lamps hang on one feed, and strike together.
+    for (let c = this.park + 1; c < MOST; c++) this.back[c] = this.back[order[5]];
     this.back[0] = 0;
     this.onCut();
   }
@@ -77,6 +80,7 @@ export class Power {
     if (this.since < 0) return;
     this.since += dt;
     const t = this.since;
+    if (t >= LULL && t - dt < LULL) this.onLull();
     let rest = 0;
     for (let c = 1; c < MOST; c++) {
       const lamp = c > this.park, o = c * 4;
@@ -85,7 +89,7 @@ export class Power {
         const s = t - this.back[c] - RESTRIKE, run = s / RUN_UP, k = t < 0.2 ? 1 - t / 0.2 : s < 0 ? 0 : s < 2 ? 0.012 * (Math.sin(s * 31) > -0.3 ? 1 : 0.2) : mix(0.03, 1, ease(0.05, 1, run) ** 1.3);
         this.up[c] = this.colour[o + 3] = k;
         // The lens of each, in what its bulb is given as: see SODIUM in tools/pack.py.
-        const h = this.sodium.value; this.colour[o] = k * h.x; this.colour[o + 1] = (k * h.y) / 0.26; this.colour[o + 2] = (k * h.z) / 0.02;
+        const h = this.sodium.value; this.colour[o] = k * h.x; this.colour[o + 1] = (k * h.y) / 0.26; this.colour[o + 2] = k * Math.max(1, h.z / 0.02);
         rest = Math.max(rest, this.back[c] + RESTRIKE + RUN_UP);
         if (c === this.park + 1) this.sodium.value.set(run < 0 && t > 0.2 ? 0.7 : 1, run < 0 && t > 0.2 ? 0.8 : mix(0.8, 0.26, ease(0.02, 0.6, run)) + (t <= 0.2 ? -0.54 : 0), run < 0 && t > 0.2 ? 1 : t <= 0.2 ? 0 : mix(0.9, 0, ease(0.02, 0.22, run)));
         continue;
@@ -98,6 +102,8 @@ export class Power {
       if (t > this.back[c] && !this.told.has(c)) { this.told.add(c); this.onBack(c); }
       rest = Math.max(rest, this.back[c] + this.waver[c] + 2.5);
     }
+    // Light too faint to belong to anyone goes with the street as a whole.
+    for (let k = 0; k < 4; k++) { let sum = 0; for (let c = 1; c <= this.houses; c++) sum += this.colour[c * 4 + k]; this.colour[k] = sum / this.houses; }
     if (t > rest) { this.since = -1; this.up.fill(1); this.colour.fill(1); this.sodium.value.set(1, 0.26, 0); }
     this.write();
   }

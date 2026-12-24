@@ -132,7 +132,7 @@ export class Christmas {
     c.matrixWorld.extractBasis(v.right.value, v.up.value, v.ahead.value);
     v.ahead.value.negate();
     v.eye.value.setFromMatrixPosition(c.matrixWorld);
-    v.clock.value = v.time.value = now % 3600;
+    v.clock.value = v.time.value = now % 36000;
     this.power.update(dt > 0 && dt < 0.5 ? dt : 0);
     this.omen.update(dt > 0 && dt < 0.5 ? dt : 0);
     // Gusts are part of the distance blown, never a changing speed times the clock.

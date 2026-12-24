@@ -91,7 +91,7 @@ export class Walker {
     // People slow down uphill, and are never as quick sideways or backwards.
     const slope = (x: number, z: number) => this.ground.height(p.x + x * 0.4, p.z + z * 0.4) - this.ground.height(p.x - x * 0.4, p.z - z * 0.4);
     const climb = going ? slope(dx, dz) / 0.8 : 0;
-    const speed = (want.brisk ? BRISK : WALK) * (1 - 1.9 * Math.max(0, climb)) * (1 - 0.3 * Math.max(0, -f) - 0.15 * Math.abs(r));
+    const speed = (want.brisk ? BRISK : WALK) * Math.max(0.35, 1 - 1.3 * Math.max(0, climb)) * (1 - 0.3 * Math.max(0, -f) - 0.15 * Math.abs(r));
     const ex = dx * speed - vel.x, ez = dz * speed - vel.z, gap = Math.hypot(ex, ez);
     const was = Math.hypot(vel.x, vel.z);
     if (gap > 1e-4) {

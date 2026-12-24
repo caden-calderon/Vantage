@@ -17,7 +17,8 @@ class Stuff(NamedTuple):
     rough: float = 0.8
     bump: float = 1.0
     kind: str = "matt"
-    """matt; snow (its own shading); lit (gives light: tint is its colour, tint alpha its strength over 8); screen (a television); cloth (lets light through, for curtains and shades)"""
+    """matt; snow (its own shading); lit (gives light: tint is its colour, tint alpha its strength over 8); screen (a television); cloth (lets light through, for curtains and shades);
+    leaf (cut out: the relief's blue is how solid it is, not roughness)"""
 
 
 PALETTE: dict[str, Stuff] = {
@@ -64,6 +65,9 @@ PALETTE: dict[str, Stuff] = {
     "lit": Stuff(1.0, None, (255, 255, 255), 0.6, 0.0, "lit"),
     "screen": Stuff(1.0, None, (255, 255, 255), 0.2, 0.0, "screen"),
     "curtain": Stuff(0.5, None, (220, 214, 200), 0.95, 0.5, "cloth"),
+    # Sprays of needles cut out of a picture, for evergreens within reach. The tile is the whole picture, so `tile` coordinates run 0 to 1 over it: three sprays, stem at the right, tip at the
+    # left (u and v up from the lower left): small 0.29..0.71 x 0.73..0.94, middle 0.075..0.895 x 0.39..0.69, large 0.04..0.93 x 0.02..0.36. The page leaves out what lies between the needles.
+    "sprig": Stuff(1.0, "LeafSet019", (52, 74, 50), 0.7, 0.8, "leaf"),
 }
 NUMBER = {name: i for i, name in enumerate(PALETTE)}
 

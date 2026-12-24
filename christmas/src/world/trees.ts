@@ -22,6 +22,7 @@ export class Trees {
   private kinds: Kind[] = [];
   private owned: { dispose(): void }[] = [];
   private box = new Box3();
+  private shown = false;
   private order: { k: number; i: number; d: number }[] = [];
 
   constructor(private view: View, private world: World, private light: Light) {
@@ -66,13 +67,19 @@ fn grow(place: vec4u, normal: vec4f, coords: vec4f, spot: vec4f, turn: vec4f, ey
       p.assign(g.element(0) as never); n.assign(g.element(1) as never); lit.assign(g.element(2).xyz); uv.assign(g.element(3).xy); tint.assign(attribute('tint', 'vec4'));
       return cameraProjectionMatrix.mul(cameraViewMatrix).mul(g.element(0).xyz);
     })();
-    const metres = this.world.head.palette.map((q) => f(q[0]));
+    const metres = this.world.head.palette.map((q) => f(q[0])), needles = 16;
+    // Needles are cut out of their picture, a little more generously the finer it gets, or they would thin out with distance.
+    const cut = `  let solid = textureSample(relief, smp, at, layer).b;
+  if (p.w > ${(this.world.head.palette.length - 1.5).toFixed(1)} && solid < 0.42 - 0.02 * min(away, 12.0)) { discard; }
+`;
     m.fragmentNode = shader(`
-fn drawTree(p: vec4f, face: f32, n0: vec4f, uv: vec2f, tint: vec4f, lit: vec3f, eye: vec3f, pixel: vec2f, night: vec3f, colour: texture_2d_array<f32>, smp: sampler) -> vec4f {
+fn drawTree(p: vec4f, face: f32, n0: vec4f, uv: vec2f, tint: vec4f, lit: vec3f, eye: vec3f, pixel: vec2f, night: vec3f, colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler) -> vec4f {
   let away = distance(p.xyz, eye);
   if (n0.w < 1.0) { if (melts(pixel, n0.w) < 0.5) { discard; } }
-  let layer = i32(p.w + 0.5); let at = uv / METRES[layer];
-  let c = ${level < 2 ? 'pow(textureSample(colour, smp, at, layer).rgb, vec3f(2.2))' : 'pow(textureSampleLevel(colour, smp, at, layer, 5.0).rgb, vec3f(2.2))'} * tint.rgb * 2.0;
+  let layer = i32(p.w + 0.5); let at = uv * vec2f(1.0, -1.0) / METRES[layer];
+${level === 0 ? cut : ''}  // Needles would be black at night to a camera; to eyes they are the darkest green there is.
+  let green = step(abs(p.w - ${needles}.0), 0.5) + step(${(this.world.head.palette.length - 1.5).toFixed(1)}, p.w);
+  let c = (1.0 + 1.3 * green) * ${level < 2 ? 'pow(textureSample(colour, smp, at, layer).rgb, vec3f(2.2))' : 'pow(textureSampleLevel(colour, smp, at, layer, 5.0).rgb, vec3f(2.2))'} * tint.rgb * 2.0;
   let snow = step(p.w, 0.5);
   // Twigs and sprigs are thin and seen from both sides; needles carry normals of their own, that are right either way.
   let n = normalize(n0.xyz) * mix(1.0, face, snow);
@@ -83,7 +90,7 @@ fn drawTree(p: vec4f, face: f32, n0: vec4f, uv: vec2f, tint: vec4f, lit: vec3f, 
   // Of the light that passes a spot from all round, a face gets about a third.
   let near_ = lit * mix(0.5, 0.4, snow) * (0.35 + 0.65 * open);
   return vec4f(c * 0.3183 * (sky + near_), exp(-${DISTANCE} * away));
-}`, [melts, heaven, wgsl(`const METRES = array<f32, ${metres.length}>(${metres.join(', ')});`) as never])({ p, face: frontFacing.select(1, -1), n0: n, uv, tint, lit, eye: cameraPosition, pixel: screenCoordinate.xy, night: v.night, colour, smp: sampler(colour) }) as never;
+}`, [melts, heaven, wgsl(`const METRES = array<f32, ${metres.length}>(${metres.join(', ')});`) as never])({ p, face: frontFacing.select(1, -1), n0: n, uv, tint, lit, eye: cameraPosition, pixel: screenCoordinate.xy, night: v.night, colour, relief: texture(this.world.stuff.relief), smp: sampler(colour) }) as never;
     m.side = DoubleSide;
     return m;
   }
@@ -116,10 +123,11 @@ fn drawTree(p: vec4f, face: f32, n0: vec4f, uv: vec2f, tint: vec4f, lit: vec3f, 
       if (share < 1) put(level + 1, -Math.max(0.001, share));
     }
     for (const k of this.kinds) for (const { mesh, spot, turn, many } of k.levels) {
-      mesh.visible = many > 0;
-      (mesh.geometry as InstancedBufferGeometry).instanceCount = many;
+      mesh.visible = many > 0 || !this.shown;
+      (mesh.geometry as InstancedBufferGeometry).instanceCount = this.shown ? many : Math.max(1, many);
       if (many) for (const a of [spot, turn]) { a.clearUpdateRanges(); a.addUpdateRange(0, many * 4); a.needsUpdate = true; }
     }
+    this.shown = true;
   }
 
   dispose(): void { for (const d of this.owned) d.dispose(); }

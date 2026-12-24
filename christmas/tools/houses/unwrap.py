@@ -26,6 +26,12 @@ def roots(n: int, a: np.ndarray, b: np.ndarray) -> np.ndarray:
         r = new
 
 
+def same_corner(vert: np.ndarray, uv: np.ndarray, isle: np.ndarray) -> np.ndarray:
+    """A number for each corner, the same where two faces of an island meet in one place on the map."""
+    _, same = np.unique(np.concatenate([np.stack([isle, vert], 1).astype(np.int64), np.round(uv * 4e4).astype(np.int64)], 1), axis=0, return_inverse=True)
+    return same.ravel()
+
+
 def unwrap(ob: bpy.types.Object, size: int) -> None:
     me = ob.data
     n, polys = len(me.loops), len(me.polygons)
@@ -93,6 +99,15 @@ def unwrap(ob: bpy.types.Object, size: int) -> None:
     scale = np.sqrt(np.bincount(of, real) / np.maximum(np.bincount(of, np.abs(cross(uv))), 1e-12)) * np.bincount(of, worth * real) / np.maximum(np.bincount(of, real), 1e-12)
     many = np.bincount(of[face])
     mid = np.stack([np.bincount(of[face], uv[:, k]) / many for k in range(2)], -1)
+    # Strips narrower than a few texels (sashes, glazing bars, casings) would only hold what bleeds in from beside them: they get more.
+    along = np.linalg.norm(uv[after] - uv, axis=1) * scale[of[face]]
+    ends = np.sort(np.stack([same_corner(vert, uv, of[face]), same_corner(vert, uv, of[face])[after]], 1), axis=1)
+    _, edge, met = np.unique(ends, axis=0, return_inverse=True, return_counts=True)
+    rim = np.bincount(of[face], along * (met[edge.ravel()] == 1), len(ids))
+    broad = 2 * np.bincount(of, real) / np.maximum(rim, 1e-9)
+    texel = math.sqrt(real.sum() / 0.5) / size
+    bars = np.bincount(of, np.isin(mat, [k for k, q in enumerate(names) if q in ("trim", "paint")])) > 0
+    scale = scale * np.where(bars, np.clip(3.0 * texel / np.maximum(broad, 1e-9), 1.0, 2.2), 1.0)
     grid = np.stack([np.arange(len(ids)) % 200, np.arange(len(ids)) // 200], -1) * 2.0
     uv = (uv - mid[of[face]]) * scale[of[face]][:, None]
     uv = uv * math.sqrt(0.55 / np.abs(cross(uv)).sum()) + grid[of[face]]  # about as large as they will end up: the margin is meant against that

@@ -333,6 +333,7 @@ def corner_light(i: int, name: str, part: str, corners: np.ndarray) -> np.ndarra
                 v = np.tile(v[v.any(1)].mean(0), (corners.max() + 1, 1))
             v = v[corners]
             return np.round(np.sqrt(np.clip(v / np.array([GLOW, GLOW, GLOW, 1, GLOW]), 0, 1)) * 255).astype(np.uint8)
+    missing.append(f"light of {name} {i}, never worked out")
     return np.tile(np.array([30, 18, 12, 200, 20], np.uint8), (len(corners), 1))
 
 
@@ -546,12 +547,12 @@ def world() -> None:
     head = {"tile": [W, D], "lots": PLAN["lots"], "pond": PLAN["pond"], "road": PLAN["road"], "trails": PLAN.get("trails", []), "kinds": kinds, "most": [round(v, 5) for v in most], "solids": solids, "sounds": sounds,
             "things": [{k: t[k] for k in ("asset", "x", "y", "z", "yaw")} for t in PLAN["things"]], "moving": sorted(m for m in MOVING if (KIT / f"{m}.npz").exists()), "yards": sorted(int(f.stem.split("_")[1]) for f in OUT.glob("yard_*.crate")),
             "bulbs": {"kinds": [*KINDS, "sodium"], "size": [*(SIZE[k] for k in KINDS), [0.1, 0.24]], "strength": [*([strength(k, c) for c in COLORS] for k in KINDS), [SODIUM]]},
-            "palette": [[s.metres, s.rough, ["matt", "snow", "lit", "screen", "cloth"].index(s.kind)] for s in PALETTE.values()], "glow": GLOW}
+            "palette": [[s.metres, s.rough, ["matt", "snow", "lit", "screen", "cloth", "leaf"].index(s.kind)] for s in PALETTE.values()], "glow": GLOW}
     crate(OUT / "world.crate", arrays, head)
     print(f"world: {len(bulbs)} bulbs, {len(lamps)} lamps, {len(solids)} solids, {len(trees)} trees, {len(sounds)} sounds; ground light up to {most}")
 
 
-SIDE = 512
+SIDE = 1024
 
 
 def textures() -> None:

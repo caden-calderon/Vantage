@@ -120,7 +120,7 @@ fn drawSpark(lit: vec3f, form: vec4f, away: f32) -> vec4f {
       const [h0, r0] = profile[Math.max(0, j - 1)], [h1, r1] = profile[Math.min(profile.length - 1, j + 1)], long = 3.4, slope = (r0 - r1) / Math.max(1e-3, (h1 - h0) * long), k = 1 / Math.hypot(1, slope);
       for (let i = 0; i <= sides; i++) { const w = (i / sides) * 2 * Math.PI; pos.push(Math.cos(w) * r, h, Math.sin(w) * r); nrm.push(Math.cos(w) * k, slope * k, Math.sin(w) * k); if (j && i < sides) { const q = j * (sides + 1) + i, o = q - sides - 1; idx.push(o, q, o + 1, o + 1, q, q + 1); } }
     });
-    const shape = new InstancedBufferGeometry(), most = 900, room = () => { const x = new InstancedBufferAttribute(new Float32Array(most * 4), 4); return x; };
+    const shape = new InstancedBufferGeometry(), most = 1700, room = () => { const x = new InstancedBufferAttribute(new Float32Array(most * 4), 4); return x; };
     shape.setAttribute('position', new Float32BufferAttribute(pos, 3)); shape.setAttribute('normal', new Float32BufferAttribute(nrm, 3)); shape.setIndex(idx);
     this.nearAt = room(); this.nearWay = room(); this.nearKind = room(); this.nearHue = room();
     shape.setAttribute('bAt', this.nearAt); shape.setAttribute('bWay', this.nearWay); shape.setAttribute('bKind', this.nearKind); shape.setAttribute('bHue', this.nearHue);
@@ -144,7 +144,7 @@ fn drawGlass(seen: vec4f, form: vec4f, inside: vec3f, right: vec3f, up: vec3f, a
   let n = normalize(form.xyz); let facing = clamp(-dot(n, ahead), 0.0, 1.0);
   let light = seen.rgb; let most = max(light.r, max(light.g, light.b));
   // Painted glass glows all over, a little less toward its rim, hotter where the wire is; clear glass is darker and the wire in it nearly white.
-  let level = exp(-pow((inside.y - 0.42) * 3.2, 2.0));
+  let up_ = (inside.y - 0.42) * 3.2; let level = exp(-up_ * up_);
   let painted = light * (0.62 + 0.38 * facing) * (0.75 + 0.6 * level * facing);
   let wire = exp(-pow(length(vec2f(dot(inside.xz, normalize(right.xz + vec2f(1e-4))) * 1.0, (inside.y - 0.42) * 3.0)) * 2.6, 2.0)) * facing * facing;
   let clear = light * (0.35 + 0.75 * (1.0 - facing)) + (light * 2.0 + vec3f(1.0, 0.62, 0.3) * most * 2.2) * smoothstep(0.35, 0.95, wire);
@@ -168,7 +168,7 @@ fn streak(corner: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: ve
   let gone = mat4x4f(vec4f(0.0, 0.0, -2.0, 1.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
   // Not across the edge of the world: the pond is in the middle of it.
   let there = vec3f(at.x, 2.0 * ICE - at.y, at.z); let to = there - eye; let d = length(to);
-  if (eye.y < ICE + 0.1) { return gone; }
+  let far = distance(eye.xz, vec2f(${pond.x.toFixed(2)}, ${pond.z.toFixed(2)})); if (eye.y < ICE + 0.1 || far > 55.0) { return gone; }
   let meet = eye + to * (eye.y - ICE) / (eye.y - there.y);
   // Ice that has been skated on is rough one way more than the other: a light is drawn out along the line of sight, the more the farther off it is behind the ice.
   let flat = normalize(to.xz); let across = vec2f(flat.y, -flat.x); let near_ = length(meet - eye); let behind = d - near_;
@@ -179,7 +179,7 @@ fn streak(corner: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: ve
   let size = 2.0 * kind.x * way.w * 0.72;
   // The same light spread over a longer patch, as much as the eye would see of it there.
   let spread = size / max(half * long * 4.0 * clamp(-v.y, 0.05, 1.0), 1e-5) * (near_ * near_) / (d * d);
-  return mat4x4f(proj * view * vec4f(q.x, ICE, q.y, 1.0), vec4f(hue.rgb * alive(at.w, kind.w, kind.z, t) * f0 * min(spread, 1.0), d), vec4f(corner.xy, q), vec4f(near_, 0.0, 0.0, 0.0));
+  return mat4x4f(proj * view * vec4f(q.x, ICE, q.y, 1.0), vec4f(hue.rgb * alive(at.w, kind.w, kind.z, t) * f0 * min(spread, 1.0) * smoothstep(55.0, 44.0, far), d), vec4f(corner.xy, q), vec4f(near_, 0.0, 0.0, 0.0));
 }`, [alive]);
     const mm = new NodeMaterial(), k = streak({ corner: positionGeometry, ...all, eye: cameraPosition, view: cameraViewMatrix, proj: cameraProjectionMatrix, pixels: v.pixels, t: v.clock }).toVar() as never as { element(i: number): never };
     mm.vertexNode = Fn(() => { seen.assign(k.element(1)); form.assign(k.element(2)); return k.element(0); })();

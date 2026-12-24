@@ -41,25 +41,24 @@ def broom(m: object, root: np.ndarray, way: np.ndarray, out: np.ndarray, long: f
     side = np.cross(way, out)
     side /= max(np.linalg.norm(side), 1e-6)
     up = np.cross(side, way)
-    v, uv, shade = [], [], []
-    for a in np.linspace(-0.85, 0.85, many) + rng.normal(0, 0.09, many):
+    angles = np.linspace(-0.85, 0.85, many) + rng.normal(0, 0.09, many)
+    # The needles share their feet, so that a twig is one piece on the map of light.
+    v = [root + side * wide * (k - many / 2) * 0.8 + way * long * 0.03 for k in range(many + 1)]
+    uv, shade = [(k * wide * 0.8, 0.0) for k in range(many + 1)], [0.3] * (many + 1)
+    for k, a in enumerate(angles):
         d = way * math.cos(a) + side * math.sin(a) + up * rng.normal(0.08, 0.16)
-        q = side * math.cos(a) - way * math.sin(a)
         r = long * (1 - 0.34 * abs(a)) * rng.uniform(0.8, 1.15)
-        b = root + d * r * 0.08
-        v += [b - q * wide / 2, b + q * wide / 2, root + d * r - np.array([0, 0, 0.09 * r])]
-        k = len(uv) * 0.4
-        uv += [(k, 0), (k + wide, 0), (k + wide / 2, r)]
-        light = rng.uniform(0.85, 1.2)
-        shade += [0.3, 0.3, light]
+        v.append(root + d * r - np.array([0, 0, 0.09 * r]))
+        uv.append(((k + 0.5) * wide * 0.8, r))
+        shade.append(rng.uniform(0.85, 1.2))
     c = np.minimum(np.array(shade)[:, None] * np.array(tint[:3]), 1)
-    f = [(3 * k, 3 * k + 1, 3 * k + 2) for k in range(many)]
-    if np.dot(np.cross(v[1] - v[0], v[2] - v[0]), out) < 0:
+    f = [(k, k + 1, many + 1 + k) for k in range(many)]
+    if np.dot(np.cross(v[1] - v[0], v[many + 1] - v[0]), out) < 0:
         f = [t[::-1] for t in f]
     m.add(np.array(v), f, "needles", np.c_[c, np.zeros(len(c))], np.array(uv), smooth=True)  # type: ignore[attr-defined]
 
 
-def bush(h: House, x: float, y: float, w: float, d: float, tall: float, power: float = 2.4, snow: float = 0.115, cover: float = 0.0, lights: dict | None = None, seed: int = 0, solid: bool = True, shoots: float = 1.0, tint: Tint = NEEDLE) -> None:
+def bush(h: House, x: float, y: float, w: float, d: float, tall: float, power: float = 2.4, snow: float = 0.125, cover: float = 0.0, lights: dict | None = None, seed: int = 0, solid: bool = True, shoots: float = 1.0, tint: Tint = NEEDLE) -> None:
     """A foundation bush: a ragged mass of twigs under one soft sagging cap of snow that rolls over at its edge, runs down in tongues and lets a few twigs through.
     power: 2 a ball, 5 a clipped box, 1.5 pointed. cover: snow further down its sides (+) or less far. lights: kind, n, colors, space, spread (degrees either side of the front), low, high."""
     m, fine = h.m, h.fine
@@ -75,7 +74,7 @@ def bush(h: House, x: float, y: float, w: float, d: float, tall: float, power: f
         r, up = q(np.cos(el)), q(np.sin(el))
         p = np.stack([(w / 2 + grow) * r * q(np.cos(phi)), (d / 2 + grow) * r * q(np.sin(phi)), zc + np.where(up > 0, (tall - zc + grow) * up, zc * 1.75 * up)], -1)
         out = np.stack([np.cos(el) * np.cos(phi), np.cos(el) * np.sin(phi), np.sin(el)], -1)
-        return p + out * (0.06 * lumps(p, 0.8, s) * min(1, size))[..., None]
+        return p + out * (0.07 * lumps(p, 0.7, s) * min(1, size))[..., None]
 
     def normal(phi: np.ndarray, el: np.ndarray) -> np.ndarray:
         p = body(phi, el) - (0, 0, zc)
@@ -85,23 +84,23 @@ def bush(h: House, x: float, y: float, w: float, d: float, tall: float, power: f
     # Where the cap ends, all the way round: lobes, and tongues where it has begun to slide.
     f1, f2, f3 = rng.uniform(0, 6.28, 3)
     tongues = [(a, rng.uniform(0.1, 0.27), rng.uniform(0.3, 0.5)) for a in rng.uniform(0, 6.28, 5)]
-    steep = math.radians(18 if power < 1.9 else 0)  # a pointed one keeps snow on its shoulders only
+    pointed = power < 1.9  # keeps a cap on its tip only, and shelves of snow on the boughs below
 
     def edge(phi: np.ndarray) -> np.ndarray:
-        e_ = 0.3 + steep - 0.6 * cover + 0.13 * np.sin(2 * phi + f1) + 0.1 * np.sin(3 * phi + f2) + 0.05 * np.sin(6 * phi + f3)
+        e_ = (0.98 if pointed else 0.34) - 0.6 * cover + (0.05 if pointed else 0.11) * np.sin(2 * phi + f1) + (0.05 if pointed else 0.09) * np.sin(3 * phi + f2) + 0.05 * np.sin(6 * phi + f3)
         for a, deep, wide in tongues:
-            e_ = e_ - deep * np.exp(-((np.abs((phi - a + math.pi) % (2 * math.pi) - math.pi) / wide) ** 4))
+            e_ = e_ - deep * (0.5 if pointed else 1) * np.exp(-((np.abs((phi - a + math.pi) % (2 * math.pi) - math.pi) / wide) ** 4))
         return e_
 
     def deep(p: np.ndarray) -> np.ndarray:
         """How thick the cap is: swollen in soft lobes, thin in the creases between them."""
-        q = lumps(p, 0.62, s + 4)
-        return snow * (1.25 - 0.58 * np.exp(-((q / 0.3) ** 2)) + 0.12 * lumps(p, 0.45, s + 6))
+        q = lumps(p, 0.52, s + 4)
+        return snow * (1.36 - 0.88 * np.exp(-((q / 0.34) ** 2)) + 0.12 * lumps(p, 0.45, s + 6))
 
     # The string first: some of its bulbs lie under the snow and light it, some have come to rest on it.
     where = None
     if lights:
-        kind, n, space = lights.get("kind", "c9"), lights.get("n", 25), lights.get("space", 0.28)
+        _kind, n, space = lights.get("kind", "c9"), lights.get("n", 25), lights.get("space", 0.28)
         spread = math.radians(lights.get("spread", 105))
         sweeps = max(2, round(n * space / (spread * max(w, d) * 0.62)))
         t = np.linspace(0, 1, 60 * sweeps)
@@ -124,18 +123,20 @@ def bush(h: House, x: float, y: float, w: float, d: float, tall: float, power: f
         # The dark inside, smaller than the outline: twigs make the outline.
         nu, nv = (max(12, round(ring / 0.3)), 6) if fine else (13, 6)
         phi, el = np.meshgrid(np.linspace(0, 2 * np.pi, nu + 1), np.linspace(-0.75, 1.0, nv + 1))
-        p = body(phi, el, -0.075 if fine else -0.01)
+        p = body(phi, el, -0.075 if fine else -0.03)
         if not fine:
             p = p + normal(phi, el) * (0.035 * lumps(p, 0.22, s + 8))[..., None]
             p[:, -1] = p[:, 0]
-        shade = (0.12 if fine else 0.4) + (0.04 if fine else 0.1) * lumps(p, 0.3, s + 5)[..., None]
+        shade = (0.12 if fine else 0.27) + (0.04 if fine else 0.1) * lumps(p, 0.3, s + 5)[..., None]
         green = np.concatenate([np.array(tint[:3]) * shade * 1.3, 0 * shade], -1).reshape(-1, 4)
-        low = el < edge(phi) + 0.35
+        low = el < edge(phi) + (0.35 if fine else 0.12)
         faces = [(j * (nu + 1) + i, j * (nu + 1) + i + 1, (j + 1) * (nu + 1) + i + 1, (j + 1) * (nu + 1) + i) for j in range(nv) for i in range(nu) if low[j, i] or low[j, i + 1]]
         m.add(p.reshape(-1, 3), faces, "needles", green, np.stack([phi * ring / 6.28, el * size * 0.8], -1).reshape(-1, 2), smooth=True)
         area = ring * tall / 3.0
+        if pointed:
+            _shelves(h, x, body, normal, max(4, round(3.1 * tall)))
         if fine:
-            _twigs(h, x, y, body, normal, edge, deep, tint, round(270 * shoots * area**0.65))
+            _twigs(h, x, y, e, body, normal, edge, deep, tint, round(270 * shoots * area**0.65))
             if where:
                 _thrown(h, where, lights or {})
     if solid and fine:
@@ -151,6 +152,8 @@ def _cap(h: House, body: Shape, normal: Shape, edge: Callable, deep: Callable, r
     roll = np.radians((32, 62, 92, 125, 165) if h.fine else (90, 170))
     phi = np.arange(n) / n * 2 * math.pi
     end = edge(phi)
+    for _ in range(2 if h.fine else 0):  # no tongue ends in a point
+        end = (np.roll(end, 1) + 2 * end + np.roll(end, -1)) / 4
     top = np.array([0.0, 0, 0]) + body(np.array(0.0), np.array(math.pi / 2 - 1e-3))
     v = [top[None] + (0, 0, float(deep(top[None])[0]))]
     for t in rows:
@@ -174,14 +177,51 @@ def _cap(h: House, body: Shape, normal: Shape, edge: Callable, deep: Callable, r
     h.m.add(np.vstack(v), faces, "snow", uv=np.vstack(uv), smooth=True)
 
 
-def _twigs(h: House, x: float, y: float, body: Shape, normal: Shape, edge: Callable, deep: Callable, tint: Tint, many: int) -> None:
+def _shelves(h: House, x: float, body: Shape, normal: Shape, many: int) -> None:
+    """Snow on the boughs of an upright bush: long drapes, one above another out of step, thin above, scalloped and rolled over below, sagging toward their ends."""
+    rng = h.rand(f"shelves{x:.2f}")
+    k = 15 if h.fine else 5
+    t = np.linspace(-1, 1, k)
+    section = ((1.0, -0.12), (0.6, 0.5), (0.1, 0.95), (-0.5, 1.0), (-0.95, 0.62), (-1.0, 0.18), (-0.7, -0.3)) if h.fine else ((1.0, -0.12), (-0.1, 1.0), (-1.0, 0.1))
+    levels = np.linspace(0.93, -0.12, many)
+    for row, high in enumerate(levels):
+        for side in (-1, 1):
+            phi0 = 1.5 * math.pi + (side * 0.85 + (0.42 if row % 2 else -0.42)) + rng.normal(0, 0.1)
+            el0 = math.asin(float(np.clip(high + rng.normal(0, 0.05), -0.3, 0.97)))
+            if rng.random() < 0.12:
+                continue
+            step = float(np.linalg.norm(body(np.array(phi0 + 0.05), np.array(el0)) - body(np.array(phi0 - 0.05), np.array(el0)))) * 10
+            lift = float(np.linalg.norm(body(np.array(phi0), np.array(el0 + 0.05)) - body(np.array(phi0), np.array(el0 - 0.05)))) * 10
+            half = min(rng.uniform(0.17, 0.27) / max(step, 0.12), 0.8)
+            tall, thick = rng.uniform(0.045, 0.065), rng.uniform(0.045, 0.06)
+            full = np.sqrt(np.clip(1 - np.abs(t) ** 2.4, 0.0, 1))
+            wave = 1 + 0.4 * np.sin(t * rng.uniform(4, 6.5) + rng.uniform(0, 6)) + 0.2 * np.sin(t * 11 + rng.uniform(0, 6))
+            sag = -0.045 * t**2 + 0.012 * np.sin(t * 5 + rng.uniform(0, 6))
+            v, uv, run = [], [], 0.0
+            for up, out in section:
+                drop = np.where(up < 0, up * tall * wave * 1.25, up * tall) * full + sag
+                el = np.clip(el0 + drop / max(lift, 0.15), -0.7, 1.45)
+                phi = phi0 + half * t
+                v.append(body(phi, el) + normal(phi, el) * (thick * out * full + 0.008)[:, None])
+                uv.append(np.stack([t * half * step, np.full(k, -run)], -1))
+                run += tall * 0.6
+            n = len(v)
+            faces = [((j + 1) * k + i, (j + 1) * k + i + 1, j * k + i + 1, j * k + i) for j in range(n - 1) for i in range(k - 1)]
+            h.m.add(np.vstack(v), faces, "snow", uv=np.vstack(uv), smooth=True)
+
+
+def _twigs(h: House, x: float, y: float, e: float, body: Shape, normal: Shape, edge: Callable, deep: Callable, tint: Tint, many: int) -> None:
     """The green: twigs all over below the snow, longest under its edge, a few up through it."""
     m, rng = h.m, h.rand(f"twigs{x:.2f}")
-    shut = lambda p: y + p[1] > -0.03 and y > -1.2  # against the wall nobody sees them
+    shut = lambda p: y + p[1] > -0.03 or (y > -1.2 and p[1] > 0.12 and rng.random() < 0.85)  # against the wall nobody sees them
     done = 0
-    for _ in range(many * 6):
-        phi = rng.uniform(0, 2 * np.pi)
-        el = rng.uniform(-0.72, float(edge(np.array(phi))) + 0.12)
+    for _ in range(many * 14):
+        # Evenly over the shape as it is, not over the angles it is made from: those leave its middle bare.
+        a, u = rng.uniform(0, 2 * np.pi), rng.uniform(-0.72, 0.85)
+        bent = lambda v: math.copysign(abs(v) ** (1 / e), v)
+        phi, el = math.atan2(bent(math.sin(a)), bent(math.cos(a))), math.asin(bent(u))
+        if el > float(edge(np.array(phi))) + 0.12:
+            continue
         p, n = body(np.array(phi), np.array(el), -rng.uniform(0.02, 0.075)), normal(np.array(phi), np.array(el))
         if shut(p) or p[2] < 0.0:
             continue

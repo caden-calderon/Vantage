@@ -43,9 +43,11 @@ def read(name: str) -> dict:
         me.color_attributes["tint"].data.foreach_get("color", tint)
         me.polygons.foreach_get("material_index", mi)
         p, nor, tint = v.reshape(-1, 3)[vi], nor.reshape(-1, 3), tint.reshape(-1, 4)
+        uv = np.empty(n * 2)
+        me.uv_layers["tile"].data.foreach_get("uv", uv)
         names = [m.name.split(".")[0] for m in me.materials]
         base = np.array([linear(np.array(PALETTE[k].base or (96, 84, 72)) / 255) for k in names])[mi].repeat(3, 0)
-        kind = np.array([1 if k == "snow" else 2 if k == "lit" else 0 for k in names])[mi].repeat(3)
+        kind = np.array([1 if k == "snow" else 2 if k == "lit" else 3 if k == "sprig" else 0 for k in names])[mi].repeat(3)
         lit = np.zeros((n, 3))
         for a in range(0, n, 4000):
             if not len(at):
@@ -55,9 +57,24 @@ def read(name: str) -> dict:
             wrap = 0.35 if len(at) else 0
             c = np.clip(((d * nor[a : a + 4000, None]).sum(2) / np.sqrt(r2) + wrap) / (1 + wrap), 0, 1)
             lit[a : a + 4000] = (c / r2) @ much
-        out[ob.name.split(".")[1]] = {"p": p, "n": nor, "c": base * tint[:, :3] * 2, "o": tint[:, 3], "k": kind, "lit": lit * 26 / (4 * np.pi**2)}
+        out[ob.name.split(".")[1]] = {"p": p, "n": nor, "c": base * tint[:, :3] * 2, "o": tint[:, 3], "k": kind, "uv": uv.reshape(-1, 2), "lit": lit * 26 / (4 * np.pi**2)}
     _kept[name] = {**out, "info": info, "live": live}
     return _kept[name]
+
+
+def spray() -> tuple[np.ndarray, np.ndarray]:
+    """The picture of needles at a quarter of its size, against its mean, and where it is not cut away. Lowest row first."""
+    if "spray" not in _kept:
+        got = []
+        for k in "cn":
+            im = bpy.data.images.load(str(KIT / f"tex/sprig_{k}.png"))
+            im.colorspace_settings.name = "Non-Color"
+            a = np.empty(im.size[0] * im.size[1] * 4, np.float32)
+            im.pixels.foreach_get(a)
+            a = a.reshape(im.size[1] // 2, 2, im.size[0] // 2, 2, 4).mean((1, 3))
+            got.append(a)
+        _kept["spray"] = {"c": linear(got[0][..., :3]) / linear(np.array(PALETTE["sprig"].base) / 255), "a": got[1][..., 2] > 0.42}
+    return _kept["spray"]["c"], _kept["spray"]["a"]
 
 
 class Picture:
@@ -105,6 +122,9 @@ class Picture:
         y0, y1 = np.maximum(0, np.ceil(y.min(1) - 0.5)).astype(int), np.minimum(self.h - 1, np.floor(y.max(1) - 0.5)).astype(int)
         area = (x[:, 1] - x[:, 0]) * (y[:, 2] - y[:, 0]) - (x[:, 2] - x[:, 0]) * (y[:, 1] - y[:, 0])
         rgb = rgb.reshape(-1, 3, 3)
+        kind, uv = m["k"][::3], m["uv"].reshape(-1, 3, 2)
+        if (kind == 3).any():
+            colour, cut = spray()
         for i in good[(x1[good] >= x0[good]) & (y1[good] >= y0[good]) & (np.abs(area[good]) > 1e-6)]:
             gx, gy = np.arange(x0[i], x1[i] + 1) + 0.5, (np.arange(y0[i], y1[i] + 1) + 0.5)[:, None]
             (a, b, c_), (d, e, f) = x[i], y[i]
@@ -114,6 +134,13 @@ class Picture:
             deep = 1 / (u / z[i, 0] + v / z[i, 1] + w / z[i, 2] + 1e-12)
             part = self.depth[y0[i] : y1[i] + 1, x0[i] : x1[i] + 1]
             hit = (u >= 0) & (v >= 0) & (w >= 0) & (deep < part)
+            if kind[i] == 3 and hit.any():
+                at = np.clip(((u[..., None] / z[i, 0] * uv[i, 0] + v[..., None] / z[i, 1] * uv[i, 1] + w[..., None] / z[i, 2] * uv[i, 2]) * deep[..., None] * len(cut)).astype(int), 0, len(cut) - 1)
+                hit &= cut[at[..., 1], at[..., 0]]
+                if hit.any():
+                    part[hit] = deep[hit]
+                    self.rgb[y0[i] : y1[i] + 1, x0[i] : x1[i] + 1][hit] = np.stack([u[hit], v[hit], w[hit]], -1) @ rgb[i] * colour[at[..., 1], at[..., 0]][hit]
+                continue
             if hit.any():
                 part[hit] = deep[hit]
                 self.rgb[y0[i] : y1[i] + 1, x0[i] : x1[i] + 1][hit] = np.stack([u[hit], v[hit], w[hit]], -1) @ rgb[i]

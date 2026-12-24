@@ -24,7 +24,7 @@ LIT, GLOW = list(PALETTE).index("lit"), 0.4
 """The star at the top is the one thing that gives light by itself: there alpha is strength over 8, as everywhere in the kit."""
 
 
-__all__ = ["ORDER", "PALETTE", "UP", "Asset", "Heap", "blown", "dome", "pillow", "quads", "ribbon", "save", "tube", "unit"]
+__all__ = ["ORDER", "PALETTE", "UP", "Asset", "Heap", "blown", "dome", "loaf", "pillow", "quads", "ribbon", "save", "tube", "unit"]
 
 
 def unit(v: np.ndarray) -> np.ndarray:
@@ -124,13 +124,15 @@ def openness(a: Asset, levels: list[Heap], rays: int = 28, reach: float = 5.0, s
         _, first, knot = np.unique(key, axis=0, return_index=True, return_inverse=True)
         out = np.empty(len(first))
         cast = tree.ray_cast
+        leaf = (m[solid] == list(PALETTE).index("sprig")).tolist()
         for o, i in enumerate(first):
             d = unit(ball @ spin[i % 16] + n[i] * 1.02)
             at = Vector(v[i] + n[i] * 0.012)
             much = 0.0
             for k in range(rays):
-                far = cast(at, Vector(d[k]), reach)[3]
-                much += 1.0 if far is None else (far / reach) ** 2
+                _, _, face, far = cast(at, Vector(d[k]), reach)
+                # Half of a cut-out spray is air.
+                much += 1.0 if far is None else max((far / reach) ** 2, 0.42 if leaf[face] else 0.0)
             out[o] = much / rays
         a.near.open = out[knot.ravel()]
         _lit.add(a.name)
@@ -236,15 +238,45 @@ def pillow(h: Heap, p: np.ndarray, wide: np.ndarray, deep: np.ndarray, across: i
             5: ([-0.96, -0.76, 0.0, 0.76, 0.96], [-sag, 0.55, 1.0, 0.55, -sag]), 6: ([-0.95, -0.94, -0.42, 0.42, 0.94, 0.95], [-sag, 0.34, 0.93, 0.93, 0.34, -sag])}[across]
     x, y = np.array(x), np.array(y)
     round_ = np.clip(1 - np.abs(u) ** 3.5, 0, 1) ** 0.5
-    w = wide * (0.46 + 0.54 * round_)
+    w = wide * (0.38 + 0.62 * round_)
     t = deep * (0.2 + 0.8 * round_)
     jx, jy = 1 + rng.uniform(-0.1, 0.1, (k, len(x))), 1 + rng.uniform(-0.18, 0.18, (k, len(x)))
     v = p[:, None] + side[:, None] * (w[:, None] * x * jx)[..., None] + up[:, None] * (t[:, None] * y * jy)[..., None]
     # The ends run out past the last point and bow down.
-    v[0] -= d[0] * w[0] * (0.9 * (1 - x**2))[:, None]
-    v[-1] += d[-1] * w[-1] * (0.9 * (1 - x**2))[:, None]
+    v[0] -= d[0] * w[0] * (1.05 * (1 - x**2))[:, None]
+    v[-1] += d[-1] * w[-1] * (1.05 * (1 - x**2))[:, None]
     n = side[:, None] * (x * 0.95)[None, :, None] + up[:, None] * np.maximum(y, 0.12)[None, :, None] + d[:, None] * (np.sign(u) * np.abs(u) ** 5 * 1.1)[:, None, None]
     h.put(v.reshape(-1, 3), quads(k, len(x)), "snow", 0.5, None, unit(n).reshape(-1, 3))
+
+
+def loaf(h: Heap, p: np.ndarray, wide: float, deep: float, rows: int, across: int, rng: np.random.Generator, hang: float = 0.4) -> None:
+    """Snow lying over needles along the points of `p`: wider than high, its rims wandering, its back humped here and there, no two alike. hang: how far its sides follow the twigs down."""
+    u = np.sin(np.linspace(-1, 1, rows) * np.pi / 2) * 0.55 + np.linspace(-1, 1, rows) * 0.45
+    q = np.stack([np.interp(u, np.linspace(-1, 1, len(p)), p[:, j]) for j in range(3)], -1)
+    long = float(np.linalg.norm(np.diff(p, axis=0), axis=1).sum())
+    d = unit(np.gradient(q, axis=0))
+    side = unit(np.cross(d, UP) + 1e-6)
+    up = unit(np.cross(side, d) + UP * 0.5)
+    body = np.clip(1 - np.abs(u) ** 2.4, 0, 1) ** 0.5
+    waves = long / max(wide, 0.03) * 0.55
+    wave = lambda much: 1 + much * (np.sin(u * waves + rng.uniform(0, 6.28)) + 0.6 * np.sin(u * waves * 2.3 + rng.uniform(0, 6.28)))
+    left, right = body * wave(0.20) + 0.16, body * wave(0.20) + 0.16
+    wander = (wave(0.18) - 1) * body
+    x = np.linspace(-1, 1, across)
+    x = np.sign(x) * np.abs(x) ** 0.85
+    v = np.empty((rows, across, 3))
+    for k, c in enumerate(x):
+        w = wide * (np.where(c < 0, left, right) * c + wander * (1 - abs(c)))
+        t = deep * (np.sqrt(max(0.0, 1 - abs(c) ** 2.2)) * (0.12 + 0.88 * body) * wave(0.16) * rng.uniform(0.88, 1.12, rows) - (0.22 if abs(c) > 0.99 else 0))
+        v[:, k] = q + side * w[:, None] + up * t[:, None] - UP * (hang * np.abs(w) ** 1.5 * 1.6)[:, None]
+    f = quads(rows, across)
+    flat = v.reshape(-1, 3)
+    c = np.cross(flat[f[:, 1]] - flat[f[:, 0]], flat[f[:, 2]] - flat[f[:, 0]])
+    n = np.zeros_like(flat)
+    for k in range(3):
+        np.add.at(n, f[:, k], c)
+    round_ = side[:, None] * x[None, :, None] + up[:, None] * np.sqrt(np.clip(1.05 - x**2, 0, 1))[None, :, None] + d[:, None] * (np.sign(u) * np.abs(u) ** 6)[:, None, None]
+    h.put(flat, f, "snow", 0.5, None, unit(unit(n) * 0.8 + unit(round_).reshape(-1, 3)))
 
 
 def dome(h: Heap, at: np.ndarray, out: np.ndarray, size: float, thick: float, rng: np.random.Generator, sides: int = 8, rings: int = 2, stretch: float = 1.0) -> None:
@@ -254,7 +286,7 @@ def dome(h: Heap, at: np.ndarray, out: np.ndarray, size: float, thick: float, rn
     b = np.cross(out, a)
     t = (np.arange(sides) + rng.uniform(-0.25, 0.25, sides)) / sides * 2 * np.pi
     turn = rng.uniform(0, 6.28, 3)
-    edge = 1 + 0.20 * np.sin(2 * t + turn[0]) + 0.15 * np.sin(3 * t + turn[1]) + 0.08 * np.sin(5 * t + turn[2])
+    edge = 1 + 0.15 * np.sin(2 * t + turn[0]) + 0.09 * np.sin(3 * t + turn[1]) + 0.04 * np.sin(5 * t + turn[2])
     way = np.cos(t)[:, None] * a + np.sin(t)[:, None] * b
     v, n = [at + out * thick], [out]
     for k in range(1, rings + 1):
@@ -281,7 +313,7 @@ def blown(near: Heap, far: Heap | None, trunk: np.ndarray, girth: np.ndarray, wi
         out = np.array([np.cos(turn), np.sin(turn), 0])
         dome(near, at + out * r * 0.97, out + UP * 0.25, size, thick, rng, sides, 2, rng.uniform(1.0, 1.6))
         if far is not None and size > 0.07:
-            dome(far, at + out * r * 0.97, out + UP * 0.25, size * 1.15, thick * 1.1, rng, 5, 1, 1.3)
+            dome(far, at + out * r * 0.97, out + UP * 0.25, size, thick * 0.8, rng, 5, 1, 1.3)
 
     r0 = float(np.interp(0.4, top, girth))
     for _ in range(round(13 * min(1.6, 0.5 + r0 * 2))):
@@ -294,4 +326,4 @@ def blown(near: Heap, far: Heap | None, trunk: np.ndarray, girth: np.ndarray, wi
         r1 = float(np.interp(z, top, girth))
         size = min(0.19, 0.02 + r1 * 0.52) * big
         for i in range(round(2 + 4 * big)):
-            lump(z + (i > 0) * rng.normal(0, 1.1) * size, turn + (i > 0) * rng.normal(0, 0.45) * size / max(r1, 0.03), size * (1.0 if i == 0 else rng.uniform(0.45, 0.85)), min(0.045, 0.012 + r1 * 0.1) * rng.uniform(0.7, 1.0), 9 if i == 0 else 7)
+            lump(z + (i > 0) * rng.normal(0, 1.1) * size, turn + (i > 0) * rng.normal(0, 0.45) * size / max(r1, 0.03), max(0.045, size * (1.0 if i == 0 else rng.uniform(0.45, 0.85))), min(0.045, 0.010 + r1 * 0.1) * rng.uniform(0.6, 0.9), 9 if i == 0 else 7)

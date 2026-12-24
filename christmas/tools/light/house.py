@@ -35,7 +35,7 @@ from scipy import ndimage
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rays
 from air import bounced, texture
-from rays import CARD, Tree, direct, from_snow, look, over
+from rays import CARD, Tree, direct, from_snow, look, over, together
 
 from world import (
     KIND,
@@ -234,19 +234,6 @@ def round_about(id: wp.uint64, kind: wp.array(dtype=wp.uint8), tone: wp.array(dt
     b[i] = rest * f
 
 
-def together(at: np.ndarray, way: np.ndarray) -> np.ndarray:
-    """An order in which neighbours in space, facing alike, follow one another: the card runs them side by side, and rays that go the same way go much faster."""
-    q = np.floor((at - at.min(0)) / 0.15).astype(np.uint64)
-    key = np.zeros(len(at), np.uint64)
-    for bit in range(9):
-        for k in range(3):
-            key |= ((q[:, k] >> np.uint64(bit)) & np.uint64(1)) << np.uint64(3 * bit + k)
-    side = np.abs(way).argmax(1)
-    face = (side * 2 + (np.take_along_axis(way, side[:, None], 1)[:, 0] > 0)).astype(np.uint64)
-    # Cells of 1.2 m, then the way they face, then the finer place.
-    return np.argsort((key >> np.uint64(9) << np.uint64(12)) | (face << np.uint64(9)) | (key & np.uint64(511)), kind="stable")
-
-
 def blocks(v: np.ndarray, k: int) -> np.ndarray:
     """A picture's texels gathered in squares of k: (rows, columns, k * k, ...)."""
     n = v.shape[0] // k
@@ -403,7 +390,7 @@ def even(grid: wp.uint64, p: wp.array(dtype=wp.vec3), n: wp.array(dtype=wp.vec3)
             flat = wp.abs(wp.dot(d, n[i])) / (0.02 + far)
             if s > 0.7 and flat < 0.5:
                 # Weighed by a root, so that one wild ray does not smear over all its neighbours.
-                w = wp.exp(-4.0 * far * far / (reach * reach)) * s / (0.05 + wp.sqrt(wp.length(v[k])))
+                w = wp.exp(-4.0 * far * far / (reach * reach)) * s / (0.4 + wp.sqrt(wp.length(v[k])))
                 sum += v[k] * w
                 all += w
                 count += 1
@@ -522,7 +509,7 @@ def light(street: Street, me, solids: dict[str, Solid], quick: bool, clock: Cloc
         for at in range(0, n_, step):
             n = min(step, n_ - at)
             bufs = [wp.zeros(n, dtype=k, device=CARD) for k in (wp.vec4, wp.vec2)]
-            wp.launch(texels, n, [mesh.id, street.trees[part], tv, pos, nrm, st, index, kind, turned, snow_at, snow_much, face, bary, at, 1 / size, 1 if quick else 2, 5], bufs, device=CARD)
+            wp.launch(texels, n, [mesh.id, street.trees[part], tv, pos, nrm, st, index, kind, turned, snow_at, snow_much, face, bary, at, 1 / size, 1 if quick else 2, 4], bufs, device=CARD)
             for o, b in zip(flats, bufs):
                 o[at : at + n] = b.numpy()
         outs = []
@@ -560,8 +547,9 @@ def finish(me, asset: str, got: dict[str, tuple], clock: dict, quick: bool, cycl
             round_ = [fill(denoise(np.maximum(v, 0), half, place, n_small), half) for v in baked]
             for k, name in enumerate(("electric rgb", "sky, sodium, television")):
                 o, c = soft[k][half], round_[k][half]
-                big = c.max(1) > np.median(c.max(1))
-                print(f"  {part}, {name}, bounced: ours over Cycles {(o.sum(0) / np.maximum(c.sum(0), 1e-9)).round(3)}; texel by texel off by {np.median(np.abs(o - c)[big].sum(1) / c[big].sum(1)):.0%} (median, brighter half)", flush=True)
+                bright = c > 0.35 * np.percentile(c, 99, axis=0)
+                lit = [float(np.median(o[bright[:, j], j] / c[bright[:, j], j])) for j in range(3)]
+                print(f"  {part}, {name}, bounced: ours over Cycles {(o.sum(0) / np.maximum(c.sum(0), 1e-9)).round(3)}, where it is bright, median {np.round(lit, 3)}", flush=True)
         electric += grow(round_[0], size)
         rest += grow(round_[1], size)
         electric = fill(electric, there)

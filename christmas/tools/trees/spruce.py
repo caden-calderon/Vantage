@@ -1,5 +1,5 @@
-"""Spruces under heavy snow. Every bough is a feather: a stem that droops, twigs to both sides that hang from it, each a comb of dark needles, and on some twigs and parts of the
-stem a soft roll of snow. Between the rolls it is green, between the twigs black. No sheet of anything is large enough to be seen as one.
+"""Spruces under heavy snow. Every bough is a feather: a stem that droops, twigs to both sides that hang from it, with sprays of needles cut out of a picture,
+and on parts of the stem and some twigs an uneven loaf of snow. Between the loaves it is green, between the twigs dark.
 
 The thinner levels are made of the same boughs, laid with fewer corners through the same twig tips, so the outline stays.
 """
@@ -16,8 +16,7 @@ from heap import (
     Asset,
     Heap,
     blown,
-    dome,
-    pillow,
+    loaf,
     quads,
     ribbon,
     tube,
@@ -26,7 +25,12 @@ from heap import (
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
-GREEN = np.array([0.44, 0.51, 0.44])
+GREEN = np.array([0.72, 0.78, 0.72])
+"""What is drawn from 14 m on, as light as the mean of the pictured sprays."""
+DARK = np.array([0.19, 0.22, 0.19])
+LEAF = np.array([0.74, 0.80, 0.72])
+PICTURE = (  # The three sprays in the picture: tip, stem (u), lower and upper edge (v), and the height of the stem at its foot, half way and at the tip.
+    (0.285, 0.715, 0.725, 0.945, (0.861, 0.846, 0.826)), (0.070, 0.900, 0.385, 0.695, (0.646, 0.545, 0.600)), (0.038, 0.935, 0.020, 0.362, (0.204, 0.200, 0.120)))
 
 
 @dataclass
@@ -144,7 +148,7 @@ def comb(p: np.ndarray, side: np.ndarray, teeth: float, rng: np.random.Generator
         go = c - a
         fat = teeth * (1.15 - 0.55 * i / max(k, 1))
         for s in (1, -1):
-            tip = a + go * rng.uniform(1.0, 1.7) + side * s * fat * rng.uniform(0.7, 1.25) - UP * fat * rng.uniform(0.1, 0.85)
+            tip = a + go * (rng.uniform(1.0, 1.7) if k > 1 else rng.uniform(0.6, 0.95)) + side * s * fat * rng.uniform(0.7, 1.25) - UP * fat * rng.uniform(0.1, 0.85)
             e = a + go * 0.62
             v += [a, e, tip] if s < 0 else [e, a, tip]
             shade = rng.uniform(0.8, 1.2)
@@ -152,85 +156,152 @@ def comb(p: np.ndarray, side: np.ndarray, teeth: float, rng: np.random.Generator
             m = unit(side * s * 0.7 + UP * 0.6)
             n += [m, m, unit(side * s + UP * 0.25)]
     d = unit(p[-1] - p[-2])
-    v += [p[-1] - side * teeth * 0.2, p[-1] + side * teeth * 0.2, p[-1] + d * teeth * 1.2 - UP * teeth * 0.3]
+    v += [p[-1] - side * teeth * 0.2, p[-1] + side * teeth * 0.2, p[-1] + d * teeth * (1.2 if k > 1 else 0.6) - UP * teeth * 0.3]
     t += [green * 0.6, green * 0.6, green * 1.25]
     n += [unit(UP + d * 0.3)] * 3
     return v, t, n
 
 
-def lay(b: Bough, h: Heap, fine: int, dense: float = 1.0) -> None:
-    """One bough. fine 0: from 14 m on (the great spruce); 1: small ones high up; 2: what hangs near the eyes. dense: how many teeth a twig's comb has."""
+class Sprays:
+    """Cards with a pictured spray on each, bent once, gathered for one bough."""
+
+    def __init__(self, rng: np.random.Generator, tint: np.ndarray, out: np.ndarray) -> None:
+        self.rng, self.tint, self.out = rng, tint, out
+        self.v: list[np.ndarray] = []
+        self.uv: list[tuple[float, float]] = []
+        self.c: list[np.ndarray] = []
+        self.n: list[np.ndarray] = []
+
+    def add(self, foot: np.ndarray, go: np.ndarray, long: float, face: np.ndarray, droop: float, shade: float = 1.0) -> None:
+        """foot: where its stem is; go: the way it grows; face: roughly the way its flat side looks; droop: how much its outer half bows down."""
+        rng = self.rng
+        u0, u1, v0, v1, stem = PICTURE[int(rng.choice(3, p=[0.42, 0.2, 0.38]))]
+        go = unit(go)
+        across = unit(np.cross(go, face)) * (1 if rng.uniform() < 0.5 else -1)
+        size = long / (u1 - u0)
+        end = unit(go - UP * droop)
+        axis = (foot, foot + go * long * 0.5, foot + go * long * 0.5 + end * long * 0.5)
+        shade = shade * rng.uniform(0.82, 1.18)
+        for k, (at, t) in enumerate(zip(axis, (0.0, 0.5, 1.0))):
+            for v in (v0, v1):
+                self.v.append(at + across * (v - stem[k]) * size)
+                self.uv.append((u1 + (u0 - u1) * t, v))
+                self.c.append(self.tint * shade * (0.55 + 0.55 * t))
+                self.n.append(unit(UP * 0.75 + self.out * 0.35 + go * 0.35 + across * (0.35 if v == v1 else -0.35)))
+
+    def put(self, h: Heap) -> None:
+        if not self.v:
+            return
+        k = np.arange(len(self.v) // 6)[:, None] * 6
+        f = np.concatenate([k + [0, 1, 3], k + [0, 3, 2], k + [2, 3, 5], k + [2, 5, 4]])
+        h.put(np.array(self.v), f, "sprig", np.array(self.c), np.array(self.uv), np.array(self.n))
+
+
+def bear(b: Bough, h: Heap, fine: int, gap: float) -> None:
+    """One bough within 14 m. fine 1: high up; 2: near the eyes. gap: metres between sprays along a twig."""
     rng = np.random.default_rng(b.seed + 1)
     twigs = feather(b)
-    green = GREEN * rng.uniform(0.85, 1.15)
     side, out = np.array([-np.sin(b.way), np.cos(b.way), 0]), np.array([np.cos(b.way), np.sin(b.way), 0])
-    # The dark in the middle of it, where twig lies on twig.
-    s = np.linspace(0.02, 0.88, 5 if fine else 3)
-    half = np.sin(np.pi * np.clip(s, 0.05, 1) ** 0.85) ** 0.7 * b.wide * b.long * 0.42 * (1 + 0.45 * np.where(np.arange(len(s)) % 2, 1, -1))
-    mid = b.stem(s) - UP * 0.045
-    v = np.stack([mid - side * half[:, None] - UP * (half * 0.45)[:, None], mid, mid + side * half[:, None] - UP * (half * 0.45)[:, None]], 1)
-    h.put(v.reshape(-1, 3), quads(len(s), 3), "needles", green * 0.34)
-    vs, ts, ns = [], [], []
-    teeth = (0.085 + 0.04 * b.age) * min(1.0, 0.65 + 0.3 * b.long)
+    sp = Sprays(rng, LEAF * rng.uniform(0.85, 1.15), out)
+    # Close under the stem, dark: the bed the snow lies on, and what one sees of it from below.
+    for k in range(int(np.clip(round(b.long / (0.15 if fine == 2 else 0.2)), 2, 26))):
+        f = (k + rng.uniform(0.0, 1.0)) * (0.15 if fine == 2 else 0.2) / b.long
+        if f < 0.9:
+            t = 1 if k % 2 else -1
+            sp.add(b.stem(np.array([f]))[0] - UP * 0.035, out * rng.uniform(0.35, 0.8) + side * t * rng.uniform(0.5, 0.9) - UP * rng.uniform(0.1, 0.4), rng.uniform(0.28, 0.42), UP + side * t * 0.4, rng.uniform(0.2, 0.6), 0.6)
     for w in twigs:
         size = float(np.hypot(w.reach, w.ahead * b.long))
-        k = int(np.clip(round(size * dense / 0.08), 2, 12)) if fine == 2 else int(np.clip(round(size * dense / 0.20), 1, 7)) if fine else 1
-        p = w.line(b, np.linspace(0.0, 1.0, k + 1))
-        d = unit(p[-1] - p[0])
-        across = unit(np.cross(d, UP) + 1e-6)
-        got = comb(p, across, teeth * (1 if fine == 2 else 1.25 if fine else 1.7), rng, green)
-        for a, c in zip((vs, ts, ns), got):
-            a += c
-        if fine == 2 and rng.uniform() < 0.5:
-            # Some hang straight down from under it.
-            f = rng.uniform(0.25, 0.9)
-            q = w.line(b, np.array([f]))[0] - UP * 0.02
-            go = unit(out * rng.uniform(-0.1, 0.5) + across * rng.uniform(-0.4, 0.4) - UP)
-            got = comb(np.array([q, q + go * 0.07, q + (go * 0.15 - UP * 0.01)]), unit(np.cross(go, rng.normal(size=3))), teeth * 0.75, rng, green * 0.8)
-            for a, c in zip((vs, ts, ns), got):
-                a += c
-    h.put(np.array(vs), np.arange(len(vs)).reshape(-1, 3), "needles", np.array(ts), None, np.array(ns))
+        last = w is twigs[-1]
+        # Along the twig, to both sides of it.
+        at = 0.05 if fine == 2 else 0.12
+        while at < size - 0.12 and not last:
+            f = at / size
+            q, q1 = w.line(b, np.array([f, min(1.0, f + 0.1)]))
+            d = unit(q1 - q)
+            a = unit(np.cross(d, UP) + 1e-6)
+            for k in (1, -1):
+                sp.add(q, d * rng.uniform(0.6, 0.95) + a * k * rng.uniform(0.5, 0.85) - UP * rng.uniform(0.0, 0.35), rng.uniform(0.22, 0.34) * (0.8 + 0.25 * b.age), UP + a * k * rng.uniform(0.0, 0.5), rng.uniform(0.3, 0.9), 0.72 + 0.28 * f)
+            if fine == 2 and rng.uniform() < 0.5:
+                # Some hang down from under it: the fringe one sees against the light.
+                sp.add(q, d * 0.35 + a * rng.uniform(-0.4, 0.4) - UP * rng.uniform(0.6, 1.0), rng.uniform(0.2, 0.32), a + d * rng.uniform(-0.5, 0.5), 0.5, 0.66)
+            at += gap * rng.uniform(0.8, 1.25)
+        long = float(np.clip(size * 0.85, 0.2, 0.42)) * rng.uniform(0.9, 1.15)
+        f = max(0.0, 1 - 0.72 * long / max(size, 0.05))
+        q, q1 = w.line(b, np.array([f, 1.0]))
+        d = unit(q1 - q)
+        a = unit(np.cross(d, UP) + 1e-6)
+        sp.add(q, d, long, UP + a * rng.uniform(-0.4, 0.4), rng.uniform(0.25, 0.7))
+        if fine == 2 or size > 0.35 or rng.uniform() < 0.35:
+            sp.add(q, d - UP * 0.12, long * 0.88, a + UP * rng.uniform(-0.3, 0.3), rng.uniform(0.3, 0.8), 0.85)
+    sp.put(h)
     if b.long > 0.7:
         s = np.array([0, 0.3, 0.72])
         tube(h, b.stem(s) - UP * 0.03, (0.010 + 0.011 * b.long) * np.linspace(1, 0.25, 3), "bark_spruce", 3, 0.35)
-    # Snow: rolls along the twigs that kept theirs, then a few along the stem, with gaps.
-    lift = UP * 0.012
+    # Snow: over the middle of the bough in a few uneven loaves, bare between them; smaller ones out on the twigs; and crumbs.
+    s, heavy = rng.uniform(0.02, 0.2), min(b.load, 1.2)
+    while s < 0.92:
+        long = rng.uniform(0.26, 0.62) * (0.45 + 0.6 * heavy)
+        e = min(s + long / b.long, 1.02)
+        size = (e - s) * b.long
+        if size > 0.12 and rng.uniform() < 0.25 + 0.75 * heavy:
+            wide = min(0.165, 0.05 + 0.05 * b.long) * (0.6 + 0.5 * heavy) * (1.2 - 0.5 * s) * rng.uniform(0.75, 1.2) * (1.0 if fine == 2 else 0.72)
+            off = side * rng.uniform(-0.35, 0.35) * wide
+            loaf(h, b.stem(np.linspace(s, e, 9)) + off + UP * 0.005, wide, wide * rng.uniform(0.5, 0.66), int(np.clip(round(3 + size / 0.09), 5, 7)) if fine == 2 else 4, 6 if fine == 2 else 4, rng, 0.4 + 0.6 * b.age)
+        s = e + rng.uniform(0.03, 0.22) / b.long
     for w in twigs[:-1]:
         size = float(np.hypot(w.reach, w.ahead * b.long))
-        if w.snow <= 0 or size < 0.16 or fine == 0 and (w.snow < 0.12 or size < 0.3):
+        if w.snow <= 0 or size < 0.2 or rng.uniform() < (0.45 if fine == 2 else 0.7):
             continue
-        a, c = rng.uniform(-0.05, 0.18), rng.uniform(0.55, 0.95)
-        parts = [(a, c)]
-        if fine == 2 and size > 0.6 and rng.uniform() < 0.45:
-            m = rng.uniform(0.4, 0.6)
-            parts = [(a, m - 0.04), (m + 0.08, c)]
-        for a, c in parts:
-            long = size * (c - a)
-            k = int(np.clip(round(2.2 + long / 0.13), 5, 7)) if fine == 2 else 4 if fine and long > 0.3 else 3
-            q = np.linspace(max(a, 0.0), c, 6)
-            fat = (0.036 + 0.050 * min(1.0, long / 0.45)) * (0.55 + 0.6 * w.snow) * (0.75 + 0.35 * b.age) * rng.uniform(0.8, 1.25)
-            if fine == 2 and long < 0.2:
-                dome(h, w.line(b, np.array([(a + c) / 2]))[0], UP + w.side * side * 0.25 + out * 0.2, fat * 1.25, fat * 1.1, rng, 8, 2)
-                continue
-            pillow(h, w.line(b, q) + lift, fat * (1 + rng.uniform(-0.25, 0.25, k)), fat * 0.95 * (1 + rng.uniform(-0.2, 0.2, k)), 4 if fine == 2 else 3, rng)
-    # Tufts, a hand or a fist of snow caught in the needles.
-    for _ in range(int((9 if fine == 2 else 4 if fine else 0) * min(1.0, 0.25 + b.load) * min(1.0, b.long / 1.8))):
+        a = rng.uniform(0.15, 0.55)
+        c = min(0.97, a + rng.uniform(0.14, 0.36) / size)
+        line = w.line(b, np.linspace(a, c, 7))
+        steep = abs(float(unit(line[-1] - line[0])[2]))
+        if steep > 0.8:
+            continue
+        wide = rng.uniform(0.042, 0.085) * (0.65 + 0.4 * w.snow) * (1.25 - 0.6 * steep)
+        loaf(h, line + UP * 0.012, wide, wide * rng.uniform(0.5, 0.68), 5 if fine == 2 else 4, 5 if fine == 2 else 4, rng, 0.8)
+    for _ in range(int((4 if fine == 2 else 0) * min(1.0, 0.25 + b.load) * min(1.0, b.long / 1.8))):
         w = twigs[rng.integers(len(twigs))]
-        q = w.line(b, np.array([rng.uniform(0.3, 1.0)]))[0] + side * rng.normal(0, 0.04) + out * rng.normal(0, 0.04)
-        size = rng.uniform(0.022, 0.055)
-        dome(h, q, UP + rng.normal(0, 0.25, 3), size, size * 0.8, rng, 6, 1)
-    s = rng.uniform(0.03, 0.25)
-    while s < 0.9:
-        long = rng.uniform(0.22, 0.55) * (0.5 + 0.6 * b.load) / max(1.0, b.long * 0.75)
-        if b.long < 0.7:
-            long = 0.7
-        e = min(s + long, 1.04)
-        if rng.uniform() < 0.35 + 0.75 * b.load and e - s > 0.06:
-            size = (e - s) * b.long
-            k = int(np.clip(round(2.5 + size / 0.14), 5, 8)) if fine == 2 else 4 if fine else 3
-            fat = min(0.13, 0.045 + 0.045 * b.long) * (0.55 + 0.55 * min(b.load, 1.2)) * (1.25 - 0.6 * s) * rng.uniform(0.85, 1.2)
-            pillow(h, b.stem(np.linspace(s, e, 8)) + lift, fat * (1 + rng.uniform(-0.25, 0.25, k)), fat * 0.9 * (1 + rng.uniform(-0.2, 0.2, k)), 5 if fine == 2 else 4 if fine else 3, rng)
-        s = e + rng.uniform(0.04, 0.16)
+        q = w.line(b, np.array([rng.uniform(0.3, 1.0)]))[0] + side * rng.normal(0, 0.05) + out * rng.normal(0, 0.05)
+        size = rng.uniform(0.03, 0.055)
+        loaf(h, q + UP * 0.008 + np.linspace(-1, 1, 3)[:, None] * unit(out + side * rng.normal(0, 0.8) - UP * 0.35) * size * 1.3, size, size * 0.6, 4, 4, rng, 1.0)
+
+
+def lay(b: Bough, h: Heap) -> None:
+    """One bough of the great spruce from 14 m on, solid: a dark spike or two for each twig, slivers of snow."""
+    rng = np.random.default_rng(b.seed + 1)
+    twigs = feather(b)
+    green = GREEN * rng.uniform(0.85, 1.15)
+    side = np.array([-np.sin(b.way), np.cos(b.way), 0])
+    s = np.linspace(0.02, 0.88, 3)
+    half = np.sin(np.pi * np.clip(s, 0.05, 1) ** 0.85) ** 0.7 * b.wide * b.long * 0.34
+    mid = b.stem(s) - UP * 0.045
+    v = np.stack([mid - side * half[:, None] - UP * (half * 0.45)[:, None], mid, mid + side * half[:, None] - UP * (half * 0.45)[:, None]], 1)
+    h.put(v.reshape(-1, 3), quads(len(s), 3), "needles", DARK * 1.5)
+    vs, ts, ns = [], [], []
+    for w in twigs:
+        p = w.line(b, np.array([0.0, 1.0]))
+        d = unit(p[-1] - p[0])
+        got = comb(p, unit(np.cross(d, UP) + 1e-6), (0.145 + 0.065 * b.age) * min(1.0, 0.65 + 0.3 * b.long), rng, green)
+        for a, c in zip((vs, ts, ns), got):
+            a += c
+    h.put(np.array(vs), np.arange(len(vs)).reshape(-1, 3), "needles", np.array(ts), None, np.array(ns))
+    if b.long > 0.7:
+        tube(h, b.stem(np.array([0, 0.3, 0.72])) - UP * 0.03, (0.010 + 0.011 * b.long) * np.linspace(1, 0.25, 3), "bark_spruce", 3, 0.35)
+    # The same loaves as near by: the same dice are thrown, only with fewer corners.
+    s, heavy = rng.uniform(0.02, 0.2), min(b.load, 1.2)
+    while s < 0.92:
+        long = rng.uniform(0.26, 0.62) * (0.45 + 0.6 * heavy)
+        e = min(s + long / b.long, 1.02)
+        if (e - s) * b.long > 0.12 and rng.uniform() < 0.25 + 0.75 * heavy:
+            wide = min(0.19, 0.055 + 0.055 * b.long) * (0.6 + 0.5 * heavy) * (1.2 - 0.5 * s)
+            loaf(h, b.stem(np.linspace(s, e, 5)) + UP * 0.02, wide, wide * 0.6, 4, 3, rng, 0.4)
+        s = e + rng.uniform(0.03, 0.22) / b.long
+    for w in twigs[:-1]:
+        size = float(np.hypot(w.reach, w.ahead * b.long))
+        if w.snow > 0 and size > 0.3 and rng.uniform() < 0.6:
+            a = rng.uniform(0.15, 0.55)
+            loaf(h, w.line(b, np.linspace(a, min(0.97, a + 0.3 / size), 4)) + UP * 0.02, 0.07, 0.042, 3, 3, rng, 0.6)
 
 
 def fan(b: Bough, h: Heap, full: int, fat: float = 1.0) -> None:
@@ -250,7 +321,7 @@ def fan(b: Bough, h: Heap, full: int, fat: float = 1.0) -> None:
     for i, w in enumerate(pick):
         last = i == len(pick) - 1
         root = 0.02 if last else w.root
-        tip = b.stem(np.array([1.09]))[0] - UP * 0.05 if last else w.line(b, np.array([1.14]))[0] - UP * 0.05
+        tip = b.stem(np.array([1.05]))[0] - UP * 0.05 if last else w.line(b, np.array([1.04]))[0] - UP * 0.05
         lo, hi = b.stem(np.array([max(0.0, root - base)]))[0], b.stem(np.array([min(1.0, root + base)]))[0]
         if last:
             wide = side * 0.16 * b.wide * b.long * fat
@@ -258,7 +329,7 @@ def fan(b: Bough, h: Heap, full: int, fat: float = 1.0) -> None:
         vs += [lo - UP * 0.05, hi - UP * 0.05, tip]
         ts += [GREEN * 0.6, GREEN * 0.6, GREEN * 1.05]
         ns += [unit(UP * 0.6 + side * w.side * 0.5)] * 3
-        if w.snow > (0.45 if full else 0.0) and not last and (full or i == b.seed % 2):
+        if w.snow > (0.3 if full else 0.0) and not last and (full or i == b.seed % 2):
             # A leaf of snow, bent over the twig, round to the light.
             q = w.line(b, np.array([0.02, 0.5, 0.92]))
             d = unit(q[2] - q[0])
@@ -280,7 +351,7 @@ def fan(b: Bough, h: Heap, full: int, fat: float = 1.0) -> None:
         k = 3
         s = np.linspace(0.06, 0.96, 5)
         fat_ = min(0.13, 0.045 + 0.045 * b.long) * (0.6 + 0.5 * min(b.load, 1.2)) * (1.0 if full else 1.4)
-        pillow(h, b.stem(s) + UP * 0.015, np.full(k, fat_) * rng.uniform(0.6, 1.2, k), np.full(k, fat_ * 0.95), 3, rng)
+        loaf(h, b.stem(s) + UP * 0.015, fat_ * 1.1, fat_ * 0.75, 3, 3, rng, 0.4)
 
 
 def core(s: Shape, h: Heap, sides: int, tiers: int, many: list[Bough]) -> None:
@@ -291,17 +362,19 @@ def core(s: Shape, h: Heap, sides: int, tiers: int, many: list[Bough]) -> None:
         a, b = lo + (hi - lo) * k / tiers, lo + (hi - lo) * min(1.0, (k + 1.5) / tiers)
         wide = lambda z: s.spread * (1 - (z - s.first) / (s.height - s.first)) ** s.taper
         t = np.arange(sides) / sides * 2 * np.pi + rng.uniform(0, 6)
-        low = np.stack([np.cos(t), np.sin(t), np.zeros(sides)], -1) * (wide(a) * rng.uniform(0.15, 0.38, sides) * (1 if tiers > 6 else 0.6))[:, None] + UP * (a - rng.uniform(0, 0.4, sides))[:, None]
+        low = np.stack([np.cos(t), np.sin(t), np.zeros(sides)], -1) * (wide(a) * rng.uniform(0.15, 0.38, sides) * 0.6)[:, None] + UP * (a - rng.uniform(0, 0.4, sides))[:, None]
         x = np.array([s.lean * a / s.height, 0, 0])
         v = np.vstack([low + x, [[s.lean * b / s.height, 0, b]]])
-        h.put(v, np.array([(i, (i + 1) % sides, sides) for i in range(sides)]), "needles", GREEN * 0.45)
+        h.put(v, np.array([(i, (i + 1) % sides, sides) for i in range(sides)]), "needles", DARK)
         if tiers > 6:
-            # Its own dead twigs, so that its rim is not a line.
-            for i in range(sides * 2):
-                f = rng.uniform()
-                q = v[i % sides] * (1 - f) + v[(i + 1) % sides] * f
+            # Twigs of its own, darker for lying deep, so that one never sees what it is.
+            sp = Sprays(rng, LEAF * 0.62, UP * 0.2)
+            for i in range(sides * 4):
+                f, g = rng.uniform(), rng.uniform(0.0, 0.75)
+                q = (v[i % sides] * (1 - f) + v[(i + 1) % sides] * f) * (1 - g) + v[-1] * g
                 out = unit((q - x) * [1, 1, 0])
-                ribbon(h, np.array([q - out * 0.08 + UP * 0.12, q + out * rng.uniform(0.15, 0.5) - UP * rng.uniform(0.05, 0.35)]), np.array([0.06, 0]), rng.normal(size=3), "needles", GREEN * 0.5)
+                sp.add(q - out * 0.05, out * rng.uniform(0.6, 1.0) + np.cross(UP, out) * rng.uniform(-0.6, 0.6) - UP * rng.uniform(0.0, 0.8), rng.uniform(0.3, 0.44), UP + out * rng.uniform(-0.2, 0.9), 0.4)
+            sp.put(h)
 
 
 def build(s: Shape, near: Heap, far: Heap, speck: Heap | None) -> list[Bough]:
@@ -319,9 +392,10 @@ def build(s: Shape, near: Heap, far: Heap, speck: Heap | None) -> list[Bough]:
     core(s, far, 6, 4, many)
     for b in many:
         # What hangs at the height of the eyes is worth the most.
-        lay(b, near, 2 if b.base[2] < (2.8 if not big else 8.0) else 1, 1.35 if big else 1.0)
+        fine = 2 if b.base[2] < (3.0 if not big else 7.0) else 1
+        bear(b, near, fine, 0.36 if big or fine == 1 else 0.27)
         if big:
-            lay(b, far, 0)
+            lay(b, far)
         else:
             fan(b, far, int(b.long > 0.55) + int(b.long > 1.3))
     if speck is not None:
@@ -338,6 +412,15 @@ def build(s: Shape, near: Heap, far: Heap, speck: Heap | None) -> list[Bough]:
         if h is None:
             continue
         top = axis(np.array([s.height * 0.94, s.height * 1.0]))
+        if h is near:
+            sp = Sprays(np.random.default_rng(s.seed), LEAF, UP * 0.1)
+            for k in range(5):
+                a = k * 1.257
+                way = np.array([np.cos(a), np.sin(a), 0])
+                sp.add(top[0] + UP * 0.05 * k, UP * 1.3 + way * 0.7, 0.3, way, -0.3)
+                sp.add(top[1] - UP * 0.22, UP + way * 0.12, 0.28, way, 0.0)
+            sp.put(h)
+            continue
         ribbon(h, top, np.array([0.12, 0.0]), np.array([1.0, 0.4, 0]), "needles", GREEN)
         ribbon(h, top, np.array([0.12, 0.0]), np.array([-0.4, 1.0, 0]), "needles", GREEN)
     z = np.linspace(-0.05, min(s.first + 1.5, 4.0), 14)
@@ -411,8 +494,10 @@ def wind(s: Shape, a: Asset, far: Heap, count: int = 700) -> None:
                 if hit is not None:
                     deep = rng.uniform(0.02, 0.075)
                     p, under, way = np.array(hit) + UP * 0.01, float(np.clip(deep / 0.085, 0.15, 1)), unit(out + rng.normal(0, 0.3, 3))
-                    for h, sides, rings in ((a.near, 8, 2), (far, 5, 1)):
-                        dome(h, p - UP * 0.015, UP + out * 0.2, 0.075 + deep, 0.05 + deep, rng, sides, rings)
+                    wide = 0.06 + deep * 0.6
+                    along = unit(np.array([-out[1], out[0], 0]) + out * rng.uniform(-1, 1) - UP * 0.25) * wide * rng.uniform(1.1, 1.6)
+                    for h, rows, across_ in ((a.near, 5, 5), (far, 3, 3)):
+                        loaf(h, p - UP * 0.012 + np.linspace(-1, 1, 5)[:, None] * along, wide, 0.03 + deep * 0.75, rows, across_, rng, 0.5)
                     break
         ends.append(p)
         a.bulb("c9", colour, p, way, i // 25, dead=rng.uniform() < 0.035, blink=int(rng.uniform() < 0.05), buried=under)

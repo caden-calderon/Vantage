@@ -14,7 +14,7 @@ import numpy as np
 from kit import PLAIN, srgb
 from shell import BLACK, WHITE, House, Tint, hue, ripple, smooth
 
-SNOW = 0.18
+SNOW = 0.225
 """How thick it lies on a cold roof, metres."""
 
 
@@ -29,12 +29,14 @@ class Roof:
     hips: tuple[bool, bool] = (False, False)
     shed: bool = False
     thick: float = SNOW
-    over: tuple[float, float, float, float] = (0.15, 0.15, 0.045, 0.045)
+    over: tuple[float, float, float, float] = (0.17, 0.17, 0.06, 0.06)
     """How far snow hangs out past the deck: front (over the gutter), back, left, right."""
     warm: list[tuple[float, float, float]] = field(default_factory=list)
     """x, y, radius: pipes and flues with a ring melted round them"""
     slides: list[tuple[float, float, float]] = field(default_factory=list)
     """x, width, how far up from the front eave the snow has come away"""
+    runs: list[tuple[float, float]] = field(default_factory=list)
+    """where a gutter hangs along the front eave"""
     m: np.ndarray = field(default_factory=lambda: np.eye(4))
     seed: float = 0.0
     fascia: float = 0.16
@@ -100,9 +102,9 @@ def roof(h: House, x0: float, x1: float, y0: float, y1: float, z: float, pitch: 
     if gutters is None:
         gutters = [(x0, x1)]
     if not gutters:
-        r.over = (0.05, *r.over[1:])
+        r.over = (0.07, *r.over[1:])
     if not back_gutter:
-        r.over = (r.over[0], 0.05, *r.over[2:])
+        r.over = (r.over[0], 0.07, *r.over[2:])
     h.roofs.append(r)
     r.walls = wx0, wx1, wy0, wy1 = walls or (x0 + 0.3, x1 - 0.3, y0 + 0.4, y1 - 0.4)
     ym = y1 if shed else (y0 + y1) / 2
@@ -142,6 +144,7 @@ def roof(h: House, x0: float, x1: float, y0: float, y1: float, z: float, pitch: 
                 m.poly(q if turn > 0 else q[::-1], "trim", trim)
                 q = [(x, ya, za - 0.05), (x, yb, zb - 0.05), (x + s * 0.02, yb, zb - 0.05), (x + s * 0.02, ya, za - 0.05)]
                 m.poly(q if turn < 0 else q[::-1], "trim", trim)
+    r.runs = list(gutters)
     for g0, g1 in gutters:
         gutter(h, g0, g1, y0, z - 0.012, trim)
     if back_gutter and not shed:
@@ -197,7 +200,7 @@ def axis(lo: float, hi: float, c: float, over: tuple[float, float], cell: float,
 ROLL, ROLL_FAR = (-90, -52, -22, 10, 42, 68, 90), (-90, -5, 90)
 
 
-def blanket(h: House, r: Roof, others: Sequence[Roof] = (), cell: tuple[float, float] = (0.55, 0.42), clear: float = 0.3, turns: Sequence[float] = ()) -> None:
+def blanket(h: House, r: Roof, others: Sequence[Roof] = (), cell: tuple[float, float] = (0.36, 0.62), clear: float = 0.3, turns: Sequence[float] = ()) -> None:
     """The snow on one roof."""
     c = min(r.thick * 0.8, (r.y1 - r.y0) * 0.3, (r.x1 - r.x0) * 0.3)
     turns = (turns or ROLL) if h.fine else ROLL_FAR
@@ -222,7 +225,7 @@ def blanket(h: House, r: Roof, others: Sequence[Roof] = (), cell: tuple[float, f
     dx, dy = np.meshgrid(ox, oy)
     a, b = np.meshgrid(hx, hy)
     # The rim is no ruler: it hangs further here, less there.
-    wave = lambda s, k: 1 + 0.38 * np.sin(s * 2.1 + k + r.seed) + 0.25 * np.sin(s * 5.3 + 2 * k + r.seed * 1.9)
+    wave = lambda s, k: 1 + 0.3 * np.sin(s * 1.9 + k + r.seed) + 0.2 * np.sin(s * 4.3 + 2 * k + r.seed * 1.9)
     px = x + dx * np.sqrt(b) * wave(y, 1.0)
     py = y + dy * np.sqrt(a) * wave(x, 4.0)
     keep = np.ones_like(x)
@@ -236,6 +239,9 @@ def blanket(h: House, r: Roof, others: Sequence[Roof] = (), cell: tuple[float, f
     up = r.thick * a * b * np.where(a * b > 0.95, lump, 1 + (lump - 1) * 0.6)
     z = r.rounded(np.clip(px, r.x0 - 0.3, r.x1 + 0.3), py) * 1.0
     z = np.where(a * b < 0.3, np.minimum(z, r.deck(px, py)), z) + up * keep - 0.03 * (1 - keep) - np.where(a * b < 0.01, 0.012, 0)
+    # The lip has crept down here and there: thicker, lower, swollen.
+    creep = smooth(0.15, 0.95, np.sin(px * 0.83 + r.seed * 2.1) * 0.7 + 0.45 * np.sin(px * 2.3 + r.seed)) * smooth(0.95, 0.1, np.abs(py - r.y0)) * (0 if r.shed else 1) * keep
+    z = z + creep * (0.055 * a * b - 0.03 * (1 - b))
     p = np.stack([px, py, z, np.ones_like(z)], -1) @ r.m.T
     xw, yw, zw = p[..., 0], p[..., 1], p[..., 2]
     gone = np.zeros_like(z, bool)
@@ -266,6 +272,15 @@ def snowfall(h: House) -> None:
     """Lays the snow on every roof: last thing to do for a house."""
     for r in h.roofs:
         blanket(h, r, [o for o in h.roofs if o is not r])
+        if h.fine and r.runs:  # a few icicles from every gutter, in no order
+            rng = h.rand(f"drip{r.seed:.2f}{r.z:.2f}")
+            h.m.frames.append(r.m)
+            for a, b in r.runs:
+                for _ in range(max(1, round((b - a) / 4.5))):
+                    x, w = rng.uniform(a + 0.2, max(b - 1.0, a + 0.3)), rng.uniform(0.35, 0.9)
+                    if x + w < b:
+                        icicles(h, [(x, x + w)], r.y0 - 0.13, r.z - 0.07, f"{x:.2f}", float(rng.uniform(0.12, 0.3)))
+            h.m.frames.pop()
 
 
 def icicles(h: House, runs: Sequence[tuple[float, float]], y: float, z: float, tag: str, longest: float = 0.3, every: float = 0.11) -> None:
@@ -358,9 +373,9 @@ def peak(r: Roof, wide: float) -> list[tuple[float, float]]:
     return [(0, low), (wide / 2, r.ridge - 0.03), (wide, low)]
 
 
-def rake_line(r: Roof, xa: float, xb: float, y: float, drop: float = 0.05) -> list[tuple[float, float, float]]:
+def rake_line(r: Roof, xa: float, xb: float, y: float, drop: float = 0.09) -> list[tuple[float, float, float]]:
     """Where bulbs are clipped along a street gable's edges: up one side, over the top, down the other."""
-    return [(xa, y, r.z - drop), ((xa + xb) / 2, y, r.ridge - drop), (xb, y, r.z - drop)]
+    return [(xa, y - 0.045, r.z - drop), ((xa + xb) / 2, y - 0.045, r.ridge - drop), (xb, y - 0.045, r.z - drop)]
 
 
 def shed_porch(h: House, x0: float, x1: float, y0: float, y1: float, z: float, pitch: float, ceiling: float | None = None, **more: object) -> Roof:
