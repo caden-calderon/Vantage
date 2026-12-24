@@ -215,7 +215,7 @@ class Bed:
         while x < b.long * 0.99:
             a = size * rng.uniform(0.09, 0.2)
             if rng.uniform() < 0.86 * much:
-                add(x + a * 0.5, rng.normal(0, 0.03), a, a * rng.uniform(0.5, 0.75), rng.normal(0, 0.3), size * rng.uniform(0.045, 0.085))
+                add(x + a * 0.5, rng.normal(0, 0.03), a, a * rng.uniform(0.5, 0.75), rng.normal(0, 0.3), size * rng.uniform(0.055, 0.105))
             x += a * rng.uniform(1.0, 1.9)
         for w in twigs[:-1]:
             long = float(np.hypot(w.reach, w.ahead * b.long))
@@ -226,7 +226,7 @@ class Bed:
                 a = size * rng.uniform(0.07, 0.14) * (0.75 + 0.4 * min(1.0, long))
                 # Tips carry most of what one sees from below.
                 if rng.uniform() < (0.5 + 0.3 * at) * much:
-                    add(b.long * (w.root + w.ahead * at), w.side * w.reach * at, a, a * rng.uniform(0.42, 0.7), turn + rng.normal(0, 0.25), size * rng.uniform(0.03, 0.062))
+                    add(b.long * (w.root + w.ahead * at), w.side * w.reach * at, a, a * rng.uniform(0.42, 0.7), turn + rng.normal(0, 0.25), size * rng.uniform(0.038, 0.078))
                 at += (a / long) * rng.uniform(1.4, 3.2)
 
     def sheet(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
@@ -253,14 +253,6 @@ class Bed:
         s = np.clip(x / b.long, 0, 1.1)
         x, y = x + 0.10 * b.sag * s**2 * b.long, y - b.bend * s**2 * b.long
         return x, y, float(p[2] - self.sheet(np.array(x), np.array(y))[2])
-
-    def bury(self, x: float, y: float, high: float, rng: np.random.Generator) -> None:
-        """A hump over a bulb, and what makes it part of the load it lies in."""
-        root = np.arctan2(np.sign(y) * 0.8, 1.0) if abs(y) > 0.05 else 0.0
-        self.blobs.append((x, y, 0.085 + 0.45 * high, 0.07 + 0.4 * high, root, high))
-        for k in (-1, 1):
-            far = rng.uniform(0.09, 0.16)
-            self.blobs.append((x + k * far * np.cos(root), y + k * far * np.sin(root), rng.uniform(0.09, 0.14), rng.uniform(0.055, 0.08), root + rng.normal(0, 0.3), high * rng.uniform(0.35, 0.6)))
 
     def deep(self, x: np.ndarray, y: np.ndarray, fat: float = 0.0) -> np.ndarray:
         """How much snow lies there; under 0 none. fat: metres added to every load, for grids too wide to catch the small ones."""
@@ -352,10 +344,11 @@ def bear(b: Bough, bed: Bed, h: Heap, fine: int, gap: float) -> None:
             sp.add(q, d - UP * 0.12, long * 0.88, a + UP * rng.uniform(-0.3, 0.3), rng.uniform(0.3, 0.8), 0.85)
     sp.put(h)
     if b.long > 0.7:
-        s = np.array([0, 0.3, 0.72])
-        tube(h, b.stem(s) - UP * 0.03, (0.010 + 0.011 * b.long) * np.linspace(1, 0.25, 3), "bark_spruce", 3, 0.35)
-    high = b.base[2] > (6.5 if b.great else 3.6)
-    bed.draw(h, 0.082 if fine == 2 and not high else 0.1)
+        # Swollen where it leaves the trunk, and never quite straight.
+        s = np.array([0, 0.05, 0.12, 0.3, 0.5, 0.74])[:: 1 if b.great else 2]
+        p = b.stem(s) - UP * 0.03 + side * (0.022 * b.long * np.sin(s * 11 + b.seed % 6) * (s > 0.04))[:, None]
+        tube(h, p, (0.010 + 0.011 * b.long) * np.interp(s, (0, 0.05, 0.12, 0.74), (1.75, 1.2, 0.95, 0.25)), "bark_spruce", 4 if b.great and fine == 2 else 3, 0.35)
+    bed.draw(h, float(np.interp(b.base[2], (4.0, 9.0) if b.great else (2.5, 6.0), (0.09, 0.15))))
 
 
 def lay(b: Bough, bed: Bed, h: Heap) -> None:
@@ -460,7 +453,7 @@ def core(s: Shape, h: Heap, sides: int, tiers: int, many: list[Bough]) -> None:
             sp.put(h)
 
 
-def settle(beds: list[Bed], bulbs: list[dict]) -> None:
+def settle(beds: list[Bed], bulbs: Sequence[dict], near: Heap, far: Heap) -> None:
     """Bulbs and snow on the same boughs: what is snowed under gets a hump on the bough it lies on, what is not has melted itself free."""
     rng, lost, open_ = np.random.default_rng(41), 0, 0
     for b in bulbs:
@@ -478,12 +471,32 @@ def settle(beds: list[Bed], bulbs: list[dict]) -> None:
             elif (score := abs(high - 0.03) + 2 * over) < least:
                 best, least = (bed, x, y, high), score
         if b["buried"] > 0:
-            lost += least > 0.16
-            bed, x, y, high = best
-            bed.bury(x, y, float(np.clip(high + 0.025 + 0.03 * b["buried"], 0.05, 0.19)), rng)
+            lost += least > 0.25
+            bed, x, y, _ = best
+            e = np.array([0.06, 0.0])
+            along = unit(bed.sheet(np.array(x) + e[0], np.array(y)) - bed.sheet(np.array(x) - e[0], np.array(y)) + (bed.side * np.sign(y) * 0.09 if abs(y) > 0.06 else 0))
+            hump(near, far, p, along, b["buried"], rng)
         else:
             open_ += 1
     print(f"    {lost} buried bulbs lie on no bough, {open_} are free")
+
+
+def hump(near: Heap, far: Heap, p: np.ndarray, along: np.ndarray, under: float, rng: np.random.Generator) -> None:
+    """A bulb snowed under: a small uneven load on the end of a twig, longer than wide, its back over the bulb, crumbling into the needles all round."""
+    along = unit(along * [1, 1, 0] + UP * np.clip(along[2], -0.45, 0.2))
+    side = unit(np.cross(UP, along))
+    high = 0.055 + 0.035 * under
+    long, wide, seed = rng.uniform(0.15, 0.21), rng.uniform(0.09, 0.125), int(rng.integers(1 << 30))
+    mid = p + UP * (0.024 + 0.02 * under - high) + along * rng.uniform(-0.03, 0.03)
+    for h, n, m in ((near, 11, 8), (far, 4, 3)):
+        y, x = np.meshgrid(np.linspace(-1.35, 1.35, m), np.linspace(-1.35, 1.35, n), indexing="ij")
+        x, y = x + 0.06 * np.sin(y * 9), y + 0.07 * np.sin(x * 7)
+        q = np.stack([x * long, y * wide], -1)
+        g = 1 - (x**2 + (y + 0.18 * np.sin(x * 2.4 + seed % 7)) ** 2) * (1 + 0.24 * lumps(q, 0.16, seed) + 0.12 * lumps(q, 0.07, seed + 1)) ** 2 if h is near else 1.15 - x**2 - y**2
+        d = np.where(g > 0, np.maximum(g, 0) ** 0.62 * high * (1 + (0.2 * lumps(q, 0.11, seed + 2) if h is near else 0)), g * high)
+        # It hangs down a little to both sides and at its end.
+        base = mid + along * (x * long)[..., None] + side * (y * wide)[..., None] - UP * (0.045 * np.abs(y) ** 1.8 + 0.03 * np.maximum(x, 0) ** 2)[..., None]
+        crust(h, base, np.broadcast_to(unit(UP + side * 0.0), base.shape) + side * (y * 0.35)[..., None] + along * (x * 0.3)[..., None], d, 0.034, 0.015, 0.4, 0.0 if h is near else 0.5)
 
 
 def build(s: Shape, near: Heap, far: Heap, speck: Heap | None, bulbs: Sequence[dict] = ()) -> list[Bough]:
@@ -505,7 +518,7 @@ def build(s: Shape, near: Heap, far: Heap, speck: Heap | None, bulbs: Sequence[d
     core(s, far, 6, 4, many)
     beds = [Bed(b, feather(b), 1.0 if big else float(np.clip(0.55 + 0.5 * b.load, 0.3, 1.1))) for b in many]
     if big:
-        settle(beds, bulbs)
+        settle(beds, bulbs, near, far)
     for b, bed in zip(many, beds):
         # What hangs at the height of the eyes is worth the most.
         fine = 2 if b.base[2] < (3.0 if not big else 7.0) else 1

@@ -128,8 +128,13 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
   // Look into the relief: march from just above the snow to the floor of the deepest print.
   var q = p.xz;
   let close = 1.0 - smoothstep(6.0, 9.0, away);
-  if (close > 0.0) {
-    let slant = v.xz / sink * close;
+  let slant = v.xz / sink * close;
+  // Most snow nobody has walked on. One look at a coarse copy of the map, here and as far along as the sight could reach into a hole, and all that follows about prints is spared.
+  var trodden = far.y > 0.0;
+  for (var i = 0; i < 3 && !trodden; i++) {
+    let c = textureSampleLevel(middle, smp, (p.xz + slant * (0.03 - 0.065 * f32(i))) * ${f(1 / MIDDLE.side)}, 4.0).rg; trodden = abs(c.x - ${LOWEST}) > 0.0005 || c.y > 0.003;
+  }
+  if (close > 0.0 && trodden) {
     const TOP = 0.03; const STEPS = 12;
     let drop = (TOP + 0.13) / f32(STEPS);
     var y = TOP;
@@ -147,13 +152,15 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
     }
     q = p.xz + slant * y;
   }
-  let here = printAt(q, lod, far, sharp, middle, wide, smp);
-  let h = here.x;
+  var here = vec2f(0.0); if (trodden) { here = printAt(q, lod, far, sharp, middle, wide, smp); }
+  let h = here.x; var slope = vec2f(0.0);
   let w = max(max(0.0039, px), 0.016 * far.x + 0.05 * far.y);
-  let r1 = printAt(q + vec2f(w, 0.0), lod, far, sharp, middle, wide, smp).x; let l1 = printAt(q - vec2f(w, 0.0), lod, far, sharp, middle, wide, smp).x;
-  let f1 = printAt(q + vec2f(0.0, w), lod, far, sharp, middle, wide, smp).x; let b1 = printAt(q - vec2f(0.0, w), lod, far, sharp, middle, wide, smp).x;
-  // Far off, a print is a faint dent and not a dash.
-  var slope = vec2f(r1 - l1, f1 - b1) / (2.0 * w) * (1.0 - 0.55 * far.y);
+  if (trodden) {
+    let r1 = printAt(q + vec2f(w, 0.0), lod, far, sharp, middle, wide, smp).x; let l1 = printAt(q - vec2f(w, 0.0), lod, far, sharp, middle, wide, smp).x;
+    let f1 = printAt(q + vec2f(0.0, w), lod, far, sharp, middle, wide, smp).x; let b1 = printAt(q - vec2f(0.0, w), lod, far, sharp, middle, wide, smp).x;
+    // Far off, a print is a faint dent and not a dash.
+    slope = vec2f(r1 - l1, f1 - b1) / (2.0 * w) * (1.0 - 0.55 * far.y);
+  }
 
   // Light: what lands on level snow here, and which way most of it comes.
   let ea = textureSampleGrad(a, aS, at, dx * ${SIZE}, dy * ${SIZE}).rgb; let eb = textureSampleGrad(b, aS, at, dx * ${SIZE}, dy * ${SIZE}).rgb;
@@ -168,11 +175,15 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
   let el = max(dot(electric, vec3f(0.4)), 1e-9); let so = max(dot(lamp, vec3f(0.4)), 1e-9);
   let main = (toward.xy * el + toward.zw * so) / (el + so);
   let flat = length(main); let way = main / max(flat, 1e-4);
-  let c1 = printAt(q + way * 0.02 * reach, soft + 0.8, far, sharp, middle, wide, smp).x; let c2 = printAt(q + way * 0.05 * reach, soft + 1.6, far, sharp, middle, wide, smp).x; let c3 = printAt(q + way * 0.11 * reach, soft + 2.4, far, sharp, middle, wide, smp).x;
-  let ledge = max(max((c1 - h) / 0.02, (c2 - h) / 0.05), (c3 - h) / 0.11) / reach;
-  let r2 = printAt(q + vec2f(0.05, 0.02) * reach, soft + 1.8, far, sharp, middle, wide, smp).x; let l2 = printAt(q - vec2f(0.05, 0.02) * reach, soft + 1.8, far, sharp, middle, wide, smp).x;
-  let f2 = printAt(q + vec2f(-0.02, 0.05) * reach, soft + 1.8, far, sharp, middle, wide, smp).x; let b2 = printAt(q - vec2f(-0.02, 0.05) * reach, soft + 1.8, far, sharp, middle, wide, smp).x;
-  let rim = max(0.0, 0.25 * (r2 + l2 + f2 + b2) - h) / (0.055 * reach);
+  var ledge = 0.0; var round_ = 0.0;
+  if (trodden) {
+    let c1 = printAt(q + way * 0.02 * reach, soft + 0.8, far, sharp, middle, wide, smp).x; let c2 = printAt(q + way * 0.05 * reach, soft + 1.6, far, sharp, middle, wide, smp).x; let c3 = printAt(q + way * 0.11 * reach, soft + 2.4, far, sharp, middle, wide, smp).x;
+    ledge = max(max((c1 - h) / 0.02, (c2 - h) / 0.05), (c3 - h) / 0.11) / reach;
+    let r2 = printAt(q + vec2f(0.05, 0.02) * reach, soft + 1.8, far, sharp, middle, wide, smp).x; let l2 = printAt(q - vec2f(0.05, 0.02) * reach, soft + 1.8, far, sharp, middle, wide, smp).x;
+    let f2 = printAt(q + vec2f(-0.02, 0.05) * reach, soft + 1.8, far, sharp, middle, wide, smp).x; let b2 = printAt(q - vec2f(-0.02, 0.05) * reach, soft + 1.8, far, sharp, middle, wide, smp).x;
+    round_ = 0.25 * (r2 + l2 + f2 + b2);
+  }
+  let rim = max(0.0, round_ - h) / (0.055 * reach);
   let open = 1.0 / (1.0 + 0.8 * rim);
 
   // Loose snow: two turned layers of each scale, so no tile shows. Trodden snow keeps less of it.
@@ -191,6 +202,7 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
   // What the wind has shaped: long low swells, a few metres from one to the next.
   let l_3 = textureSampleGrad(broad, tile, L3 * q, L3 * dx, L3 * dy); let l3s = (l_3.rg * 2.0 - 1.0) * L3 * ${f(LUMPS * 4.7)};
   slope += (g1s * 0.8 + g2s * 0.6) * mix(0.15, 0.5, max(pressed, packed * 0.6)) + (l1s * 0.4 + l2s * 0.6 + l3s * 0.9) * loose;
+  let swell = ground.yz + (l1s * 0.4 + l2s * 0.6 + l3s * 0.9) * loose;
   let blotch = (l_1.a + l_2.a - 1.0) * 2.7;
   let lump = (l_1.b + l_2.b - 1.0) * ${f(LUMPS_TALL)};
 
@@ -208,8 +220,8 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
   let direct = (seen_ + lamp) * (0.72 * lean * shade + 0.28 * open);
   // Where nothing but the sky lights it, a hole is dark because it sees less of the sky, and that is all there is to see it by.
   // The sky is a little brighter over the town than over the woods; without that, blue snow has no shape at all.
-  let skylit = sky * mix(open * open * 0.55, 1.0, open) * (0.45 + 0.55 * n.y) * clamp(1.0 - dot(whole, vec2f(-0.83, 0.56)) * 1.5, 0.45, 1.6);
-  let edge = clamp((h - 0.25 * (r2 + l2 + f2 + b2)) / 0.02, 0.0, 1.0) * (1.0 - far.x);
+  let skylit = sky * mix(open * open * 0.55, 1.0, open) * (0.45 + 0.55 * n.y) * clamp(1.0 - dot(swell, vec2f(-0.83, 0.56)) * 1.5, 0.45, 1.6);
+  let edge = clamp((h - round_) / 0.02, 0.0, 1.0) * (1.0 - far.x);
   let lit = (direct * (1.0 + 0.3 * edge) + skylit) * nook;
 
   // Trodden snow is greyer; on the road it is half ice, with a little of the grit and the dark below.
