@@ -6,6 +6,8 @@ import { D, W } from './layout';
 
 /** Circuits: 1 to 13 are the houses, then the park, then the street lamps. 0 is nothing. */
 export const MOST = 24;
+/** The one bulb in the house whose people are away hangs on a timer: seconds it burns, and seconds it does not. */
+const BURNS = 100, RESTS = 45;
 /** Seconds a sodium lamp stays dark before it strikes again, and how long it takes to come up. Really minutes; the walker is not kept that long. */
 const RESTRIKE = 16, RUN_UP = 55, LULL = 7.5;
 
@@ -32,6 +34,8 @@ export class Power {
   private park: number;
   private shares: Uint8Array;
   private since = -1;
+  private timer = 0;
+  private readonly timed: number;
   private back = new Float32Array(MOST);
   private waver = new Float32Array(MOST);
   private told = new Set<number>();
@@ -42,6 +46,7 @@ export class Power {
   constructor(world: World) {
     this.houses = world.head.lots.length;
     this.park = this.houses + 1;
+    this.timed = world.head.lots.findIndex((l) => l.name === 'dark') + 1;
     this.shares = world.crate.get<Uint8Array>('shares');
     const make = (w: number, h: number) => { const t = new DataTexture(new Uint16Array(w * h * 4).fill(DataUtils.toHalfFloat(1)), w, h, RGBAFormat, HalfFloatType); t.wrapS = t.wrapT = RepeatWrapping; t.needsUpdate = true; return t; };
     this.mains = make(W / 2, D / 2);
@@ -77,7 +82,8 @@ export class Power {
   }
 
   update(dt: number): void {
-    if (this.since < 0) return;
+    this.timer = (this.timer + dt) % (BURNS + RESTS);
+    if (this.since < 0) { this.click(dt); return; }
     this.since += dt;
     const t = this.since;
     if (t >= LULL && t - dt < LULL) this.onLull();
@@ -105,6 +111,15 @@ export class Power {
     // Light too faint to belong to anyone goes with the street as a whole.
     for (let k = 0; k < 4; k++) { let sum = 0; for (let c = 1; c <= this.houses; c++) sum += this.colour[c * 4 + k]; this.colour[k] = sum / this.houses; }
     if (t > rest) { this.since = -1; this.up.fill(1); this.colour.fill(1); this.sodium.value.set(1, 0.26, 0); }
+    this.write();
+  }
+
+  /** A click, and a wire that takes a tenth of a second over it. */
+  private click(dt: number): void {
+    const c = this.timed, on = this.timer < BURNS ? 1 : 0, was = this.up[c];
+    if (!c || was === on) return;
+    const v = on ? Math.min(1, was + dt / 0.12) : Math.max(0, was - dt / 0.16);
+    this.up[c] = v; this.colour[c * 4] = v; this.colour[c * 4 + 1] = v ** 1.5; this.colour[c * 4 + 2] = v ** 2.2; this.colour[c * 4 + 3] = v;
     this.write();
   }
 
