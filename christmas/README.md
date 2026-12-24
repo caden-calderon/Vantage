@@ -21,7 +21,7 @@ You can go anywhere: up to the windows, over the pond, into the woods. Keep walk
 Address switches: `?at=park` (or street, show, tree, woods, hill, lamp ...) to start elsewhere, `?look=video`, `?px=1.2` (megapixels drawn), `?flakes=`, `?steps=`, `?fog=`, `?msaa=`.
 
 ## The world is built, not drawn
-`public/world/` is made by the steps below and is not in git (about 70 MB). After a fresh clone, or after changing any of the parts:
+`public/world/` (about 70 MB) is made by the steps below. It is in git, so a fresh clone runs at once; since every new version stays in the history for good, commit it when a round of work is done and not after every try. After changing any of the parts:
 ```sh
 uv run tools/plan.py                                        # road, lots, trees, the lie of the land: plan/, and a drawing in out/plan.png
 uv run tools/kit/textures.py                                # every material's texture, from the free ones listed in docs/research/assets.md
