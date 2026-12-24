@@ -25,7 +25,7 @@ export function createView() {
     night: uniform(new Vector3(0.00018, 0.00052, 0.0016)),
     /** Colour of the sodium lamps, which changes as they warm. */
     sodium: uniform(new Vector3(1, 0.26, 0.0)),
-    exposure: uniform(180),
+    exposure: uniform(225),
   };
 }
 export type View = ReturnType<typeof createView>;

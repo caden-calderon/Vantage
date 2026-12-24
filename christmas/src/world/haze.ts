@@ -30,7 +30,7 @@ fn march(uv: vec2f, pixel: vec2f, clear: f32, eye: vec3f, right: vec3f, up: vec3
     let p = eye + v * d;
     let a = 1.0 - exp(-air.x * curtains(p, drift, d, cloud, cloudS) * 2.0 * far * u / f32(N));
     // What passes a spot from all round is sent on evenly, and a little more of it by way of other snow.
-    glow += seen * a * (airAt(p, sodium, air3, mains, smooth_) * 0.1 + sky * air.z);
+    glow += seen * a * (airAt(p, sodium, air3, mains, smooth_) * 0.055 + sky * air.z);
     seen *= 1.0 - a;
   }
   return vec4f(glow, far);
@@ -67,7 +67,7 @@ fn veils(eye: vec3f, v: vec3f, far: f32, pixel: f32, drift: vec3f, air: vec3f, n
       let s = select(both.x, both.y, along);
       if (s < 0.012) { continue; } // mostly gaps between flakes
       let window = smoothstep(8.0, 16.0, d) * (1.0 - smoothstep(38.0, 62.0, d));
-      sum += share / max(speed, 0.35) * window * s * curtains(p, drift, d, cloud, cloudS) * (airAt(p, sodium, air3, mains, smooth_) * 0.1 + sky * air.z) * exp(-air.x * d);
+      sum += share / max(speed, 0.35) * window * s * curtains(p, drift, d, cloud, cloudS) * (airAt(p, sodium, air3, mains, smooth_) * 0.055 + sky * air.z) * exp(-air.x * d);
     }
   }
   return sum;

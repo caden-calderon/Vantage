@@ -157,7 +157,9 @@ fn drawSolid(p: vec4f, n0: vec3f, uv: vec4f, tint: vec4f, gl: vec4f, gl2: vec4f,
   if (share < 1.0) { if (melts(pixel, share) < 0.5) { discard; } }
   let up = textureLoad(own, vec2i(${circuit}, 0), 0);
   let s = stuffAt(p.w, vec2f(${tile[0]}, ${tile[1]}) + uv.xy * vec2f(${tile[2]}, ${tile[3]}), normalize(n0), p.xyz, tint, colour, relief, smp);
-${close ? '  // Sprays of needles are cut out of their picture.\n  if (s.kind > 4.5 && s.rough < 0.42 - 0.02 * min(away, 12.0)) { discard; }\n' : ''}  var electric: vec3f; var sky: f32; var lamp: f32; var tv = 0.0;
+${close ? '  // Sprays of needles are cut out of their picture.\n  if (s.kind > 4.5 && s.rough < 0.42 - 0.02 * min(away, 12.0)) { discard; }\n' : ''}  // As in trees.ts: needles are the darkest green there is, not black.
+  let green = 1.0 + 1.3 * (step(abs(p.w - 16.0), 0.5) + step(4.5, s.kind));
+  var electric: vec3f; var sky: f32; var lamp: f32; var tv = 0.0;
 ${pics ? `
   let ea = clamp(textureSample(a, aS, uv.zw).rgb, vec3f(0.0), vec3f(1.0)); let eb = clamp(textureSample(b, aS, uv.zw).rgb, vec3f(0.0), vec3f(1.0));
   electric = ea * ea * vec3f(${baked!.most.a.map(f).join(', ')}); let rest = eb * eb * vec3f(${baked!.most.b.map(f).join(', ')});
@@ -174,7 +176,7 @@ ${pics ? `
   // Televisions jump from shot to shot.
   let shot = floor(t * 0.31 + ${f((circuit * 0.37) % 1)}) * 1.618 + floor(t * 0.83) * 0.7071; let flick = 0.25 + 0.75 * fract(sin(shot * 12.9898) * 43758.5453);
   let screen = vec3f(0.5, 0.68, 1.0) * flick * up.a;
-  var sum = s.albedo * 0.3183 * (fall + screen * tv) * bend;
+  var sum = s.albedo * green * 0.3183 * (fall + screen * tv) * bend;
   if (s.kind > 1.5) {
     if (s.kind < 2.5) { sum = tint.rgb * tint.a * 8.0 * up.rgb * 0.02 + sum * 0.2; }
     else if (s.kind < 3.5) {

@@ -10,8 +10,8 @@ import type { View } from './view';
 
 /** three's typings know nothing of functions that hand back a matrix's columns. */
 const Fn = flow as unknown as (f: () => unknown) => () => never;
-/** How much brighter a bulb looks than the light it throws would have it, so that bulbs lead and walls follow. */
-const SHOWN = 2.4;
+/** What a bulb shows of its real brightness, which is some thousand times that of the snow round it: enough to be the brightest thing there, not so much that its glow swallows the tree it hangs in. */
+const SHOWN = 0.42;
 /** Metres within which a bulb is a thing of glass, and beyond which it is a spark. They overlap by nothing: each knows its own. */
 const CLOSE = 7;
 const near = shader<'vec3'>(NEAREST);
@@ -149,7 +149,7 @@ fn drawGlass(seen: vec4f, form: vec4f, inside: vec3f, right: vec3f, up: vec3f, a
   let wire = exp(-pow(length(vec2f(dot(inside.xz, normalize(right.xz + vec2f(1e-4))) * 1.0, (inside.y - 0.42) * 3.0)) * 2.6, 2.0)) * facing * facing;
   let clear = light * (0.35 + 0.75 * (1.0 - facing)) + (light * 2.0 + vec3f(1.0, 0.62, 0.3) * most * 2.2) * smoothstep(0.35, 0.95, wire);
   let shine = pow(max(0.0, dot(reflect(ahead, n), normalize(vec3f(0.3, 0.8, 0.5)))), 24.0) * 0.0012;
-  return vec4f(mix(painted, clear, form.w) + vec3f(0.0006, 0.0007, 0.001) + shine, exp(-${DISTANCE} * seen.w));
+  return vec4f(mix(painted, clear, form.w) * 0.35 + vec3f(0.0006, 0.0007, 0.001) + shine, exp(-${DISTANCE} * seen.w));
 }`)({ seen, form, inside: side, right: v.right, up: v.up, ahead: v.ahead }) as never;
     this.glass = new Mesh(shape, g);
     this.glass.frustumCulled = false;
