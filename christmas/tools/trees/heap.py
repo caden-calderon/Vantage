@@ -24,7 +24,7 @@ LIT, GLOW = list(PALETTE).index("lit"), 0.4
 """The star at the top is the one thing that gives light by itself: there alpha is strength over 8, as everywhere in the kit."""
 
 
-__all__ = ["ORDER", "PALETTE", "UP", "Asset", "Heap", "blown", "dome", "loaf", "pillow", "quads", "ribbon", "save", "tube", "unit"]
+__all__ = ["ORDER", "PALETTE", "UP", "Asset", "Heap", "blown", "dome", "loaf", "pillow", "quads", "ribbon", "save", "smear", "tube", "unit"]
 
 
 def unit(v: np.ndarray) -> np.ndarray:
@@ -267,7 +267,7 @@ def loaf(h: Heap, p: np.ndarray, wide: float, deep: float, rows: int, across: in
     v = np.empty((rows, across, 3))
     for k, c in enumerate(x):
         w = wide * (np.where(c < 0, left, right) * c + wander * (1 - abs(c)))
-        t = deep * (np.sqrt(max(0.0, 1 - abs(c) ** 2.2)) * (0.12 + 0.88 * body) * wave(0.16) * rng.uniform(0.88, 1.12, rows) - (0.22 if abs(c) > 0.99 else 0))
+        t = deep * (np.sqrt(max(0.0, 1 - abs(c) ** 2.2)) * (0.12 + 0.88 * body) * wave(0.16) * rng.uniform(0.95, 1.05, rows) - (0.22 if abs(c) > 0.99 else 0))
         v[:, k] = q + side * w[:, None] + up * t[:, None] - UP * (hang * np.abs(w) ** 1.5 * 1.6)[:, None]
     f = quads(rows, across)
     flat = v.reshape(-1, 3)
@@ -276,7 +276,7 @@ def loaf(h: Heap, p: np.ndarray, wide: float, deep: float, rows: int, across: in
     for k in range(3):
         np.add.at(n, f[:, k], c)
     round_ = side[:, None] * x[None, :, None] + up[:, None] * np.sqrt(np.clip(1.05 - x**2, 0, 1))[None, :, None] + d[:, None] * (np.sign(u) * np.abs(u) ** 6)[:, None, None]
-    h.put(flat, f, "snow", 0.5, None, unit(unit(n) * 0.8 + unit(round_).reshape(-1, 3)))
+    h.put(flat, f, "snow", 0.5, None, unit(unit(n) * 0.55 + unit(round_).reshape(-1, 3)))
 
 
 def dome(h: Heap, at: np.ndarray, out: np.ndarray, size: float, thick: float, rng: np.random.Generator, sides: int = 8, rings: int = 2, stretch: float = 1.0) -> None:
@@ -303,27 +303,50 @@ def dome(h: Heap, at: np.ndarray, out: np.ndarray, size: float, thick: float, rn
     h.put(np.array(v), np.array(f), "snow", 0.5, None, np.array(n))
 
 
-def blown(near: Heap, far: Heap | None, trunk: np.ndarray, girth: np.ndarray, wind: float, rng: np.random.Generator, foot: float, clots: int) -> None:
-    """What the wind has stuck to one side of a trunk: a clot that climbs from the ground, and smaller ones higher up, each a huddle of lumps. trunk: points from the ground up."""
+def smear(h: Heap, trunk: np.ndarray, girth: np.ndarray, turn: float, lo: float, hi: float, wide: float, thick: float, rng: np.random.Generator, rows: int, across: int, foot: bool) -> None:
+    """One flat patch of blown snow on a trunk, following its bark, thin and ragged toward its edge. wide: half its width in metres. foot: it stands on the ground and narrows upward;
+    otherwise it is a lone patch, longer than wide."""
+    v, f, _, m = h.whole()
+    bark = np.isin(m, [i for i, k in enumerate(PALETTE) if k.startswith("bark")])
+    tree = BVHTree.FromPolygons(v.tolist(), f[bark].tolist())
     top = trunk[:, 2]
-
-    def lump(z: float, turn: float, size: float, thick: float, sides: int = 7) -> None:
+    y = np.linspace(0, 1, rows)
+    x = np.linspace(-1, 1, across)
+    a, b, c = rng.uniform(0, 6.28, 3)
+    shape = (1 - y**1.6) ** 0.75 if foot else np.sqrt(np.clip(1 - (2 * y - 1) ** 2, 0, 1))
+    left, right = (shape * (1 + 0.28 * np.sin(y * 9 + k) + 0.16 * np.sin(y * 21 + k * 2)) for k in (a, b))
+    points, normals = [], []
+    for i in range(rows):
+        z = lo + (hi - lo) * y[i]
         at = np.array([np.interp(z, top, trunk[:, k]) for k in range(3)])
+        at[2] = z
         r = float(np.interp(z, top, girth))
-        out = np.array([np.cos(turn), np.sin(turn), 0])
-        dome(near, at + out * r * 0.97, out + UP * 0.25, size, thick, rng, sides, 2, rng.uniform(1.0, 1.6))
-        if far is not None and size > 0.07:
-            dome(far, at + out * r * 0.97, out + UP * 0.25, size, thick * 0.8, rng, 5, 1, 1.3)
+        for q in x:
+            t = turn + 0.25 * np.sin(y[i] * 3 + c) * wide / max(r, wide) + min(1.15, wide / r) * q * (left[i] if q < 0 else right[i])
+            out = np.array([np.cos(t), np.sin(t), 0.0])
+            far = r * 1.7 + 0.12
+            hit = tree.ray_cast(Vector(at + out * far), Vector(-out), far)[3]
+            # A limb in the way is not the trunk.
+            skin = r if hit is None or abs(far - hit - r) > r * 0.6 + 0.03 else far - hit
+            body = (1 - abs(q) ** 2.5) * (np.clip(1.25 - y[i], 0, 1) if foot else shape[i]) * (1 + 0.2 * np.sin(y[i] * 7 + q * 2 + c))
+            edge = abs(q) > 0.99 or i == rows - 1 or i == 0 and not foot
+            points.append(at + out * (skin - 0.012 if edge else skin + 0.006 + thick * body))
+            normals.append(unit(out + UP * 0.25 + np.array([-out[1], out[0], 0]) * q * 0.45))
+    h.put(np.array(points), quads(rows, across), "snow", 0.5, None, np.array(normals))
 
+
+def blown(near: Heap, far: Heap | None, trunk: np.ndarray, girth: np.ndarray, wind: float, rng: np.random.Generator, foot: float, clots: int) -> None:
+    """What the wind has stuck to one side of a trunk: a smear that climbs from the ground, and a few flat patches higher up. trunk: points from the ground up."""
+    top = trunk[:, 2]
     r0 = float(np.interp(0.4, top, girth))
-    for _ in range(round(13 * min(1.6, 0.5 + r0 * 2))):
-        # Broad at the ground, a tongue higher up.
-        t = rng.uniform() ** 1.5
-        lump(foot * t, wind + rng.normal(0, 0.6) * (1 - 0.7 * t), min(0.2, 0.035 + r0 * 0.5) * (1.15 - 0.6 * t) * rng.uniform(0.75, 1.2), min(0.06, 0.016 + r0 * 0.11) * (1.1 - 0.5 * t))
+    jobs = [(wind, -0.06, foot * rng.uniform(1.0, 1.35), min(0.34, 0.03 + r0 * 0.8), min(0.032, 0.012 + r0 * 0.06), True)]
     for _ in range(clots):
-        # One patch, and smaller ones run together with it.
-        z, turn, big = rng.uniform(foot, min(6.5, top[-1])), wind + rng.normal(0, 0.45), rng.uniform(0.55, 1.0)
-        r1 = float(np.interp(z, top, girth))
-        size = min(0.19, 0.02 + r1 * 0.52) * big
-        for i in range(round(2 + 4 * big)):
-            lump(z + (i > 0) * rng.normal(0, 1.1) * size, turn + (i > 0) * rng.normal(0, 0.45) * size / max(r1, 0.03), max(0.045, size * (1.0 if i == 0 else rng.uniform(0.45, 0.85))), min(0.045, 0.010 + r1 * 0.1) * rng.uniform(0.6, 0.9), 9 if i == 0 else 7)
+        z = rng.uniform(foot * 1.3, min(6.5, top[-1] * 0.95))
+        r1, big = float(np.interp(z, top, girth)), rng.uniform(0.5, 1.0)
+        tall = (0.05 + r1 * 0.9) * big * rng.uniform(1.0, 1.7)
+        jobs.append((wind + rng.normal(0, 0.4), z - tall, z + tall, (0.01 + r1 * 0.5) * big, min(0.024, 0.008 + r1 * 0.05), False))
+    for turn, lo, hi, wide, thick, stands in jobs:
+        dice = int(rng.integers(1 << 30))
+        smear(near, trunk, girth, turn, lo, hi, wide, thick, np.random.default_rng(dice), 9 if stands else 8, 7, stands)
+        if far is not None and (stands or wide > 0.08):
+            smear(far, trunk, girth, turn, lo, hi, wide, thick, np.random.default_rng(dice), 5 if stands else 4, 4, stands)

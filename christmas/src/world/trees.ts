@@ -68,9 +68,9 @@ fn grow(place: vec4u, normal: vec4f, coords: vec4f, spot: vec4f, turn: vec4f, ey
       return cameraProjectionMatrix.mul(cameraViewMatrix).mul(g.element(0).xyz);
     })();
     const metres = this.world.head.palette.map((q) => f(q[0])), needles = 16;
-    // Needles are cut out of their picture, a little more generously the finer it gets, or they would thin out with distance.
-    const cut = `  let solid = textureSample(relief, smp, at, layer).b;
-  if (p.w > ${(this.world.head.palette.length - 1.5).toFixed(1)} && solid < 0.42 - 0.02 * min(away, 12.0)) { discard; }
+    // Needles are cut out of their picture, which is read finer for that than for its colour: the mean of needles and gaps would be neither.
+    const cut = `  let solid = textureSampleGrad(relief, smp, at, layer, dpdx(at) * 0.3, dpdy(at) * 0.3).b;
+  if (p.w > ${(this.world.head.palette.length - 1.5).toFixed(1)} && solid < 0.5) { discard; }
 `;
     m.fragmentNode = shader(`
 fn drawTree(p: vec4f, face: f32, n0: vec4f, uv: vec2f, tint: vec4f, lit: vec3f, eye: vec3f, pixel: vec2f, night: vec3f, colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler) -> vec4f {

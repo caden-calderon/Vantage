@@ -22,7 +22,7 @@ export function createView() {
     /** Flakes: brightness, how far they hide what is behind, brightness of the far sheets, density of each flake. */
     snow: uniform(new Vector4(2.6, 0.7, 1.5, 1.0)),
     /** Night sky: what an open white surface gets from it, all told. */
-    night: uniform(new Vector3(0.00018, 0.00052, 0.0016)),
+    night: uniform(new Vector3(0.00014, 0.00054, 0.00158)),
     /** Colour of the sodium lamps, which changes as they warm. */
     sodium: uniform(new Vector3(1, 0.26, 0.0)),
     exposure: uniform(225),

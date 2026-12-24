@@ -159,7 +159,7 @@ height += inner * (0.3 + hill)
 ICE = -0.7
 shore = smooth(1.0, 1.75, pond)
 height = ICE * (1 - shore) + height * shore
-height = np.where(pond > 1.0, height + 0.14 * np.exp(-(((pond - 1.08) / 0.05) ** 2)) * (0.8 + 0.4 * np.clip(noise(1.6, 5), -1, 1)), height)
+height = np.where(pond > 1.0, height + 0.3 * np.exp(-(((pond - 1.1) / 0.055) ** 2)) * (0.8 + 0.4 * np.clip(noise(1.6, 5), -1, 1)), height)
 
 # Level ground under each house, and a slab for its driveway.
 drive = np.zeros_like(height)
@@ -198,11 +198,21 @@ height -= 0.11 * drive * smooth(ROAD, ROAD + 1, off) + 0.09 * walk * (1 - drive)
 
 # What lies on the ground: red how trodden (0 fresh, 1 the road's packed snow), green ice, blue how deep fresh snow is (1 is 16 cm).
 packed = np.maximum(smooth(ROAD + 0.35, ROAD - 0.3, off), np.maximum(0.8 * drive, 0.6 * walk))
-swept = smooth(0.9, 0.8, np.hypot((gx - px + 1.5) / (pa * 0.8), (gz - pz) / (pb * 0.8)) / wobble + 0.03 * noise(1.5, 6))
+swept = smooth(1.02, 0.9, np.hypot((gx - px + 1.5) / (pa * 0.8), (gz - pz) / (pb * 0.8)) / wobble + 0.03 * noise(1.5, 6))
 deep = np.clip(1 - 0.85 * packed, 0, 1)
 # The plough scraped down to ice and grit, with an edge one could trip over.
 height -= 0.05 * smooth(ROAD + 0.2, ROAD - 0.25, off)
 kind = np.stack([packed, swept, deep * (1 - swept)], -1)
+
+# Snow blown against the walls, uneven, thin where doors and drives are kept clear.
+wall = Image.new("L", (nx * 2, nz * 2))
+for lot in lots:
+    kit = ROOT / f"out/kit/{lot['name']}.json"
+    for s in json.loads(kit.read_text())["solids"] if kit.exists() else []:
+        if "poly" in s and s.get("top", 9) > 2.5:
+            ImageDraw.Draw(wall).polygon([tuple((v + o) * FINE * 2 for v, o in zip(place(lot["x"], lot["z"], lot["yaw"], q[0], -q[1]), (W / 2, D / 2))) for q in s["poly"]], fill=1)
+gap = ndimage.distance_transform_edt(np.asarray(wall) == 0)[::2, ::2] / FINE / 2
+height += 0.2 * np.exp(-((gap / 0.5) ** 2)) * np.clip(0.65 + 0.4 * noise(3.0, 8), 0.1, 1.4) * (1 - drive) * (1 - 0.8 * walk) * (gap > 0)
 
 # --- Things. Everything named here is an asset in out/kit, or a tree.
 things: list[dict] = []
@@ -235,7 +245,7 @@ YARDS = {
     # Nobody has shovelled here for days; the paper lies where it was thrown.
     "dark": [("newspapers", 3.4, 8.6, 0.4), ("sedan_buried", 6.2, 5.0, 3.14)],
     "candles": [("sedan_new", 8.8, 4.0, 3.14)],
-    "kids": [("snowfort", 4.6, 6.6, 0.3), ("snowman_b", 1.0, 7.4, -0.3), ("snowman_small", 2.2, 8.0, -0.2), ("sled_plastic", 6.8, 4.0, 1.2), ("angel", -0.8, 8.8, 0.2), ("angel_small", 0.7, 9.2, 0.1), ("van", -6.0, 5.4, 3.14), ("hoop", -9.6, 3.0, 0)],
+    "kids": [("snowfort", 4.6, 6.6, 0.3), ("snowman_b", 1.0, 7.4, -0.3), ("snowman_small", 2.2, 8.0, -0.2), ("sled_plastic", 6.8, 4.0, 1.2), ("van", -6.0, 5.4, 3.14), ("hoop", -9.6, 3.0, 0)],
     "blue": [("sedan_old", 7.4, 4.4, 3.14)],
     "engineer": [("wagon", -6.0, 6.0, 0), ("figure_star", 4.6, 5.4, 0)],
     # Company: more cars than the drive can hold.
@@ -368,7 +378,7 @@ def heap(x: float, z: float, r: float, tall: float) -> None:
     height[ii % nz, jj % nx] += tall * lee * np.exp(-((np.hypot(dx, dz) / r) ** 2))
 
 
-FOOT = {"maple": (0.62, 0.17), "birch": (0.5, 0.12), "snag": (0.45, 0.12), "spruce": (0.9, 0.16)}
+FOOT = {"maple": (0.72, 0.25), "birch": (0.55, 0.17), "snag": (0.5, 0.16), "spruce": (1.0, 0.2)}
 stand = {id(t): height_at(t["x"], t["z"]) for t in [*things, *trees]}
 for t in trees:
     r, tall = FOOT[t["kind"].split("_")[0]]

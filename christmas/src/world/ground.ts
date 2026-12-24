@@ -131,11 +131,17 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
     let slant = v.xz / sink * close;
     const TOP = 0.03; const STEPS = 12;
     let drop = (TOP + 0.13) / f32(STEPS);
-    var y = TOP; var before = 0.0;
+    var y = TOP;
     for (var i = 0; i <= STEPS; i++) {
       let gap = y - printAt(p.xz + slant * y, lod, far, sharp, middle, wide, smp).x;
-      if (gap <= 0.0) { y += drop * select(0.0, gap / (gap - before), i > 0); break; }
-      before = gap;
+      if (gap <= 0.0) {
+        // Between this step and the last: halved until the wall of the hole is smooth.
+        var high_ = y + drop; var low_ = y;
+        if (i == 0) { high_ = y; }
+        for (var k = 0; k < 5; k++) { let mid = 0.5 * (high_ + low_); if (mid > printAt(p.xz + slant * mid, lod, far, sharp, middle, wide, smp).x) { high_ = mid; } else { low_ = mid; } }
+        y = high_;
+        break;
+      }
       y -= drop;
     }
     q = p.xz + slant * y;
@@ -200,7 +206,7 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
   let lit = (direct * (1.0 + 0.3 * edge) + skylit) * nook;
 
   // Trodden snow is greyer; on the road it is half ice, with a little of the grit and the dark below.
-  let grey = clamp(pressed * 0.34 + packed * (0.24 + 0.16 * clamp(blotch, 0.0, 1.0) + 0.42 * pressed), 0.0, 1.0);
+  let grey = clamp(pressed * 0.34 + packed * (0.33 + 0.18 * clamp(blotch, 0.0, 1.0) + 0.5 * pressed), 0.0, 1.0);
   var albedo = mix(vec3f(0.88, 0.885, 0.89), vec3f(0.33, 0.33, 0.34), grey);
   albedo = mix(albedo, vec3f(0.09, 0.09, 0.1), smoothstep(0.75, 1.15, packed * pressed + 0.35 * blotch * packed) * 0.75);
   let l = normalize(vec3f(main.x, high, main.y));

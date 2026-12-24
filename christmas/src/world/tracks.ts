@@ -25,7 +25,7 @@ export function earlier(world: Place): Stamp[] {
       out.push({ x: points[i - 1][0] + dx * t + Math.cos(heading) * side, z: points[i - 1][1] + dz * t - Math.sin(heading) * side, heading: heading + (left ? shoe.toes : -shoe.toes) + normal() * 0.05, size: shoe.size * (1 + deep) * (0.92 + 0.2 * rand()), mirror: left ? -1 : 1, cell: shoe.cell, wide: 0.35 * rand() * Math.min(1, deep / 0.08),
         fill: Math.min(0.92, Math.max(0, fill + (0.06 + deep) * normal())), depth: deep * (0.7 + 0.5 * rand()) });
       if (deep > 0.06) out.push({ x: points[i - 1][0] + dx * t + Math.cos(heading) * side - Math.sin(heading) * 0.12, z: points[i - 1][1] + dz * t - Math.sin(heading) * side - Math.cos(heading) * 0.12, heading, size: (0.55 + 0.5 * rand()) * shoe.size, mirror: rand() < 0.5 ? 1 : -1, cell: CELLS.scuff, fill, depth: deep * (0.25 + 0.3 * rand()) });
-      if (deep > 0.06 && rand() < 0.6) out.push({ x: points[i - 1][0] + dx * t + Math.cos(heading) * (side + normal() * 0.12) - Math.sin(heading) * 0.2, z: points[i - 1][1] + dz * t - Math.sin(heading) * side - Math.cos(heading) * 0.2, heading: rand() * 6.3, size: 0.5 + 0.5 * rand(), mirror: 1, cell: CELLS.clods, fill: fill * 0.8, depth: 0.03 });
+      if (deep > 0.06 && rand() < 0.6) out.push({ x: points[i - 1][0] + dx * t + Math.cos(heading) * (side + normal() * 0.12) - Math.sin(heading) * 0.2, z: points[i - 1][1] + dz * t - Math.sin(heading) * side - Math.cos(heading) * 0.2, heading: rand() * 6.3, size: 0.5 + 0.5 * rand(), mirror: 1, cell: CELLS.scuff, fill: fill * 0.8, depth: 0.02 });
     }
   };
   /** A pair of tyres along the points, about 1.45 m apart. */
@@ -47,7 +47,7 @@ export function earlier(world: Place): Stamp[] {
     return [x + (-(b - d) / l) * wander, z + ((a - c) / l) * wander];
   });
   // Cars came home hours ago, in the two ruts everyone keeps to, and one or two since.
-  drive(lane(1.7), 0.56, 0.045, true); drive(lane(-1.65), 0.62, 0.045, true); drive(lane(1.42), 0.8, 0.045, true); drive(lane(-1.3), 0.82, 0.045, true);
+  drive(lane(1.7), 0.34, 0.055, true); drive(lane(-1.65), 0.42, 0.055, true); drive(lane(1.42), 0.8, 0.045, true); drive(lane(-1.3), 0.82, 0.045, true);
   drive(lane(1.55), 0.45, 0.034, true); drive(lane(-1.75, 40, 70), 0.55, 0.034);
   // What the plough broke up and threw aside, along both edges, in heaps; and strays in the road.
   const { half } = world.road;
@@ -79,6 +79,22 @@ export function earlier(world: Place): Stamp[] {
     let x = -3 + 9 * rand(), z = 3 + 6 * rand(), a = rand() * 6.3;
     for (let i = 0; i < 7; i++) { p.push(at('kids', x, z)); a += normal() * 0.8; x = Math.min(8, Math.max(-4, x + Math.sin(a) * 1.7)); z = Math.min(10.5, Math.max(2.4, z + Math.cos(a) * 1.7)); }
     walk(p, 0.11, 0.25 + 0.4 * rand(), small, 0.5);
+  }
+  // Two angels, a big one and a small one, side by side, looking up. Pressed into the snow by arms and legs going back and forth.
+  const angel = (x: number, z: number, turn: number, big: number) => {
+    const c = Math.cos(turn), s = Math.sin(turn), dent = (u: number, v: number, a: number, size: number, depth: number, wide = 0) => { const [px, pz] = at('kids', x + (u * c + v * s) * big, z + (-u * s + v * c) * big), l = lot('kids'); out.push({ x: px, z: pz, heading: l.yaw + turn + a, size: size * big, mirror: rand() < 0.5 ? 1 : -1, cell: CELLS.patch, fill: 0.1, depth: depth * (0.9 + 0.2 * rand()), wide }); };
+    for (let k = 0; k < 3; k++) { dent(0, -0.62, 0.3 * k, 0.75, 0.075, 0.5); dent(0.03 * normal(), -0.3 + 0.02 * k, 0, 1.15, 0.085, 0.5); dent(0.03 * normal(), 0.05, 0.1, 1.15, 0.09, 0.5); }
+    for (const side of [-1, 1]) {
+      for (let a = 0.35; a < 1.95; a += 0.11) for (let r = 0.24; r < 0.72; r += 0.13) dent(side * Math.sin(a) * r, -0.36 + Math.cos(a) * r, -side * a, 0.72, 0.066 - 0.02 * r);
+      for (let a = 0.05; a < 0.62; a += 0.09) for (let r = 0.2; r < 0.86; r += 0.14) dent(side * Math.sin(a) * r, 0.12 + Math.cos(a) * r, -side * a, 0.72, 0.066 - 0.015 * r);
+    }
+  };
+  angel(-0.8, 8.4, 0.2, 1.05); angel(1.0, 8.9, 0.05, 0.8);
+  // The rink's rim: what was shovelled off it, all round.
+  const { pond } = world;
+  for (let a = 0; a < 2 * Math.PI; a += 0.012) {
+    const w = (1 + 0.09 * Math.sin(3 * a + 0.6) + 0.05 * Math.sin(5 * a)) * (1.07 + 0.045 * normal());
+    out.push({ x: pond.x + Math.cos(a) * pond.a * w, z: pond.z + Math.sin(a) * pond.b * w, heading: rand() * 6.3, size: 0.9 + 1.4 * rand(), mirror: rand() < 0.5 ? 1 : -1, cell: CELLS.clods, fill: 0.2 + 0.4 * rand(), depth: 0.035 + 0.07 * rand(), wide: 0.7 * rand() });
   }
   // The one who was putting up lights: door, box, ladder, box, ladder; and no prints leading away.
   walk([at('ladder', 0.2, 1.9), at('ladder', -1.6, 2.3), at('ladder', -2.5, 1.9)], 0.1, 0.1);

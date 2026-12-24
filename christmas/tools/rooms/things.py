@@ -173,7 +173,7 @@ def wall(p: Mesh, wide: float, h: float, style: dict, holes: Sequence[tuple[floa
     for x0, x1 in spans:
         p.box((x0, -0.014, 0), (x1, 0, 0.09), style.get("base_mat", "trim"), base, skip="kblr")
     if style.get("crown"):
-        p.poly([(0, -0.07, h), (0, 0, h - 0.08), (wide, 0, h - 0.08), (wide, -0.07, h)][::-1], "trim", base)
+        p.poly([(0, -0.07, h), (0, 0, h - 0.08), (wide, 0, h - 0.08), (wide, -0.07, h)], "trim", base)
 
 
 def door(p: Mesh, tint: Tint = PLAIN, mat: str = "trim", w: float = 0.76, h: float = 2.03, ajar: float = 0, dark: bool = False, knob: str = "#caa24a") -> None:
@@ -338,7 +338,7 @@ def afghan(p: Mesh, x: float, wide: float, colours: Sequence[str], deep: float =
         lean = 0.05 * np.sin(v * 2.2)
         y, z = np.interp(s, run, q[:, 0]), np.interp(s, run, q[:, 1])
         ripple = 0.007 * np.sin(u * 23 + v * 6)
-        return np.c_[x - wide / 2 + wide * u + lean, y - ripple - 0.006, z + ripple + 0.006]
+        return np.c_[x + wide / 2 - wide * u + lean, y - ripple - 0.006, z + ripple + 0.006]
 
     def hue(i: int, j: int) -> Tint:  # squares of four cells: dark joins, a coloured ring, a bright heart
         a, b = i % 4, j % 4
@@ -802,7 +802,7 @@ def vase_plant(p: Mesh, rng: Rng, kind: str = "poinsettia", pot: Tint | None = N
             side /= max(np.linalg.norm(side), 1e-6)
             m = c + way * long * 0.5 + (0, 0, 0.05 * long)
             e = c + way * long - (0, 0, sag * long)
-            p.add(np.array([c, m - side * wide / 2, e, m + side * wide / 2, m - (0, 0, wide * 0.18)]), [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)], "paint", np.array([dim(tint, 0.6), tint, dim(tint, 1.25), tint, dim(tint, 0.75)]), smooth=True)
+            p.add(np.array([c, m - side * wide / 2, e, m + side * wide / 2, m - (0, 0, wide * 0.18)]), [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4), (4, 1, 0), (4, 2, 1), (4, 3, 2), (4, 0, 3)], "paint", np.array([dim(tint, 0.6), tint, dim(tint, 1.25), tint, dim(tint, 0.75)]), smooth=True)
 
         if kind == "poinsettia":
             for h in range(6):

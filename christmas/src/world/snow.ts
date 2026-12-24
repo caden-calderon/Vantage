@@ -15,8 +15,8 @@ import { curtains, swirl } from './weather';
  * drawn close by; at a distance they are part of the haze.
  */
 const DEPTHS = [
-  { box: 32, reach: 20.5, size: [0.006, 0.03], share: 0.4 },
-  { box: 16, reach: 10.3, size: [0.004, 0.024], share: 0.5 },
+  { box: 32, reach: 20.5, size: [0.005, 0.036], share: 0.4 },
+  { box: 16, reach: 10.3, size: [0.0034, 0.03], share: 0.5 },
   { box: 6.4, reach: 4.1, size: [0.0024, 0.015], share: 0.1 },
 ];
 /** Room for this share of the flakes. About one in ten is in the picture; a very wide window shows more. */
@@ -57,7 +57,7 @@ fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec
   let box = boxes[layer]; let reach = reaches[layer];
   let r1 = fract(seed.w * 37.0); let r2 = fract(seed.z * 91.7); let r3 = fract(seed.x * 57.3); let r4 = fract(seed.y * 73.1);
   // Big flakes are rare, and fall a little faster.
-  let across = mix(least[layer], most[layer], r2 * r2 * r2 * r2);
+  let across = mix(least[layer], most[layer], pow(r2, 5.0));
   let pace = vec3f(0.8 + 0.4 * r1, 0.78 + 0.25 * r3 + 13.0 * across, 0.8 + 0.4 * r1);
   let turn = seed.xyz * 6.2831853; let beat = vec3f(1.7, 2.3, 1.9) + 2.6 * vec3f(r3, r4, r1);
   let sway = vec3f(0.11, 0.05, 0.11) * (0.4 + r4);
@@ -66,7 +66,7 @@ fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec
   if (layer == 2) { centre -= swirl(eye, t); }
   let home = seed.xyz * box + drift * pace;
   let base = centre + (fract((home - centre) / box + 0.5) - 0.5) * box;
-  let shutter = 0.0125 * mix(0.4, 1.0, smoothstep(0.4, 5.0, length(base - eye)));
+  let shutter = 0.0075 * mix(0.4, 1.0, smoothstep(0.4, 5.0, length(base - eye)));
   let rough = seen * vec4f(base, 1.0);
   if (rough.w < -0.8 || abs(rough.x) > rough.w + 2.4 || abs(rough.y) > rough.w + 2.8) { return nothing; }
   let at = base + swirl(base, t) + sway * sin(t * beat + turn);
@@ -99,7 +99,7 @@ fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec
   // Only far enough off to be a sparkle: up close the same thing is a flash in the face.
   let sparkle = smoothstep(1.6, 4.5, d);
   let glint = 0.5 + mix(0.3, 1.0, sparkle) * r4 * r4 * r4 + 1.4 * pow(max(0.0, sin(t * (4.0 + 9.0 * r1) + turn.x)), 10.0) * r3 * sparkle;
-  let glow = (airAt(at, sodium, air3, mains, smooth_) * 0.13 + heaven(to / d, night) * 0.75) * glint;
+  let glow = (airAt(at, sodium, air3, mains, smooth_) * 0.13 + heaven(to / d, night) * 0.42) * glint;
   let light = max(max(glow.r, glow.g), max(glow.b, 1e-7));
   // Its colour, in 64 steps a channel, as one whole number.
   let hue = dot(floor(glow / light * 63.0 + 0.5), vec3f(1.0, 64.0, 4096.0));

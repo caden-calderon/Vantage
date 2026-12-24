@@ -34,6 +34,10 @@ fn melts(pixel: vec2f, share: f32) -> f32 {
 
 /** One look at any material in the palette: its colour and relief, laid on by its own coordinates. */
 const stuffAt = `
+// How solid a spray of needles is at a spot, read finer than its colour: the mean of needles and gaps would be neither, and boughs would turn to paddles a few steps off.
+fn sprigAt(at: vec2f, layer: i32, relief: texture_2d_array<f32>, smp: sampler) -> f32 {
+  let uv = at * vec2f(1.0, -1.0); return textureSampleGrad(relief, smp, uv, layer, dpdx(uv) * 0.3, dpdy(uv) * 0.3).b;
+}
 struct Stuff { albedo: vec3f, n: vec3f, rough: f32, kind: f32 };
 fn stuffAt(mat: f32, tile: vec2f, n0: vec3f, p: vec3f, tint: vec4f, colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler) -> Stuff {
   let layer = i32(mat + 0.5); let s = PALETTE[layer];
@@ -157,7 +161,9 @@ fn drawSolid(p: vec4f, n0: vec3f, uv: vec4f, tint: vec4f, gl: vec4f, gl2: vec4f,
   if (share < 1.0) { if (melts(pixel, share) < 0.5) { discard; } }
   let up = textureLoad(own, vec2i(${circuit}, 0), 0);
   let s = stuffAt(p.w, vec2f(${tile[0]}, ${tile[1]}) + uv.xy * vec2f(${tile[2]}, ${tile[3]}), normalize(n0), p.xyz, tint, colour, relief, smp);
-${close ? '  // Sprays of needles are cut out of their picture.\n  if (s.kind > 4.5 && s.rough < 0.42 - 0.02 * min(away, 12.0)) { discard; }\n' : ''}  // As in trees.ts: needles are the darkest green there is, not black.
+${close ? `  // Sprays of needles are cut out of their picture.
+  if (s.kind > 4.5 && sprigAt(uv.xy * vec2f(${tile[2]}, ${tile[3]}) + vec2f(${tile[0]}, ${tile[1]}), i32(p.w + 0.5), relief, smp) < 0.5) { discard; }
+` : ''}  // As in trees.ts: needles are the darkest green there is, not black.
   let green = 1.0 + 1.3 * (step(abs(p.w - 16.0), 0.5) + step(4.5, s.kind));
   var electric: vec3f; var sky: f32; var lamp: f32; var tv = 0.0;
 ${pics ? `

@@ -86,7 +86,7 @@ from things import (
     wall,
     window,
 )
-from trees import ceramic, garland, tree, wreath
+from trees import ceramic, garland, spray, tree, wreath
 
 WHITE: Tint = (0.62, 0.61, 0.58, 0)
 RED, GREEN, CREAM = "#8c1a1c", "#1e4a30", "#d8cdb0"
@@ -198,7 +198,7 @@ class Room:
                 for i in range(12):
                     z = sill + wh * 0.985 - i * 0.03
                     lean = 0.06 * min(1, i / 8)
-                    p.poly([(x0, -0.03, z - 0.006 - lean * i / 12), (x1, -0.03, z - 0.006), (x1, -0.008, z), (x0, -0.008, z - lean * i / 12)], "trim", (0.55, 0.54, 0.5, 0))
+                    p.poly([(x0, -0.03, z - 0.006 - lean * i / 12), (x1, -0.03, z - 0.006), (x1, -0.008, z), (x0, -0.008, z - lean * i / 12)][::-1], "trim", (0.55, 0.54, 0.5, 0))
                 p.box((x0 + 0.1, -0.03, sill + wh * 0.5), (x0 + 0.104, -0.026, sill + wh), "trim", skip="bt")
 
     def xmas(self, x: float, y: float, kind: str, big: float = 1.0, skirt: str = "#8c1c20", z: float = 0, **k: Any) -> None:
@@ -210,24 +210,26 @@ class Room:
             if kind == "ceramic":
                 ceramic(self.a, self.name, self.rng)
             elif kind == "silver":  # aluminium, 1964, brought down from the attic every year since
-                tree(self.a, self.name, self.rng, **({"h": 1.75 * big, "r": 0.5 * big, "green": (0.95, 0.97, 1.0, 0), "mat": "tinsel", "fronds": 230, "lights": lights, "minis": 60, "balls": 40, "tinsel": 0, "skirt": skirt, "seen": seen, "lean": 0.5, "odd": False,
+                tree(self.a, self.name, self.rng, **({"h": 1.75 * big, "r": 0.5 * big, "green": (0.95, 0.97, 1.0, 0), "mat": "tinsel", "fronds": 210, "lights": lights, "minis": 40, "c7": 22, "balls": 44, "tinsel": 0, "skirt": skirt, "seen": seen, "lean": 0.5, "odd": False,
                                                       "dyes": ("#23407e", "#2f6a9a", "#b7b9c0", "#23407e") if lights == "blue" else ("#a81418", "#b8862c")} | k))
                 q = math.radians(seen)  # its spotlight on the floor, with the wheel of coloured glass long since broken
                 self.a.lamp("figure", (0.85 * math.cos(q) * big, 0.85 * math.sin(q) * big, 0.22), 0.1, (0.55, 0.6, 1.0) if lights == "blue" else (1, 0.5, 0.2), 0.05, self.name)
             elif kind == "small":  # out of a box, sparse, on a table
-                tree(self.a, self.name, self.rng, **({"h": 0.72 * big, "r": 0.24 * big, "green": (0.4, 0.75, 0.6, 0), "fronds": 90, "lights": lights, "minis": 36, "balls": 14, "tinsel": 0, "skirt": "", "stand": 0.06, "seen": seen, "lean": 2.5} | k))
+                tree(self.a, self.name, self.rng, **({"h": 0.72 * big, "r": 0.24 * big, "fronds": 44, "lights": lights, "minis": 26, "c7": 7, "balls": 22, "tinsel": 0, "skirt": "", "stand": 0.06, "seen": seen, "lean": 2.5} | k))
             else:
-                tree(self.a, self.name, self.rng, **({"h": min(self.h - 0.12, 2.18) * big, "r": 0.82 * big, "lights": lights, "minis": 110, "c7": 14 if lights == "multi" else 0, "seen": seen, "skirt": skirt, "strands": 20} | k))
+                tree(self.a, self.name, self.rng, **({"h": min(self.h - 0.12, 2.18) * big, "r": 0.82 * big, "lights": lights, "minis": 52, "c7": 28, "seen": seen, "skirt": skirt, "strands": 46} | k))
 
-    def gifts(self, spots: list[tuple[float, float]], small: float = 1.0, papers: int = 0) -> None:
-        r = self.rng
-        for i, (x, y) in enumerate(spots):
-            w, d, h = (float(v) * small for v in (r.uniform(0.2, 0.42), r.uniform(0.18, 0.3), r.uniform(0.1, 0.3)))
-            with at(self.p, (x, y, 0), float(r.uniform(-28, 28))):
-                present(self.p, w, d, h, r, i + papers)
-                if i % 3 == 0:
-                    with at(self.p, (0.02, 0, h + 0.004), float(r.uniform(-25, 25))):
-                        present(self.p, w * 0.7, d * 0.75, 0.09, r, i + papers + 3, bow=i % 2 == 0)
+    def gifts(self, spots: list[tuple[float, float, int]], small: float = 1.0, papers: int = 0) -> None:
+        """A pile: (x, y, how many on top of each other), big ones below, none quite square on the next."""
+        r, n = self.rng, papers
+        for x, y, stack in spots:
+            w, d, z = float(r.uniform(0.3, 0.46)) * small, float(r.uniform(0.24, 0.33)) * small, 0.0
+            for k in range(stack):
+                h = float(r.uniform(0.09, 0.17) if k else r.uniform(0.15, 0.3)) * small
+                with at(self.p, (x + float(r.uniform(-0.02, 0.02)) * k, y, z), float(r.uniform(-24, 24))):
+                    present(self.p, w, d, h, r, n, bow=k == stack - 1)
+                z += h + (0.003 if k < stack - 1 else 0)
+                w, d, n = w * float(r.uniform(0.66, 0.84)), d * float(r.uniform(0.7, 0.9)), n + 1
 
 
 # --- Pieces that need lamps as well as shapes
@@ -403,9 +405,9 @@ def coffee_things(c: Room, wide: float, z: float) -> None:
         an = np.arange(k * 2) / (k * 2) * 2 * math.pi
         r = np.where(np.arange(k * 2) % 2, 0.19, 0.215)
         p.poly([(0.05 + r_ * 1.25 * math.cos(t), r_ * math.sin(t), 0.002) for t, r_ in zip(an, r)], "cloth_plain", (1.0, 0.94, 0.8, 0))
-        with at(p, (0.12, -0.03, 0.003)):
-            cookies(p, rng)
-        with at(p, (0.32, 0.06, 0)):
+        with at(p, (0.1, -0.03, 0.003), scale=1.2):
+            cookies(p, rng, 5)
+        with at(p, (0.33, 0.03, 0), scale=1.25):
             milk(p)
         with at(p, (-wide * 0.33, -0.07, 0), 24):
             p.box((-0.026, -0.09, 0), (0.026, 0.09, 0.022), "plastic", srgb("#1c1c20", "plastic"), skip="b")
@@ -453,10 +455,10 @@ def living(c: Room) -> None:
             c.xmas(tx, d - 0.45, kind, z=0.715)
             with c.on("back", tx, 1.62):
                 picture(p, 0.72, 0.55, "sea", rng)
-            c.gifts([(tx - 0.42, d - 0.95), (tx + 0.1, d - 1.02)], 0.8)
+            c.gifts([(tx - 0.42, d - 0.95, 2), (tx + 0.1, d - 1.02, 1)], 0.8)
         else:
             c.xmas(tx, ty, kind)
-            c.gifts([(tx - 0.42, ty - 0.62), (tx + 0.02, ty - 0.82), (tx + 0.45, ty - 0.7), (tx + 0.82, ty - 0.42), (tx + 0.75, ty - 0.02), (tx + 0.2, ty - 0.5)], 1.12, 0)
+            c.gifts([(tx - 0.62, ty - 0.55, 2), (tx - 0.2, ty - 0.86, 1), (tx + 0.22, ty - 0.74, 2), (tx + 0.62, ty - 0.86, 1), (tx + 0.7, ty - 0.46, 3), (tx + 0.98, ty - 0.12, 1)], 1.0, 0)
             with c.on("left", d * 0.8, 1.5):
                 picture(p, 0.62, 0.46, "landscape", rng)
         if w > 5.3:
@@ -485,14 +487,20 @@ def living(c: Room) -> None:
         for i, (x, y) in enumerate(((w * 0.66, 2.2), (w * 0.62, 2.45))):  # somebody could not wait
             with at(p, (x, y, 0)):
                 crumple(p, 0.085 - 0.02 * i, srgb("#a8262a", "paper"), c.seed + i)
-        with c.on("left", d * 0.44, 1.72):
+        with c.on("left", d * 0.44, 1.86):
             cards(c, 1.4, 9)
+        for x, z, k, what in ((0.3, 1.42, 0.2, "family"), (0.355, 1.32, 0.16, "sea"), (0.41, 1.45, 0.22, "family")):  # the wall of school photographs
+            with c.on("left", d * x, z):
+                picture(p, k, k * 1.25, what, rng, "walnut", border=0.018)
+        with c.on("back", 0.775, 0, 0.05):  # and a string round the far window
+            for i, (x, z) in enumerate([(-0.47, 0.98 + 0.21 * k) for k in range(5)] + [(-0.36 + 0.18 * k, 2.03) for k in range(5)] + [(0.47, 1.82 - 0.21 * k) for k in range(5)]):
+                c.a.bulb("c7", ("red", "green", "amber", "blue", "orange")[i % 5], (x, 0, z), (0, -0.8, -0.6), string=34)
 
     elif layout == "window":
         c.shell("rose", "rose")
         tx, ty = w * 0.74, 0.98
         c.xmas(tx, ty, kind, 0.98)
-        c.gifts([(tx - 0.62, ty - 0.3), (tx - 0.78, ty + 0.28), (tx - 0.35, ty + 0.78), (tx + 0.25, ty + 0.8)], 1.0, 2)
+        c.gifts([(tx - 0.7, ty - 0.36, 3), (tx - 0.98, ty + 0.02, 2), (tx - 0.74, ty + 0.4, 2), (tx - 0.36, ty + 0.78, 1), (tx - 1.12, ty + 0.5, 1)], 1.0, 2)
         with at(p, (w * 0.42, d - 0.5, 0)):
             sofa(p, rng, cloth, 3, 2.1, style, flowers)
             afghan(p, 0.52, 0.66, wool)
@@ -522,6 +530,11 @@ def living(c: Room) -> None:
             coffee_things(c, 1.1, 0.42)
         with c.on("left", d * 0.62, 1.55):
             put(p, borrow("mirror"), (0, -0.02, -0.35))
+        with c.on("back", w * 0.42, 2.12):
+            cards(c, 1.9, 11)
+        for s, what in ((-1, "family"), (1, "family")):
+            with c.on("back", w * 0.42 + s * 0.72, 1.6):
+                picture(p, 0.24, 0.31, what, rng, "walnut", border=0.022)
         with c.on("right", d * 0.68):
             door(p, ajar=0, dark=False)
         with at(p, (w - 0.37, d - 0.42, 0), -50):
@@ -536,7 +549,7 @@ def living(c: Room) -> None:
             fireplace(c, 1.7, "brick_old", c("fire", "burning"), c("stockings", 4), "landscape", 0.4)
         tx, ty = max(0.92, w * 0.17), d - 0.95
         c.xmas(tx, ty, kind, 0.98, "#1e4a30")
-        c.gifts([(tx + 0.1, ty - 0.8), (tx + 0.55, ty - 0.55), (tx - 0.32, ty - 0.68), (tx + 0.78, ty - 0.1)], 1.0, 4)
+        c.gifts([(tx + 0.06, ty - 0.86, 2), (tx + 0.48, ty - 0.72, 1), (tx - 0.4, ty - 0.74, 2), (tx + 0.8, ty - 0.36, 2), (tx + 0.3, ty - 1.14, 1)], 1.0, 4)
         with at(p, (w - 0.52, d * 0.4, 0), -90):
             sofa(p, rng, cloth, 3, 2.0, style, flowers)
             afghan(p, 0.3, 0.75, wool)
@@ -732,10 +745,12 @@ def kitchen(c: Room) -> None:
         if c("lamp", "glass") == "glass":  # leaded panes: cream above, flowers in the rim
             tone = [glow(("#c02414", "#ffb45c", "#1f7a30", "#ffb45c")[(f % k) % 4] if f < k else "#ff9c40", (0.35, 0.6, 0.35)[f // k]) for f in range(len(faces))]
             patch(p, v, faces, "lit" if on else "curtain", tone)
+            patch(p, v * (0.985, 0.985, 1), [q[::-1] for q in faces], "lit" if on else "curtain", tone)
             for q in an[::2]:
                 p.poly([(r * 1.012 * math.cos(q + s), r * 1.012 * math.sin(q + s), hang + z) for s, (r, z) in [(-0.022, prof[3]), (0.022, prof[3]), (0.022, prof[2]), (-0.022, prof[2])]], "metal", (0.12, 0.1, 0.08, 0))
         else:
             patch(p, v, faces, "paint", [srgb("#8c1a1c")] * len(faces))
+            patch(p, v * (0.985, 0.985, 1), [q[::-1] for q in faces], "trim", [WHITE] * len(faces))
         ball(p, (0, 0, hang + 0.03), 0.032, "lit", glow("#ffd090", 5), 8, 5)
         if on:
             c.a.lamp("ceiling", (0, 0, hang + 0.01), 0.55, room=c.name, size=0.035)
@@ -898,9 +913,8 @@ def dining(c: Room) -> None:
                 candle(c.a, c.name, (0.21, 0.15, 0.18, 0.24)[i], 0.0105, srgb("#a81418", "plastic"), 0.032, c.lit("candles"))
     with at(p, (0, my, tz)):
         for i in range(16):
-            from trees import frond
             q = i * 2.4
-            frond(p, np.array([0, 0, 0.03]), np.array([math.cos(q), math.sin(q), 0.25 + 0.4 * (i % 3)]), 0.2, 0.12, (0.36, 0.62, 0.5, 0), 0.4, 3, 0.4)
+            spray(p, np.array([0, 0, 0.03]), np.array([math.cos(q), math.sin(q), 0.25 + 0.4 * (i % 3)]), 0.21, (0.6, 1.0, 0.64, 0), np.array([0, -1.5, 1.0]), "small", 0.35, 0, 1.4, 2, True)
         for i in range(9):
             q = i * 2.4 + 1
             ball(p, (0.09 * math.cos(q), 0.09 * math.sin(q), 0.07 + 0.03 * (i % 3)), 0.02, "chrome" if i % 3 else "paint", srgb("#a81418", "chrome") if i % 3 else srgb("#c8a020"), 6, 4)
@@ -943,6 +957,7 @@ def goblet(p: Mesh, wine: float) -> None:
         a, b = (0.02 * math.cos(q), 0.02 * math.sin(q), 0.09), (0.036 * math.cos(q), 0.036 * math.sin(q), 0.16)
         s = (-0.004 * math.sin(q), 0.004 * math.cos(q))
         p.poly([a, (a[0] + s[0], a[1] + s[1], a[2]), (b[0] + s[0], b[1] + s[1], b[2]), b], "chrome", glass)
+        p.poly([b, (b[0] + s[0], b[1] + s[1], b[2]), (a[0] + s[0], a[1] + s[1], a[2]), a], "chrome", glass)
 
 
 def sprigs(c: Room) -> None:
@@ -985,7 +1000,7 @@ def china(c: Room, wide: float, t: Tint) -> None:
         for i in range(4):
             cx = -x + 0.05 + (wide - 0.1) * (i + 0.5) / 4
             with at(p, (cx, -0.055, z + 0.125), pitch=80):
-                p.lathe([(0.07, 0.004), (0.12, 0.016)], "trim", 12, tint=srgb("#5a78a0", "trim") if (i + j) % 2 else srgb("#a8843c", "trim"))
+                p.lathe([(0.12, 0.016), (0.07, 0.004)], "trim", 12, tint=srgb("#5a78a0", "trim") if (i + j) % 2 else srgb("#a8843c", "trim"))
                 disc(p, (0, 0, 0.005), 0.075, "trim", (0.62, 0.61, 0.58, 0), 12)
             for s in (-1, 1):
                 with at(p, (cx + s * 0.075, -0.2, z)):
@@ -1434,7 +1449,7 @@ def den(c: Room) -> None:
             put(p, borrow("stool"))
         c.xmas(w * 0.585, d - 0.3, "small", 1.25, z=0.44)
     elif c("tree") == "silver":
-        c.xmas(w * 0.6, d - 0.55, "silver", 0.88, balls=22, minis=50)
+        c.xmas(w * 0.6, d - 0.55, "silver", 0.88, balls=26, minis=34)
     with at(p, (w * 0.4, d * 0.45, 0), 28):
         beanbag(p, srgb("#8a1c20", "cloth_plain"), c.seed)
     with at(p, (w * 0.6, d * 0.5, 0), -20):
@@ -1625,6 +1640,7 @@ def boot(p: Mesh, t: Tint) -> None:
     puff(p, (-0.043, -0.155, 0.018), (0.043, 0.09, 0.1), 0.035, "plastic", t, 0.004, skip="b")
     p.tube([(0, 0.035, 0.06), (0, 0.04, 0.17), (0, 0.045, 0.3)], [0.05, 0.05, 0.058], "plastic", 8, t, caps=False)
     p.lathe([(0.058, 0.285), (0.062, 0.31), (0.05, 0.31)], "wool", 8, (0, 0.045, 0), (0.8, 0.77, 0.7, 0))
+    disc(p, (0, 0.045, 0.29), 0.056, "wool", (0.12, 0.1, 0.09, 0), 8)
 
 
 WEAVE = {"curtain": 6.0, "cloth_plain": 4.0, "wool": 2.0, "wallpaper": 1.6}

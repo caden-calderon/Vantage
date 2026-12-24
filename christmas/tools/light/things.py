@@ -26,7 +26,7 @@ import rays
 from air import bounced, ground_at, texture
 from rays import CARD, Tree, direct, from_snow, look, over, together
 
-from world import LIGHT, NAMES, SNOW, everything, heights, lights, mark, solid
+from world import LIGHT, NAMES, SNOW, everything, glow, heights, lights, mark, solid
 
 wp.set_module_options({"enable_backward": False})
 
@@ -103,7 +103,7 @@ def main() -> None:
     tree = rays.tree(lamps, 0.1, 0.02, 0.015)
     own = [one for one in lamps if one.buried > 0]
     snow_at = wp.array(np.array([one.at for one in own], np.float32).reshape(-1, 3), dtype=wp.vec3, device=CARD)
-    snow_much = wp.array(np.array([one.rgb * one.buried / SNOW for one in own], np.float32).reshape(-1, 3), dtype=wp.vec3, device=CARD)
+    snow_much = wp.array(np.array([glow(one.rgb) * one.buried / SNOW for one in own], np.float32).reshape(-1, 3), dtype=wp.vec3, device=CARD)
     g, a = np.load(LIGHT / "ground.npz"), np.load(LIGHT / "air.npz")
     e = g["ground"].astype(np.float32)
     ground, sky = wp.array(e[..., [0, 1, 2, 4]], dtype=wp.vec4, device=CARD), wp.array(e[..., 3], dtype=float, device=CARD)

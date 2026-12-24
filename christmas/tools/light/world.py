@@ -138,6 +138,12 @@ def albedo(mat: int) -> np.ndarray:
     return _mean[mat]
 
 
+def glow(rgb: np.ndarray) -> np.ndarray:
+    """What of a buried bulb's light comes out of the snow over it: a third, and paler, since on its way through it mixes with everyone else's and with the wire's own warm white."""
+    much = float(rgb @ np.array([0.2126, 0.7152, 0.0722]))
+    return 0.34 * (0.72 * rgb + 0.28 * much * np.array([1.9, 0.78, 0.2]))
+
+
 def mark(part: dict[str, np.ndarray]) -> str:
     """Knows a shape again: light worked out for another one must not be laid on it."""
     return hashlib.sha1(part["pos"].tobytes() + part["corner"].tobytes()).hexdigest()[:16]
