@@ -29,19 +29,20 @@ that is still moving. Another stops in the middle of the grandmother's lawn besi
 When the street goes dark, the pond still shows the lights. The snowman in the park looks at the houses.
 
 ## Speed (T550, 1680x945, walking, at a fixed 1650 MHz)
-Opening view 7.6 ms median, 9.4 at the 95th percentile; by the great tree 6.9 and 8.3. Of that solids and ground 4.3, air over them with flakes, halos and smoke 1.4, haze 1.1. Camcorder about 0.5 more.
-30 seconds of walking through a power cut, the flyover and both looks: no late frame out of 1,806. 580 MB on the card, 69 MB in `public/world`. Measure with `scripts/bench.mjs time` on built pages, only when nothing
-else uses the card; `scripts/parts.mjs` for a quick look.
+Opening view 7.9 ms median, 9.4 to 10.1 at the 95th percentile. Woods 8.3 and 10.1, a little over the goal of 8. Right under the great tree, the dearest place there is, 9.3 and 10.7. A frame at 60 a second has 16.7.
+30 seconds of walking through a power cut, the flyover and both looks: no late frame out of 1,800. 610 MB on the card, 71 MB in `public/world`. Measure with `scripts/bench.mjs time` on built pages, one view at a time, and give it
+the same build twice when in doubt: now and then one of its two slots shows a tail of 20 ms that belongs to the measuring and to neither build.
 
 ## What blind reviewers said
-Four rounds, each by a new Opus and by Neon, who saw only pictures (`out/review/`, not in git). Neon's marks went from 4, 3, 5 and 6 (light, snow, period, emotion) to 6, 4, 8 and 7. The camcorder and the
-colonial with the candles passed for photographs. Always praised: the street lamps, the blue night, the houses, the emptiness. Always last: snow within arm's reach.
+Eight rounds by new Opus agents and by Neon, who saw only pictures (`out/review/`, not in git). Marks out of 10 hardly move from round to round (last: light 4.5 to 6, snow 3.5 to 4, period 7.5 to 8, emotion 7), so ask for pairs instead:
+the same views before and after, shuffled (`out/review/ask_ab.txt`). On December 24 the evening's version beat the morning's as a photograph in ten pairs of ten for Opus and nine of ten for Neon.
+Always praised: the street lamps, the blue night, rooms behind glass, the emptiness. Always last: snow on plants from less than 3 m.
 
 ## Weak spots
 1. Nobody has listened to any of it: levels and character of every sound were judged by numbers and spectrograms.
-2. Snow on evergreens and bushes from less than 2 m: better each round, still the first thing that gives it away.
-3. Nativity figures are plain, pictures on indoor walls are simple shapes.
-4. Edges of deep prints are jagged by a pixel at a distance: relief is marched, and that has no smoothing.
+2. Snow on boughs and bushes within 3 m is still somewhat flat.
+3. Open lawns are smooth over large stretches; snow angels look a little stamped.
+4. The nativity's faces are simple from 1.5 m; the bicycle's tarp is a vague lump.
 5. Televisions flicker on what is in their room only; the snow outside gets their light steadily.
 6. A house's light changes a little (6 to 20%) as it goes over to its far version.
 
@@ -58,3 +59,10 @@ colonial with the candles passed for photographs. Always praised: the street lam
 - Needles must be cut out finer than their colour is read (`sprigAt`), or boughs turn to paddles a few steps off.
 - Snow on houses and trees: its tint's blue is not colour but the distance from its rim; the page crumbles it there (`crumbles`). Snow on props does not have that.
 - `out/kit` and `out/light` are not in git and take about half an hour to make again: `out/assets` (free textures and models, see docs/research/assets.md) has to be fetched first.
+- `discard` throws all four samples of a pixel. Whatever is cut out of a picture goes through `cover.ts`, where each sample answers for itself; the sample mask is an output three does not know of. It was the largest gain of all, and nearly free.
+- Noise decides how a thing breaks. Snow crumbled by a picture of needles tears like paper; by the height of loose snow it breaks round.
+- A lump of snow can be inside out and still show something: its lit far wall. Every sill was, for a day. `out/kit` normals can be checked for it.
+- Clip a colour by its brightest channel, never channel by channel: snow under a warm lamp turned green.
+- Shadow rays do not pass curtains. Drawn windows have a lamp of kind `window` outside, meant for ground and air only.
+- Eyes adapt, so a bulb of fixed brightness sinks into a bright wall: `keen()` holds it above.
+- Keep links and scratch files out of vite's sight: it followed a loop under `out/` until it ran out of memory.
