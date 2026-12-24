@@ -14,11 +14,13 @@ from heap import (
     UP,
     Asset,
     Heap,
-    blown,
+    bank,
     dome,
     quads,
     ribbon,
     sleeve,
+    snow_at,
+    streaks,
     tube,
     unit,
 )
@@ -45,7 +47,7 @@ class Shape:
     rise: float = 0.22
     """How strongly young wood turns up."""
     pairs: bool = True
-    twigs: int = 720
+    twigs: int = 590
     dense: float = 1.0
     """Twigs for each metre of young branch, against a maple."""
     twig: float = 0.85
@@ -63,6 +65,8 @@ class Shape:
     """More trunks from the same root: (way round, lean in metres at the top, height)."""
     broken: bool = False
     """The top has come off."""
+    ground: tuple[float, float, float] = (0.0, 0.0, 1.0)
+    """How the snow lies at its foot, see GROUND in heap.py."""
     scale: float = 1.0
     """Grown at this size, then made smaller, so that everything about it is finer."""
 
@@ -169,7 +173,20 @@ class Skeleton:
                 if k >= 0 and len(kids[i]) == 1 and pos[i][2] > 1:
                     new[i] = pos[i] * 0.4 + (pos[k] + pos[kids[i][0]]) * 0.3
             pos = new
+        # Young wood has an elbow at every bud it ever grew from.
+        bend = self.rng.normal(0, 0.03, pos.shape) * (pos[:, 2:] > 1.5)
+        for i, k in enumerate(up if self.s.scale == 1 else ()):  # The little one has its lights where they were hung.
+            if k >= 0 and self.near_tip(i, kids) < 5:
+                pos[i] += bend[i]
         self.p, self.parent, self.kids = pos, up, kids
+
+    @staticmethod
+    def near_tip(i: int, kids: list[list[int]]) -> int:
+        """Steps from here to the farthest tip, as far as it matters."""
+        n = 0
+        while kids[i] and n < 5:
+            i, n = kids[i][0], n + 1
+        return n
 
     def thicken(self) -> None:
         """Each limb carries what grows from it: r^e is the sum over its children, with e such that the trunk comes out as asked."""
@@ -199,8 +216,8 @@ class Skeleton:
             self.r[on] = np.maximum(self.r[on], s.trunk * (1.1 - 0.5 * self.p[on, 2] / s.height))
         self.plain = self.r.copy()
         for i in range(n):
-            if np.linalg.norm(self.p[i][:2]) < 1 and self.p[i][2] < 1.2:
-                self.r[i] *= 1 + 0.42 * np.exp(-max(self.p[i][2], -0.1) / 0.28)
+            if np.linalg.norm(self.p[i][:2]) < 1 and self.p[i][2] < 1.2 + sum(s.ground[:2]):
+                self.r[i] *= 1 + 0.42 * np.exp(-max(self.p[i][2] - sum(s.ground[:2]) * 0.95, 0) / 0.28)
 
     def depth(self) -> np.ndarray:
         d = np.zeros(len(self.p), int)
@@ -245,6 +262,22 @@ def thin(p: np.ndarray, r: np.ndarray, slack: float) -> np.ndarray:
     return np.flatnonzero(keep)
 
 
+def collar(k: Skeleton, c: list[int], p: np.ndarray, r: np.ndarray, level: int) -> tuple[np.ndarray, np.ndarray]:
+    """How a limb leaves what bears it: it begins lower down inside it, turns outward, and is swollen where it comes out of the bark."""
+    base, up = c[0], k.parent[c[0]]
+    along = unit(k.p[base] - k.p[up])
+    go = unit(p[1] - p[0])
+    thick, own = float(k.plain[base]), float(r[1])
+    lean = max(0.35, float(np.linalg.norm(go - along * (go @ along))))
+    # Where its middle line leaves the bark, and how far down its foot reaches.
+    leave = min(thick / lean, 0.7 * float(np.linalg.norm(p[1] - p[0])))
+    foot = p[0] - along * own * (1.5 if go @ along > 0.35 else 0.8)
+    more = [(foot, 1.35), (foot * 0.45 + (p[0] + go * leave) * 0.55 - along * own * 0.12, 1.5), (p[0] + go * (leave + own * 0.5), 1.22)]
+    if leave + own * 2.6 < 0.85 * np.linalg.norm(p[1] - p[0]) and level == 0:
+        more.append((p[0] + go * (leave + own * 2.0), 1.05))
+    return np.vstack([[q for q, _ in more], p[1:]]), np.r_[[own * w for _, w in more], r[1:]]
+
+
 def lie(h: Heap, p: np.ndarray, r: np.ndarray, rng: np.random.Generator, level: int, much: float = 1.0, load: np.ndarray | None = None) -> None:
     """Snow along the top of a limb: thick strips, broken where it is steep or the wind has been."""
     if len(p) < 2:
@@ -258,11 +291,11 @@ def lie(h: Heap, p: np.ndarray, r: np.ndarray, rng: np.random.Generator, level: 
     d = unit(np.gradient(q, axis=0))
     level_ = np.sqrt(np.clip(1 - d[:, 2] ** 2, 0, 1))
     much_ = np.interp(at, long, load) if load is not None else np.ones(n)
-    keep = np.clip((level_ - 0.16) / 0.3, 0, 1) * much_ * much
+    keep = np.clip((level_ - 0.42) / 0.4, 0, 1) * much_ * much
     f = keep * (1 + (0.30 * np.sin(at * 5.1 + rng.uniform(0, 6)) + rng.uniform(-0.35, 0.35, n)) * (level == 0))
-    f = np.where(keep < 0.15, 0, np.clip(f, 0.35, 1.5))
+    f = np.where(keep < 0.12, 0, np.clip(f, 0.3, 1.5))
     if level == 0 and n > 5:
-        f[rng.uniform(0, 1, n) < 0.07] = 0
+        f[rng.uniform(0, 1, n) < 0.06 + 0.35 * (1 - np.clip(keep, 0, 1))] = 0
     up = unit(UP - d * d[:, 2:3])
     side = np.cross(d, up)
     # One strip for each unbroken stretch.
@@ -316,7 +349,7 @@ def twigs(k: Skeleton, chains: list[list[int]]) -> list[Twig]:
     def one(at: np.ndarray, go: np.ndarray, long: float, wide: float) -> None:
         pts, d = [at], go
         for j in range(3):
-            d = unit(d - UP * s.droop * (0.55 + 0.4 * j) * 0.8 + rng.normal(0, 0.09, 3))
+            d = unit(d - UP * s.droop * (0.55 + 0.4 * j) * 0.8 + rng.normal(0, 0.2, 3))
             pts.append(pts[-1] + d * long * (0.36, 0.34, 0.30)[j])
         p = np.array(pts)
         side = unit(np.cross(p[-1] - p[0], rng.normal(size=3)))
@@ -393,13 +426,15 @@ def build(s: Shape, near: Heap, far: Heap, speck: Heap, wood_tint: tuple[float, 
             if root and level == 0:
                 i = np.unique(np.r_[i, np.arange(min(7, len(p)))])
             p_, r_ = p[i], r[i]
+            if not root and level < 2 and r_[1] > (0.018 if level == 0 else 0.05):
+                p_, r_ = collar(k, c, p_, r_, level)
             if root and level == 0 and c[0] == 0:
                 k.drawn = p_, r_
             if root and level == 0 and r_[1] > 0.045 and s.scale == 1:
                 # Near the ground the bark has its own relief.
-                top = min(1.75, s.fork * 0.8)
+                top = min(2.0, max(s.fork * 0.8, 1.2))
                 old = np.array([0.5, 0.5, 0.5]) if birch else np.array(wood_tint)
-                sleeve(h, p_, r_, top, s.bark, old, 0.085 if not birch else 0.06, (0.004 if birch else 0.022) * min(1.0, r_[1] / 0.2), 0.13, np.random.default_rng(s.seed + 21), 1.2 if s.bark == "bark_maple" else 1.0)
+                sleeve(h, p_, r_, top, s.bark, old, 0.085 if not birch else 0.06, (0.004 if birch else 0.022) * min(1.0, r_[1] / 0.2), 0.14, np.random.default_rng(s.seed + 21), 1.2 if s.bark == "bark_maple" else 1.0, sum(s.ground[:2]) * 0.95)
                 i = max(0, int(np.searchsorted(p_[:, 2], top - 0.15)) - 1)
                 cut = np.array([np.interp(top - 0.15, p_[:, 2], p_[:, k]) for k in range(3)])
                 r_ = np.r_[np.interp(top - 0.15, p_[:, 2], r_), r_[i + 1 :]]
@@ -465,7 +500,7 @@ def build(s: Shape, near: Heap, far: Heap, speck: Heap, wood_tint: tuple[float, 
 
 
 def foot(k: Skeleton, near: Heap, far: Heap) -> None:
-    """Snow drawn up round the root, wedged into the big forks, and blown onto one side of the trunk."""
+    """Snow drifted up round the root, wedged into the big forks, and driven into the bark on one side of the trunk."""
     s, rng = k.s, np.random.default_rng(k.s.seed + 9)
     if not s.snow:
         return
@@ -485,7 +520,9 @@ def foot(k: Skeleton, near: Heap, far: Heap) -> None:
                         dome(far, at, UP + out * 0.25, size * 1.15, size * 0.95, rng, 5, 1)
     if s.trunk > 0.03 and s.scale == 1:
         q, w = k.drawn
-        blown(near, far, q, w * 0.97, s.seed * 1.7, rng, min(0.75, 0.2 + s.trunk * 1.5), 7 if s.trunk > 0.1 else 3)
+        old = s.trunk > 0.15
+        streaks(near, q, w, s.seed * 1.7, min(2.4, s.fork * 0.95), rng, 15 if old else 9, 15 if old else 10, sum(s.ground[:2]) * 0.95)
+        bank([(near, 28 if old else 16, 6 if old else 5), (far, 10 if old else 7, 3)], q, w, s.seed * 1.7, rng, 0.07 + 0.32 * s.trunk, 0.24 + 0.75 * s.trunk, s.ground)
 
 
 def mini(k: Skeleton, near: Heap, far: Heap, a: Asset) -> None:
@@ -523,12 +560,14 @@ SHAPES: dict[str, Shape] = {
     "maple_3": Shape(33, 11.4, 6.2, 2.1, 0.32, [(2.0, 170, 56, 0.82), (2.3, 350, 44, 0.84), (2.5, 260, 34, 0.8), (3.4, 80, 40, 0.8), (4.2, 215, 48, 0.8)], 2.6, leader=0.6, lean=(-0.4, 0.4), crown=0.9),
     "maple_4": Shape(44, 14.0, 4.6, 4.4, 0.27, [(3.1, 120, 22, 0.7), (4.4, 30, 48, 0.8), (4.8, 240, 44, 0.8), (6.0, 140, 50, 0.8), (7.4, 320, 54, 0.8), (8.2, 60, 56, 0.8)], 4.4, lean=(0.3, 0.5), crown=1.15),
     "birch_1": Shape(55, 9.2, 2.3, 2.0, 0.085, [(2.0 + 0.62 * i, 137.5 * i, 50 + (i % 3) * 5, 0.95, 2.9 - 0.2 * i) for i in range(9)], 2.0, leader=0.9, lean=(0.7, 0.2), every=0.42, twig=0.8,
-                     droop=0.32, pairs=False, dense=2.4, bark="bark_birch", twigs=900, snow=0.9, thick=0.006),
+                     droop=0.32, pairs=False, dense=2.4, bark="bark_birch", twigs=780, snow=0.9, thick=0.006),
     "birch_2": Shape(66, 8.6, 2.6, 2.0, 0.08, [(2.2 + 0.7 * i, 200 + 137.5 * i, 52 + (i % 3) * 5, 0.95, 2.6 - 0.2 * i) for i in range(7)], 2.0, leader=0.88, lean=(-0.5, 0.3), every=0.7, twig=0.8,
-                     droop=0.32, pairs=False, dense=2.4, bark="bark_birch", twigs=800, snow=0.9, thick=0.006, stems=[(20, 1.5, 8.0), (265, 1.3, 7.0)]),
+                     droop=0.32, pairs=False, dense=2.4, bark="bark_birch", twigs=740, snow=0.9, thick=0.006, stems=[(20, 1.5, 8.0), (265, 1.3, 7.0)]),
     "snag_1": Shape(77, 7.6, 1.8, 2.5, 0.17, [(2.3, 40, 12, 1.2, 1.1), (3.1, 190, 20, 1.2, 0.7), (3.9, 290, 8, 1.2, 1.5), (4.8, 110, 25, 1.2, 0.8), (5.5, 230, 15, 1.2, 1.2), (6.3, 10, 30, 1.2, 0.6)], 2.0,
-                    leader=1.0, lean=(0.45, -0.3), broken=True, twigs=60, twig=0.5, rise=-0.12, every=0.7, pairs=False, thick=0.012),
-    "snag_2": Shape(88, 6.4, 1.3, 1.6, 0.05, [(1.5 + 0.5 * i, 137.5 * i, 42 + (i % 3) * 6, 1.0, 1.5 - 0.1 * i) for i in range(9)], 1.4, leader=0.93, lean=(0.5, 0.35), twigs=400, twig=0.6, every=0.35, dense=1.6, thick=0.006),
+                    leader=1.0, lean=(0.45, -0.3), broken=True, twigs=30, twig=0.5, rise=-0.12, every=0.7, pairs=False, thick=0.012),
+    "snag_2": Shape(88, 6.4, 1.3, 1.6, 0.05, [(1.5 + 0.5 * i, 137.5 * i, 42 + (i % 3) * 6, 1.0, 1.5 - 0.1 * i) for i in range(9)], 1.4, leader=0.93, lean=(0.5, 0.35), twigs=270, twig=0.6, every=0.35, dense=1.6, thick=0.006),
     "sapling_lit": Shape(99, 7.8, 3.0, 2.9, 0.11, [(2.8, 10, 42, 0.95), (3.1, 130, 46, 0.95), (3.4, 250, 40, 0.95), (4.1, 70, 52, 0.95), (4.7, 190, 54, 0.95), (5.2, 310, 56, 0.95)], 3.0, leader=0.75,
-                         every=1.0, twigs=330, twig=0.95, thick=0.010, snow=0.85, scale=0.385),
+                         every=1.0, twigs=290, twig=0.95, thick=0.010, snow=0.85, scale=0.385),
 }
+for name, shape in SHAPES.items():
+    shape.ground = snow_at(name)

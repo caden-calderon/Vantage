@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 import bpy
@@ -24,7 +25,16 @@ LIT, SNOW, GLOW = list(PALETTE).index("lit"), list(PALETTE).index("snow"), 0.4
 """The star at the top is the one thing that gives light by itself: there alpha is strength over 8, as everywhere in the kit."""
 
 
-__all__ = ["ORDER", "PALETTE", "UP", "Asset", "Heap", "blown", "crust", "dome", "drift", "loaf", "lumps", "pillow", "quads", "ribbon", "save", "sleeve", "smear", "tube", "unit"]
+__all__ = ["ORDER", "PALETTE", "UP", "Asset", "Heap", "bank", "crust", "dome", "lumps", "quads", "ribbon", "save", "sleeve", "snow_at", "streaks", "tube", "unit"]
+
+
+GROUND = {"maple": (0.2, 0.25, 0.72), "birch": (0.2, 0.17, 0.55), "snag": (0.2, 0.16, 0.5), "spruce": (0.2, 0.2, 1.0)}
+"""Where the snow lies against a tree that tools/plan.py planted (FOOT there): how deep it stands in it, and the heap the ground makes at its foot, how high and how wide. The great spruce and the
+little lit maple are things, not trees, and stand on it."""
+
+
+def snow_at(name: str) -> tuple[float, float, float]:
+    return GROUND.get(name.split("_")[0], (0.0, 0.0, 1.0))
 
 
 def unit(v: np.ndarray) -> np.ndarray:
@@ -260,11 +270,11 @@ def tube(h: Heap, p: np.ndarray, r: np.ndarray, mat: str, sides: int, tint: np.n
     h.put(np.vstack(v), quads(len(p), sides + 1), mat, t, np.vstack(uv), np.vstack(n))
 
 
-def sleeve(h: Heap, p: np.ndarray, r: np.ndarray, top: float, mat: str, tint: np.ndarray, ridge: float, deep: float, roots: float, rng: np.random.Generator, metres: float = 1.0) -> None:
+def sleeve(h: Heap, p: np.ndarray, r: np.ndarray, top: float, mat: str, tint: np.ndarray, ridge: float, deep: float, roots: float, rng: np.random.Generator, metres: float = 1.0, ground: float = 0.0) -> None:
     """The lowest part of a trunk, up to the height `top`, with bark one can see the relief of: ridges that wander, part and break off, and roots that swell out softly. It ends a little
-    inside the plainer limb that goes on from there. ridge: metres from one to the next, deep: how high they stand, roots: how far the foot swells, against its radius."""
+    inside the plainer limb that goes on from there. ridge: metres from one to the next, deep: how high they stand, roots: how far the foot swells, against its radius; ground: how high up it the snow lies."""
     low = float(p[0, 2])
-    z = np.r_[low, np.linspace(0.0, 0.5, 5), np.arange(0.5, top, 0.15)[1:], top]
+    z = np.r_[low, ground - 0.08, np.linspace(ground, ground + 0.4, 5), np.arange(ground + 0.4, top - 0.05, 0.16)[1:], top]
     at = np.stack([np.interp(z, p[:, 2], p[:, k]) for k in range(3)], -1)
     g = np.interp(z, p[:, 2], r)
     many = int(np.clip(round(2 * np.pi * float(np.interp(0.8, p[:, 2], r)) / ridge), 7, 46))
@@ -278,14 +288,17 @@ def sleeve(h: Heap, p: np.ndarray, r: np.ndarray, top: float, mat: str, tint: np
     turns = max(1.0, round(2 * np.pi * float(r.max()) / metres)) * metres
     v, t = [], []
     for i in range(len(z)):
-        up = max(0.0, z[i])
+        up = max(0.0, z[i] - ground)
         ends = np.clip((top - z[i]) / 0.35, 0, 1)
         broken = 0.62 + 0.38 * np.sin(z[i] * 7.3 + 5 * np.sin(a * 3 + f[2]) + f[3])
         height = crest * broken * deep * ends
         wander = ridge / g[i] * 0.45 * (np.sin(z[i] * 3.1 + 2 * np.sin(a * 2 + f[4])) + 0.5 * np.sin(z[i] * 7.7 + 3 * np.sin(a + f[5])))
         way = a + wander
         out = np.stack([np.cos(way), np.sin(way), 0 * a], -1)
-        wide = g[i] * (1 + roots * swell * np.exp(-up / (0.18 + g[i] * 0.5))) + height - deep * 0.45 * ends - (0.05 * g[i] if i == len(z) - 1 else 0)
+        # Roots run out from under it: ribs that begin at the height of the knee and part from one another at the ground.
+        spread = np.exp(-up / (0.12 + g[i] * 0.42))
+        rib = np.maximum(0, np.cos(a * knots * 0.5 + f[0] + 0.5 * np.sin(a + f[1]))) ** 2.2
+        wide = g[i] * (1 + roots * swell * spread + roots * 3.4 * rib * spread**1.5) + height - deep * 0.45 * ends - (0.05 * g[i] if i == len(z) - 1 else 0)
         v.append(at[i] + out * wide[:, None])
         t.append(tint[None] * (1 + ends * (0.85 * crest * broken - 0.28))[:, None])
     v = np.vstack(v)
@@ -313,32 +326,6 @@ def ribbon(h: Heap, p: np.ndarray, wide: np.ndarray, side: np.ndarray, mat: str,
     if mat == "snow" and np.cross(v[f[0, 1]] - v[f[0, 0]], v[f[0, 2]] - v[f[0, 0]])[2] < 0:
         f = f[:, ::-1]
     h.put(v, f, mat, np.repeat(t, 2, axis=0) if t.ndim == 2 else t)
-
-
-def pillow(h: Heap, p: np.ndarray, wide: np.ndarray, deep: np.ndarray, across: int, rng: np.random.Generator, sag: float = 0.3) -> None:
-    """Snow lying along a twig or a limb: a soft roll over the points of `p`, round at both ends, its rims hanging a little below them. wide: half its width, deep: its height, for each point.
-    Its normals are those of the round thing it stands for, so few corners look like many."""
-    # Rows stand closest at the ends, where it is round.
-    k = len(wide)
-    u = np.sin(np.linspace(-1, 1, k) * np.pi / 2) if k > 3 else np.array([-1.0, 0.0, 1.0])
-    was = np.linspace(-1, 1, len(p))
-    p = np.stack([np.interp(u, was, p[:, j]) for j in range(3)], -1)
-    d = unit(np.gradient(p, axis=0))
-    side = unit(np.cross(d, UP) + 1e-6)
-    up = np.cross(side, d)
-    x, y = {3: ([-1.0, 0.0, 1.0], [-sag, 1.0, -sag]), 4: ([-1.0, -0.5, 0.5, 1.0], [-sag, 0.86, 0.86, -sag]),
-            5: ([-0.96, -0.76, 0.0, 0.76, 0.96], [-sag, 0.55, 1.0, 0.55, -sag]), 6: ([-0.95, -0.94, -0.42, 0.42, 0.94, 0.95], [-sag, 0.34, 0.93, 0.93, 0.34, -sag])}[across]
-    x, y = np.array(x), np.array(y)
-    round_ = np.clip(1 - np.abs(u) ** 3.5, 0, 1) ** 0.5
-    w = wide * (0.38 + 0.62 * round_)
-    t = deep * (0.2 + 0.8 * round_)
-    jx, jy = 1 + rng.uniform(-0.1, 0.1, (k, len(x))), 1 + rng.uniform(-0.18, 0.18, (k, len(x)))
-    v = p[:, None] + side[:, None] * (w[:, None] * x * jx)[..., None] + up[:, None] * (t[:, None] * y * jy)[..., None]
-    # The ends run out past the last point and bow down.
-    v[0] -= d[0] * w[0] * (1.05 * (1 - x**2))[:, None]
-    v[-1] += d[-1] * w[-1] * (1.05 * (1 - x**2))[:, None]
-    n = side[:, None] * (x * 0.95)[None, :, None] + up[:, None] * np.maximum(y, 0.12)[None, :, None] + d[:, None] * (np.sign(u) * np.abs(u) ** 5 * 1.1)[:, None, None]
-    h.put(v.reshape(-1, 3), quads(k, len(x)), "snow", 0.5, None, unit(n).reshape(-1, 3))
 
 
 def crust(h: Heap, base: np.ndarray, up: np.ndarray, deep: np.ndarray, thin: float, tuck: float = 0.012, soft: float = 0.45, least: float = 0.0) -> None:
@@ -393,79 +380,6 @@ def crust(h: Heap, base: np.ndarray, up: np.ndarray, deep: np.ndarray, thin: flo
     h.put(v[used], f.reshape(-1, 3), "snow", 0.5, None, n[used], whole[used])
 
 
-SECTIONS = {
-    3: ((-1.0, 0.0, 1.0), (-0.12, 1.0, -0.12)),
-    4: ((-0.95, -0.62, 0.62, 0.95), (-0.18, 0.85, 0.85, -0.18)),
-    5: ((-0.86, -1.0, 0.0, 1.0, 0.86), (-0.28, 0.38, 1.0, 0.38, -0.28)),
-    7: ((-0.78, -1.0, -0.72, 0.0, 0.72, 1.0, 0.78), (-0.32, 0.16, 0.78, 1.0, 0.78, 0.16, -0.32)),
-}
-"""A load of snow cut across: x in half widths, y in depths. Its sides bulge and turn in under it."""
-
-
-def drift(h: Heap, p: np.ndarray, left: np.ndarray, right: np.ndarray, deep: np.ndarray, hang: float, rows: int, across: int) -> None:
-    """A load of snow that lies along the points of `p` and bends with them: half widths to both sides and depth for each point, given finely and taken at `rows` of them. Round at its ends.
-    hang: how what it lies on falls away to the sides."""
-    u = np.linspace(0, 1, rows)
-    u = u + 0.6 * np.sin(2 * np.pi * u) / -(2 * np.pi) if rows > 4 else u
-    was = np.linspace(0, 1, len(p))
-    take = lambda q: np.interp(u, was, q)
-    c = np.stack([take(p[:, k]) for k in range(3)], -1)
-    d = unit(np.gradient(c, axis=0))
-    side = unit(np.cross(d, UP) + 1e-6)
-    lean = unit(np.cross(side, d) + UP)
-    x, y = (np.array(k) for k in SECTIONS[across])
-    a, b, t = take(left), take(right), take(deep)
-    end = np.ones(rows)
-    end[[0, -1]] = 0.0
-    if rows > 5:
-        end[[1, -2]] = 0.86
-    # Rims wander as well.
-    w = np.where(x[None] < 0, a[:, None], b[:, None]) * x[None] * (0.33 + 0.67 * end)[:, None]
-    tall = t[:, None] * np.where(end[:, None] > 0, y[None] * (0.25 + 0.75 * end)[:, None], np.minimum(y[None], 0) - 0.05)
-    v = c[:, None] + side[:, None] * w[..., None] + lean[:, None] * tall[..., None] - UP * (hang * np.abs(w) ** 1.7)[..., None]
-    f = quads(rows, across)
-    flat = v.reshape(-1, 3)
-    cross = np.cross(flat[f[:, 1]] - flat[f[:, 0]], flat[f[:, 2]] - flat[f[:, 0]])
-    n = np.zeros_like(flat)
-    for k in range(3):
-        np.add.at(n, f[:, k], cross)
-    out = np.linspace(-1, 1, rows)
-    round_ = side[:, None] * x[None, :, None] + lean[:, None] * np.maximum(y, -0.2)[None, :, None] + d[:, None] * (np.sign(out) * np.abs(out) ** 9)[:, None, None]
-    h.put(flat, f, "snow", 0.5, None, unit(unit(n) + 0.7 * unit(round_).reshape(-1, 3)))
-
-
-def loaf(h: Heap, p: np.ndarray, wide: float, deep: float, rows: int, across: int, rng: np.random.Generator, hang: float = 0.4) -> None:
-    """Snow lying over needles along the points of `p`: wider than high, its rims wandering, its back humped here and there, no two alike. hang: how far its sides follow the twigs down."""
-    u = np.sin(np.linspace(-1, 1, rows) * np.pi / 2) * 0.55 + np.linspace(-1, 1, rows) * 0.45
-    q = np.stack([np.interp(u, np.linspace(-1, 1, len(p)), p[:, j]) for j in range(3)], -1)
-    long = float(np.linalg.norm(np.diff(p, axis=0), axis=1).sum())
-    d = unit(np.gradient(q, axis=0))
-    side = unit(np.cross(d, UP) + 1e-6)
-    up = unit(np.cross(side, d) + UP * 0.5)
-    body = np.clip(1 - np.abs(u) ** 2.4, 0, 1) ** 0.5
-    waves = long / max(wide, 0.03) * 0.55
-    wave = lambda much: 1 + much * (np.sin(u * waves + rng.uniform(0, 6.28)) + 0.6 * np.sin(u * waves * 2.3 + rng.uniform(0, 6.28)))
-    left, right = body * wave(0.20) + 0.16, body * wave(0.20) + 0.16
-    wander = (wave(0.18) - 1) * body
-    x = np.linspace(-1, 1, across)
-    x = np.sign(x) * np.abs(x) ** 0.85
-    # No rim is a straight line: here it sags between the twigs, there it has drawn back.
-    sag = [np.clip(0.35 + 0.8 * np.sin(u * waves * 1.7 + a) + 0.5 * np.sin(u * waves * 3.9 + b), 0, 1.5) * body for a, b in rng.uniform(0, 6.28, (2, 2))] if across > 4 else [0 * u, 0 * u]
-    v = np.empty((rows, across, 3))
-    for k, c in enumerate(x):
-        w = wide * (np.where(c < 0, left, right) * c + wander * (1 - abs(c)))
-        t = deep * (np.sqrt(max(0.0, 1 - abs(c) ** 2.2)) * (0.12 + 0.88 * body) * wave(0.16) * rng.uniform(0.95, 1.05, rows) - (0.22 if abs(c) > 0.99 else 0))
-        v[:, k] = q + side * w[:, None] + up * t[:, None] - UP * (hang * np.abs(w) ** 1.5 * 1.6 + deep * 0.55 * sag[int(c > 0)] * max(0.0, abs(c) - 0.35) / 0.65)[:, None]
-    f = quads(rows, across)
-    flat = v.reshape(-1, 3)
-    c = np.cross(flat[f[:, 1]] - flat[f[:, 0]], flat[f[:, 2]] - flat[f[:, 0]])
-    n = np.zeros_like(flat)
-    for k in range(3):
-        np.add.at(n, f[:, k], c)
-    round_ = side[:, None] * x[None, :, None] + up[:, None] * np.sqrt(np.clip(1.05 - x**2, 0, 1))[None, :, None] + d[:, None] * (np.sign(u) * np.abs(u) ** 6)[:, None, None]
-    h.put(flat, f, "snow", 0.5, None, unit(unit(n) * 0.55 + unit(round_).reshape(-1, 3)))
-
-
 def dome(h: Heap, at: np.ndarray, out: np.ndarray, size: float, thick: float, rng: np.random.Generator, sides: int = 8, rings: int = 2, stretch: float = 1.0) -> None:
     """A lump of snow stuck to something: a soft ragged cushion over `at`, bulging along `out`. stretch: how much longer it is up and down than across."""
     out = unit(out)
@@ -490,55 +404,62 @@ def dome(h: Heap, at: np.ndarray, out: np.ndarray, size: float, thick: float, rn
     h.put(np.array(v), np.array(f), "snow", 0.5, None, np.array(n))
 
 
-def smear(h: Heap, trunk: np.ndarray, girth: np.ndarray, turn: float, lo: float, hi: float, wide: float, thick: float, rng: np.random.Generator, rows: int, across: int, foot: bool) -> None:
-    """One flat patch of blown snow on a trunk, following its bark, thin and ragged toward its edge. wide: half its width in metres. foot: it stands on the ground and narrows upward;
-    otherwise it is a lone patch, longer than wide."""
+def streaks(h: Heap, trunk: np.ndarray, girth: np.ndarray, turn: float, tall: float, rng: np.random.Generator, across: int = 15, rows: int = 17, ground: float = 0.0) -> None:
+    """What the wind has driven into the bark on one side: a skin that lies lower than the ridges and higher than the furrows, so that only these are white, and thinner and thinner to both sides
+    and upward, until the page leaves single streaks of it."""
     v, f, _, m = h.whole()
-    bark = np.isin(m, [i for i, k in enumerate(PALETTE) if k.startswith("bark")])
-    tree = BVHTree.FromPolygons(v.tolist(), f[bark].tolist())
-    top = trunk[:, 2]
-    y = np.linspace(0, 1, rows)
-    x = np.linspace(-1, 1, across)
-    a, b, c = rng.uniform(0, 6.28, 3)
-    shape = (1 - y**1.6) ** 0.75 if foot else np.sqrt(np.clip(1 - (2 * y - 1) ** 2, 0, 1))
-    left, right = (shape * (1 + 0.28 * np.sin(y * 9 + k) + 0.16 * np.sin(y * 21 + k * 2)) for k in (a, b))
-    points, normals = [], []
-    for i in range(rows):
-        z = lo + (hi - lo) * y[i]
-        at = np.array([np.interp(z, top, trunk[:, k]) for k in range(3)])
-        at[2] = z
-        r = float(np.interp(z, top, girth))
-        # Ridges must not stand out of the snow: it lies on the highest within a hand.
-        def reach(t: float, at: np.ndarray = at, r: float = r) -> float:
-            out = np.array([np.cos(t), np.sin(t), 0.0])
-            far = r * 1.7 + 0.12
+    tree = BVHTree.FromPolygons(v.tolist(), f[np.isin(m, [i for i, k in enumerate(PALETTE) if k.startswith("bark")])].tolist())
+    seed, lean = int(rng.integers(1 << 30)), rng.uniform(-0.2, 0.2)
+    zs, ts = np.linspace(0.0, 1.0, rows) ** 1.15 * tall + ground - 0.05, np.linspace(-1, 1, across)
+    p, n, inside, skin = np.zeros((rows, across, 3)), np.zeros((rows, across, 3)), np.zeros((rows, across)), np.zeros((rows, across))
+    for i, z in enumerate(zs):
+        at = np.array([np.interp(z, trunk[:, 2], trunk[:, 0]), np.interp(z, trunk[:, 2], trunk[:, 1]), z])
+        r = float(np.interp(z, trunk[:, 2], girth))
+        for j, t in enumerate(ts):
+            a = turn + lean * z + t * 1.2
+            out = np.array([np.cos(a), np.sin(a), 0.0])
+            far = r * 2.2 + 0.15
             hit = tree.ray_cast(Vector(at + out * far), Vector(-out), far)[3]
-            # A limb in the way is not the trunk.
-            return r if hit is None or abs(far - hit - r) > r * 0.6 + 0.03 else far - hit
-
-        for q in x:
-            t = turn + 0.25 * np.sin(y[i] * 3 + c) * wide / max(r, wide) + min(1.15, wide / r) * q * (left[i] if q < 0 else right[i])
-            out = np.array([np.cos(t), np.sin(t), 0.0])
-            skin = max(reach(t + k * 0.03 / r) for k in (-1, 0, 1))
-            body = (1 - abs(q) ** 2.5) * (np.clip(1.25 - y[i], 0, 1) if foot else shape[i]) * (1 + 0.2 * np.sin(y[i] * 7 + q * 2 + c))
-            edge = abs(q) > 0.99 or i == rows - 1 or i == 0 and not foot
-            points.append(at + out * (skin - 0.008 if edge else skin + 0.006 + thick * body))
-            normals.append(unit(out + UP * 0.25 + np.array([-out[1], out[0], 0]) * q * 0.45))
-    h.put(np.array(points), quads(rows, across), "snow", 0.5, None, np.array(normals))
+            skin[i, j] = r if hit is None or far - hit > r * 1.9 + 0.05 else far - hit
+            p[i, j], n[i, j] = at, out
+            # Long and narrow, as the furrows are.
+            q = np.array([a * r / 0.045, z / 0.5])
+            inside[i, j] = 0.62 - 0.75 * abs(t) ** 1.7 - 0.62 * (max(0.0, z - ground) / tall) ** 1.5 + 0.42 * lumps(q * 0.16, 1.0, seed) + 0.2 * lumps(q * 0.4, 1.0, seed + 1)
+    mean = (np.roll(skin, 1, 1) + skin + np.roll(skin, -1, 1)) / 3
+    mean[:, [0, -1]] = skin[:, [0, -1]]
+    inside[:, [0, -1]], inside[-1] = 0, 0
+    p += n * (mean + 0.0015)[..., None]
+    h.put(p.reshape(-1, 3), quads(rows, across), "snow", 0.46, None, unit(n + UP * 0.2).reshape(-1, 3), np.clip(inside, 0, 0.8).ravel())
 
 
-def blown(near: Heap, far: Heap | None, trunk: np.ndarray, girth: np.ndarray, wind: float, rng: np.random.Generator, foot: float, clots: int) -> None:
-    """What the wind has stuck to one side of a trunk: a smear that climbs from the ground, and a few flat patches higher up. trunk: points from the ground up."""
-    top = trunk[:, 2]
-    r0 = float(np.interp(0.4, top, girth))
-    jobs = [(wind, -0.06, foot * rng.uniform(1.0, 1.35), min(0.34, 0.03 + r0 * 0.8), min(0.032, 0.012 + r0 * 0.06), True)]
-    for _ in range(clots):
-        z = rng.uniform(foot * 1.3, min(6.5, top[-1] * 0.95))
-        r1, big = float(np.interp(z, top, girth)), rng.uniform(0.5, 1.0)
-        tall = (0.05 + r1 * 0.9) * big * rng.uniform(1.0, 1.7)
-        jobs.append((wind + rng.normal(0, 0.4), z - tall, z + tall, (0.01 + r1 * 0.5) * big, min(0.024, 0.008 + r1 * 0.05), False))
-    for turn, lo, hi, wide, thick, stands in jobs:
-        dice = int(rng.integers(1 << 30))
-        smear(near, trunk, girth, turn, lo, hi, wide, thick, np.random.default_rng(dice), 9 if stands else 8, 7, stands)
-        if far is not None and (stands or wide > 0.08):
-            smear(far, trunk, girth, turn, lo, hi, wide, thick, np.random.default_rng(dice), 5 if stands else 4, 4, stands)
+def bank(levels: Sequence[tuple[Heap, int, int]], trunk: np.ndarray, girth: np.ndarray, wind: float, rng: np.random.Generator, high: float, reach: float, ground: tuple[float, float, float] = (0.0, 0.0, 1.0)) -> None:
+    """The snow round a trunk: drifted up against it on the side the wind came from, on the others sunk away from the bark behind a low lip, and running out into the ground all round, a little
+    below it, for that slopes. levels: heaps to put it in, with corners round and out from the trunk. high: of the drift, reach: how far it runs out, metres; ground: see GROUND."""
+    level = ground[0] + ground[1] * 0.85
+    seed, f = int(rng.integers(1 << 30)), rng.uniform(0, 6.28, 3)
+    at = np.array([np.interp(level, trunk[:, 2], trunk[:, k]) for k in range(2)])
+    r0 = float(np.interp(level + 0.05, trunk[:, 2], girth))
+    for h, sides, rings in levels:
+        a = np.arange(sides + 1) / sides * 2 * np.pi
+        lee = 0.5 - 0.5 * np.cos(a - wind)
+        far = (reach * (1 + 0.22 * np.cos(a - wind) + 0.16 * np.sin(2 * a + f[0]) + 0.13 * np.sin(3 * a + f[1]) + 0.09 * np.sin(5 * a + f[2])))[None]
+        out = (np.linspace(0, 1, rings) ** 1.5)[:, None]
+        ray = np.stack([np.cos(a), np.sin(a)], -1)
+        r = r0 * 0.72 + out * far
+        xy = at + ray[None] * r[..., None]
+        drift_ = high * (1 - lee) ** 1.4 * (1 - out) ** 1.9 * (1 + 0.16 * lumps(xy, 0.5, seed))
+        # The lip stands a hand or two off, and is not the same height anywhere.
+        t = (r - r0) / (0.5 * reach)
+        lip = 0.04 * lee**0.7 * (1 + 0.35 * np.sin(2 * a + f[2])) * np.maximum(t, 0) ** 1.2 * np.exp(1.2 * (1 - np.maximum(t, 0))) * np.clip((1 - out) / 0.4, 0, 1)
+        z = ground[0] + ground[1] * np.exp(-((r / ground[2]) ** 2)) + 0.012 + drift_ + lip + 0.012 * lumps(xy, 0.23, seed + 1) * (1 - out) - 0.11 * out**2.2
+        inside = np.broadcast_to(np.clip((1 - out) / 0.75, 0, 1) ** 1.3, z.shape).copy()
+        v = np.concatenate([xy, z[..., None]], -1).reshape(-1, 3)
+        q = quads(rings, sides + 1)[:, ::-1]
+        n = np.zeros_like(v)
+        c = np.cross(v[q[:, 1]] - v[q[:, 0]], v[q[:, 2]] - v[q[:, 0]])
+        for k in range(3):
+            np.add.at(n, q[:, k], c)
+        n = n.reshape(rings, sides + 1, 3) * np.sign(n[:, 2].sum())
+        n[:, 0] = n[:, -1] = n[:, 0] + n[:, -1]
+        n = unit(unit(n) + UP * (0.25 + 2.0 * out)[..., None])
+        h.put(v, q, "snow", 0.46, None, n.reshape(-1, 3), inside.ravel())
