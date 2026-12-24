@@ -193,7 +193,7 @@ ${pics ? '  let lx = dpdx(uv.zw); let ly = dpdy(uv.zw);\n' : ''}${close ? `  let
 ` : ''}  if (cover == 0u) { discard; return vec4f(0.0); }
   // Wind has laid powder against the foot of everything, in no straight line.
   let foot = p.y - textureSampleLevel(land, smp, p.xz * vec2f(${f(1 / W)}, ${f(1 / D)}) + 0.5, 0.0).x;
-  let powder = select(0.0, 1.0 - smoothstep(-0.02, 0.02, foot - 0.05 - 0.14 * (textureSampleLevel(loose, smp, vec2f(p.x + p.z, p.y * 0.6) / 1.9, 1.0).b - 0.5) * 2.0), foot > -0.3 && away < 40.0 && p.w > 0.5 && PALETTE[i32(p.w + 0.5)].z < 0.5);
+  let powder = select(0.0, 1.0 - smoothstep(-0.05, 0.045, foot - 0.035 - 0.16 * (textureSampleLevel(loose, smp, vec2f(p.x + p.z, p.x - p.z) / 3.4, 3.0).b - 0.5)), foot > -0.3 && away < 40.0 && p.w > 0.5 && PALETTE[i32(p.w + 0.5)].z < 0.5);
   // Snow keeps the distance from its rim in its tint's blue.
   let paint = select(tint, vec4f(tint.r, tint.g, tint.r, tint.a), p.w < 0.5);
   var s = stuffAt(p.w, tile, tx, ty, normalize(n0), px, py, paint, colour, relief, smp);
