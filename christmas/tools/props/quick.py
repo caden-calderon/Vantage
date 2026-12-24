@@ -1,8 +1,8 @@
 """A drawing of props in a few seconds, without the graphics card and its queue: a z-buffer in numpy, plain daylight, a made-up sky in whatever shines. For shapes, colours and paint lines;
 look.py is for light.
 
-usage: tools/blender.sh -b --factory-startup -P tools/props/quick.py -- NAME[:VIEW,VIEW] ... [--far] [--night] [--size 480x400] [--across 4] [--out quick]
-Views as in look.py. --night: only what glows, over a dim blue sky.
+usage: tools/blender.sh -b --factory-startup -P tools/props/quick.py -- NAME[:VIEW,VIEW] ... [--far] [--night] [--air] [--size 480x400] [--across 4] [--out quick]
+Views as in look.py. --night: only what glows, over a dim blue sky. --air: no ground, for what flies.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ def gather(name: str, part: str) -> tuple[np.ndarray, ...]:
     return v.reshape(-1, 3)[t.reshape(-1, 3)], n.reshape(-1, 3)[l], tint[l], m, [x.name.split(".")[0] for x in me.materials]
 
 
-def draw(p: np.ndarray, n: np.ndarray, tint: np.ndarray, mat: np.ndarray, names: list[str], eye: np.ndarray, at: np.ndarray, fov: float, w: int, h: int, night: bool) -> np.ndarray:
+def draw(p: np.ndarray, n: np.ndarray, tint: np.ndarray, mat: np.ndarray, names: list[str], eye: np.ndarray, at: np.ndarray, fov: float, w: int, h: int, night: bool, air: bool = False) -> np.ndarray:
     f = (at - eye) / np.linalg.norm(at - eye)
     r = np.cross(f, (0, 0, 1))
     r /= np.linalg.norm(r)
@@ -60,6 +60,8 @@ def draw(p: np.ndarray, n: np.ndarray, tint: np.ndarray, mat: np.ndarray, names:
     tint = np.concatenate([tint, np.tile((0.5, 0.5, 0.5, 0), (len(ground), 3, 1))])
     names = [*names, "snow"]
     mat = np.r_[mat, np.full(len(ground), len(names) - 1)]
+    if air:
+        p, n, tint, mat = (x[: -len(ground)] for x in (p, n, tint, mat))
     q = p - eye
     c = np.stack([q @ r, q @ u, q @ f], -1)
     ok = (c[..., 2] > 0.05).all(1)
@@ -147,7 +149,7 @@ def main() -> None:
                 d = np.array(SIDES[v], float)
                 e = b + d / np.linalg.norm(d) * size * 1.45
                 e[2] = max(e[2], 0.35)
-            big = draw(*got, e, b, fov, w * 2, h * 2, "--night" in flags)
+            big = draw(*got, e, b, fov, w * 2, h * 2, "--night" in flags, "--air" in flags)
             shots.append(big.reshape(h, 2, w, 2, 3).mean((1, 3)))
     across = min(int(opt["--across"]), len(shots))
     down = math.ceil(len(shots) / across)

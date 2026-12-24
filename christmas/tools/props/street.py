@@ -479,35 +479,97 @@ def trashcan() -> Asset:
 
 
 def firewood() -> Asset:
-    """Split logs between two posts, 1.7 m of them."""
+    """Split logs between two posts, 1.7 m of them: pale faces with a dark rim of bark, halves and quarters lying any way round. The hatchet is still in the block beside it, chips on the snow."""
     a = Asset("firewood")
+
+    def billet(m: Fine, far: bool, x: float, z: float, r: float, kind: int, turn: float, y0: float, y1: float, rng: np.random.Generator) -> None:
+        """kind 0 a round one, 2 a half, 4 a quarter."""
+        n = 6 if far else 9
+        if kind == 0:
+            t = np.arange(n) / n * 2 * np.pi
+            q, bark = np.stack([np.cos(t), np.sin(t)], -1) * rng.uniform(0.93, 1.04, (n, 1)), np.ones(n, bool)
+        else:
+            wide = 2 * np.pi / kind
+            k = n - 3 if kind == 4 else n - 2
+            t = np.linspace(-wide / 2, wide / 2, k)
+            arc = np.stack([np.cos(t), np.sin(t)], -1) * (1.55 if kind == 4 else 1.25)
+            q = np.vstack([arc, [(0.06, 0.0)]]) if kind == 4 else arc
+            q = q - q.mean(0)
+            bark = np.arange(len(q)) < k - 1
+        c, s = np.cos(turn), np.sin(turn)
+        q = q @ np.array([[c, s], [-s, c]]) * r
+        k = len(q)
+        tip = rng.normal(0, 0.012, 2)
+        front = np.stack([q[:, 0] + x, np.full(k, y0), q[:, 1] + z], -1)
+        back = np.stack([q[:, 0] + x + tip[0], np.full(k, y1), q[:, 1] + z + tip[1]], -1)
+        pale = rng.uniform(0.6, 0.95)
+        face = np.array((pale, pale * rng.uniform(0.62, 0.7), pale * rng.uniform(0.32, 0.4)))
+        for i in range(k):
+            j = (i + 1) % k
+            m.add(np.array([front[i], front[j], back[j], back[i]]), [(0, 1, 2, 3)[::-1]], "bark_maple" if bark[i] else "paper", (0.55, 0.5, 0.46, 0) if bark[i] else (*(face * 0.8), 0.2))
+        for ring, w in ((front, 1), (back, -1)):
+            mid = ring.mean(0) * 0.85 + ring[0] * 0.15
+            inner = mid + (ring - mid) * 0.9
+            if far:
+                m.add(ring, [range(k)[::w]], "paper", (*face, 0.2))
+                continue
+            shade = np.vstack([np.tile((*(face * 0.42), 0.4), (k, 1)), np.tile((*face, 0.2), (k, 1)), [(*(face * 0.7), 0.3)]])
+            faces = [(i, (i + 1) % k, k + (i + 1) % k, k + i)[::w] for i in range(k)] + [(k + i, k + (i + 1) % k, 2 * k)[::w] for i in range(k)]
+            m.add(np.vstack([ring, inner, [mid + (0, -0.002 * w, 0)]]), faces, "paper", shade)
 
     def draw(m: Fine, far: bool) -> None:
         rng = np.random.default_rng(21)
-        tops = []
-        for row in range(4 if far else 5):
-            count = 6 if far else 9
-            for i in range(count - (row == 4) * 2):
-                step = 1.62 / count
-                x = -0.81 + (i + 0.5 + 0.5 * (row % 2) * (row != 4) + (row == 4)) * step + rng.normal(0, 0.008)
-                if x > 0.84:
-                    continue
-                r = step / 2 * rng.uniform(0.92, 1.1)
-                z = 0.12 + row * step * 0.88
-                log(m, (x, -0.2 + rng.normal(0, 0.015), z), (x + rng.normal(0, 0.012), 0.2, z), r, far, row * 20 + i)
-                tops.append(z + r)
+        tops = np.zeros(34)  # How high the pile has grown, along x.
+        at = np.linspace(-0.84, 0.84, 34)
+        for _ in range(120 if not far else 60):
+            r = rng.uniform(0.062, 0.088) * (1.35 if far else 1)
+            low = np.array([tops[np.abs(at - x) < r * 0.8].max() for x in at])
+            ok = np.abs(at) < 0.86 - r
+            i = int(np.where(ok, low + rng.uniform(0, 0.012, 34), 9).argmin())
+            z = low[i] + r * 0.86
+            if z > 0.80:
+                break
+            kind = int(rng.choice([0, 2, 4, 4]))
+            billet(m, far, at[i], z + 0.04, r, kind, rng.uniform(0, 6.28), -0.2 + rng.normal(0, 0.018), 0.2 + rng.normal(0, 0.018), rng)
+            tops[np.abs(at - at[i]) < r * 0.8] = z + r * 0.8
         for s in (-1, 1):
-            m.tube([(s * 0.89, 0, -0.1), (s * 0.93, 0, 0.95)], 0.03, "wood_raw", 5 if far else 8, (0.5, 0.42, 0.34, 0.2))
-            heap(m, (s * 0.93, 0, 0.94), 0.04, 0.05, far, s + 2)
+            for y in (-0.12, 0.12):
+                m.tube([(s * 0.89, y, -0.1), (s * 0.915, y, 1.02)], 0.026, "wood_raw", 4 if far else 7, (0.5, 0.42, 0.34, 0.2))
+                heap(m, (s * 0.915, y, 1.01), 0.038, 0.05, far, s + 2)
         for y in (-0.13, 0.13):
-            m.box((-0.95, y - 0.035, -0.05), (0.95, y + 0.035, 0.04), "wood_raw", (0.4, 0.34, 0.28, 0.2))
-        z = max(tops) - 0.03
-        m.snow([(-0.8, -0.2, z - 0.05), (0.72, -0.2, z - 0.03), (0.72, 0.2, z - 0.03), (-0.8, 0.2, z - 0.05)], 0.15, 0.02, 0.4 if far else 0.12, 0.028, 4)
-        ridge(m, line((-0.92, -0.2, -0.03), (0.92, -0.2, -0.03), 5 if far else 13), 0.26, 0.14, far, 8)
+            m.box((-0.95, y - 0.035, -0.05), (0.95, y + 0.035, 0.045), "wood_raw", (0.4, 0.34, 0.28, 0.2))
+        # The snow follows the pile's own top.
+        most = np.array([tops[max(0, i - 2) : i + 3].max() for i in range(34)])
+        high = np.maximum(np.convolve(np.pad(most, 3, "edge"), np.ones(7) / 7, "valid"), 0.66)
+
+        def cap(u: np.ndarray, v: np.ndarray) -> np.ndarray:
+            x, y = -0.75 + 1.5 * u, -0.225 + 0.45 * v
+            e = np.minimum(np.minimum(u, 1 - u) * 1.5, np.minimum(v, 1 - v) * 0.45) / 0.11
+            k = np.sqrt(np.clip(1 - (1 - np.clip(e, 0, 1)) ** 2, 0, 1))
+            return np.stack([x, y - 0.012 * np.sin(x * 11) * (v < 0.5), np.interp(x, at, high) + 0.045 + (0.12 + 0.02 * np.sin(x * 7 + 1)) * k - 0.02 * (e < 1e-6)], -1)
+        m.grid(cap, 8 if far else 24, 3 if far else 8, "snow")
+        ridge(m, line((-0.92, -0.2, -0.03), (0.92, -0.2, -0.03), 5 if far else 13), 0.26, 0.12, far, 8)
+        # The block, the hatchet, what flew off.
+        m.push((0.55, -0.72, 0))
+        log(m, (0, 0, -0.1), (0, 0, 0.3), 0.155, far, 5)
+        heap(m, (-0.05, 0.05, 0.292), (0.085, 0.075), 0.03, far, 5)
+        m.push((0.045, -0.035, 0.27), yaw=35, pitch=-24)
+        m.tube([(0, 0.0, 0.085), (0.0, 0.17, 0.115), (0.0, 0.36, 0.10)], [0.012, 0.0135, 0.016], "wood_raw", 4 if far else 7, (0.78, 0.6, 0.4, 0.1))
+        head = [(-0.011, -0.03, 0.0), (0.011, -0.03, 0.0), (0.0145, -0.028, 0.125), (-0.0145, -0.028, 0.125), (-0.0015, 0.045, -0.02), (0.0015, 0.045, -0.02), (0.0145, 0.028, 0.125), (-0.0145, 0.028, 0.125)]
+        m.add(np.array(head), [(0, 1, 2, 3), (5, 4, 7, 6), (1, 5, 6, 2), (4, 0, 3, 7), (3, 2, 6, 7), (0, 4, 5, 1)], "metal", (0.42, 0.42, 0.44, 0.3))
+        m.pop()
+        drift(m, 0.15, 0.2, 0.08, far, 4)
+        m.pop()
+        if not far:
+            for _ in range(22):
+                x, y, t, s = rng.normal(0.5, 0.32), rng.normal(-0.95, 0.2), rng.uniform(0, 6.28), rng.uniform(0.012, 0.035)
+                m.push((x, y, 0.012), yaw=np.degrees(t), roll=rng.uniform(-15, 15))
+                m.poly([(-s, -0.006, 0), (s * 0.8, -0.009, 0.002), (s, 0.006, 0.002), (-s * 0.7, 0.01, 0)], "paper", plain("#c0a070", "paper"))
+                m.pop()
     both(a, draw)
     a.solid_box(-0.95, -0.24, 0.95, 0.24, 0.95)
+    a.solid_circle((0.55, -0.72), 0.17, 0.35)
     return a
-
 
 
 def paper_bag() -> Asset:
@@ -604,38 +666,41 @@ def bicycle() -> Asset:
             m.pop()
         m.tube([(-0.12, 0.03, low + 0.02), (-0.17, 0.2, -0.02)], 0.009, "chrome", n, steel)
 
-        # The sheet: over the saddle and the back wheel, hanging to the ground, stiff.
+        # The sheet: over the saddle and the back wheel, hanging to the ground, pulled into folds between what holds it up: saddle, rack and wheel.
         def tarp(u: np.ndarray, v: np.ndarray, lift: float = 0.0) -> np.ndarray:
-            x = -0.80 + 0.86 * u + 0.05 * np.sin(v * 7)
-            # Its corners are rounded: two were tucked under against the wind.
+            x = -0.80 + 0.86 * u + 0.035 * np.sin(v * 7)
             s = (v - 0.5) * 2 * (1 - 0.40 * np.clip(1 - u / 0.3, 0, 1) ** 2 - 0.16 * np.clip((u - 0.8) / 0.2, 0, 1) ** 2)
-            crest = np.interp(x, (-0.85, -0.68, -0.44, -0.3, -0.18, 0.0, 0.08), (0.20, 0.42, 0.55, 0.64, 0.68, 0.60, 0.50))
-            w = 0.055 + 0.03 * np.sin(x * 9)
-            down = np.clip(np.abs(s) * 0.86 - w, 0, 1)
-            fall = np.where(s < 0, 1.0, 0.72)
-            z = np.maximum(crest - down * fall * (1 + 0.1 * np.sin(x * 14 + s * 3)), 0.015 + 0.012 * np.sin(x * 23) * np.sin(s * 11))
-            run = np.clip((crest - 0.015) / fall, 0, 1)
-            y = np.sign(s) * (np.minimum(np.abs(s) * 0.86, w) + np.minimum(down, run) * (0.24 + 0.09 * np.sin(x * 17 + 2 * np.sign(s))) + np.clip(down - run, 0, 1) * 0.8)
+            crest = np.interp(x, (-0.85, -0.72, -0.60, -0.44, -0.32, -0.25, -0.17, -0.09, 0.0, 0.08), (0.10, 0.30, 0.47, 0.53, 0.515, 0.60, 0.665, 0.655, 0.57, 0.47))
+            side, run = np.sign(s), np.abs(s) * 0.86
+            # Folds start as creases at the crest and open downward; between them the sheet is drawn in to the wheel.
+            q = x * 23 + 1.3 * np.sin(x * 9 + side) + 0.7 * side
+            fold = 1 - np.abs(np.sin(q / 2)) ** 0.75 * 2
+            w = 0.035 + 0.04 * np.exp(-(((x + 0.17) / 0.09) ** 2))
+            down = np.clip(run - w, 0, 1)
+            drop = np.clip(crest - down, 0.0, 1)
+            floor = np.maximum(down - crest + 0.012, 0)
+            t = np.clip(down / np.maximum(crest, 0.05), 0, 1)
+            y = side * (np.minimum(run, w) + (0.11 + 0.05 * np.exp(-(((x + 0.08) / 0.12) ** 2))) * t**0.7 + 0.052 * fold * t**1.1 + floor * (0.75 + 0.2 * fold))
+            z = np.maximum(drop, 0.0) + 0.012 + 0.028 * np.clip(floor / 0.06, 0, 1) * np.abs(np.sin(q * 0.5 + 0.6)) - 0.012 * (1 - np.abs(np.sin(q / 2))) * (1 - t)
             return np.stack([x, y, z + lift + 0.012], -1)
-        nu, nv = (6, 8) if far else (24, 30)
-        blue = plain("#5588b4", "plastic")
+        nu, nv = (6, 8) if far else (30, 20)
+        blue = plain("#4a7ba6", "plastic")
         m.grid(tarp, nu, nv, "plastic", blue)
         m.grid(lambda u, v: tarp(1 - u, v, -0.004), nu, nv, "plastic", blue)
 
         def white(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-            uu, vv = 0.09 + 0.80 * u + 0.02 * np.sin(v * 9), 0.5 + (v - 0.5) * (0.42 + 0.05 * np.sin(u * 8) + 0.03 * np.sin(u * 23))
+            uu, vv = 0.10 + 0.80 * u + 0.02 * np.sin(v * 9), 0.5 + (v - 0.5) * (0.24 + 0.05 * np.sin(u * 8) + 0.04 * np.sin(u * 23))
             p = tarp(uu, vv)
-            # On the slopes it stands off to the side, or the sheet's folds would cut through it.
-            p[:, 1] += np.sign(v - 0.5) * 0.022 * np.clip(np.abs(v - 0.5) * 4, 0, 1)
-            e = np.minimum(np.minimum(u, 1 - u) * 0.74, np.minimum(v, 1 - v) * 0.36) / 0.08
+            p[:, 1] += np.sign(v - 0.5) * 0.018 * np.clip(np.abs(v - 0.5) * 4, 0, 1)
+            e = np.minimum(np.minimum(u, 1 - u) * 0.74, np.minimum(v, 1 - v) * 0.24) / 0.055
             k = np.sqrt(np.clip(1 - (1 - np.clip(e, 0, 1)) ** 2, 0, 1))
-            p[:, 2] += 0.014 + (0.075 + 0.012 * np.sin(u * 11)) * k - 0.02 * (e < 1e-6)
+            p[:, 2] += 0.012 + (0.055 + 0.012 * np.sin(u * 11)) * k - 0.02 * (e < 1e-6)
             return p
-        m.grid(white, 6 if far else 14, 4 if far else 11, "snow")
+        m.grid(white, 6 if far else 18, 4 if far else 9, "snow")
         if not far:
             # A cord round it all, tied low.
             v = np.linspace(0.12, 0.88, 8)
-            m.tube(tarp(0.52 + 0.03 * np.sin(v * 5), v) + (0, 0, 0.004), 0.006, "wool", 3, plain("#c9b98a", "wool"), caps=False)
+            m.tube(tarp(0.52 + 0.01 * np.sin(v * 5), v) + (0, 0, 0.004), 0.006, "wool", 3, plain("#c9b98a", "wool"), caps=False)
         m.pop()
     both(a, draw)
     a.solid_poly([(-0.75, -0.3), (0.0, -0.3), (0.7, -0.1), (0.7, 0.1), (0.0, 0.25), (-0.75, 0.25)], 0.8)

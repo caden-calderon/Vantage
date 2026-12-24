@@ -328,7 +328,7 @@ def snowman_watching() -> Asset:
 def snowfort() -> Asset:
     """A curved wall of blocks cut with a bucket, a gap to duck through, a heap of snowballs, a hockey stick for a flag."""
     a = Asset("snowfort")
-    c = Sculpt((-1.75, -0.12, -1.15), (1.75, 1.15, 1.25), 0.021)
+    c = Sculpt((-1.75, -0.12, -1.15), (1.75, 1.15, 1.25), 0.0185)
     rng = np.random.default_rng(17)
     # The wall runs round the front in a horseshoe; blocks in courses, higher at the corners.
     for row in range(4):
@@ -342,15 +342,25 @@ def snowfort() -> Asset:
                 continue
             rx, rz = 1.38, 1.0
             at = (rx * np.sin(t) + rng.normal(0, 0.012), 0.1 + row * 0.205, rz * np.cos(t) - 0.15 + rng.normal(0, 0.012))
-            c.block(at, (0.185 + rng.uniform(-0.01, 0.02), 0.108, 0.135 - 0.012 * row), clay.rotation(yaw=np.degrees(np.arctan2(np.sin(t) / rx, np.cos(t) / rz)) + rng.normal(0, 3), roll=rng.normal(0, 2)), round_=0.05, k=0.028)
+            c.block(at, (0.185 + rng.uniform(-0.01, 0.02), 0.108, 0.135 - 0.012 * row), clay.rotation(yaw=np.degrees(np.arctan2(np.sin(t) / rx, np.cos(t) / rz)) + rng.normal(0, 3), roll=rng.normal(0, 2)), round_=0.034, k=0.009)
+            # Behind the joints it is one wall: no daylight between blocks.
+            c.block((at[0] * 0.985, at[1] - 0.02, at[2] * 0.985), (0.2, 0.115, 0.075), clay.rotation(yaw=np.degrees(np.arctan2(np.sin(t) / rx, np.cos(t) / rz))), round_=0.03, k=0.02)
     # A bank thrown up against its foot.
     for t in np.linspace(-1.85, 1.85, 22):
         c.blob((1.5 * np.sin(t), 0.0, 1.1 * np.cos(t) - 0.14), (0.25, 0.13 + rng.uniform(-0.03, 0.04), 0.24), k=0.1)
-    f = packed(c, 19, 0.02)
+    f = packed(c, 19, 0.011)
     soft_ = Field(clay.blur(f.f, 5) - 0.006, f.lo, f.h)
 
     def draw(m: Fine, far: bool) -> None:
-        body(m, soft_ if far else f, 900 if far else 4200, far)
+        body(m, soft_ if far else f, 900 if far else 4250, far)
+        if not far:
+            # The pail the blocks were cut with, one block still in it.
+            m.push((-0.55, 0.05, 0.10), yaw=30, roll=94)
+            blue = plain("#2c5f9c")
+            m.lathe([(0.085, 0.0), (0.112, 0.21), (0.118, 0.212), (0.118, 0.224), (0.108, 0.222)], "plastic", 14, (0, 0, 0), blue)
+            m.lathe([(0.0, 0.0), (0.085, 0.0)][::-1], "plastic", 14, (0, 0, 0), blue)
+            m.lathe([(0.108, 0.19), (0.06, 0.2), (0.0, 0.195)], "snow", 14, (0, 0, 0))
+            m.pop()
         r = np.random.default_rng(3)
         heap = [(x, y, 0.045) for x in (0.42, 0.54, 0.66) for y in (0.02, 0.14)] + [(0.48, 0.08, 0.135), (0.6, 0.08, 0.135), (0.54, 0.08, 0.22)]
         for x, y, z in heap[: 9 if not far else 3]:
@@ -361,7 +371,7 @@ def snowfort() -> Asset:
             m.pop()
         # Hockey stick with a red mitten on top.
         m.push((-1.08, -0.6, 0.5), roll=9, pitch=-6)
-        m.box((-0.012, -0.009, -0.2), (0.012, 0.009, 0.86), "oak")
+        m.box((-0.012, -0.009, 0.2), (0.012, 0.009, 0.86), "oak")
         if not far:
             m.box((-0.0125, -0.0095, 0.62), (0.0125, 0.0095, 0.84), "cloth_plain", plain("#1c1c20", "cloth_plain"))
         m.push((0, 0, 0.86))

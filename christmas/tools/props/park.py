@@ -674,7 +674,7 @@ def train_car() -> Asset:
 
 
 def payphone() -> Asset:
-    """A telephone on a pedestal, its hood still lit, the receiver on the hook. 1990s, no company's."""
+    """A telephone on a pedestal, its hood still lit. The receiver is off the hook and hangs on its cord below the shelf; three coins lie ready, and the directory is open. 1990s, no company's."""
     a = Asset("payphone")
 
     def draw(m: Fine, far: bool) -> None:
@@ -714,19 +714,30 @@ def payphone() -> Asset:
             m.box((0.05, 0.022, 1.725), (0.058, 0.0272, 1.75), "rubber")
             m.bevel_box((-0.02, 0.014, 1.27), (0.075, 0.028, 1.345), 0.005, "metal", (0.35, 0.35, 0.36, 0))
             m.bevel_box((-0.095, -0.005, 1.69), (-0.045, 0.03, 1.715), 0.004, "chrome")
-        p = [(-0.07, -0.028, 1.44), (-0.07, -0.032, 1.5), (-0.07, -0.032, 1.6), (-0.07, -0.028, 1.67)]
-        m.tube(p, 0.0135, "plastic", 5 if far else 8, dark)
-        for z in (1.435, 1.68):
-            m.push((-0.07, 0.012, z), pitch=90)
+        # The receiver: nobody put it back.
+        m.push((-0.13, -0.165, 0.60), yaw=62, roll=9, pitch=5)
+        m.tube([(0, 0.0, 0.0), (0, -0.008, 0.06), (0, -0.008, 0.16), (0, 0.0, 0.22)], 0.0135, "plastic", 5 if far else 8, dark)
+        for z in (-0.005, 0.225):
+            m.push((0, 0.036, z), pitch=90)
             m.lathe([(0.0, 0.0), (0.027, 0.0), (0.0285, 0.02), (0.022, 0.044), (0.0, 0.05)], "plastic", 6 if far else 12, tint=dark)
             m.pop()
-        coil = clay.smooth([(-0.07, -0.02, 1.42), (-0.075, -0.05, 1.3), (-0.06, -0.06, 1.18), (0.0, -0.04, 1.12), (0.07, 0.0, 1.16), (0.09, 0.03, 1.26)], 6 if far else 40)
+        m.pop()
+        coil = clay.smooth([(0.09, 0.03, 1.26), (0.06, -0.02, 1.12), (-0.03, -0.1, 1.075), (-0.1, -0.135, 1.03), (-0.115, -0.15, 0.94), (-0.108, -0.16, 0.845)], 6 if far else 40)
         m.tube(coil, 0.0055 if far else np.where(np.arange(40) % 2, 0.0066, 0.005), "chrome", 4 if far else 6, (0.4, 0.4, 0.42, 0))
         # Shelf with the directory's empty binder.
         box((-0.31, -0.08, 1.03), (0.31, 0.17, 1.06), 0.006, "metal", steel)
-        m.push((0.21, 0.05, 1.06), yaw=8)
-        m.box((-0.085, -0.09, 0), (0.085, 0.09, 0.022), "plastic", dark, skip="b")
+        m.push((0.17, 0.045, 1.06), yaw=8)
+        m.box((-0.125, -0.1, 0), (0.125, 0.1, 0.006), "plastic", dark, skip="b")
+        for q in (-1, 1):  # Open, its leaves rounded up toward the fold.
+            m.grid(lambda u, v, q=q: np.stack([q * (0.118 * (u if q > 0 else 1 - u)), -0.092 + 0.184 * v, 0.008 + 0.024 * np.sin(np.clip(1 - (u if q > 0 else 1 - u), 0, 1) ** 0.6 * np.pi * 0.62)], -1), 2 if far else 6, 1, "paper", plain("#b9b39c", "paper"))
+        if not far:
+            for k in range(9):
+                for q in (-0.106, 0.018, 0.066):
+                    m.box((q, -0.075 + 0.0175 * k, 0.0318), (q + 0.034, -0.07 + 0.0175 * k, 0.0324), "paper", plain("#6d685c", "paper"), skip="blrfk")
         m.pop()
+        if not far:
+            for x, y, z, col in ((-0.2, 0.02, 0, "#b9b6ae"), (-0.196, 0.024, 0.002, "#a9a69e"), (-0.15, 0.045, 0, "#b07a4a")):
+                m.lathe([(0.0125, 0.0), (0.0125, 0.002), (0.0, 0.002)], "metal", 11, (x, y, 1.0605 + z), plain(col, "metal"))
         m.snow([(-0.355, -0.21, 2.15), (0.355, -0.21, 2.15), (0.355, 0.21, 2.15), (-0.355, 0.21, 2.15)], 0.125, 0.02, 0.3 if far else 0.1, 0.01, 3)
         m.snow([(-0.3, -0.13, 1.06), (0.05, -0.13, 1.06), (0.02, -0.02, 1.06), (-0.3, -0.03, 1.06)], 0.022, 0.004, 0.3 if far else 0.1, 0.004, 5)
     both(a, draw)

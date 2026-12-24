@@ -207,8 +207,19 @@ for lot in lots:
         door = np.maximum(np.abs(lx) - 0.6, np.maximum(-lz, lz - 2.5))
         walk = np.maximum(walk, smooth(0.3, 0.0, np.minimum(path, door)))
 
+# A workshop and a shelter want level ground too.
+_w = next(o for o in lots if o["name"] == "grandmother")
+
+
+def beside(x: float, z: float, metres: float, off: float) -> tuple[float, float, float]:
+    """A place `metres` further round than whatever stands at x, z on the kerb, `off` outside the road's middle."""
+    return at(float(np.hypot(line[:, 0] - x, line[:, 1] - z).argmin()) / N + metres / length, off)
+
+
+SHELTER = beside(55.2, 24.7, 5.0, ROAD + 2.4)
+YARD_LEVEL = [(*place(_w["x"], _w["z"], _w["yaw"], -14.4, -4.3), 3.0), (*SHELTER[:2], 1.5)]
 # Level ground under whatever was built on it, blending into the slope round it.
-for x, z, r in ((*TREE, 2.7), (-35.5, 5.5, 2.6), (21.0, -20.5, 1.6), (38.5, 12.5, 0.7), (-18.5, 18.9, 1.0), (-1.2, 14.2, 1.0)):
+for x, z, r in ((*TREE, 2.7), (-35.5, 5.5, 2.6), (21.0, -20.5, 1.6), (38.5, 12.5, 0.7), (-18.5, 18.9, 1.0), (-1.2, 14.2, 1.0), *YARD_LEVEL):
     i, j = int((z + D / 2) * FINE), int((x + W / 2) * FINE)
     level = float(height[i - 6 : i + 7, j - 6 : j + 7].mean())
     pad = smooth(r + 2.6, r, np.hypot(gx - x, gz - z))
@@ -234,8 +245,18 @@ height = height + bank
 # Snow taken away: driveways and paths lie lower than the lawn.
 height -= 0.11 * drive * smooth(ROAD, ROAD + 1, off) + 0.09 * walk * (1 - drive)
 
+# Where sleds have gone down the back of the hill all afternoon: two shallow troughs, pressed, that part halfway.
+SLED = [[(9.0, -8.6), (8.1, -11.5), (6.6, -15.0), (5.6, -18.5), (5.9, -21.5)], [(9.3, -8.8), (10.6, -12.0), (13.0, -15.0), (15.2, -17.3)]]
+sled = np.zeros_like(height)
+for run in SLED:
+    q = even(np.array([*run, *run[::-1]]), 160)[:80]
+    d = np.min([np.hypot(gx - x, gz - z) for x, z in q], 0)
+    sled = np.maximum(sled, smooth(0.42, 0.12, d))
+    height += 0.035 * np.exp(-(((d - 0.5) / 0.13) ** 2))
+height -= 0.10 * sled
+
 # What lies on the ground: red how trodden (0 fresh, 1 the road's packed snow), green ice, blue how deep fresh snow is (1 is 16 cm).
-packed = np.maximum(smooth(ROAD + 0.35, ROAD - 0.3, off), np.maximum(0.8 * drive, 0.6 * walk))
+packed = np.maximum(smooth(ROAD + 0.35, ROAD - 0.3, off), np.maximum(np.maximum(0.8 * drive, 0.6 * walk), 0.7 * sled))
 swept = smooth(1.02, 0.9, np.hypot((gx - px + 1.5) / (pa * 0.8), (gz - pz) / (pb * 0.8)) / wobble + 0.03 * noise(1.5, 6))
 deep = np.clip(1 - 0.85 * packed, 0, 1)
 # The plough scraped down to ice and grit, with an edge one could trip over.
@@ -272,7 +293,7 @@ def lot_put(lot: dict, asset: str, lx: float, lz: float, yaw: float = 0.0, scale
 by = {lot["name"]: lot for lot in lots}
 for lot in lots:
     way = 1 if lot["drive"] > 0 else -1
-    lot_put(lot, "mailbox_brick" if lot["type"] in ("colonial-brick", "ranch-brick", "front-gable") else "mailbox", lot["drive"] + way * (lot["wide"] / 2 + 0.7), SETBACK - ROAD - 0.75)
+    lot_put(lot, "mailbox_full" if lot["name"] == "dark" else "mailbox_brick" if lot["type"] in ("colonial-brick", "ranch-brick", "front-gable") else "mailbox", lot["drive"] + way * (lot["wide"] / 2 + 0.7), SETBACK - ROAD - 0.75)
 
 for name, yard in YARDS.items():
     for asset, lx, lz, yaw in yard:
@@ -300,7 +321,7 @@ put("hydrant", *at(0.36, ROAD + 1.1)[:2], at(0.36, 0)[2])
 put("hydrant", *at(0.9, ROAD + 1.1)[:2], at(0.9, 0)[2])
 
 # Things found by looking: at the end of the list, so that what is before keeps its number.
-for name, asset, lx, lz, yaw in (("den", "bicycle", 10.4, -1.2, 1.7), ("couple", "firewood", -9.3, -1.0, 1.57), ("grandmother", "firewood", 9.8, -2.0, 1.57), ("grandmother", "paper_bag", 5.7, 11.0, 0.5), ("show", "trashcan", 9.6, -1.5, 0.2),
+for name, asset, lx, lz, yaw in (("den", "bicycle", 10.4, -1.2, 1.7), ("couple", "firewood", -9.3, -1.0, -1.57), ("grandmother", "firewood", 9.8, -2.0, 1.57), ("grandmother", "paper_bag", 5.7, 11.0, 0.5), ("show", "trashcan", 9.6, -1.5, 0.2),
                                  ("party", "trashcan", 3.0, 0.9, 1.0), ("party", "trashcan", 3.7, 1.0, 0.3), ("dinner", "trashcan", 8.7, -2.2, 0.6), ("kids", "trashcan", 9.7, -3.0, 0.1), ("ladder", "firewood", 9.6, -3.4, 1.57)):
     lot_put(by[name], asset, lx, lz, yaw)
 
@@ -386,6 +407,24 @@ def off_trail(t: dict) -> bool:
 
 
 trees = [t for t in trees if off_trail(t)]
+
+# What somebody put down a minute ago. After the trees, so that these all keep their places. A name ending in _step, _porch or _line is built in its house's axes and goes to 0, -0.5.
+for name, asset, lx, lz, yaw in (
+    ("show", "show_chair", -0.9, 3.9, -0.3), ("show", "figure_boxes", 7.9, 0.85, 0.0), ("couple", "couple_step", 0, -0.5, 0), ("icicles", "icicles_step", 0, -0.5, 0), ("candles", "candles_porch", 0, -0.5, 0),
+    ("kids", "kids_treat", 2.3, 3.4, 0.25), ("kids", "tricycle", -2.6, 4.2, 0.9), ("blue", "blue_step", 0, -0.5, 0), ("blue", "shovel_left", 3.0, 2.2, 0.1), ("engineer", "engineer_signal", -2.9, 6.4, 0.12),
+    ("party", "party_step", 0, -0.5, 0), ("grandmother", "grandmother_line", 0, -0.5, 0), ("grandmother", "workshop", -14.4, -2.0, 0.12), ("den", "den_step", 0, -0.5, 0), ("dinner", "dinner_step", 0, -0.5, 0),
+    ("ladder", "tripod_stool", -1.9, 6.2, -2.85), ("den", "trash_bags", 1.0, 9.2, 0.1),
+):
+    lot_put(by[name], asset, lx, lz, yaw)
+for name in ("ladder", "kids", "engineer", "dinner"):
+    lot, way = by[name], 1 if by[name]["drive"] > 0 else -1
+    lot_put(lot, "news_tube", lot["drive"] + way * (lot["wide"] / 2 + 1.15), SETBACK - ROAD - 0.72, 0.06 * way)
+put("bus_shelter", *SHELTER)
+put("cat_notice", *beside(4.8, 38.7, 1.9, ROAD + 1.6))
+_x, _z, _yaw = beside(-41.0, 35.0, -8.0, -ROAD - 1.8)
+put("noticeboard", _x, _z, _yaw + float(np.pi))
+put("sled_plastic", 15.6, -17.8, 0.76)
+put("manhole", *beside(-43.5, -32.5, 6.5, 0.9))
 def heap(x: float, z: float, r: float, tall: float) -> None:
     """Snow drifted up against something: the ground itself, higher on one side."""
     n = int((r * 2.6) * FINE) + 1
@@ -411,6 +450,15 @@ for t in things:
 for t in [*things, *trees]:
     # Trees stand a little into the snow, or the heaps at their feet lie on it like plates.
     t["y"] = round(stand[id(t)] - (0.2 * t["scale"] + 0.8 * fall[id(t)] if "kind" in t else 0.045 if t["asset"] in CARS else 0), 3)
+# Rooms that lie lower than the snow outside: no ground runs through them. House, its own x from and to, y from and to, how deep (very, so that its edge falls straight down inside the wall and none of it leans into the room).
+SUNKEN = [("den", -8.45, -3.35, 0.1, 4.2, 9)]
+for name, x0, x1, y0, y1, deep in SUNKEN:
+    o = next(v for v in lots if v["name"] == name)
+    jj, ii = np.meshgrid(np.arange(nx), np.arange(nz))
+    dx, dz = (jj + 0.5) / FINE - W / 2 - o["x"], (ii + 0.5) / FINE - D / 2 - o["z"]
+    c, s = np.cos(o["yaw"]), np.sin(o["yaw"])
+    u, v = dx * c - dz * s, -(dx * s + dz * c)
+    height = np.where((u > x0) & (u < x1) & (v > y0) & (v < y1), o["y"] - deep, height)
 for o in lots:
     for k_ in ("x", "z", "yaw", "u", "rise", "y"):
         o[k_] = round(o[k_], 4)

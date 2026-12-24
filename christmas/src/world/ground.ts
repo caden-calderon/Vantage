@@ -63,7 +63,7 @@ export class GroundMesh {
   readonly ice: Record<string, unknown>;
   /** What stands in the snow has to know: how loose snow lies, and how high. */
   readonly snow: { loose: unknown; land: unknown };
-  private pieces: { x: number; z: number; low: number; high: number }[] = [];
+  private pieces: { x: number; z: number; low: number; high: number; cliff: boolean }[] = [];
   private spots: InstancedBufferAttribute[] = [];
   private owned: { dispose(): void }[] = [];
   private high: Int16Array;
@@ -88,9 +88,9 @@ export class GroundMesh {
     for (const t of [land, sort, toward]) { t.wrapS = t.wrapT = RepeatWrapping; t.magFilter = LinearFilter; t.minFilter = t === land ? LinearFilter : LinearMipmapLinearFilter; t.generateMipmaps = t !== land; t.anisotropy = t === land ? 1 : 4; t.needsUpdate = true; }
 
     for (let z = -D / 2; z < D / 2; z += PIECE) for (let x = -W / 2; x < W / 2; x += PIECE) {
-      let low = 99, high = -99;
-      for (let j = 0; j <= PIECE * FINE; j += 4) for (let i = 0; i <= PIECE * FINE; i += 4) { const y = at((x + W / 2) * FINE + i, (z + D / 2) * FINE + j); low = Math.min(low, y); high = Math.max(high, y); }
-      this.pieces.push({ x, z, low: low - 0.5, high: high + 0.3 });
+      let low = 99, high = -99, last = 0, cliff = false;
+      for (let j = 0; j <= PIECE * FINE; j += 4) for (let i = 0; i <= PIECE * FINE; i += 4) { const y = at((x + W / 2) * FINE + i, (z + D / 2) * FINE + j); low = Math.min(low, y); high = Math.max(high, y); if (i && Math.abs(y - last) > 0.7) cliff = true; last = y; }
+      this.pieces.push({ x, z, low: low - 0.5, high: high + 0.3, cliff });
     }
 
     const { grain, lumps } = snowfield(), fine = texture(grain), broad = texture(lumps);
@@ -279,11 +279,12 @@ fn snowGround(p: vec3f, eye: vec3f, tele: f32, land: texture_2d<f32>, kind: text
   /** Lays out the pieces in the picture, each at its nearest copy. */
   follow(eye: Vector3, sight: Frustum): void {
     const many = LEVELS.map(() => 0);
-    for (const { x, z, low, high } of this.pieces) {
+    for (const { x, z, low, high, cliff } of this.pieces) {
       const px = eye.x + way(eye.x, x + PIECE / 2, W) - PIECE / 2, pz = eye.z + way(eye.z, z + PIECE / 2, D) - PIECE / 2;
       this.box.min.set(px, low, pz); this.box.max.set(px + PIECE, high, pz + PIECE);
       if (!sight.intersectsBox(this.box)) continue;
-      const d = this.box.distanceToPoint(eye), k = LEVELS.findIndex((l) => d < l.to), a = this.spots[k].array as Float32Array, n = many[k]++;
+      const d = this.box.distanceToPoint(eye), // Where the ground breaks off under a house, a coarser piece would drag the hole out through the wall.
+        k = cliff ? 0 : LEVELS.findIndex((l) => d < l.to), a = this.spots[k].array as Float32Array, n = many[k]++;
       a[n * 4] = px; a[n * 4 + 1] = pz;
     }
     LEVELS.forEach((_, k) => {

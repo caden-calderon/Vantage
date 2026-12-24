@@ -2,7 +2,8 @@
 
 usage: tools/blender.sh -b --factory-startup -P tools/props/build.py -- NAME ... | all | list
 
-One file for each kind: figures.py the plastic ones that light up, snowmen.py what children made of snow, cars.py, park.py, street.py. shape.py is what they share.
+One file for each kind: figures.py the plastic ones that light up, snowmen.py what children made of snow, cars.py, park.py, street.py,
+yards.py what somebody put down in a yard a minute ago, kerb.py what the street and the park collect, sky.py what passes over. shape.py is what they share.
 Cars stand with their middle on the origin and their nose toward -y; everything else as docs/PLAN.md has it.
 """
 
@@ -17,7 +18,7 @@ os.environ.update(OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / "kit")]
 from kit import fresh
 
-FILES = ("figures", "snowmen", "cars", "park", "street")
+FILES = ("figures", "snowmen", "cars", "park", "street", "sky", "yards", "yards2", "kerb")
 MADE = {fn.__name__: fn for name in FILES if (Path(__file__).parent / f"{name}.py").exists() for fn in importlib.import_module(name).ASSETS}
 
 words = sys.argv[sys.argv.index("--") + 1 :]
