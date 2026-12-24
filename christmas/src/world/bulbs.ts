@@ -96,8 +96,8 @@ fn spark(corner: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: vec
   let up = normalize((view * vec4f(way.xyz, 0.0)).xy + vec2f(1e-5));
   let long = length((view * vec4f(way.xyz, 0.0)).xy);
   let half = vec2f(max(real.x, 1.05), max(mix(real.x, real.y, long), 1.05));
-  // Dimmed by as much as it was enlarged, though not all the way: a far string is still a string.
-  let less = pow(min(1.0, real.x * mix(real.x, real.y, long) / (half.x * half.y)), 0.45);
+  // Dimmed by as much as it was enlarged, though not all the way: a far string is still a string. Minis more so: a hundred of them on one small tree must stay a hundred and not become a glowing hand.
+  let less = pow(min(1.0, real.x * mix(real.x, real.y, long) / (half.x * half.y)), select(0.45, 0.95, kind.x < 0.004));
   let o = vec2f(up.y, -up.x) * corner.x * half.x + up * corner.y * half.y;
   // Fades before its next copy could be as near, and is not there where it does not burn.
   let edge = 1.0 - smoothstep(${(REACH - 14).toFixed(1)}, ${REACH.toFixed(1)}, d);
@@ -224,7 +224,7 @@ fn halo(corner: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: vec3
   // About as wide as a hand held round it; no two alike, since one is painted thicker and another hangs behind a twig.
   let own = 0.62 + 0.75 * fract(at.w * 57.31);
   let r = clamp(0.115 * own * scale * max(0.35, smoothstep(0.0, 0.014, kind.x)), 3.5, 90.0);
-  let much = 0.068 * (0.75 + 0.5 * fract(at.w * 23.7)) * (1.0 - smoothstep(45.0, 70.0, d)) * min(1.0, 0.115 * scale / r) * smoothstep(0.3, 1.5, d);
+  let much = 0.068 * (0.75 + 0.5 * fract(at.w * 23.7)) * (1.0 - smoothstep(45.0, 70.0, d)) * min(1.0, 0.115 * scale / r) * select(1.0, 1.0 / (1.0 + d * d * 0.006), kind.x < 0.004) * smoothstep(0.3, 1.5, d);
   return mat4x4f(vec4f(p.xy + corner.xy * r / pixels * p.w, p.z, p.w), vec4f(light * much, d), vec4f(corner.xy, 0.0, 0.0), vec4f(0.0));
 }`, [near, alive, keen]);
     const k = halo({ corner: positionGeometry, at: attribute('bAt', 'vec4'), way: attribute('bWay', 'vec4'), kind: attribute('bKind', 'vec4'), hue: attribute('bHue', 'vec4'), eye: v.eye, view: cameraViewMatrix, proj: cameraProjectionMatrix, pixels: v.pixels, t: v.clock, circuits: texture(power.circuits), state: this.state }).toVar() as never as { element(i: number): { xyz: never } };
