@@ -1,0 +1,1660 @@
+"""Rooms seen through windows, as if everyone had left them a minute ago.
+
+    furnish(a, kind, w, d, h, seed, **options) -> {"name", "triangles"}
+    furnish_preset(a, "elm", w, d, h, **changes)       one of the ready rooms in PRESETS, fitted to your size
+
+`a` is a kit Asset; everything goes into a.near in the current frame: x 0..w, y 0 (inner face of the window wall, the viewer stands outside at negative y looking in) to d,
+floor z 0, ceiling h. Built here: floor, ceiling, the three walls away from the window, curtains just inside it, and all that stands in the room. NOT the window wall, its frame or glass.
+Good sizes: living 4.2..6.2 x 3.8..4.8, kitchen 3.4..4.4 x 3.4..4.2, dining 3.6..4.6 x 3.8..4.6, bedroom and kidsroom 3..4 x 3..3.8, den 4..6.2 x 3.6..5 (h 2.15), hall 2.2..3 x 3.6..4.6.
+Lamps carry room=name; bulbs, sounds and an entry in a.rooms come along ("window": [middle in the asset's axes, width, height, sill]).
+
+Every kind takes:
+  name       "living"                          name in a.rooms and in lamps' `room`; two rooms of one house need two names
+  window     (x, width, height, sill)          the window it is seen through, in the room's own frame; default in the middle, 2.4 x 1.45, sill 0.55. Curtains follow it
+  mirror     False                             the whole room the other way round
+  wall       cream, rose, sage, blue, mustard, stripes, damask, navy, panel, white, peach      paper or paint
+  carpet     beige, rose, green, brown, rust, blue, grey, wood, lino
+  curtains   drapes, tied, valance, blinds, none;   drape: colour as #hex
+  lights     multi, warm, red, blue, amber     the mini-lights on its tree and garlands
+  lit        which lamps burn: names from the kind's list below; default all
+living:    layout hearth (tree behind, fire at the right) | window (tree beside the glass) | chimney (fire in the far wall); sofa: floral, rose, sage, plaid, plaid_blue, rust, blue, green, beige, brown, burgundy;
+           sofa_style rolled, square, wood; tv static, snowman, tree, fire, blue, off; tree natural, silver, small, ceramic; fire burning, embers, out; stockings 2..5; lit: lamp, second, tv, fire
+kitchen:   cabinets oak, white, dark; lamp glass, plain; story baking, letter; lit: lamp, stove
+dining:    cloth white, red, green; lit: chandelier, candles, cabinet
+bedroom:   quilt patch, stars, plain; tree ceramic, small, none; lit: left, right, tv
+kidsroom:  bed single, bunk; tree small, none; theme space, horses, dinosaurs; lit: lamp, night
+den:       sofa, tv, console True/False, tree small, silver, none; lit: lamp, tv
+hall:      coats 3..6; lit: ceiling, table
+"""
+
+from __future__ import annotations
+
+import math
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kit"))
+from borrow import borrow, put
+from kit import PLAIN, Asset, Mesh, Tint, srgb
+from things import (
+    afghan,
+    at,
+    ball,
+    beanbag,
+    bear,
+    books,
+    candle,
+    cells,
+    chair,
+    cloth_of,
+    cookies,
+    crumple,
+    dim,
+    disc,
+    door,
+    drape,
+    glow,
+    lamp_table,
+    level,
+    milk,
+    mug,
+    paint,
+    panel,
+    patch,
+    picture,
+    pillow,
+    plate,
+    present,
+    puff,
+    quad,
+    recorder,
+    rod,
+    slab,
+    slippers,
+    sofa,
+    star,
+    stocking,
+    table,
+    television,
+    vase_plant,
+    wall,
+    window,
+)
+from trees import ceramic, garland, tree, wreath
+
+WHITE: Tint = (0.62, 0.61, 0.58, 0)
+RED, GREEN, CREAM = "#8c1a1c", "#1e4a30", "#d8cdb0"
+
+
+def _border(ground: str, *signs: str) -> list[Tint]:
+    return [srgb(ground, "paper"), *(srgb(s, "paper") for s in signs)]
+
+
+WALLS: dict[str, dict] = {
+    "cream": {"mat": "plaster", "tint": (0.35, 0.315, 0.255, 0)},
+    "white": {"mat": "plaster", "tint": (0.4, 0.4, 0.37, 0), "border": _border("#5a7a94", "#c8503c", "#e0d6b8")},
+    "peach": {"mat": "plaster", "tint": (0.5, 0.37, 0.29, 0)},
+    "rose": {"mat": "wallpaper", "tint": (0.42, 0.32, 0.36, 0), "crown": True},
+    "sage": {"mat": "wallpaper", "tint": (0.36, 0.42, 0.33, 0), "border": _border("#7a2f34", "#c8a878", "#5f7048")},
+    "blue": {"mat": "plaster", "tint": (0.27, 0.33, 0.42, 0), "border": _border("#c9bfa4", "#7a2f34", "#34507a")},
+    "mustard": {"mat": "wallpaper", "tint": (0.5, 0.39, 0.2, 0)},
+    "stripes": {"mat": "wallpaper", "tint": (0.46, 0.42, 0.36, 0), "stripe": (0.34, 0.36, 0.33, 0), "crown": True},
+    "damask": {"mat": "wallpaper", "tint": (0.5, 0.44, 0.35, 0), "rail": (0.42, 0.41, 0.38, 0), "crown": True},
+    "navy": {"mat": "plaster", "tint": (0.055, 0.1, 0.27, 0)},
+    "panel": {"mat": "panelling", "tint": (0.5, 0.47, 0.42, 0), "base": (0.16, 0.1, 0.06, 0)},
+}
+FLOORS: dict[str, tuple[str, Tint]] = {
+    "beige": ("carpet", (0.46, 0.45, 0.43, 0)), "rose": ("carpet", (0.46, 0.33, 0.33, 0)), "green": ("carpet", (0.17, 0.27, 0.2, 0)), "brown": ("carpet", (0.17, 0.12, 0.085, 0)),
+    "rust": ("carpet", (0.42, 0.2, 0.1, 0)), "blue": ("carpet", (0.2, 0.26, 0.38, 0)), "grey": ("carpet", (0.32, 0.35, 0.4, 0)), "wood": ("oak", (0.42, 0.36, 0.3, 0)), "lino": ("linoleum", (0.5, 0.47, 0.42, 0)),
+}
+
+PRESETS: dict[str, dict[str, Any]] = {
+    # The real one, and its neighbours. size: w, d, h they were composed for.
+    "elm": {"kind": "living", "size": (4.8, 4.4, 2.44), "seed": 11},
+    "rose": {"kind": "living", "size": (4.6, 4.2, 2.44), "seed": 12, "layout": "window", "wall": "rose", "carpet": "rose", "sofa": "blue", "sofa_style": "rolled", "lights": "warm", "tv": "off", "drape": "#8a5a5c", "curtains": "tied"},
+    "stone": {"kind": "living", "size": (5.0, 4.4, 2.44), "seed": 13, "layout": "chimney", "wall": "sage", "carpet": "green", "sofa": "plaid", "sofa_style": "wood", "tv": "fire", "curtains": "drapes", "drape": "#5a6a4a", "stockings": 5},
+    "silver": {"kind": "living", "size": (4.4, 4.0, 2.44), "seed": 14, "layout": "window", "mirror": True, "wall": "mustard", "carpet": "rust", "sofa": "brown", "sofa_style": "square", "tree": "silver", "lights": "blue", "tv": "blue", "curtains": "drapes", "drape": "#a87838"},
+    "widow": {"kind": "living", "size": (4.2, 3.8, 2.44), "seed": 15, "layout": "hearth", "mirror": True, "wall": "stripes", "carpet": "blue", "sofa": "rose", "sofa_style": "rolled", "tree": "ceramic", "tv": "snowman", "fire": "embers", "stockings": 2, "curtains": "tied", "drape": "#c8c0b0"},
+    "oak": {"kind": "kitchen", "size": (4.0, 3.7, 2.44), "seed": 21},
+    "white": {"kind": "kitchen", "size": (3.8, 3.6, 2.44), "seed": 22, "mirror": True, "wall": "blue", "cabinets": "white", "lamp": "plain", "story": "letter", "carpet": "lino"},
+    "ten": {"kind": "dining", "size": (4.4, 4.4, 2.44), "seed": 31},
+    "green": {"kind": "dining", "size": (4.0, 4.2, 2.44), "seed": 32, "mirror": True, "wall": "stripes", "carpet": "wood", "cloth": "green", "curtains": "drapes", "drape": "#7a2f34", "lit": ("candles", "cabinet")},
+    "quilt": {"kind": "bedroom", "size": (3.8, 3.6, 2.44), "seed": 41},
+    "guest": {"kind": "bedroom", "size": (3.6, 3.4, 2.44), "seed": 42, "mirror": True, "wall": "peach", "carpet": "green", "quilt": "stars", "tree": "small", "lit": ("left",), "curtains": "tied", "drape": "#5a7a94"},
+    "space": {"kind": "kidsroom", "size": (3.6, 3.4, 2.44), "seed": 51},
+    "bunk": {"kind": "kidsroom", "size": (3.6, 3.4, 2.44), "seed": 52, "mirror": True, "wall": "white", "carpet": "beige", "bed": "bunk", "theme": "dinosaurs", "curtains": "blinds", "lit": ("night", "lamp")},
+    "horses": {"kind": "kidsroom", "size": (3.4, 3.4, 2.44), "seed": 53, "wall": "peach", "carpet": "rose", "theme": "horses", "curtains": "tied", "drape": "#b06a78", "lights": "warm"},
+    "den": {"kind": "den", "size": (5.0, 4.2, 2.15), "seed": 61},
+    "den2": {"kind": "den", "size": (4.6, 4.0, 2.15), "seed": 62, "mirror": True, "carpet": "rust", "sofa": "rust", "sofa_style": "square", "tv": "snowman", "console": False, "tree": "silver", "lit": ("tv",), "lights": "amber"},
+    "hall": {"kind": "hall", "size": (2.8, 4.2, 2.44), "seed": 71},
+    "hall2": {"kind": "hall", "size": (2.6, 4.0, 2.44), "seed": 72, "mirror": True, "wall": "stripes", "carpet": "green", "coats": 3, "lights": "multi", "lit": ("table",)},
+}
+OPTIONS = {
+    "": {"name", "window", "mirror", "wall", "carpet", "curtains", "drape", "lights", "lit"},
+    "living": {"layout", "sofa", "sofa_style", "tv", "tree", "fire", "stockings"}, "kitchen": {"cabinets", "lamp", "story"}, "dining": {"cloth"}, "bedroom": {"quilt", "tree"},
+    "kidsroom": {"bed", "tree", "theme"}, "den": {"sofa", "sofa_style", "tv", "console", "tree"}, "hall": {"coats"},
+}
+KINDS = tuple(k for k in OPTIONS if k)
+
+
+class Room:
+    """What the builders of one room share: its size, its options, its dice."""
+
+    def __init__(self, a: Asset, w: float, d: float, h: float, seed: int, o: dict[str, Any]) -> None:
+        self.a, self.p, self.w, self.d, self.h, self.o = a, a.near, w, d, h, o
+        self.rng, self.name, self.seed = np.random.default_rng(seed), str(o["name"]), seed
+
+    def __call__(self, key: str, default: Any = None) -> Any:
+        return self.o.get(key, default)
+
+    def lit(self, lamp: str) -> bool:
+        return self.o.get("lit") is None or lamp in self.o["lit"]
+
+    @contextmanager
+    def on(self, side: str, along: float, z: float = 0, out: float = 0) -> Iterator[Mesh]:
+        """On a wall: along is x for the back wall, the distance from the window for the left and right ones; out is how far off it."""
+        where, yaw = {"back": ((along, self.d - out, z), 0), "left": ((out, along, z), 90), "right": ((self.w - out, along, z), -90)}[side]
+        with at(self.p, where, yaw) as p:
+            yield p
+
+    def shell(self, wall_: str, floor: str, back: tuple = (), left: tuple = (), right: tuple = (), ceiling: Tint = (0.4, 0.4, 0.37, 0)) -> None:
+        """holes in each wall as things.wall takes them, `right` counted from the window too."""
+        p, w, d, h = self.p, self.w, self.d, self.h
+        style = WALLS[self("wall") or wall_]
+        mat, tint = FLOORS[self("carpet") or floor]
+        # The floor is darker by the walls, where nobody walks and the pile stands up.
+        cells(p, lambda u, v: np.c_[u * w, v * d, u * 0], 3, 3, mat, lambda i, j: dim(tint, 1.06 if i == 1 else 0.94), False)
+        p.poly([(0, 0, h), (0, d, h), (w, d, h), (w, 0, h)], "plaster", ceiling)
+        with at(p, (0, d, 0)):
+            wall(p, w, h, style, back)
+        with at(p, (0, 0, 0), 90):
+            wall(p, d, h, style, left)
+        with at(p, (w, d, 0), -90):
+            wall(p, d, h, style, tuple((d - b, z0, d - x, z1) for x, z0, b, z1 in right))
+
+    def dress(self, kind: str, colour: str) -> None:
+        """Curtains inside the window one looks through. They hang over the edges of the glass, so that the room has a frame of its own."""
+        kind, colour = self("curtains") or kind, self("drape") or colour
+        cx, ww, wh, sill = self.o["window"]
+        p, top = self.p, min(self.h - 0.05, sill + wh + 0.1)
+        x0, x1, t = cx - ww / 2, cx + ww / 2, srgb(colour, "curtain")
+        if kind == "none":
+            return
+        with at(p, (0, 0.11, 0)):
+            if kind in ("drapes", "tied"):
+                for s, a, b in ((-1, x0 - 0.22, x0 + ww * 0.06), (1, x1 - ww * 0.06, x1 + 0.22)):
+                    drape(p, a, b, max(0.06, sill - 0.4), top, "curtain", t, 4, 0.032, 0.42 if kind == "tied" else 0, s)
+                rod(p, x0 - 0.2, x1 + 0.2, top + 0.01, srgb("#a87c34", "metal"))
+            elif kind == "valance":
+                n = max(8, round(ww / 0.16))
+                drape(p, x0 - 0.08, x1 + 0.08, sill + wh * 0.84, top, "curtain", t, n, 0.02, hem=srgb("#a83a34", "curtain"), rows=3)
+            elif kind == "blinds":  # drawn up two thirds, never level
+                for i in range(12):
+                    z = sill + wh * 0.985 - i * 0.03
+                    lean = 0.06 * min(1, i / 8)
+                    p.poly([(x0, -0.03, z - 0.006 - lean * i / 12), (x1, -0.03, z - 0.006), (x1, -0.008, z), (x0, -0.008, z - lean * i / 12)], "trim", (0.55, 0.54, 0.5, 0))
+                p.box((x0 + 0.1, -0.03, sill + wh * 0.5), (x0 + 0.104, -0.026, sill + wh), "trim", skip="bt")
+
+    def xmas(self, x: float, y: float, kind: str, big: float = 1.0, skirt: str = "#8c1c20", z: float = 0, **k: Any) -> None:
+        """The tree, by its kind; it turns its better side to the window."""
+        cx = self.o["window"][0]
+        seen = math.degrees(math.atan2(-1.2 - y, cx - x))
+        with at(self.p, (x, y, z)):
+            lights = self("lights", "multi")
+            if kind == "ceramic":
+                ceramic(self.a, self.name, self.rng)
+            elif kind == "silver":  # aluminium, 1964, brought down from the attic every year since
+                tree(self.a, self.name, self.rng, **({"h": 1.75 * big, "r": 0.5 * big, "green": (0.95, 0.97, 1.0, 0), "mat": "tinsel", "fronds": 230, "lights": lights, "minis": 60, "balls": 40, "tinsel": 0, "skirt": skirt, "seen": seen, "lean": 0.5, "odd": False,
+                                                      "dyes": ("#23407e", "#2f6a9a", "#b7b9c0", "#23407e") if lights == "blue" else ("#a81418", "#b8862c")} | k))
+                q = math.radians(seen)  # its spotlight on the floor, with the wheel of coloured glass long since broken
+                self.a.lamp("figure", (0.85 * math.cos(q) * big, 0.85 * math.sin(q) * big, 0.22), 0.1, (0.55, 0.6, 1.0) if lights == "blue" else (1, 0.5, 0.2), 0.05, self.name)
+            elif kind == "small":  # out of a box, sparse, on a table
+                tree(self.a, self.name, self.rng, **({"h": 0.72 * big, "r": 0.24 * big, "green": (0.4, 0.75, 0.6, 0), "fronds": 90, "lights": lights, "minis": 36, "balls": 14, "tinsel": 0, "skirt": "", "stand": 0.06, "seen": seen, "lean": 2.5} | k))
+            else:
+                tree(self.a, self.name, self.rng, **({"h": min(self.h - 0.12, 2.18) * big, "r": 0.82 * big, "lights": lights, "minis": 110, "c7": 14 if lights == "multi" else 0, "seen": seen, "skirt": skirt, "strands": 20} | k))
+
+    def gifts(self, spots: list[tuple[float, float]], small: float = 1.0, papers: int = 0) -> None:
+        r = self.rng
+        for i, (x, y) in enumerate(spots):
+            w, d, h = (float(v) * small for v in (r.uniform(0.2, 0.42), r.uniform(0.18, 0.3), r.uniform(0.1, 0.3)))
+            with at(self.p, (x, y, 0), float(r.uniform(-28, 28))):
+                present(self.p, w, d, h, r, i + papers)
+                if i % 3 == 0:
+                    with at(self.p, (0.02, 0, h + 0.004), float(r.uniform(-25, 25))):
+                        present(self.p, w * 0.7, d * 0.75, 0.09, r, i + papers + 3, bow=i % 2 == 0)
+
+
+# --- Pieces that need lamps as well as shapes
+
+def fireplace(c: Room, wide: float = 1.5, brick: str = "brick", fire: str = "burning", stockings: int = 3, over: str = "wreath", hearth: float = 0.42, breast: bool = True) -> None:
+    """Against a wall at y 0. Chimney breast to the ceiling, raised hearth, oak mantel with all that lies on it."""
+    p, a, rng, h = c.p, c.a, c.rng, c.h
+    x, y, t = wide / 2, -0.34, (0.56, 0.5, 0.45, 0)
+    ow, z0, z1 = 0.42, 0.3, 0.98
+    top = h if breast else 1.3
+    for x0, zz0, x1, zz1 in ((-x, 0, -ow, top), (ow, 0, x, top), (-ow, z1, ow, top), (-ow, 0, ow, z0)):
+        quad(p, x0, zz0, x1, zz1, brick, t, y)
+    p.poly([(-x, 0, 0), (-x, y, 0), (-x, y, top), (-x, 0, top)], brick, t)
+    p.poly([(x, y, 0), (x, 0, 0), (x, 0, top), (x, y, top)], brick, t)
+    n = 8  # a course standing on end over the opening
+    for i in range(n):
+        x0 = -ow - 0.04 + (2 * ow + 0.08) * i / n
+        quad(p, x0 + 0.004, z1 - 0.005, x0 + (2 * ow + 0.08) / n - 0.004, z1 + 0.17, "paint", srgb(("#6a3228", "#7a4032", "#5e2c24")[i % 3]), y - 0.004)
+    soot = (0.09, 0.075, 0.07, 0)
+    b = -0.02
+    p.poly([(-ow, b, z0), (ow, b, z0), (ow, b, z1), (-ow, b, z1)], "brick_old", soot)
+    p.poly([(-ow, y, z0), (-ow, b, z0), (-ow, b, z1), (-ow, y, z1)], "brick_old", soot)
+    p.poly([(ow, b, z0), (ow, y, z0), (ow, y, z1), (ow, b, z1)], "brick_old", soot)
+    level(p, -ow, y, ow, b, z0, "brick_old", dim(soot, 1.6))
+    p.poly([(-ow, y, z1), (-ow, b, z1), (ow, b, z1), (ow, y, z1)], "brick_old", soot)
+    p.box((-x - 0.08, y - hearth, 0), (x + 0.08, y, z0 - 0.06), brick, dim(t, 0.95), skip="bk")
+    p.box((-x - 0.1, y - hearth - 0.02, z0 - 0.06), (x + 0.1, y, z0), "brick_tan" if brick == "brick" else brick, dim(t, 0.85), skip="bk")
+    # Grate, logs, what is left of the fire
+    for i in range(5):
+        p.box((-0.26 + 0.13 * i - 0.01, y + 0.05, z0 + 0.04), (-0.26 + 0.13 * i + 0.01, y + 0.24, z0 + 0.06), "metal", (0.05, 0.05, 0.05, 0), skip="k")
+    logs = [((-0.3, y + 0.1, z0 + 0.1), (0.28, y + 0.13, z0 + 0.11)), ((-0.27, y + 0.21, z0 + 0.1), (0.3, y + 0.2, z0 + 0.12)), ((-0.2, y + 0.12, z0 + 0.2), (0.24, y + 0.19, z0 + 0.19))]
+    for i, (q0, q1) in enumerate(logs):
+        p.tube([q0, q1], [0.05, 0.042], "bark_maple", 7, dim(PLAIN, 0.35 if fire != "out" else 0.8))
+        if fire != "out":
+            m = (np.array(q0) + q1) / 2
+            quad(p, m[0] - 0.2, m[2] - 0.03, m[0] + 0.18, m[2] - 0.006, "lit", glow("#ff4a10", 1.6), q0[1] - 0.052)
+    if fire != "out":
+        level(p, -0.28, y + 0.04, 0.28, y + 0.25, z0 + 0.012, "lit", glow("#ff3a08", 0.9))
+    if fire == "burning":
+        for i in range(13):  # tongues: broad, bent, one before another; pale only at the root
+            fx, tall = -0.21 + 0.035 * i, float(rng.uniform(0.1, 0.27)) * (1.1 - abs(i - 6) * 0.1)
+            fy, fz, wide_ = y + 0.06 + 0.045 * (i * 2 % 4), z0 + 0.1, float(rng.uniform(0.028, 0.05))
+            bend = float(rng.uniform(-0.05, 0.05))
+            v, hot = [], []
+            for s_, k in ((0, 0.75), (0.3, 1.0), (0.62, 0.55)):
+                mid = fx + bend * math.sin(s_ * 2.6)
+                v += [(mid - wide_ * k, fy, fz + tall * s_), (mid + wide_ * k, fy, fz + tall * s_)]
+                hot += [glow(("#ffb03c", "#ff8418", "#ff5a0c")[len(hot) // 2], (1.5, 1.0, 0.6)[len(hot) // 2])] * 2
+            v.append((fx + bend * 0.4 + float(rng.uniform(-0.02, 0.02)), fy, fz + tall))
+            p.add(np.array(v), [(0, 1, 3, 2), (2, 3, 5, 4), (4, 5, 6)], "lit", np.array([*hot, glow("#ff3a06", 0.25)]), smooth=True)
+    if fire != "out" and c.lit("fire"):
+        a.lamp("fire", (0, y - 0.03, z0 + 0.24), 0.2 if fire == "burning" else 0.04, (1, 0.3, 0.05), 0.12, c.name)
+    # Tools on the hearth
+    if hearth > 0.3:
+        with at(p, (x - 0.12, y - 0.16, z0)):
+            brass = srgb("#a87c34", "chrome")
+            p.lathe([(0.09, 0), (0.085, 0.015), (0.012, 0.03), (0.01, 0.62), (0.02, 0.64), (0.004, 0.68)], "chrome", 7, tint=brass)
+            for sx in (-1, 0, 1):
+                p.tube([(sx * 0.06, -0.03, 0.58), (sx * 0.065, -0.035, 0.12)], 0.006, "chrome", 4, brass, caps=False)
+            p.box((-0.1, -0.045, 0.04), (-0.03, -0.03, 0.14), "chrome", brass)
+            p.box((0.045, -0.06, 0.04), (0.09, -0.02, 0.12), "wood_raw", (0.3, 0.22, 0.14, 0))
+    # The mantel
+    mz, my = 1.32, y - 0.2
+    p.bevel_box((-x - 0.08, my, mz), (x + 0.08, y + 0.02, mz + 0.07), 0.012, "oak", (0.42, 0.34, 0.28, 0))
+    n = 11
+    pts = [(-x - 0.12 + (wide + 0.24) * i / (n - 1), my - 0.005, mz + 0.045 - 0.055 * abs(math.sin(i * math.pi / 5 * 1.5))) for i in range(n)]
+    garland(a, rng, pts, c("lights", "warm") if c("lights") != "multi" else "warm", bows=(0.0, 0.5, 1.0), thick=0.06)
+    dyes = [srgb(k, "wool") for k in ("#6e1014", "#7e1416", "#17452a", "#6e1014", "#17452a")]
+    for i in range(stockings):
+        with at(p, (-x * 0.72 + 1.44 * x * (i / max(1, stockings - 1)) + float(rng.uniform(-0.03, 0.03)), my - 0.02, mz - 0.03), roll=float(rng.uniform(-4, 4))):
+            stocking(p, dyes[(i + c.seed) % 5], tall=float(rng.uniform(0.36, 0.44)), full=0.0 if i == stockings - 1 else 0.8, stripes=(0.8, 0.76, 0.68, 0) if i == 1 else None)
+    with at(p, (0, y - 0.09, mz + 0.07)):
+        for k, tall in ((-0.62, 0.2), (-0.5, 0.13), (0.55, 0.16)):
+            with at(p, (k * wide / 1.5, 0, 0)):
+                p.lathe([(0.035, 0), (0.035, 0.012), (0.012, 0.02), (0.016, 0.04)], "chrome", 7, tint=srgb("#a87c34", "chrome"))
+                with at(p, (0, 0, 0.035)):
+                    candle(a, c.name, tall, 0.012, srgb("#b01418", "plastic") if k < 0 else srgb("#c8bca0", "plastic"), lit=k != -0.5)
+        put(p, borrow("clock_mantel"), (0.1, 0.02, 0), 0, 0.9)
+        a.sound("clock", (0.1, 0, 0.1))
+        with at(p, (-0.28, 0.02, 0), 14, pitch=-10):
+            picture(p, 0.15, 0.2, "family", rng, "metal", srgb("#a8843c", "metal"), 0.016)
+    if over == "wreath":
+        with at(p, (0, y, mz + 0.56)):
+            wreath(a, rng, 0.24, "warm")
+    elif over == "mirror":
+        put(p, borrow("mirror"), (0, y - 0.02, mz + 0.16), 0, 1.0)
+    else:
+        with at(p, (0, y, mz + 0.55)):
+            picture(p, 0.8, 0.55, over, rng, "metal", srgb("#8a6a30", "metal"), 0.06)
+
+
+def tv_centre(c: Room, wide: float = 1.45, tall: float = 1.72, on: str = "snowman", top: bool = True, tint: Tint = PLAIN) -> None:
+    """The oak entertainment centre: the set in its bay, tapes, books, the recorder blinking 12:00. Back at y 0."""
+    p, a, rng = c.p, c.a, c.rng
+    deep, x, side = -0.52, wide / 2, 0.36
+    m = -x + side
+    for x0, x1 in ((-x, -x + 0.025), (m - 0.0125, m + 0.0125), (x - 0.025, x)):
+        p.box((x0, deep, 0), (x1, 0, tall), "oak", tint, skip="kb")
+    p.box((-x - 0.02, deep - 0.02, tall), (x + 0.02, 0, tall + 0.045), "oak", dim(tint, 1.08), skip="k")
+    quad(p, -x, 0.5, x, tall, "oak", dim(tint, 0.4), -0.03)
+    p.box((-x, deep + 0.01, 0), (x, deep + 0.02, 0.07), "oak", dim(tint, 0.6), skip="kblr")
+    level(p, -x, deep, x, 0, 0.56, "oak", tint)
+    quad(p, -x, 0.07, x, 0.56, "oak", dim(tint, 0.85), deep + 0.012)
+    n = 4
+    for i in range(n):
+        x0 = -x + 0.02 + (wide - 0.04) * i / n
+        panel(p, x0 + 0.006, 0.09, x0 + (wide - 0.04) / n - 0.006, 0.54, "oak", tint, knob=1 if i % 2 == 0 else -1, y=deep + 0.012)
+    for z in (0.93, 1.3):
+        p.box((-x + 0.02, deep + 0.03, z), (m, -0.03, z + 0.02), "oak", tint, skip="klr")
+    with at(p, (0, deep + 0.06, 0.56)):
+        books(p, -x + 0.04, m - 0.03, rng, tapes=True)
+    with at(p, (0, deep + 0.08, 0.95)):
+        books(p, -x + 0.04, m - 0.03, rng, 0.28)
+    with at(p, ((-x + m) / 2, deep + 0.14, 1.32), 10, pitch=-10):
+        picture(p, 0.17, 0.22, "family", rng, "metal", srgb("#a8843c", "metal"), 0.018)
+    # The set, and the recorder under it
+    mid, room_ = (m + x) / 2, x - m
+    p.box((m, deep + 0.02, 0.7), (x - 0.02, -0.03, 0.72), "oak", tint, skip="klr")
+    with at(p, (mid, deep + 0.07, 0.565)):
+        recorder(p)
+    with at(p, (mid, deep + 0.05, 0.72)):
+        television(a, c.name, room_ * 0.9, on, much=0.11)
+    z = 0.72 + room_ * 0.9 * 0.8 + 0.06
+    if z < tall - 0.1:
+        p.box((m, deep + 0.03, z), (x - 0.02, -0.03, z + 0.02), "oak", tint, skip="klr")
+        if tall - z > 0.2:
+            with at(p, (0, deep + 0.08, z + 0.02)):
+                books(p, m + 0.03, x - 0.1, rng, min(0.26, tall - z - 0.06), tapes=tall - z < 0.27)
+    if top:
+        with at(p, (-x + 0.22, deep + 0.22, tall + 0.045)):
+            vase_plant(p, rng, "ivy", srgb("#c8bca0", "plastic"))
+        for i, (hx, hue) in enumerate(((0.12, "#d8c8a8"), (0.33, "#8a3a30"), (0.52, "#c8b890"))):  # the little lit village
+            with at(p, (hx, deep + 0.2 + 0.05 * (i % 2), tall + 0.045), (-14, 8, 20)[i]):
+                cottage(p, 0.9 + 0.15 * (i == 1), hue)
+        a.lamp("figure", (0.3, deep - 0.02, tall + 0.13), 0.025, (1, 0.5, 0.16), 0.06, c.name)
+
+
+def cottage(p: Mesh, k: float, hue: str) -> None:
+    """A china house with a bulb in it, snow on its roof."""
+    with at(p, scale=k):
+        p.box((-0.06, -0.045, 0), (0.06, 0.045, 0.08), "paint", srgb(hue), skip="b")
+        p.poly([(-0.06, -0.045, 0.08), (0.06, -0.045, 0.08), (0, -0.045, 0.135)], "paint", srgb(hue))
+        for s in (-1, 1):
+            p.poly([(s * 0.07, -0.055, 0.072), (s * 0.07, 0.05, 0.072), (0, 0.05, 0.145), (0, -0.055, 0.145)][::s], "snow", (0.5, 0.5, 0.5, 0))
+        for x, z in ((-0.035, 0.03), (0.035, 0.03), (0, 0.082)):
+            quad(p, x - 0.013, z, x + 0.013, z + 0.028, "lit", glow("#ffb040", 3.2), -0.0465)
+        quad(p, -0.011, 0, 0.011, 0.04, "paint", srgb("#4a2a18"), -0.0465)
+
+
+def cards(c: Room, wide: float, n: int = 9) -> None:
+    """Christmas cards over a string on a wall at y 0."""
+    p, rng = c.p, c.rng
+    sag = lambda x: -0.12 * (1 - (2 * x / wide) ** 2)
+    p.tube([(x, -0.008, sag(x)) for x in np.linspace(-wide / 2, wide / 2, 7)], 0.002, "cloth_plain", 3, srgb("#7a1c20", "cloth_plain"), caps=False)
+    for i in range(n):
+        x = -wide / 2 + wide * (i + 0.6) / n + float(rng.uniform(-0.02, 0.02))
+        w, h = (0.1, 0.14) if rng.random() < 0.6 else (0.14, 0.1)
+        ground, sign = (("#c9c2b0", "#1e4a30"), ("#8c1a1c", "#d8c890"), ("#24406e", "#d8dce4"), ("#1e4a30", "#c8a850"), ("#d8d2c4", "#a01c20"))[int(rng.integers(5))]
+        with at(p, (x, -0.012, sag(x)), roll=float(rng.uniform(-6, 6)), pitch=-6):
+            quad(p, -w / 2, -h, w / 2, 0, "paper", srgb(ground, "paper"))
+            if i % 2:
+                p.poly([(-w * 0.28, -0.0015, -h * 0.85), (w * 0.28, -0.0015, -h * 0.85), (0, -0.0015, -h * 0.2)], "paper", srgb(sign, "paper"))
+            else:
+                with at(p, (0, -0.0015, -h * 0.5)):
+                    star(p, w * 0.3, "paper", srgb(sign, "paper"))
+
+
+def coffee_things(c: Room, wide: float, z: float) -> None:
+    """On the low table: the plate and the glass left out for him, a doily, the remote, a letter."""
+    p, rng = c.p, c.rng
+    with at(p, (0, 0, z)):
+        k = 14
+        an = np.arange(k * 2) / (k * 2) * 2 * math.pi
+        r = np.where(np.arange(k * 2) % 2, 0.19, 0.215)
+        p.poly([(0.05 + r_ * 1.25 * math.cos(t), r_ * math.sin(t), 0.002) for t, r_ in zip(an, r)], "cloth_plain", (1.0, 0.94, 0.8, 0))
+        with at(p, (0.12, -0.03, 0.003)):
+            cookies(p, rng)
+        with at(p, (0.32, 0.06, 0)):
+            milk(p)
+        with at(p, (-wide * 0.33, -0.07, 0), 24):
+            p.box((-0.026, -0.09, 0), (0.026, 0.09, 0.022), "plastic", srgb("#1c1c20", "plastic"), skip="b")
+            for i in range(4):
+                level(p, -0.016, -0.07 + 0.035 * i, 0.016, -0.055 + 0.035 * i, 0.0228, "plastic", srgb("#8a8a90", "plastic") if i < 3 else srgb("#b02820", "plastic"))
+        with at(p, (-0.13, -0.1, 0.003), -16):  # Dear Santa, in crayon
+            level(p, -0.07, -0.1, 0.07, 0.1, 0, "paper", (1, 0.97, 0.88, 0))
+            for i in range(5):
+                level(p, -0.05, 0.06 - 0.028 * i, 0.05 - 0.02 * ((i * 3) % 4), 0.066 - 0.028 * i, 0.001, "paper", srgb("#a02020" if i == 0 else "#28407a", "paper"))
+
+
+def armchair(c: Room, dye: tuple[float, float, float], thrown: str = "") -> None:
+    put(c.p, borrow("armchair"), dye=dye, dull=0.4)
+    if thrown:  # a cardigan over its arm
+        cells(c.p, lambda u, v: np.c_[0.3 + 0.18 * np.sin(v * 3.14), -0.25 + 0.34 * u, 0.42 + 0.27 * np.sin(v * math.pi) ** 0.5 + 0.01 * np.sin(u * 20)], 4, 6, "wool", lambda i, j: dim(srgb(thrown, "wool"), 1.1 if i % 2 else 0.85))
+
+
+# --- The rooms
+
+def living(c: Room) -> None:
+    layout = c("layout", "hearth")
+    p, w, d, rng = c.p, c.w, c.d, c.rng
+    c.dress("drapes", "#b8a888")
+    cloth, style, kind = c("sofa", "floral"), c("sofa_style", "rolled"), c("tree", "natural")
+    tv = c("tv", "tree") if c.lit("tv") else "off"
+    wool = {"floral": ("#6a1a20", CREAM, "#8c2428", CREAM), "rose": ("#e0d8c8", "#7a94b0", "#c08a94", "#8aa08c")}.get(cloth, ("#2a2420", "#c89030", "#a83c24", "#3a6a4a", "#c8bca0", "#34507a"))
+    flowers = 80 if cloth in ("floral", "rose", "sage") else 0
+
+    if layout == "hearth":
+        c.shell("cream", "beige", back=((0.35, 0.95, 1.2, 2.0),))
+        with c.on("back", 0.775):
+            window(p, 0.85, 0.95, 2.0)
+            with at(p, (0, -0.08, 0)):
+                drape(p, -0.68, -0.3, 0.05, 2.2, "curtain", srgb("#b8a888", "curtain"), 4)
+                drape(p, 0.3, 0.68, 0.05, 2.2, "curtain", srgb("#b8a888", "curtain"), 4)
+                rod(p, -0.68, 0.68, 2.21, srgb("#4a3020", "metal"))
+        tx, ty = w * 0.37, d - 1.0
+        if kind in ("ceramic", "small"):
+            with at(p, (tx, d - 0.45, 0)):
+                put(p, borrow("table_round"), scale=(0.62, 0.62, 0.7))
+                k = 16
+                an = np.arange(k) / k * 6.283
+                p.add(np.array([(0.47 * math.cos(t), 0.47 * math.sin(t), 0.5 + 0.035 * math.sin(4 * t)) for t in an] + [(0.4 * math.cos(t), 0.4 * math.sin(t), 0.712) for t in an] + [(0, 0, 0.714)]),
+                      [*((i, (i + 1) % k, k + (i + 1) % k, k + i) for i in range(k)), *((k + i, k + (i + 1) % k, 2 * k) for i in range(k))], "cloth_plain", (0.95, 0.88, 0.76, 0), smooth=True)
+            c.xmas(tx, d - 0.45, kind, z=0.715)
+            with c.on("back", tx, 1.62):
+                picture(p, 0.72, 0.55, "sea", rng)
+            c.gifts([(tx - 0.42, d - 0.95), (tx + 0.1, d - 1.02)], 0.8)
+        else:
+            c.xmas(tx, ty, kind)
+            c.gifts([(tx - 0.42, ty - 0.62), (tx + 0.02, ty - 0.82), (tx + 0.45, ty - 0.7), (tx + 0.82, ty - 0.42), (tx + 0.75, ty - 0.02), (tx + 0.2, ty - 0.5)], 1.12, 0)
+            with c.on("left", d * 0.8, 1.5):
+                picture(p, 0.62, 0.46, "landscape", rng)
+        with at(p, (w * 0.695, d - 0.06, 0), -4):
+            tv_centre(c, 1.3, on=tv)
+        with c.on("right", d - 1.42):
+            fireplace(c, 1.4, fire=c("fire", "burning"), stockings=c("stockings", 3))
+        with at(p, (0.52, 1.52, 0), 90):
+            sofa(p, rng, cloth, 3, 2.0, style, flowers)
+            afghan(p, -0.38, 0.72, wool)
+            with at(p, (0.42, 0.02, 0.45), 14, pitch=-14):
+                pillow(p, 0.42, "plaid", (0.55, 0.3, 0.32, 0))
+        with at(p, (0.5, 2.86, 0)):
+            table(p, 0.5, 0.5, 0.56, "oak", (0.42, 0.34, 0.28, 0), shelf=True)
+            with at(p, (0, 0, 0.56)):
+                lamp_table(c.a, c.name, "brass", 0.7, 0.5, c.lit("lamp"))
+            with at(p, (0.15, -0.16, 0.56), 20):
+                mug(p, srgb("#8c1a1c", "trim"))
+        with at(p, (w * 0.5, 1.45, 0), 4):
+            table(p, 1.15, 0.58, 0.43, "walnut", (0.8, 0.72, 0.66, 0), legs="turned", over=0.05)
+            coffee_things(c, 1.15, 0.43)
+        with at(p, (w * 0.5 + 0.75, 1.95, 0), 150):
+            slippers(p, srgb("#5a7a94", "wool"))
+        for i, (x, y) in enumerate(((w * 0.66, 2.2), (w * 0.62, 2.45))):  # somebody could not wait
+            with at(p, (x, y, 0)):
+                crumple(p, 0.085 - 0.02 * i, srgb("#a8262a", "paper"), c.seed + i)
+        with c.on("left", d * 0.44, 1.72):
+            cards(c, 1.4, 9)
+
+    elif layout == "window":
+        c.shell("rose", "rose")
+        tx, ty = w * 0.74, 0.98
+        c.xmas(tx, ty, kind, 0.98)
+        c.gifts([(tx - 0.62, ty - 0.3), (tx - 0.78, ty + 0.28), (tx - 0.35, ty + 0.78), (tx + 0.25, ty + 0.8)], 1.0, 2)
+        with at(p, (w * 0.42, d - 0.5, 0)):
+            sofa(p, rng, cloth, 3, 2.1, style, flowers)
+            afghan(p, 0.52, 0.66, wool)
+            with at(p, (-0.62, 0.0, 0.45), -12, pitch=-14):
+                pillow(p, 0.42, "floral", (0.75, 0.55, 0.5, 0))
+            with at(p, (-0.2, -0.05, 0.46), 12):  # a book left open on its face
+                p.poly([(-0.11, -0.08, 0), (0, -0.08, 0.035), (0, 0.08, 0.035), (-0.11, 0.08, 0)], "paper", srgb("#2e4632", "paper"))
+                p.poly([(0, -0.08, 0.035), (0.11, -0.08, 0), (0.11, 0.08, 0), (0, 0.08, 0.035)], "paper", srgb("#2e4632", "paper"))
+        with c.on("back", w * 0.42, 1.62):
+            picture(p, 1.0, 0.66, "snow", rng, "metal", srgb("#8a6a30", "metal"), 0.07)
+        for s, x, base in ((-1, w * 0.42 - 1.35, "ginger"), (1, w * 0.42 + 1.35, "ginger")):
+            if 0.3 < x < w - 0.3:
+                with at(p, (x, d - 0.42, 0)):
+                    put(p, borrow("plant_stand"), scale=(1.15, 1.15, 0.78))
+                    with at(p, (0, 0, 0.595)):
+                        lamp_table(c.a, c.name, base, 0.68, 0.36, c.lit("lamp" if s < 0 else "second"))
+        with at(p, (0.62, d * 0.38, 0), 68):
+            armchair(c, (1.5, 0.95, 0.9), "#3c5a4a")
+        with at(p, (0.42, d * 0.62, 0), 78):  # the small set on its stand
+            table(p, 0.62, 0.42, 0.5, "oak", shelf=True)
+            with at(p, (0, -0.16, 0.5)):
+                television(c.a, c.name, 0.56, tv, much=0.08)
+            with at(p, (0, -0.15, 0.17)):
+                recorder(p, tv != "off")
+        with at(p, (w * 0.4, d * 0.5, 0), -5):
+            put(p, borrow("table_low"), scale=(0.68, 1.0, 0.76))
+            coffee_things(c, 1.1, 0.42)
+        with c.on("left", d * 0.62, 1.55):
+            put(p, borrow("mirror"), (0, -0.02, -0.35))
+        with c.on("right", d * 0.68):
+            door(p, ajar=0, dark=False)
+        with at(p, (w - 0.37, d - 0.42, 0), -50):
+            put(p, borrow("clock_tall"))
+            c.a.sound("clock", (0, 0, 1.6))
+        with at(p, (w * 0.52, d * 0.44, 0), 30):
+            crumple(p, 0.08, srgb("#1e4a30", "paper"), c.seed)
+
+    else:  # chimney
+        c.shell("sage", "green")
+        with c.on("back", w * 0.52):
+            fireplace(c, 1.7, "brick_old", c("fire", "burning"), c("stockings", 4), "landscape", 0.4)
+        tx, ty = max(0.92, w * 0.17), d - 0.95
+        c.xmas(tx, ty, kind, 0.98, "#1e4a30")
+        c.gifts([(tx + 0.1, ty - 0.8), (tx + 0.55, ty - 0.55), (tx - 0.32, ty - 0.68), (tx + 0.78, ty - 0.1)], 1.0, 4)
+        with at(p, (w - 0.52, d * 0.4, 0), -90):
+            sofa(p, rng, cloth, 3, 2.0, style, flowers)
+            afghan(p, 0.3, 0.75, wool)
+            with at(p, (-0.62, 0.0, 0.45), 10, pitch=-14):
+                pillow(p, 0.4, "cloth_plain", srgb("#8c2428", "cloth_plain"))
+        with at(p, (w - 0.36, d * 0.4 + 1.33, 0)):
+            put(p, borrow("plant_stand"), scale=(1.15, 1.15, 0.75))
+            with at(p, (0, 0, 0.57)):
+                lamp_table(c.a, c.name, "green", 0.7, 0.42, c.lit("lamp"))
+        with at(p, (0.55, d * 0.31, 0), 62):
+            armchair(c, (0.7, 1.05, 0.75), "#8a4a28")
+        with at(p, (0.36, 0.42 + 0.02, 0)):
+            table(p, 0.42, 0.42, 0.55, "walnut")
+            with at(p, (0, 0, 0.55)):
+                lamp_table(c.a, c.name, "brass", 0.62, 0.3, c.lit("second"))
+        with at(p, (w * 0.5, d * 0.42, 0), 3):
+            table(p, 1.1, 0.6, 0.42, "oak", (0.42, 0.35, 0.3, 0), shelf=True)
+            coffee_things(c, 1.1, 0.42)
+        rug(p, w * 0.5, d * 0.44, 1.15, 0.85, (RED, CREAM, "#2e4632", "#8a7a5c", RED))
+        with at(p, (w * 0.79, d - 0.32, 0), -14):
+            table(p, 0.6, 0.42, 0.56, "oak", shelf=True)
+            with at(p, (0, -0.15, 0.56)):
+                television(c.a, c.name, 0.58, tv, much=0.08)
+        with c.on("left", d * 0.52, 1.7):
+            cards(c, 1.5, 9)
+        with c.on("right", d * 0.42, 1.62):
+            picture(p, 0.9, 0.6, "landscape", rng)
+        with at(p, (w * 0.36, d * 0.58, 0), 200):
+            slippers(p, srgb("#7a2f34", "wool"))
+
+
+def rug(p: Mesh, x: float, y: float, a: float, b: float, colours: tuple[str, ...]) -> None:
+    """Braided, oval: rings of colour."""
+    k = 20
+    an = np.arange(k) / k * 6.283
+    n = len(colours)
+    v = [(x + a * s * math.cos(t), y + b * s * math.sin(t), 0.008 + 0.006 * (s < 1)) for s in np.linspace(1, 1 / (n + 1), n) for t in an] + [(x, y, 0.014)]
+    faces = [(j * k + i, j * k + (i + 1) % k, (j + 1) * k + (i + 1) % k, (j + 1) * k + i) for j in range(n - 1) for i in range(k)] + [((n - 1) * k + i, (n - 1) * k + (i + 1) % k, n * k) for i in range(k)]
+    patch(p, np.array(v), faces, "wool", [srgb(colours[f // k], "wool") for f in range(len(faces))])
+
+
+def kitchen(c: Room) -> None:
+    p, w, d, h, rng = c.p, c.w, c.d, c.h, c.rng
+    mat, t = {"oak": ("oak", (0.46, 0.4, 0.34, 0)), "white": ("trim", (0.5, 0.49, 0.46, 0)), "dark": ("walnut", (0.8, 0.7, 0.6, 0))}[c("cabinets", "oak")]
+    c.shell("white", "lino")
+    c.dress("valance", "#d8d0bc")
+    with c.on("left", d * 0.5):  # the pantry; an apron on its door, still floury
+        door(p)
+        with at(p, (0.02, -0.03, 1.66)):
+            k = 6
+            cells(p, lambda u, v: np.c_[(u - 0.5) * np.interp(v, [0, 0.55, 0.62, 1], [0.52, 0.46, 0.24, 0.16]), -0.03 - 0.025 * np.sin(u * 16) * (1 - v) - 0.02 * np.sin(u * 3.1), -0.95 * (1 - v)], k, 5, "cloth_plain", lambda i, j: srgb("#8c1a1c" if j else "#c9bfa8", "cloth_plain"))
+            p.tube([(-0.07, -0.03, 0), (0, -0.02, 0.09), (0.07, -0.03, 0)], 0.005, "cloth_plain", 3, srgb("#8c1a1c", "cloth_plain"), caps=False)
+    deep, cz, ux = 0.6, 0.9, 0.33
+    fx = 0.82  # the fridge takes the left end
+    sink = fx + (w - fx) * 0.42
+    y = d - deep
+    # Counter and what is under it
+    quad(p, fx, 0.1, w, cz - 0.04, mat, dim(t, 0.8), y + 0.012)
+    quad(p, fx, 0, w, 0.1, "paint", (0.08, 0.07, 0.06, 0), y + 0.07)
+    n = max(3, round((w - fx) / 0.45))
+    stove = n - 2
+    for i in range(n):
+        x0, x1 = fx + (w - fx) * i / n, fx + (w - fx) * (i + 1) / n
+        if i == stove:
+            quad(p, x0, 0.02, x1, cz, "paint", srgb("#cfc4a8"), y - 0.02)
+            quad(p, x0 + 0.05, 0.28, x1 - 0.05, 0.62, "glass_dark", PLAIN, y - 0.022)
+            p.tube([(x0 + 0.05, y - 0.06, 0.72), (x1 - 0.05, y - 0.06, 0.72)], 0.01, "chrome", 5)
+            for k in range(4):
+                ball(p, (x0 + (x1 - x0) * (0.2 + 0.2 * k), y - 0.03, 0.82), 0.017, "plastic", srgb("#1c1c20", "plastic"), 6, 2)
+            for bx, by in ((0.28, 0.2), (0.72, 0.2), (0.28, 0.42), (0.72, 0.42)):
+                disc(p, (x0 + (x1 - x0) * bx, y + by, cz + 0.003), 0.075, "plastic", srgb("#1c1c20", "plastic"), 9)
+            with at(p, (x0 + (x1 - x0) * 0.7, y + 0.2, cz + 0.006), 30):
+                p.lathe([(0.075, 0), (0.095, 0.03), (0.085, 0.1), (0.04, 0.14), (0.012, 0.15), (0.015, 0.17), (0.001, 0.18)], "paint", 10, tint=srgb("#a8262a"))
+                p.tube([(-0.07, 0, 0.1), (-0.05, 0, 0.2), (0.05, 0, 0.2), (0.07, 0, 0.1)], 0.008, "plastic", 4, srgb("#141416", "plastic"), caps=False)
+                p.tube([(0.08, 0, 0.05), (0.14, 0, 0.12)], [0.018, 0.009], "paint", 5, srgb("#a8262a"), caps=False)
+        else:
+            panel(p, x0 + 0.015, 0.7, x1 - 0.015, 0.84, mat, t, y=y + 0.012)
+            panel(p, x0 + 0.015, 0.13, x1 - 0.015, 0.68, mat, t, True, 1 if i % 2 else -1, y + 0.012)
+    p.box((fx, y - 0.03, cz - 0.04), (w, d, cz), "linoleum", (0.5, 0.45, 0.38, 0), skip="bkr")
+    p.box((fx, d - 0.02, cz), (w, d, cz + 0.1), "linoleum", (0.5, 0.45, 0.38, 0), skip="bkr")
+    # Window over the sink, lace over that
+    with c.on("back", sink):
+        window(p, 0.95, 1.08, 1.92, bars=(2, 2))
+        with at(p, (0, -0.07, 0)):
+            drape(p, -0.56, 0.56, 1.66, 2.02, "curtain", (0.5, 0.48, 0.44, 0), 9, 0.018, hem=srgb("#a83a34", "curtain"), rows=3)
+        for i in range(5):  # candle bridge on the sill
+            with at(p, (-0.24 + 0.12 * i, -0.06, 1.06 + 0.05 * (1.6 - abs(i - 2) * 0.6))):
+                p.lathe([(0.007, -0.05), (0.007, 0.05)], "trim", 5)
+                c.a.bulb("c7", "orange", (0, 0, 0.05), (0, 0, 1), string=31)
+        p.tube([(0, -0.3, cz), (0, -0.3, cz + 0.2), (0, -0.36, cz + 0.27), (0, -0.44, cz + 0.2)], 0.012, "chrome", 6)
+        level(p, -0.34, -0.5, 0.34, -0.14, cz + 0.002, "metal", (0.3, 0.3, 0.32, 0))
+    # Cupboards on the wall
+    soffit = 2.12
+    p.box((fx, d - ux - 0.02, soffit), (w, d, h), "plaster", (0.46, 0.45, 0.42, 0), skip="tkr")
+    for a0, a1 in ((fx, sink - 0.56), (sink + 0.56, w)):
+        if a1 - a0 < 0.25:
+            continue
+        p.box((a0, d - ux, 1.42), (a1, d, soffit), mat, dim(t, 0.85), skip="tk")
+        m = max(1, round((a1 - a0) / 0.42))
+        for i in range(m):
+            panel(p, a0 + (a1 - a0) * i / m + 0.008, 1.435, a0 + (a1 - a0) * (i + 1) / m - 0.008, soffit - 0.012, mat, t, True, 1 if i % 2 == 0 else -1, d - ux)
+    if c.lit("stove"):
+        sx = fx + (w - fx) * (stove + 0.5) / n
+        quad(p, sx - 0.17, 1.385, sx + 0.17, 1.42, "lit", glow("#ffd8a0", 2.0), d - ux + 0.02)
+        c.a.lamp("ceiling", (sx, d - 0.26, 1.36), 0.13, (1, 0.5, 0.17), 0.05, c.name)
+    # The fridge, and the gallery on it
+    white = srgb("#d8d2c0", "trim")
+    p.bevel_box((0.06, d - 0.76, 0.02), (fx - 0.03, d - 0.04, 1.7), 0.02, "trim", white)
+    fy = d - 0.763
+    quad(p, 0.07, 1.17, fx - 0.04, 1.18, "paint", (0.05, 0.05, 0.05, 0), fy)
+    for z0, z1 in ((0.7, 1.12), (1.23, 1.5)):
+        p.box((fx - 0.11, fy - 0.035, z0), (fx - 0.085, fy, z1), "chrome", skip="k")
+    art(p, 0.24, 0.98, 0.2, 0.15, fy - 0.002, 0, rng)
+    art(p, 0.5, 0.94, 0.17, 0.22, fy - 0.002, 1, rng)
+    art(p, 0.3, 0.72, 0.21, 0.16, fy - 0.002, 2, rng)
+    art(p, 0.27, 1.42, 0.16, 0.2, fy - 0.002, 3, rng)
+    for i in range(7):
+        with at(p, (0.13 + 0.075 * i, fy - 0.004, 1.63 + 0.012 * math.sin(i * 2)), roll=float(rng.uniform(-25, 25))):
+            quad(p, -0.014, -0.02, 0.014, 0.02, "plastic", srgb(("#c02020", "#2050a0", "#20803a", "#c8a020")[i % 4], "plastic"))
+    p.box((0.1, d - 0.6, 1.71), (0.45, d - 0.2, 1.83), "paint", srgb("#a88a50"))  # tins on top, for the biscuits
+    p.lathe([(0.12, 1.71), (0.12, 1.86), (0.125, 1.86), (0.125, 1.89), (0.001, 1.895)], "paint", 12, (0.6, d - 0.45, 0), srgb("#8c1a1c"))
+    # On the counter
+    for i, (x, r, tall) in enumerate(((sink + 0.62, 0.075, 0.2), (sink + 0.8, 0.065, 0.17), (sink + 0.95, 0.055, 0.14))):
+        p.lathe([(r, 0), (r, tall), (r * 1.04, tall), (r * 1.04, tall + 0.03), (0.015, tall + 0.04), (0.018, tall + 0.06), (0.001, tall + 0.065)], "trim", 10, (x, d - 0.2, cz), srgb("#c9b48c", "trim"))
+        disc_front(p, x, d - 0.2 - r - 0.002, cz + tall * 0.5, r * 0.55, srgb("#8c2a24"))
+    with at(p, (fx + 0.24, d - 0.3, cz), 12):  # coffee machine, its light still on
+        p.box((-0.09, -0.12, 0), (0.09, 0.1, 0.04), "plastic", srgb("#1c1c20", "plastic"), skip="b")
+        p.box((-0.09, 0.02, 0.04), (0.09, 0.1, 0.33), "plastic", srgb("#1c1c20", "plastic"), skip="b")
+        p.box((-0.09, -0.12, 0.25), (0.09, 0.02, 0.33), "plastic", srgb("#1c1c20", "plastic"))
+        p.lathe([(0.055, 0.045), (0.07, 0.1), (0.05, 0.17), (0.052, 0.19)], "glass_dark", 9, (0, -0.04, 0), (0.9, 0.5, 0.3, 0))
+        quad(p, 0.05, 0.015, 0.065, 0.025, "lit", glow("#ff2a10", 2.5), -0.122)
+    # The table by the window, under its lamp
+    tx, ty, tz = w * 0.55, 1.12, 0.74
+    with at(p, (tx, ty, 0)):
+        p.lathe([(0.55, tz - 0.035), (0.565, tz - 0.018), (0.55, tz)], "oak", 24, tint=t if mat == "oak" else PLAIN)
+        disc(p, (0, 0, tz), 0.55, "oak", t if mat == "oak" else PLAIN, 24)
+        p.lathe([(0.24, 0), (0.06, 0.1), (0.06, 0.55), (0.12, tz - 0.035)], "oak", 8, tint=t if mat == "oak" else PLAIN)
+    for ang, off, turn in ((152, 0.74, 0), (28, 0.72, 10), (84, 0.72, 8)):
+        q = math.radians(ang)
+        with at(p, (tx + off * math.cos(q), ty + off * math.sin(q), 0), ang - 90 + turn):
+            chair(p, "windsor", "oak", (0.42, 0.34, 0.27, 0))
+    with at(p, (tx, ty, tz)):
+        if c("story", "baking") == "baking":
+            with at(p, (-0.02, 0.05, 0), 22):
+                gingerbread(p, rng)
+            with at(p, (-0.36, 0.12, 0)):
+                p.lathe([(0.05, 0), (0.1, 0.04), (0.125, 0.09), (0.118, 0.09), (0.06, 0.03)], "plastic", 14, tint=srgb("#2f6a4a", "plastic"))
+                disc(p, (0, 0, 0.06), 0.1, "trim", (0.62, 0.58, 0.5, 0), 12)
+                p.tube([(0.02, 0, 0.06), (0.14, 0.02, 0.17)], 0.008, "oak", 4)
+            with at(p, (0.36, 0.1, 0)):  # jar of sweets
+                for i in range(26):
+                    q, z = i * 2.4, 0.012 + 0.0052 * i
+                    ball(p, (0.036 * math.cos(q), 0.036 * math.sin(q), z), 0.013, "plastic", srgb(("#c02020", "#20803a", "#c8a020", "#d8d0c0", "#2050a0")[i % 5], "plastic"), 4, 2)
+                p.lathe([(0.052, 0.155), (0.052, 0.18), (0.001, 0.185)], "paint", 10, tint=srgb("#a8262a"))
+            for i in range(7):  # on a sheet: iced, half iced, not yet
+                x, y0 = -0.16 + 0.09 * (i % 4), -0.33 + 0.085 * (i // 4)
+                with at(p, (x, y0, 0.012), pitch=-90, yaw=15 * i):
+                    if i % 2:
+                        star(p, 0.036, "paint", srgb("#c9b48c") if i > 2 else srgb("#8a4c22"), 0.004)
+                    else:
+                        slab(p, [(-0.012, -0.03), (0.012, -0.03), (0.012, -0.018), (0.034, -0.018), (0, 0.04), (-0.034, -0.018), (-0.012, -0.018)], 0.005, "paint", srgb("#2f6a3a") if i < 4 else srgb("#8a4c22"))
+            level(p, -0.24, -0.4, 0.24, -0.2, 0.004, "metal", (0.4, 0.4, 0.42, 0))
+            for i in range(9):  # flour
+                x, y0, s = rng.uniform(-0.42, 0.4), rng.uniform(-0.4, 0.2), rng.uniform(0.012, 0.035)
+                disc(p, (x, y0, 0.0015), s, "trim", (0.6, 0.58, 0.54, 0), 6)
+        else:
+            with at(p, (0.05, -0.15, 0), -12):  # the letter, with the pencil on it, and cocoa gone cold
+                level(p, -0.1, -0.14, 0.1, 0.14, 0.002, "paper", (1, 0.97, 0.88, 0))
+                for i in range(7):
+                    level(p, -0.075, 0.1 - 0.03 * i, 0.075 - 0.03 * ((i * 5) % 3), 0.107 - 0.03 * i, 0.003, "paper", srgb("#b02020" if i == 0 else "#28407a", "paper"))
+                p.tube([(0.03, -0.1, 0.007), (0.13, 0.0, 0.007)], 0.004, "paint", 5, srgb("#c89020"))
+            with at(p, (0.26, -0.02, 0), 40):
+                mug(p, srgb("#1e4a30", "trim"))
+            with at(p, (-0.24, -0.06, 0)):
+                cookies(p, rng)
+            with at(p, (0, 0.22, 0)):
+                vase_plant(p, rng, "poinsettia", srgb("#a8843c", "plastic"))
+            for i in range(6):
+                with at(p, (-0.2 + 0.045 * i, -0.3 + 0.03 * math.sin(i * 2.2), 0.004), 40 * i):
+                    p.box((-0.035, -0.004, 0), (0.035, 0.004, 0.008), "plastic", srgb(("#c02020", "#2050a0", "#20803a", "#c8a020", "#8a3a8a", "#d06020")[i], "plastic"), skip="b")
+    if c("story", "baking") == "baking":
+        with at(p, (w * 0.86, d - 0.33, cz)):
+            vase_plant(p, rng, "poinsettia", srgb("#a8843c", "plastic"), 0.95)
+    hang = 1.62
+    with at(p, (tx, ty + 0.05, 0)):
+        p.tube([(0, 0, h), (0.012, 0, (h + hang) / 2 + 0.1), (0, 0, hang + 0.2)], 0.007, "chrome", 4, srgb("#a87c34", "chrome"), caps=False)
+        on = c.lit("lamp")
+        k = 24
+        prof = [(0.05, 0.2), (0.12, 0.17), (0.19, 0.09), (0.215, 0.0)] if c("lamp", "glass") == "glass" else [(0.03, 0.18), (0.07, 0.13), (0.17, 0.02), (0.175, 0.0)]
+        an = np.arange(k) / k * 6.283
+        v = np.array([(r * math.cos(q), r * math.sin(q), hang + z) for r, z in prof[::-1] for q in an])
+        faces = [(j * k + i, j * k + (i + 1) % k, (j + 1) * k + (i + 1) % k, (j + 1) * k + i) for j in range(3) for i in range(k)]
+        if c("lamp", "glass") == "glass":  # leaded panes: cream above, flowers in the rim
+            tone = [glow(("#c02414", "#ffb45c", "#1f7a30", "#ffb45c")[(f % k) % 4] if f < k else "#ff9c40", (0.35, 0.6, 0.35)[f // k]) for f in range(len(faces))]
+            patch(p, v, faces, "lit" if on else "curtain", tone)
+            for q in an[::2]:
+                p.poly([(r * 1.012 * math.cos(q + s), r * 1.012 * math.sin(q + s), hang + z) for s, (r, z) in [(-0.022, prof[3]), (0.022, prof[3]), (0.022, prof[2]), (-0.022, prof[2])]], "metal", (0.12, 0.1, 0.08, 0))
+        else:
+            patch(p, v, faces, "paint", [srgb("#8c1a1c")] * len(faces))
+        ball(p, (0, 0, hang + 0.03), 0.032, "lit", glow("#ffd090", 5), 8, 5)
+        if on:
+            c.a.lamp("ceiling", (0, 0, hang + 0.01), 0.55, room=c.name, size=0.035)
+    # The stool someone small stood on, the cat's two bowls
+    with at(p, (tx - 0.86, ty + 0.98, 0), 18):
+        table(p, 0.4, 0.26, 0.24, "paint", srgb("#2f5a80"), over=0.02)
+    for i, x in enumerate((w - 0.32, w - 0.56)):
+        p.lathe([(0.08, 0), (0.07, 0.035), (0.06, 0.035), (0.05, 0.012)], "plastic", 10, (x, d - 1.02 - 0.05 * i, 0), srgb("#a8262a" if i else "#2f5a80", "plastic"))
+        disc(p, (x, d - 1.02 - 0.05 * i, 0.024), 0.058, "paint", srgb("#4a2a18") if i else srgb("#6a7a80"), 8)
+    # Washing up left to drip beside the sink
+    with at(p, (sink - 0.62, d - 0.28, cz)):
+        p.box((-0.17, -0.13, 0.0), (0.17, 0.13, 0.03), "plastic", srgb("#c8bca0", "plastic"), skip="b")
+        for i in range(5):
+            with at(p, (-0.13 + 0.055 * i, 0, 0.13), 90, pitch=78):
+                disc(p, (0, 0, 0), 0.1 - 0.012 * (i % 2), "trim", (0.58, 0.57, 0.54, 0), 10)
+                p.poly([(0.1 * math.cos(q), 0.1 * math.sin(q), -0.002) for q in np.arange(10)[::-1] * 0.6283], "trim", (0.5, 0.49, 0.46, 0))
+        with at(p, (0.15, -0.05, 0.03)):
+            mug(p, srgb("#5a7a94", "trim"))
+    # Paper chain, made at this table, hung a little lower on one side
+    links = 26
+    for i in range(links):
+        x = fx + 0.1 + (w - fx - 0.2) * (i + 0.5) / links
+        z = 2.3 - 0.12 * abs(math.sin((i + 0.5) / links * 3 * math.pi)) - 0.05 * i / links
+        with at(p, (x, d - ux - 0.06, z), roll=14 * math.cos(i / links * 9)):
+            q = np.arange(7) / 6 * 6.283
+            rr = 0.042
+            ring = [(rr * math.cos(t), -0.012 if i % 2 else 0.0, rr * math.sin(t)) for t in q[:-1]]
+            inner = [(x_ * 0.8, y_, z_ * 0.8) for x_, y_, z_ in ring]
+            p.add(np.array(ring + inner), [(6 + k, k, (k + 1) % 6, 6 + (k + 1) % 6) for k in range(6)], "paper", srgb(("#a01c20", "#1f6a38", "#c8b48c")[i % 3], "paper"))
+    # The right wall: telephone with a cord that has been stretched to every corner of the house, a calendar
+    with c.on("right", d * 0.5, 1.42):
+        p.bevel_box((-0.05, -0.06, -0.11), (0.05, 0, 0.11), 0.012, "plastic", srgb("#b8a478", "plastic"))
+        p.tube([(-0.03, -0.075, -0.1), (-0.035, -0.095, 0), (-0.03, -0.075, 0.1)], [0.022, 0.014, 0.022], "plastic", 6, srgb("#b8a478", "plastic"))
+        s = np.linspace(0, 1, 60)
+        x = -0.03 + 0.26 * np.sin(s * math.pi) * s
+        p.tube(np.c_[x + 0.009 * np.cos(s * 150), -0.03 + 0.009 * np.sin(s * 150), -0.11 - 0.62 * np.sin(s * math.pi) ** 0.8 + 0.05 * s], 0.003, "plastic", 3, srgb("#b8a478", "plastic"), caps=False)
+    with c.on("right", d * 0.33, 1.5):
+        with at(p, (0, -0.004, 0.12)):
+            paint(p, 0.14, 0.11, "snow", rng)
+        quad(p, -0.14, -0.24, 0.14, 0.0, "paper", (1, 0.97, 0.9, 0), -0.003)
+        for i in range(24):  # crossed off, but for one
+            x, z = -0.115 + 0.038 * (i % 7), -0.04 - 0.045 * (i // 7)
+            quad(p, x - 0.012, z - 0.013, x + 0.012, z + 0.013, "paper", srgb("#a02020" if i < 23 else "#c8c0b0", "paper"), -0.004)
+    c.a.sound("music", (w - 0.5, d - 0.3, 1.1))
+    c.a.sound("hum", (0.4, d - 0.4, 0.3))
+
+
+def disc_front(p: Mesh, x: float, y: float, z: float, r: float, tint: Tint, sides: int = 8, mat: str = "paint") -> None:
+    p.poly([(x + r * math.cos(t), y, z + r * math.sin(t)) for t in np.arange(sides) / sides * 6.283], mat, tint)
+
+
+def art(p: Mesh, x: float, z: float, w: float, h: float, y: float, kind: int, rng: np.random.Generator) -> None:
+    """A child's drawing held by a magnet. kind: a house, a tree, the family, a snowman."""
+    ink = lambda s: srgb(s, "paper")
+    with at(p, (x, y, z), roll=float(rng.uniform(-5, 5))):
+        quad(p, -w / 2, -h / 2, w / 2, h / 2, "paper", (1, 0.97, 0.9, 0))
+        with at(p, (0, -0.001, 0), scale=(w, 1, h)):
+            if kind == 0:
+                quad(p, -0.5, -0.5, 0.5, -0.3, "paper", ink("#4a8a3a"))
+                quad(p, -0.22, -0.35, 0.18, 0.05, "paper", ink("#b83a2a"), -0.0005)
+                p.poly([(-0.3, -0.0005, 0.05), (0.26, -0.0005, 0.05), (-0.02, -0.0005, 0.32)], "paper", ink("#5a3420"))
+                disc_front(p, 0.35, -0.0005, 0.33, 0.1, ink("#d8b020"), 8, "paper")
+                quad(p, -0.07, -0.35, 0.03, -0.12, "paper", ink("#30508a"), -0.001)
+            elif kind == 1:
+                p.poly([(-0.34, -0.0005, -0.3), (0.34, -0.0005, -0.3), (0, -0.0005, 0.36)], "paper", ink("#2f7a3a"))
+                quad(p, -0.06, -0.42, 0.06, -0.3, "paper", ink("#5a3420"), -0.0005)
+                for a, b, s in ((-0.1, -0.18, "#c02020"), (0.12, -0.1, "#2050a0"), (0.0, 0.08, "#d8a020"), (0.18, -0.22, "#c02020")):
+                    disc_front(p, a, -0.001, b, 0.045, ink(s), 6, "paper")
+            elif kind == 2:
+                for i, (s, tall) in enumerate((("#2050a0", 0.62), ("#b03060", 0.56), ("#20803a", 0.4), ("#c87020", 0.32))):
+                    a = -0.34 + 0.22 * i
+                    p.poly([(a - 0.08, -0.0005, -0.4), (a + 0.08, -0.0005, -0.4), (a, -0.0005, -0.4 + tall)], "paper", ink(s))
+                    disc_front(p, a, -0.001, -0.4 + tall, 0.07, ink("#d8a888"), 7, "paper")
+            else:
+                quad(p, -0.5, -0.5, 0.5, 0.5, "paper", ink("#5a80a8"), -0.0002)
+                for r, b in ((0.24, -0.2), (0.17, 0.12), (0.11, 0.34)):
+                    disc_front(p, 0, -0.0007, b, r, (1, 0.98, 0.95, 0), 9, "paper")
+        ball(p, (0, -0.003, h * 0.44), 0.009, "plastic", srgb("#c02020", "plastic"), 5, 2)
+
+
+def gingerbread(p: Mesh, rng: np.random.Generator) -> None:
+    """A house of gingerbread: icing on the eaves, sweets on the roof, one wall a little out of true."""
+    w, d, h, r = 0.13, 0.1, 0.12, 0.13
+    brown, ice = srgb("#8a4c22"), (0.68, 0.67, 0.64, 0)
+    k = 14
+    p.poly([(0.24 * math.cos(t), 0.2 * math.sin(t), 0.003) for t in np.arange(k) / k * 6.283], "trim", ice)
+    p.box((-w, -d, 0), (w, d, h), "paint", brown, skip="bt")
+    for s in (-1, 1):
+        p.poly([(-w, s * d, h), (w, s * d, h), (0, s * d, h + r)][:: -s], "paint", brown)
+        roof = lambda u, v, s=s: np.c_[s * (w + 0.03) * (1 - v), (u - 0.5) * 2 * (d + 0.02) * s, h - 0.025 + (r + 0.035) * v]
+        cells(p, roof, 1, 1, "trim", lambda i, j: ice, False)
+        for i in range(4):
+            for j in range(3):
+                q = roof(np.array([(i + 0.5) / 4]), np.array([(j + 0.4) / 3.2]))[0]
+                ball(p, q + (s * 0.004, 0, 0.004), 0.011, "plastic", srgb(("#c02020", "#20803a", "#c8a020", "#d06020", "#8a3a8a")[(i + j * 2) % 5], "plastic"), 5, 3)
+        n = 7
+        for i in range(n):  # icicles of icing
+            y = -d - 0.02 + (2 * d + 0.04) * (i + 0.5) / n
+            p.poly([(s * (w + 0.031), y - 0.014, h - 0.022), (s * (w + 0.031), y + 0.014, h - 0.022), (s * (w + 0.031), y, h - 0.03 - float(rng.uniform(0.012, 0.035)))][::s][::-1], "trim", ice)
+    p.tube([(-w - 0.03, -d - 0.022, h - 0.02), (0, -d - 0.022, h + r + 0.012), (w + 0.03, -d - 0.022, h - 0.02)], 0.008, "trim", 5, ice)
+    quad(p, -0.028, 0, 0.028, 0.075, "paint", srgb("#c8a020"), -d - 0.001)
+    for s in (-1, 1):
+        quad(p, s * 0.08 - 0.022, 0.04, s * 0.08 + 0.022, 0.085, "trim", ice, -d - 0.001)
+        quad(p, s * 0.08 - 0.015, 0.047, s * 0.08 + 0.015, 0.078, "paint", srgb("#c8902a"), -d - 0.002)
+        p.tube([(s * 0.05, -d - 0.05, 0), (s * 0.05, -d - 0.05, 0.05), (s * 0.03, -d - 0.05, 0.062)], 0.005, "plastic", 4, srgb("#c02020", "plastic"), caps=False)
+    disc_front(p, 0, -d - 0.002, h + 0.05, 0.022, ice, 8, "trim")
+    p.box((0.05, -0.02, h + 0.05), (0.085, 0.02, h + r + 0.02), "paint", brown, skip="b")
+
+
+def dining(c: Room) -> None:
+    p, w, d, rng = c.p, c.w, c.d, c.rng
+    c.shell("damask", "rose")
+    c.dress("tied", "#c8bca4")
+    dark: Tint = (0.62, 0.5, 0.42, 0)
+    tx, y0, y1, half, tz = w * 0.5, 0.85, min(d - 1.05, 3.3), 0.53, 0.75
+    # The cloth, falling in soft folds at its corners
+    hue = {"white": (0.6, 0.59, 0.56, 0), "red": srgb("#7a1c20", "cloth_plain"), "green": srgb("#1f4a34", "cloth_plain")}[c("cloth", "white")]
+    cm = "trim" if c("cloth", "white") == "white" else "cloth_plain"
+    p.push((tx, 0, 0))
+    k = 9
+    level(p, -half, y0, half, y1, tz, cm, hue)
+    for s in (-1, 1):
+        cells(p, lambda u, v, s=s: np.c_[s * (half + (1 - v) * (0.02 + 0.018 * np.sin(u * 26))), y0 + (y1 - y0) * (u if s > 0 else 1 - u), tz - 0.27 * (1 - v)], 22, 1, cm, lambda i, j: dim(hue, 1.0 if i % 2 else 0.95))
+        yy = y0 if s < 0 else y1
+        cells(p, lambda u, v, s=s, yy=yy: np.c_[(u - 0.5) * 2 * half * -s, yy + s * (1 - v) * (0.02 + 0.018 * np.sin(u * 13)), tz - 0.27 * (1 - v)], 12, 1, cm, lambda i, j: dim(hue, 1.0 if i % 2 else 0.95))
+        for yy in (y0 + 0.15, y1 - 0.15):
+            p.tube([(s * (half - 0.12), yy, 0), (s * (half - 0.1), yy, 0.3), (s * (half - 0.08), yy, 0.5)], [0.025, 0.035, 0.04], "walnut", 6, dark, caps=False)
+    level(p, -0.16, y0, 0.16, y1, tz + 0.002, "cloth_plain", srgb("#7a1c20" if cm == "trim" else "#c8b890", "cloth_plain"))
+    # Ten places. One plate is not empty.
+    spots = [(s * (half - 0.17), y0 + (y1 - y0) * (i + 0.5) / 4, 90 * -s) for i in range(4) for s in (-1, 1)] + [(0, y0 + 0.16, 180 - 180), (0, y1 - 0.16, 180)]
+    seat = srgb("#7a2a30", "cloth_plain")
+    for i, (x, y, yaw) in enumerate(spots):
+        with at(p, (x, y, tz + 0.002), {90: -90, -90: 90, 0: 0, 180: 180}[int(yaw)]):
+            plate(p, 0.128, (0.6, 0.59, 0.56, 0), srgb("#a8843c", "trim"), 12)
+            if i != 3:
+                with at(p, (0, -0.005, 0.014), 20):
+                    p.poly([(-0.045, -0.07, 0), (0.045, -0.07, 0), (0.02, 0.0, 0.05), (0.055, 0.08, 0.004), (-0.055, 0.08, 0.004), (-0.02, 0, 0.05)], "cloth_plain", srgb(RED if cm == "trim" else CREAM, "cloth_plain"))
+            else:
+                ball(p, (0.02, 0.01, 0.014), 0.035, "paint", srgb("#8a5a2a"), 6, 3, 0.5)
+                ball(p, (-0.04, 0.02, 0.014), 0.025, "paint", srgb("#c8a868"), 5, 3, 0.6)
+            for x_, long in ((-0.16, 0.19), (0.155, 0.21), (0.18, 0.18)):
+                p.box((x_ - 0.006, -long / 2, 0.001), (x_ + 0.006, long / 2, 0.004), "chrome", skip="b")
+            with at(p, (0.13, 0.15, 0)):
+                goblet(p, 0.5 if i in (3, 5) else 0.0)
+        out = 0.2 if i != 5 else 0.62
+        cx, cy = x + math.copysign(out + 0.2, x) if abs(x) > 0.1 else x, y + (0 if abs(x) > 0.1 else (-0.3 if y < 2 else 0.38))
+        way = {90: 90, -90: -90, 0: 180, 180: 0}[int(yaw)]
+        if i == 8:  # the near end: pushed well back and aside, so one sees down the table
+            cx, cy, way = 0.86, 0.5, 158
+        with at(p, (cx, cy, 0), way + (27 if i == 5 else float(rng.uniform(-3, 3)))):
+            chair(p, "queen", "walnut", dark, seat)
+            if i == 5:  # the napkin of whoever got up
+                puff(p, (-0.09, -0.08, 0.485), (0.1, 0.07, 0.515), 0.014, "cloth_plain", srgb(RED if cm == "trim" else CREAM, "cloth_plain"), 0.01, wob=0.012, skip="b")
+    # Middle of the table
+    my = (y0 + y1) / 2
+    for i, y in enumerate((my - 0.62, my - 0.36, my + 0.36, my + 0.62)):
+        with at(p, (0.05 * (-1) ** i, y, tz + 0.002)):
+            p.lathe([(0.045, 0), (0.045, 0.01), (0.014, 0.03), (0.02, 0.06), (0.01, 0.1), (0.02, 0.12)], "chrome", 8, tint=srgb("#a87c34", "chrome"))
+            with at(p, (0, 0, 0.115)):
+                candle(c.a, c.name, (0.21, 0.15, 0.18, 0.24)[i], 0.0105, srgb("#a81418", "plastic"), 0.032, c.lit("candles"))
+    with at(p, (0, my, tz)):
+        for i in range(16):
+            from trees import frond
+            q = i * 2.4
+            frond(p, np.array([0, 0, 0.03]), np.array([math.cos(q), math.sin(q), 0.25 + 0.4 * (i % 3)]), 0.2, 0.12, (0.36, 0.62, 0.5, 0), 0.4, 3, 0.4)
+        for i in range(9):
+            q = i * 2.4 + 1
+            ball(p, (0.09 * math.cos(q), 0.09 * math.sin(q), 0.07 + 0.03 * (i % 3)), 0.02, "chrome" if i % 3 else "paint", srgb("#a81418", "chrome") if i % 3 else srgb("#c8a020"), 6, 4)
+    with at(p, (0.02, my - 0.95 if my - 0.95 > y0 + 0.4 else my + 0.95, tz + 0.002)):  # a pie, one slice gone
+        k = 14
+        an = np.arange(k) / k * 6.283 * 0.86 + 0.5
+        p.lathe([(0.1, 0), (0.135, 0.035)], "metal", 14)
+        p.poly([(0, 0, 0.034), *[(0.125 * math.cos(t), 0.125 * math.sin(t), 0.034) for t in an]], "paint", srgb("#a86a30"))
+    p.pop()
+    # The good china, behind glass
+    with c.on("back", w * 0.36):
+        china(c, 1.45, dark)
+    with c.on("back", w * 0.82, 1.55):
+        picture(p, 0.62, 0.5, "landscape", rng, "metal", srgb("#8a6a30", "metal"), 0.06)
+    with c.on("back", w * 0.82, out=0.24):
+        table(p, 0.8, 0.42, 0.82, "walnut", dark, legs="turned")
+    with at(p, (w * 0.82, d - 0.24, 0.82)):
+        with at(p, (-0.16, 0, 0)):
+            ceramic(c.a, c.name, rng, 0.34, snowed=True)
+        with at(p, (0.2, -0.05, 0)):
+            p.lathe([(0.06, 0), (0.07, 0.08), (0.03, 0.17), (0.025, 0.25), (0.035, 0.26)], "glass_dark", 9, tint=(1, 0.3, 0.25, 0))
+    with c.on("right", d * 0.45, 1.6):
+        picture(p, 0.7, 0.9, "family", rng, "walnut", border=0.06)
+    with c.on("left", d * 0.5):
+        door(p, mat="trim", dark=True, ajar=62)
+    if c("wall", "damask") == "damask":  # sprigs over the damask, sparse and faded
+        sprigs(c)
+    chandelier(c, tx, my, 1.62)
+
+
+def goblet(p: Mesh, wine: float) -> None:
+    glass: Tint = (0.62, 0.63, 0.66, 0)
+    p.lathe([(0.03, 0.002), (0.004, 0.01), (0.004, 0.075), (0.018, 0.085)], "chrome", 7, tint=glass)
+    if wine:
+        p.lathe([(0.018, 0.085), (0.034, 0.12)], "plastic", 7, tint=srgb("#5a0c14", "plastic"))
+        disc(p, (0, 0, 0.12), 0.034, "plastic", srgb("#7a1420", "plastic"), 7)
+    p.lathe([(0.035, 0.158), (0.034, 0.168)], "chrome", 7, tint=glass)
+    for i in range(3):  # what one sees of clear glass: a few bright lines
+        q = i * 2.1 + 0.6
+        a, b = (0.02 * math.cos(q), 0.02 * math.sin(q), 0.09), (0.036 * math.cos(q), 0.036 * math.sin(q), 0.16)
+        s = (-0.004 * math.sin(q), 0.004 * math.cos(q))
+        p.poly([a, (a[0] + s[0], a[1] + s[1], a[2]), (b[0] + s[0], b[1] + s[1], b[2]), b], "chrome", glass)
+
+
+def sprigs(c: Room) -> None:
+    p, rng = c.p, c.rng
+    for side, long in (("back", c.w), ("left", c.d), ("right", c.d)):
+        n = int(long / 0.3)
+        for i in range(n):
+            for j in range(4):
+                x, z = (i + 0.5 + 0.5 * (j % 2)) * long / n, 1.08 + 0.32 * j
+                if x > long - 0.1:
+                    continue
+                t = srgb(("#96685a", "#87835e", "#9c7058")[(i + j) % 3], "paper")
+                with c.on(side, x, z, 0.003):
+                    p.poly([(-0.035, 0, -0.02), (0.01, 0, -0.045), (0.04, 0, 0.0), (0.012, 0, 0.04), (-0.025, 0, 0.03)], "paper", dim(t, float(rng.uniform(0.8, 1.1))))
+
+
+def china(c: Room, wide: float, t: Tint) -> None:
+    p, x, deep = c.p, wide / 2, -0.42
+    p.box((-x, deep, 0.06), (x, 0, 0.86), "walnut", t, skip="kb")
+    for i in range(4):
+        x0 = -x + 0.02 + (wide - 0.04) * i / 4
+        panel(p, x0 + 0.008, 0.1, x0 + (wide - 0.04) / 4 - 0.008, 0.66, "walnut", t, True, 1 if i % 2 == 0 else -1, deep)
+        panel(p, x0 + 0.008, 0.69, x0 + (wide - 0.04) / 4 - 0.008, 0.83, "walnut", t, y=deep)
+    p.bevel_box((-x - 0.03, deep - 0.03, 0.86), (x + 0.03, 0, 0.9), 0.01, "walnut", t)
+    up, top = -0.33, 2.02
+    quad(p, -x + 0.04, 0.9, x - 0.04, top, "walnut", dim(t, 0.45), -0.02)
+    for s in (-1, 1):
+        p.box((min(s * (x - 0.05), s * x), up, 0.9), (max(s * (x - 0.05), s * x), 0, top), "walnut", t, skip="kb")
+    p.box((-x - 0.04, up - 0.04, top), (x + 0.04, 0, top + 0.07), "walnut", t, skip="k")
+    with at(p, (0, up, top + 0.07)):  # broken pediment
+        for s in (-1, 1):
+            slab(p, [(s * u * x, v) for u, v in ((0.1, 0), (0.98, 0), (0.75, 0.05), (0.4, 0.09), (0.2, 0.17), (0.1, 0.15))][::s], 0.04, "walnut", t)
+        ball(p, (0, 0.02, 0.06), 0.045, "walnut", t, 8, 4)
+    for i in range(5):
+        x0 = -x + 0.05 + (wide - 0.1) * i / 4
+        p.box((x0 - 0.016, up, 0.9), (x0 + 0.016, up + 0.03, top), "walnut", t, skip="kbt")
+    for j, z in enumerate((0.9, 1.28, 1.64)):
+        if j:
+            p.box((-x + 0.05, up + 0.03, z - 0.015), (x - 0.05, -0.02, z), "walnut", t, skip="klr")
+        for i in range(4):
+            cx = -x + 0.05 + (wide - 0.1) * (i + 0.5) / 4
+            with at(p, (cx, -0.055, z + 0.125), pitch=80):
+                p.lathe([(0.07, 0.004), (0.12, 0.016)], "trim", 12, tint=srgb("#5a78a0", "trim") if (i + j) % 2 else srgb("#a8843c", "trim"))
+                disc(p, (0, 0, 0.005), 0.075, "trim", (0.62, 0.61, 0.58, 0), 12)
+            for s in (-1, 1):
+                with at(p, (cx + s * 0.075, -0.2, z)):
+                    if j == 1:
+                        goblet(p, 0)
+                    elif j == 0:
+                        p.lathe([(0.02, 0), (0.042, 0.03), (0.045, 0.055)], "trim", 8, tint=(0.62, 0.61, 0.58, 0))
+    if c.lit("cabinet"):
+        quad(p, -x + 0.2, top - 0.02, x - 0.2, top - 0.005, "lit", glow("#ffc880", 2.0), up + 0.06)
+        for s in (-0.35, 0.35):
+            c.a.lamp("ceiling", (s, up + 0.13, top - 0.05), 0.045, room=c.name, size=0.03)
+
+
+def chandelier(c: Room, x: float, y: float, z: float) -> None:
+    """Brass, six arms, flame bulbs."""
+    p, brass = c.p, srgb("#b08a40", "chrome")
+    with at(p, (x, y, z)):
+        p.lathe([(0.001, 0), (0.03, 0.02), (0.055, 0.07), (0.02, 0.11), (0.03, 0.15), (0.012, 0.19), (0.02, 0.3), (0.006, 0.36)], "chrome", 9, tint=brass)
+        p.tube([(0, 0, 0.35), (0, 0, c.h - z)], 0.006, "chrome", 4, brass, caps=False)
+        for i in range(6):
+            q = i * math.pi / 3 + 0.3
+            u = np.array([math.cos(q), math.sin(q), 0])
+            p.tube([u * 0.03 + (0, 0, 0.09), u * 0.12 + (0, 0, 0.02), u * 0.22 + (0, 0, 0.03), u * 0.27 + (0, 0, 0.1)], 0.007, "chrome", 5, brass, caps=False)
+            with at(p, u * 0.27 + (0, 0, 0.1)):
+                p.lathe([(0.03, 0), (0.034, 0.008), (0.01, 0.012), (0.0095, 0.09)], "trim", 7)
+                if c.lit("chandelier"):
+                    p.lathe([(0.004, 0.09), (0.013, 0.11), (0.009, 0.135), (0.0004, 0.165)], "lit", 6, tint=glow("#ffc070", 6))
+        if c.lit("chandelier"):
+            for i in range(3):
+                q = i * 2 * math.pi / 3 + 0.3 + math.pi / 6
+                c.a.lamp("ceiling", (0.25 * math.cos(q), 0.25 * math.sin(q), 0.22), 0.13, room=c.name, size=0.03)
+
+
+def bed(c: Room, wide: float, long: float, quilt: str, head: str = "oak", board: Tint = PLAIN, z: float = 0.52, slept: bool = True, pillows: int = 2) -> None:
+    """Head against a wall at y 0, foot toward -y. One corner of the quilt is thrown back."""
+    p, rng = c.p, c.rng
+    x = wide / 2
+    p.box((-x, -long, 0.07), (x, 0, 0.3), head or "oak", board, skip="bk")
+    puff(p, (-x + 0.01, -long + 0.01, 0.28), (x - 0.01, 0, z - 0.03), 0.05, "cloth_plain", (0.95, 0.92, 0.85, 0), skip="bk")
+    sets = {
+        "patch": ("#8c2a2c", "#d0c4a4", "#34507a", "#a87838", "#5a7048", "#c8b890", "#7a3a48"),
+        "stars": ("#2a4468", "#d0c8b4", "#2a4468", "#a03030"),
+        "plain": ("#3f5e44", "#3f5e44"),
+        "space": ("#1c2c5a", "#2f4a8a", "#1c2c5a", "#b88a2a", "#8a2a2a"),
+        "horses": ("#b06a78", "#d8c4b4", "#8a4a5c", "#d8c4b4"),
+        "dinosaurs": ("#2f6a4a", "#c8a040", "#2f6a4a", "#b05a28"),
+    }[quilt]
+    dyes = [srgb(k, "cloth_plain") for k in sets]
+    over, nu, nv = 0.3, 14, 14
+    y0 = -0.52
+
+    def top(u: np.ndarray, v: np.ndarray) -> np.ndarray:
+        s = (u * 2 - 1) * (x + over)
+        flat_ = np.clip(s, -x - 0.02, x + 0.02)
+        fall = np.abs(s) - np.abs(flat_)
+        t = v * (long + 0.24 + y0)
+        run = np.minimum(t, long + y0 + 0.03)
+        drop = np.maximum(t - run, 0)
+        q = np.c_[flat_ + np.sign(s) * 0.02 * np.sin(np.minimum(fall * 12, 1.5)), y0 - run, z + 0.015 + 0.014 * np.sin(s * 9 + t * 3) * np.sin(t * 7) - np.maximum(fall, drop)]
+        turn = np.clip((u - 0.62) / 0.38, 0, 1) * np.clip((0.3 - v) / 0.3, 0, 1) if slept else u * 0
+        q[:, 1] -= turn * 0.55
+        q[:, 2] += np.sin(np.clip(turn * 2.2, 0, 1) * math.pi) * 0.09
+        return q
+
+    def tone(i: int, j: int) -> Tint:
+        if quilt == "plain":
+            return dim(dyes[0], 1.1 if (i + j) % 2 else 0.95)
+        if (i + j) % 2:  # every other patch plain, the rest in runs along the slant, as they came out of the rag bag
+            return dim(dyes[1], 1.0 if (i // 2 + j) % 3 else 0.86)
+        k = ((i + j) // 2 + (i - j) // 6) % (len(dyes) - 1)
+        return dyes[k if k < 1 else k + 1]
+
+    cells(p, lambda u, v: top(1 - u, v), nu, nv, "cloth_plain", tone)
+    for k in range(pillows):
+        px = (k - (pillows - 1) / 2) * (wide / pillows)
+        w = min(0.62, wide / pillows - 0.06)
+        with at(p, (px, -0.43, z + 0.03), float(rng.uniform(-6, 6)), pitch=-62):
+            puff(p, (-w / 2, -0.07, 0), (w / 2, 0.07, 0.4), 0.065, "trim", (0.52, 0.51, 0.48, 0), 0.03, 2, wob=0.01, seed=k)
+    if head:
+        p.box((-x - 0.03, -0.05, 0.1), (x + 0.03, 0, 1.0), head, board, skip="kb")
+        n = max(2, round(wide / 0.45))
+        for i in range(n):
+            panel(p, -x + wide * i / n + 0.02, 0.62, -x + wide * (i + 1) / n - 0.02, 0.94, head, board, y=-0.05)
+        for s in (-1, 1):
+            p.lathe([(0.04, 0.0), (0.04, 1.05), (0.022, 1.07), (0.045, 1.12), (0.001, 1.16)], head, 8, (s * (x + 0.02), -0.03, 0), board)
+
+
+def digits(p: Mesh, text: str, tall: float, hue: str, much: float) -> None:
+    """Lit figures, seven bars each, facing -y."""
+    seg = {"0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg"}
+    w, t, x = tall * 0.5, tall * 0.13, 0.0
+    where = {"a": (0, tall - t, w, tall), "b": (w - t, tall / 2, w, tall), "c": (w - t, 0, w, tall / 2), "d": (0, 0, w, t), "e": (0, 0, t, tall / 2), "f": (0, tall / 2, t, tall), "g": (0, tall / 2 - t / 2, w, tall / 2 + t / 2)}
+    for ch in text:
+        if ch == ":":
+            for z in (0.3, 0.62):
+                quad(p, x, tall * z, x + t, tall * z + t, "lit", glow(hue, much))
+            x += t * 2.6
+            continue
+        for s in seg.get(ch, ""):
+            a, b, e, f = where[s]
+            quad(p, x + a, b, x + e, f, "lit", glow(hue, much))
+        x += w * 1.45
+
+
+def drawers(p: Mesh, wide: float, tall: float, mat: str, t: Tint, rows: int = 3, deep: float = 0.45, across: int = 2, open_: int = -1) -> None:
+    """A chest, back at y 0; one drawer may be pulled out a hand's breadth."""
+    x = wide / 2
+    p.box((-x, -deep, 0.05), (x, 0, tall - 0.03), mat, t, skip="kbt")
+    p.bevel_box((-x - 0.02, -deep - 0.02, tall - 0.03), (x + 0.02, 0, tall), 0.008, mat, t)
+    n = 0
+    for j in range(rows):
+        for i in range(across):
+            x0, x1 = -x + 0.02 + (wide - 0.04) * i / across, -x + 0.02 + (wide - 0.04) * (i + 1) / across
+            z0, z1 = 0.08 + (tall - 0.14) * j / rows, 0.08 + (tall - 0.14) * (j + 1) / rows
+            pull = 0.12 if n == open_ else 0
+            if pull:
+                p.box((x0 + 0.01, -deep - pull, z0 + 0.01), (x1 - 0.01, -deep, z1 - 0.02), mat, dim(t, 0.8), skip="k")
+                puff(p, (x0 + 0.05, -deep - pull + 0.02, z1 - 0.05), (x1 - 0.1, -deep, z1 + 0.02), 0.02, "wool", srgb("#a83a34", "wool"), 0.01, wob=0.01)
+            panel(p, x0 + 0.006, z0 + 0.006, x1 - 0.006, z1 - 0.006, mat, t, y=-deep - pull)
+            for s in ((x0 + x1) / 2,):
+                ball(p, (s, -deep - pull - 0.03, (z0 + z1) / 2), 0.016, "chrome", srgb("#b08a40", "chrome"), 6, 3)
+            n += 1
+
+
+def bedroom(c: Room) -> None:
+    p, w, d, rng = c.p, c.w, c.d, c.rng
+    c.shell("sage", "beige")
+    c.dress("drapes", "#a8b09a")
+    wood: Tint = (0.44, 0.34, 0.27, 0)
+    bx = w * 0.44
+    with c.on("back", bx):
+        bed(c, 1.55, 2.0, c("quilt", "patch"), "oak", wood)
+        with at(p, (0, 0, 1.62)):
+            picture(p, 0.75, 0.52, "sea", rng, "metal", srgb("#8a6a30", "metal"), 0.05)
+    for s, key, base in ((-1, "left", "white"), (1, "right", "white")):
+        x = bx + s * 1.1
+        if not 0.25 < x < w - 0.25:
+            continue
+        with at(p, (x, d, 0)):
+            drawers(p, 0.46, 0.58, "oak", wood, 2, 0.4, 1)
+        with at(p, (x, d - 0.2, 0.58)):
+            if s > 0 and c("tree", "ceramic") == "ceramic":
+                ceramic(c.a, c.name, rng, 0.4)
+            else:
+                lamp_table(c.a, c.name, base, 0.6, 0.42, c.lit(key), "#ffc890")
+        with at(p, (x + 0.12, d - 0.36, 0.58), -12):
+            if s < 0:  # spectacles on a book
+                p.box((-0.07, -0.05, 0), (0.07, 0.055, 0.035), "paper", srgb("#23384f", "paper"), skip="b")
+                for e in (-0.028, 0.028):
+                    p.lathe([(0.02, 0.0365), (0.02, 0.0395)], "metal", 8, (e, 0, 0), srgb("#a8843c", "metal"))
+            else:
+                p.box((-0.08, -0.03, 0), (0.08, 0.05, 0.055), "walnut", skip="b")
+                quad(p, -0.066, 0.01, 0.066, 0.046, "plastic", srgb("#0c0c0e", "plastic"), -0.031)
+                with at(p, (-0.043, -0.032, 0.015)):
+                    digits(p, "2:17", 0.025, "#ff1808", 3)
+    # Opposite: chest of drawers with its mirror along the left wall
+    with c.on("left", d * 0.34):
+        drawers(p, 1.05, 0.82, "oak", wood, 3, 0.44, 2, open_=3)
+    tk = c("tree", "ceramic")
+    with c.on("left", d * 0.34, 0.82, 0.2):
+        with at(p, (-0.32, 0.02, 0), 14, pitch=-10):
+            picture(p, 0.17, 0.22, "family", rng, "metal", srgb("#a8843c", "metal"), 0.018)
+        with at(p, (-0.1, -0.1, 0)):
+            p.lathe([(0.02, 0), (0.028, 0.03), (0.01, 0.07), (0.016, 0.09)], "glass_dark", 7, tint=(1, 0.6, 0.3, 0))
+    if tk == "small":
+        c.xmas(0.24, d * 0.34 - 0.2, "small", 0.85, z=0.82)
+    with c.on("left", d * 0.34, 1.05):
+        put(p, borrow("mirror"), (0, -0.02, 0), scale=1.15)
+    if c("quilt", "patch") == "patch":  # what hangs on the wardrobe door, for whoever has to put it on tonight
+        with c.on("right", d * 0.52):
+            door(p, mat="oak", tint=wood, w=0.7)
+            with at(p, (0, -0.03, 1.78)):
+                red, fur = srgb("#96141a", "cloth_plain"), (0.95, 0.92, 0.86, 0)
+                p.tube([(0, -0.02, 0.1), (0.02, -0.02, 0.07), (0, -0.02, 0.0)], 0.004, "chrome", 3, caps=False)
+                coat(p, red, 0.86, rng, 0.46)
+                p.tube([(-0.25, -0.1, -0.84), (-0.1, -0.16, -0.85), (0.1, -0.16, -0.85), (0.25, -0.1, -0.84)], 0.045, "wool", 7, fur)
+                p.tube([(0, -0.155, -0.12), (0, -0.17, -0.45), (0, -0.175, -0.82)], 0.028, "wool", 6, fur, caps=False)
+                p.box((-0.25, -0.172, -0.56), (0.25, -0.05, -0.5), "plastic", srgb("#141414", "plastic"), skip="k")
+                quad(p, -0.045, -0.565, 0.045, -0.495, "chrome", srgb("#c8a040", "chrome"), -0.176)
+                for sx in (-1, 1):
+                    p.tube([(sx * 0.255, -0.09, -0.56), (sx * 0.252, -0.092, -0.63)], 0.062, "wool", 7, fur)
+        for i, yaw in enumerate((-96, -78)):
+            with at(p, (w - 0.24, d * 0.52 - 0.1 + 0.17 * i, 0), yaw, scale=1.1):
+                boot(p, srgb("#141414", "plastic"))
+    else:
+        with c.on("right", d * 0.42):
+            door(p, ajar=48, dark=True)
+    with c.on("back", bx, 1.12, 0.06):  # minis wound along the headboard
+        pts = [(x, 0, 0.03 * math.sin(x * 9)) for x in np.linspace(-0.8, 0.8, 17)]
+        p.tube(pts, 0.0028, "rubber", 3, (0.3, 0.5, 0.3, 0), caps=False)
+        for i, q in enumerate(pts):
+            c.a.bulb("mini", ("red", "amber", "green", "blue", "pink")[i % 5] if c("lights", "multi") == "multi" else "white", (q[0], -0.012, q[2]), (0.2 * (-1) ** i, -0.6, -0.6), string=33)
+    with at(p, (w * 0.86, d * 0.78, 0), -68):
+        put(p, borrow("rocker"))
+        with at(p, (0.02, 0.02, 0.42)):
+            afghanlet(p, ("#2a4468", "#d0c8b4", "#a03030", "#c89030"))
+    with at(p, (bx + 1.02, d - 1.5, 0), 100):
+        slippers(p, srgb("#b06a78", "wool"))
+    for i, x in enumerate((w * 0.2, w * 0.27)):  # last minute wrapping, on the floor by the window side of the bed
+        with at(p, (x + 0.95, 1.42 - 0.1 * i, 0), 20 * i - 15):
+            present(p, 0.3, 0.22, 0.12 + 0.05 * i, rng, 1 + i, bow=bool(i))
+    with at(p, (bx - 0.2, d - 1.55, 0.54), 24):  # paper, scissors, tape on the quilt
+        p.tube([(-0.3, 0.12, 0.03), (0.32, 0.12, 0.03)], 0.03, "paper", 8, srgb("#a8262a", "paper"))
+        level(p, -0.25, -0.2, 0.25, 0.12, 0.022, "paper", srgb("#a8262a", "paper"))
+        with at(p, (0.02, -0.02, 0.024)):
+            present(p, 0.2, 0.15, 0.07, rng, 2, bow=False)
+        for s in (-1, 1):
+            p.tube([(0.3, -0.1, 0.03), (0.3 + s * 0.03, -0.02, 0.03)], 0.005, "chrome", 3, caps=False)
+    if c.lit("tv") and c("tree", "ceramic") == "ceramic":
+        c.a.sound("music", (bx, d - 0.2, 0.7))
+
+
+def afghanlet(p: Mesh, colours: tuple[str, ...]) -> None:
+    """A small blanket thrown over the seat and arm of a chair."""
+    dyes = [srgb(c, "wool") for c in colours]
+    cells(p, lambda u, v: np.c_[-0.24 + 0.48 * u, -0.3 + 0.42 * v, np.where(v < 0.2, (v - 0.2) * 1.1, 0.0) + 0.02 + 0.02 * np.sin(u * 9 + v * 5)], 8, 8, "wool", lambda i, j: dyes[0] if i % 3 == 2 or j % 3 == 2 else dyes[1 + (i // 3 + j // 3) % (len(dyes) - 1)])
+
+
+def poster(p: Mesh, w: float, h: float, kind: str, rng: np.random.Generator) -> None:
+    """Ours, of no film and no band: a rocket, a ringed planet, a horse, a long-necked dinosaur. One corner has come loose."""
+    ink = lambda s: srgb(s, "paper")
+    ground = {"rocket": "#14204a", "planet": "#1c1430", "horse": "#8fa8b8", "dinosaur": "#c8a868", "volcano": "#4a2438"}[kind]
+    p.poly([(-w / 2, 0, -h / 2), (w / 2 - 0.05, 0, -h / 2), (w / 2, 0, -h / 2 + 0.05), (w / 2, 0, h / 2), (-w / 2, 0, h / 2)], "paper", ink(ground))
+    p.poly([(w / 2 - 0.05, -0.001, -h / 2), (w / 2, -0.001, -h / 2 + 0.05), (w / 2 - 0.05, -0.022, -h / 2 + 0.05)], "paper", (0.95, 0.92, 0.85, 0))
+    k = min(w, h)
+    draw = lambda pts, tint, y=-0.002: p.poly([(a * k, y, b * k) for a, b in pts], "paper", ink(tint))
+    if kind in ("rocket", "planet"):
+        for _ in range(14):
+            a, b = rng.uniform(-0.46, 0.46) * w, rng.uniform(-0.46, 0.46) * h
+            quad(p, a - 0.004, b - 0.004, a + 0.004, b + 0.004, "paper", (1, 1, 0.9, 0), -0.001)
+    if kind == "rocket":
+        draw([(-0.1, -0.35), (0.1, -0.35), (0.12, 0.1), (0.0, 0.42), (-0.12, 0.1)], "#d0ccc0")
+        draw([(-0.1, -0.35), (-0.1, -0.1), (-0.26, -0.4)], "#b02820")
+        draw([(0.1, -0.35), (0.26, -0.4), (0.1, -0.1)], "#b02820")
+        draw([(-0.07, -0.37), (0, -0.62), (0.07, -0.37)], "#e09020")
+        disc_front(p, 0, -0.003, 0.06 * k, 0.05 * k, ink("#2a5a9a"), 9, "paper")
+    elif kind == "planet":
+        disc_front(p, 0, -0.002, 0, 0.27 * k, ink("#c87838"), 16, "paper")
+        draw([(-0.26, 0.02), (0.26, 0.06), (0.25, 0.13), (-0.24, 0.1)], "#e0a868", -0.003)
+        draw([(-0.48, -0.14), (-0.44, -0.17), (0.48, 0.14), (0.44, 0.17)], "#d8c8a0", -0.004)
+    elif kind == "horse":
+        quad(p, -w / 2, -h / 2, w / 2 - 0.06, -h * 0.22, "paper", ink("#5a7a48"), -0.001)
+        body = "#5a3018"
+        draw([(-0.28, -0.12), (0.12, -0.12), (0.16, 0.08), (0.0, 0.05), (-0.26, 0.08), (-0.32, 0.0)], body)
+        draw([(0.05, 0.04), (0.16, 0.0), (0.3, 0.25), (0.2, 0.33)], body)
+        draw([(0.2, 0.33), (0.24, 0.2), (0.42, 0.16), (0.42, 0.22), (0.27, 0.36)], body)
+        for a, b in ((-0.27, -0.32), (-0.19, 0.06), (0.03, 0.1), (0.11, 0.2)):
+            draw([(a, -0.1), (a + 0.0 + 0.1 * b, -0.42), (a + 0.04 + 0.1 * b, -0.42), (a + 0.05, -0.1)], body)
+        draw([(-0.3, 0.05), (-0.44, -0.2), (-0.36, -0.18), (-0.27, 0.0)], "#22120a")
+        draw([(0.04, 0.06), (0.18, 0.35), (0.1, 0.24)], "#22120a", -0.003)
+    else:
+        quad(p, -w / 2, -h / 2, w / 2 - 0.06, -h * 0.3, "paper", ink("#6a5a2a"), -0.001)
+        body = "#3a6a3a" if kind == "dinosaur" else "#7a4a28"
+        draw([(-0.2, -0.22), (0.16, -0.22), (0.2, -0.05), (0.02, 0.06), (-0.16, 0.02)], body)
+        draw([(0.12, -0.06), (0.2, -0.1), (0.32, 0.26), (0.26, 0.28)], body)
+        draw([(0.25, 0.25), (0.42, 0.24), (0.4, 0.3), (0.28, 0.33)], body)
+        draw([(-0.18, -0.02), (-0.46, -0.3), (-0.17, -0.18)], body)
+        for a in (-0.18, -0.06, 0.05, 0.12):
+            draw([(a, -0.2), (a, -0.38), (a + 0.06, -0.38), (a + 0.07, -0.2)], body)
+
+
+def kidsroom(c: Room) -> None:
+    p, w, d, h, rng = c.p, c.w, c.d, c.h, c.rng
+    c.shell("navy", "blue")
+    c.dress("drapes", "#c8b48c")
+    theme = c("theme", "space")
+    wood: Tint = (0.46, 0.36, 0.28, 0) if theme != "horses" else (0.9, 0.87, 0.8, 0)
+    mat = "oak" if theme != "horses" else "plastic"
+    bunk = c("bed", "single") == "bunk"
+    with at(p, (0.04, d - 0.52, 0), 90):  # along the back wall, head at the left
+        pass
+    with c.on("left", d - 0.56):
+        bed(c, 0.98, 1.95, theme, "" if bunk else mat, wood, z=0.46 if bunk else 0.52, pillows=1)
+    if bunk:
+        for x in (0.05, 1.97):
+            for y in (d - 1.06, d - 0.05):
+                p.box((x - 0.035, y - 0.035, 0), (x + 0.035, y + 0.035, 1.72), "oak", wood, skip="b")
+        p.box((0.05, d - 1.08, 1.2), (1.97, d - 1.05, 1.36), "oak", wood)
+        p.box((0.05, d - 1.08, 1.5), (1.97, d - 1.05, 1.56), "oak", wood)
+        level(p, 0.05, d - 1.05, 1.97, d - 0.03, 1.28, "cloth_plain", (0.9, 0.86, 0.78, 0))
+        p.poly([(0.05, d - 1.05, 1.2), (0.05, d, 1.2), (1.97, d, 1.2), (1.97, d - 1.05, 1.2)], "oak", dim(wood, 0.7))
+        with at(p, (1.0, d - 0.52, 1.3)):
+            puff(p, (-0.9, -0.5, 0), (0.93, 0.48, 0.17), 0.08, "cloth_plain", srgb("#b05a28", "cloth_plain"), 0.02, 2, wob=0.015, skip="b")
+        for i in range(5):
+            p.tube([(1.45, d - 1.12, 0.3 + 0.26 * i), (1.85, d - 1.12, 0.3 + 0.26 * i)], 0.015, "oak", 5, wood, caps=False)
+        for x in (1.45, 1.85):
+            p.tube([(x, d - 1.14, 0), (x, d - 1.1, 1.55)], 0.018, "oak", 5, wood, caps=False)
+    z = 0.5 if bunk else 0.56
+    for x, y, k, t, yaw, tie in ((0.72, d - 0.3, 1.0, "#8a5a30", 20, "#a02020"), (1.05, d - 0.33, 0.72, "#d0c4a8", -8, ""), (1.3, d - 0.28, 0.82, "#5a3420", 8, "#1e4a30")):
+        with at(p, (x, y, z), yaw):
+            bear(p, srgb(t, "wool"), k, srgb(tie, "cloth_plain") if tie else None)
+    # Glow stars, stuck up by someone standing on the bed
+    n = 0
+    for _ in range(26):
+        x, zz, r = float(rng.uniform(0.2, w - 0.9)), float(rng.uniform(1.55, h - 0.1)), float(rng.uniform(0.018, 0.045))
+        if bunk and zz < 1.75:
+            continue
+        with c.on("back", x, zz, 0.006), at(p, roll=float(rng.uniform(0, 72))):
+            star(p, r, "lit", glow("#7dff9a", 0.35 if n % 3 else 0.6))
+        n += 1
+    for _ in range(16):
+        x, y = float(rng.uniform(0.3, w - 0.3)), float(rng.uniform(0.8, d - 0.2))
+        with at(p, (x, y, h - 0.004), float(rng.uniform(0, 72)), pitch=90):
+            star(p, float(rng.uniform(0.02, 0.045)), "lit", glow("#7dff9a", 0.4))
+    pics = {"space": ("rocket", "planet"), "horses": ("horse", "planet"), "dinosaurs": ("dinosaur", "volcano")}[theme]
+    if not bunk:
+        for i, (x, w_, h_) in enumerate(((w * 0.17, 0.42, 0.58), (w * 0.47, 0.6, 0.44))):
+            with c.on("back", x, 1.38 - 0.02 * i, 0.004), at(p, roll=(-1.5, 2)[i]):
+                poster(p, w_, h_, pics[i], rng)
+    with c.on("left", d * 0.42, 1.4, 0.004):
+        poster(p, 0.6, 0.44, pics[0 if bunk else 1], rng)
+    # Bookcase and chest on the far right
+    chest = float(np.clip(w - 2.55, 0.7, 0.95))
+    bx, half = w - 0.14 - chest / 2, chest / 2
+    with at(p, (bx, d, 0), scale=(chest / 0.95, 1, 1)):
+        drawers(p, 0.95, 0.72, mat, wood, 3, 0.42, 1, open_=1)
+        p.box((-0.475, -0.24, 0.72), (-0.45, 0, 1.55), mat, wood, skip="kb")
+        p.box((0.45, -0.24, 0.72), (0.475, 0, 1.55), mat, wood, skip="kb")
+        quad(p, -0.45, 0.72, 0.45, 1.55, mat, dim(wood, 0.5), -0.01)
+        for zz in (1.13, 1.53):
+            p.box((-0.45, -0.24, zz), (0.45, -0.01, zz + 0.022), mat, wood, skip="klr")
+        with at(p, (0, -0.21, 1.152)):
+            books(p, -0.42, 0.16, rng, 0.27)
+            with at(p, (0.3, 0.08, 0), 20):
+                p.box((-0.07, -0.05, 0), (0.07, 0.05, 0.1), "paint", srgb("#b03028"))
+                ball(p, (0, 0, 0.14), 0.045, "paint", srgb("#c8a020"), 6, 4)
+        with at(p, (0, -0.21, 0.74)):
+            books(p, 0.12, 0.42, rng, 0.3)
+        with at(p, (-0.18, -0.12, 1.552)):  # globe
+            p.lathe([(0.07, 0), (0.06, 0.015), (0.012, 0.03), (0.012, 0.07)], "oak", 9)
+            k, m = 12, 7
+            u, v = np.meshgrid(np.arange(k), np.arange(m))
+            land = np.sin(u * 1.3 + 1) * np.cos(v * 1.1) + 0.6 * np.sin(u * 2.9 + v)
+            cells(p, lambda a, b: np.c_[0.125 * np.sin(b * math.pi) * np.cos(a * 2 * math.pi), 0.125 * np.sin(b * math.pi) * np.sin(a * 2 * math.pi), 0.2 - 0.125 * np.cos(b * math.pi)], k, m, "paint", lambda i, j: srgb("#9a8a4a") if land[j, i] > 0.35 else srgb("#2f5a80"))
+    if c("tree", "small") == "small":
+        c.xmas(bx - half * 0.42, d - 0.33, "small", 0.95, z=0.72)
+    # Night table, lamp with stars cut in its shade
+    gap = bx - half - 2.0
+    if gap < 0.36:  # no room for the night table: the lamp stands on the bookcase
+        with at(p, (bx + half * 0.5, d - 0.13, 1.552)):
+            lamp_table(c.a, c.name, "white" if theme == "space" else "rose", 0.5, 0.32, c.lit("lamp"), "#ffc478")
+    else:
+        with at(p, (2.0 + min(gap, 0.6) / 2, d - 0.26, 0)):
+            table(p, 0.42, 0.42, 0.52, mat, wood, shelf=True)
+            with at(p, (0, 0, 0.52)):
+                lamp_table(c.a, c.name, "white" if theme == "space" else "rose", 0.56, 0.32, c.lit("lamp"), "#ffc478")
+                for i in range(3):
+                    q = -1.57 + (i - 1) * 0.75
+                    with at(p, (0.148 * math.cos(q), 0.148 * math.sin(q), 0.43), math.degrees(q) + 90, pitch=-16):
+                        star(p, 0.028, "paper", srgb("#a8701c", "paper"))
+            with at(p, (0.02, -0.12, 0.15)):
+                books(p, -0.15, 0.1, rng, 0.2)
+    # The floor: a railway in a ring, blocks, a drawing half done
+    fx, fy = w * 0.6, max(1.75, d * 0.52)
+    railway(p, fx, fy, 0.5)
+    for i in range(6):
+        with at(p, (fx - 0.78 + 0.13 * (i % 2) + 0.02 * i, fy + 0.25 - 0.14 * (i // 2), 0), 25 * i):
+            p.box((-0.03, -0.03, 0), (0.03, 0.03, 0.06), "paint", srgb(("#b03028", "#2f5a9a", "#c8a020", "#2f7a4a")[i % 4]), skip="b")
+    with at(p, (fx - 0.1, fy + 0.03, 0.004), 12):
+        level(p, -0.13, -0.1, 0.13, 0.1, 0, "paper", (1, 0.97, 0.9, 0))
+        for i in range(4):
+            level(p, -0.1 + 0.02 * i, 0.05 - 0.035 * i, 0.06, 0.06 - 0.035 * i, 0.001, "paper", srgb("#b02020" if i < 1 else "#28407a", "paper"))
+    with c.on("right", d * 0.16 + 0.38):
+        door(p, ajar=30, dark=True)
+    if theme == "space":  # a model aeroplane on a thread
+        with at(p, (w * 0.62, d * 0.55, 1.92), 32, roll=14):
+            p.tube([(0, -0.17, 0), (0, -0.1, 0.012), (0, 0.17, 0.008)], [0.012, 0.024, 0.008], "paint", 6, srgb("#8a8d92"))
+            p.box((-0.23, -0.08, 0.0), (0.23, -0.01, 0.008), "paint", srgb("#8a8d92"))
+            p.box((-0.08, 0.13, 0.006), (0.08, 0.17, 0.012), "paint", srgb("#a02820"))
+            p.box((-0.004, 0.12, 0.01), (0.004, 0.17, 0.07), "paint", srgb("#a02820"))
+        p.tube([(w * 0.62, d * 0.55, 1.93), (w * 0.62, d * 0.55, h)], 0.0012, "plastic", 3, caps=False)
+    if c.lit("night"):
+        with c.on("right", d * 0.62, 0.32):
+            p.box((-0.03, -0.03, -0.04), (0.03, 0, 0.02), "trim", skip="k")
+            star(p, 0.05, "lit", glow("#ffb050", 2.2), 0.04)
+            c.a.lamp("figure", (0, -0.09, 0), 0.03, (1, 0.4, 0.1), 0.03, c.name)
+
+
+def railway(p: Mesh, x: float, y: float, r: float) -> None:
+    k = 28
+    an = np.arange(k + 1) / k * 2 * math.pi
+    for s in (-0.022, 0.022):
+        p.tube(np.c_[x + (r + s) * np.cos(an), y + (r + s) * np.sin(an) * 0.8, np.full(k + 1, 0.012)], 0.004, "metal", 3, caps=False)
+    for t in an[:-1]:
+        with at(p, (x + r * math.cos(t), y + r * 0.8 * math.sin(t), 0), math.degrees(t)):
+            level(p, -0.04, -0.012, 0.04, 0.012, 0.006, "walnut")
+    for i, (hue, tall) in enumerate((("#1c1c20", 0.07), ("#a02820", 0.055), ("#2f6a4a", 0.055), ("#a02820", 0.065))):
+        t = 4.1 - i * 0.34
+        with at(p, (x + r * math.cos(t), y + r * 0.8 * math.sin(t), 0.014), math.degrees(t)):
+            p.box((-0.026, -0.065, 0.012), (0.026, 0.065, 0.012 + tall), "paint", srgb(hue), skip="b")
+            for sx in (-1, 1):
+                for sy in (-0.04, 0.04):
+                    quadwheel(p, sx * 0.027, sy)
+            if i == 0:
+                p.lathe([(0.01, 0.08), (0.014, 0.12)], "paint", 6, (0, 0.035, 0), srgb("#1c1c20"))
+
+
+def quadwheel(p: Mesh, x: float, y: float) -> None:
+    pts = [(x, y + 0.013 * math.cos(t), 0.013 + 0.013 * math.sin(t)) for t in np.arange(6) / 6 * 6.283]
+    p.poly(pts if x > 0 else pts[::-1], "metal", (0.2, 0.2, 0.2, 0))
+
+
+def den(c: Room) -> None:
+    p, w, d, h, rng = c.p, c.w, c.d, c.h, c.rng
+    c.shell("panel", "brown", ceiling=(0.4, 0.39, 0.36, 0))
+    c.dress("drapes", "#8a6a44")
+    # Hung ceiling: a grid of thin white rails, one tile stained by an old leak, one a little out of its place
+    for i in range(1, int(w / 0.61) + 1):
+        level_down(p, i * 0.61 - 0.012, 0, i * 0.61 + 0.012, d, h - 0.004, (0.55, 0.54, 0.5, 0))
+    for j in range(1, int(d / 1.22) + 1):
+        level_down(p, 0, j * 1.22 - 0.012, w, j * 1.22 + 0.012, h - 0.005, (0.55, 0.54, 0.5, 0))
+    level_down(p, 1.24, 1.24, 1.8, 2.42, h - 0.002, (0.32, 0.27, 0.19, 0))
+    on = c("tv", "tree") if c.lit("tv") else "off"
+    cloth = c("sofa", "plaid")
+    with at(p, (w * 0.33, d - 0.5, 0)):
+        sofa(p, rng, cloth, 3, 2.1, c("sofa_style", "square"))
+        afghan(p, 0.45, 0.8, ("#2a2420", "#c89030", "#a85024", "#c8bca0", "#6a4a2a"))
+        with at(p, (-0.62, 0, 0.45), -14, pitch=-14):
+            pillow(p, 0.42, "cloth_plain", srgb("#a85024", "cloth_plain"))
+    with at(p, (w * 0.33 - 1.32 if w * 0.33 > 1.6 else w * 0.33 + 1.34, d - 0.42, 0)):
+        table(p, 0.45, 0.45, 0.55, "oak", (0.4, 0.3, 0.22, 0))
+        with at(p, (0, 0, 0.55)):
+            lamp_table(c.a, c.name, "wood", 0.68, 0.34, c.lit("lamp"), "#ffb860")
+    # The big old set with its wooden case, angled out of the corner
+    with at(p, (w - 1.12, d - 0.62, 0), -24):
+        table(p, 0.95, 0.5, 0.42, "walnut", (0.7, 0.6, 0.5, 0), shelf=True)
+        with at(p, (0, -0.22, 0.42)):
+            television(c.a, c.name, 0.86, on, wood=True, much=0.3 if c.lit("lamp") else 0.42)
+        with at(p, (-0.2, -0.2, 0.17)):
+            recorder(p)
+        with at(p, (0.18, -0.2, 0.17)):
+            books(p, 0.0, 0.25, rng, tapes=True)
+        with at(p, (-0.2, -0.06, 0.42 + 0.86 * 0.8)):
+            for i, (dx, t) in enumerate(((0, "#1c1c20"), (0.012, "#2a4a7a"), (-0.01, "#1c1c20"))):
+                with at(p, (dx, 0, 0.028 * i), 6 * i):
+                    p.box((-0.095, -0.055, 0), (0.095, 0.055, 0.027), "plastic", srgb(t, "plastic"), skip="b")
+        tk = c("tree", "small")
+        if tk == "small":
+            pass
+    if c("tree", "small") == "small":
+        with at(p, (w * 0.585, d - 0.3, 0)):
+            put(p, borrow("stool"))
+        c.xmas(w * 0.585, d - 0.3, "small", 1.25, z=0.44)
+    elif c("tree") == "silver":
+        c.xmas(w * 0.6, d - 0.55, "silver", 0.88, balls=22, minis=50)
+    with at(p, (w * 0.4, d * 0.45, 0), 28):
+        beanbag(p, srgb("#8a1c20", "cloth_plain"), c.seed)
+    with at(p, (w * 0.6, d * 0.5, 0), -20):
+        beanbag(p, srgb("#26406e", "cloth_plain"), c.seed + 1, 0.42)
+    if c("console", True):
+        with at(p, (w * 0.79, d * 0.55, 0), -24):  # a game left paused
+            p.bevel_box((-0.13, -0.1, 0), (0.13, 0.1, 0.055), 0.008, "plastic", srgb("#8a8784", "plastic"))
+            p.box((-0.06, -0.02, 0.055), (0.06, 0.05, 0.1), "plastic", srgb("#4a4a50", "plastic"), skip="b")
+            quad(p, -0.1, 0.012, -0.03, 0.03, "plastic", srgb("#3a3a40", "plastic"), -0.101)
+            quad(p, 0.08, 0.018, 0.09, 0.024, "lit", glow("#ff2010", 3), -0.102)
+        put(p, borrow("gamepad"), (w * 0.68, d * 0.43, 0.004), 150, 1.0)
+        put(p, borrow("gamepad"), (w * 0.85, d * 0.42, 0.004), 230, 1.0)
+    with at(p, (w * 0.5, d * 0.41, 0)):  # popcorn, some of it on the carpet
+        p.lathe([(0.07, 0), (0.12, 0.05), (0.145, 0.11), (0.138, 0.11)], "plastic", 14, tint=srgb("#a83028", "plastic"))
+        for i in range(30):
+            q, r = i * 2.4, 0.024 * math.sqrt(i)
+            ball(p, (r * math.cos(q), r * math.sin(q), 0.115 - r * 0.12 + 0.012 * (i % 3)), 0.015, "trim", srgb("#e0d4a8", "trim"), 4, 2)
+        for i in range(7):
+            ball(p, (float(rng.uniform(-0.32, 0.32)), float(rng.uniform(-0.3, -0.14)), 0.01), 0.013, "trim", srgb("#e0d4a8", "trim"), 4, 2)
+    for i in range(5):  # tapes out of their sleeves
+        with at(p, (w * 0.93 - 0.1 * i, d * 0.52 + 0.06 * (i % 2), 0), 37 * i):
+            p.box((-0.095, -0.052, 0), (0.095, 0.052, 0.025), "plastic", srgb("#17171a" if i % 2 else "#c4b8a0", "plastic"), skip="b")
+            level(p, -0.06, -0.03, 0.06, 0.025, 0.0255, "paper", (0.95, 0.92, 0.82, 0))
+    # Bookcase of tapes on the right wall, darts and pictures elsewhere
+    with c.on("right", d * 0.4):
+        for x in (-0.45, 0.45):
+            p.box((x - 0.012, -0.24, 0), (x + 0.012, 0, 1.85), "walnut", (0.6, 0.5, 0.4, 0), skip="kb")
+        for j, z in enumerate((0.08, 0.5, 0.92, 1.34, 1.83)):
+            p.box((-0.45, -0.24, z), (0.45, 0, z + 0.022), "walnut", (0.6, 0.5, 0.4, 0), skip="klr")
+            if j < 4:
+                with at(p, (0, -0.2, z + 0.022)):
+                    books(p, -0.43, 0.42 - 0.2 * (j % 2), rng, 0.3, tapes=j in (1, 2))
+        put(p, borrow("boombox"), (0, -0.13, 1.852), 6, 0.6)
+        c.a.sound("music", (0, -0.13, 2.0))
+    with c.on("back", w * 0.23, 1.5):
+        picture(p, 0.4, 0.3, "landscape", rng, "oak", border=0.03)
+    with c.on("back", w * 0.44, 1.52):
+        picture(p, 0.3, 0.4, "family", rng, "oak", border=0.03)
+    with c.on("left", d * 0.55, 1.5):
+        k = 20
+        with at(p, (0, -0.03, 0), pitch=90):
+            v = [(r * math.cos(t), r * math.sin(t), 0.0) for r in (0.225, 0.17, 0.155, 0.1, 0.085, 0.012) for t in np.arange(k) / k * 6.283]
+            faces = [(j * k + i, j * k + (i + 1) % k, (j + 1) * k + (i + 1) % k, (j + 1) * k + i) for j in range(5) for i in range(k)]
+            tone = [srgb("#141414") if f < k else srgb(("#a02820", "#2f6a3a")[f % 2]) if f // k in (1, 3) else srgb(("#141414", "#c8b890")[f % 2]) for f in range(len(faces))]
+            patch(p, np.array(v), faces, "paint", tone, smooth=False)
+            disc(p, (0, 0, 0.001), 0.014, "paint", srgb("#a02820"), 8)
+        for a, b in ((0.05, 0.09), (-0.03, 0.02), (0.1, -0.06)):
+            p.tube([(a, -0.03, b), (a + 0.005, -0.15, b - 0.012)], [0.002, 0.004], "metal", 4, srgb("#a8843c", "metal"))
+            quad(p, a - 0.012, b - 0.03, a + 0.022, b + 0.004, "paint", srgb("#a02820"), -0.16)
+    n = 15  # big old bulbs along the top of the panelling
+    for i in range(n):
+        x = (i + 0.5) / n * w
+        c.a.bulb("c7", ("red", "green", "amber", "blue", "orange")[i % 5], (x, d - 0.03, h - 0.07 - 0.035 * abs(math.sin(i * 1.05))), (0, -0.4, -1), string=62)
+    p.tube([(i / 24 * w, d - 0.025, h - 0.06 - 0.035 * abs(math.sin(i * 0.65))) for i in range(25)], 0.003, "rubber", 3, (0.3, 0.5, 0.3, 0), caps=False)
+
+
+def level_down(p: Mesh, x0: float, y0: float, x1: float, y1: float, z: float, tint: Tint) -> None:
+    p.poly([(x0, y0, z), (x0, y1, z), (x1, y1, z), (x1, y0, z)], "trim", tint)
+
+
+def coat(p: Mesh, tint: Tint, long: float, rng: np.random.Generator, wide: float = 0.34) -> None:
+    """On a hook at the origin, against a wall at y 0."""
+    k = 9
+
+    def f(u: np.ndarray, v: np.ndarray) -> np.ndarray:
+        z = -long * (1 - v)
+        half = wide / 2 * np.interp(v, [0, 0.7, 0.92, 1], [1.08, 0.95, 0.8, 0.22])
+        fold = 0.02 * np.sin(u * 17 + 2) * (1 - v)
+        return np.c_[(u * 2 - 1) * half, -(0.05 + 0.1 * np.sin(u * math.pi)) * np.interp(v, [0, 0.85, 1], [1, 0.9, 0.35]) - fold, z]
+
+    cells(p, f, k, 5, "cloth_plain", lambda i, j: dim(tint, 0.55 if i == k // 2 else 1.0 if i % 2 else 0.86))
+    for s in (-1, 1):
+        p.tube([(s * wide * 0.36, -0.06, -0.09), (s * wide * 0.56, -0.07, -0.32), (s * wide * 0.55, -0.09, -0.6)], [0.05, 0.055, 0.045], "cloth_plain", 6, dim(tint, 0.92))
+    puff(p, (-0.08, -0.1, -0.09), (0.08, -0.02, 0.0), 0.03, "wool", dim(tint, 1.3), skip="k")
+
+
+def hall(c: Room) -> None:
+    p, w, d, h, rng = c.p, c.w, c.d, c.h, c.rng
+    c.shell("damask", "wood")
+    c.dress("none", "#c8bca4")
+    # Stairs go up away from the window along the right wall to a landing, and turn out of sight.
+    wide, n, rise, run = min(1.0, w * 0.38), 8, min(0.187, (h - 1.0) / 8), 0.25
+    x0, y0 = w - wide, max(1.15, d - 0.85 - 8 * 0.25)
+    white: Tint = (0.5, 0.49, 0.46, 0)
+    for i in range(n):
+        y, z = y0 + i * run, i * rise
+        quad(p, x0, z, w, z + rise - 0.03, "trim", white, y)
+        p.box((x0 - 0.02, y - 0.025, z + rise - 0.03), (w, y + run, z + rise), "oak", (0.4, 0.32, 0.26, 0), skip="bkr")
+        p.poly([(x0, y + run, 0), (x0, y, 0), (x0, y, z + rise - 0.03), (x0, y + run, z + rise - 0.03)], "trim", white)
+        level(p, x0 + 0.16, y - 0.026, w - 0.16, y + run, z + rise + 0.004, "carpet", (0.36, 0.09, 0.09, 0))
+        quad(p, x0 + 0.16, z, w - 0.16, z + rise - 0.0, "carpet", (0.33, 0.08, 0.08, 0), y - 0.028)
+    lz, ly = n * rise, y0 + n * run
+    level(p, x0, ly - 0.02, w, d, lz, "oak", (0.4, 0.32, 0.26, 0))
+    p.poly([(x0, d, 0), (x0, ly, 0), (x0, ly, lz), (x0, d, lz)], "trim", white)
+    with c.on("back", w - wide / 2, lz + 0.02), at(p, (0, 0, 0.35)):
+        wreath(c.a, rng, 0.19, "multi")
+    for i in range(3):  # everyone, climbing with the stairs
+        with c.on("right", y0 + 0.35 + 0.62 * i, 1.62 + 0.46 * i):
+            if 1.9 + 0.46 * i < h:
+                picture(p, 0.3, 0.38, "family", rng, "walnut", border=0.03)
+    # Banister
+    top = 0.88
+    def rail(t: float) -> tuple[float, float, float]:
+        return (x0 + 0.05, y0 + 0.02 + t * n * run, rise + top + t * (n - 1) * rise + 0.02)
+    p.tube([rail(0), rail(0.5), rail(1), (x0 + 0.05, d - 0.03, lz + top)], 0.03, "walnut", 6, (0.7, 0.6, 0.5, 0), caps=False)
+    for i in range(n * 2):
+        y, z = y0 + (i + 0.5) * run / 2, (i // 2 + 1) * rise
+        t = (y - y0 - 0.02) / (n * run)
+        p.tube([(x0 + 0.05, y, z), (x0 + 0.05, y, rail(t)[2] - 0.02)], [0.014, 0.011], "trim", 4, white, caps=False)
+    with at(p, (x0 + 0.05, y0 - 0.06, 0)):
+        p.box((-0.05, -0.05, 0), (0.05, 0.05, 1.12), "trim", white, skip="b")
+        p.bevel_box((-0.065, -0.065, 1.12), (0.065, 0.065, 1.16), 0.01, "walnut", (0.7, 0.6, 0.5, 0))
+        ball(p, (0, 0, 1.21), 0.055, "walnut", (0.7, 0.6, 0.5, 0), 9, 5)
+    # The garland winds round the rail; it is seen from the hall's side, x smaller
+    pts = [np.array(rail(t)) + (-0.03, 0, -0.02 - 0.12 * abs(math.sin(t * 4 * math.pi))) for t in np.linspace(0, 1, 25)]
+    garland(c.a, rng, pts, c("lights", "warm"), every=0.09, thick=0.075, bows=(0.0, 0.25, 0.5, 0.75, 1.0), step=0.055)
+    # Coats on the left wall, hats above, boots under them in their puddles
+    k = int(c("coats", 5))
+    dyes = ("#8a1c20", "#24406e", "#3a4a34", "#6a5a44", "#b0702a", "#4a2a4a")
+    cy = d * 0.42
+    with c.on("left", cy, 1.62):
+        long = 0.3 * k + 0.1
+        p.box((-long / 2, -0.03, -0.05), (long / 2, 0, 0.05), "oak", (0.42, 0.34, 0.28, 0), skip="k")
+        p.box((-long / 2, -0.2, 0.17), (long / 2, 0, 0.19), "oak", (0.42, 0.34, 0.28, 0), skip="k")
+        for i in range(k):
+            x = -long / 2 + 0.2 + 0.3 * i
+            p.tube([(x, -0.02, 0), (x, -0.09, -0.01), (x, -0.1, 0.03)], 0.007, "chrome", 4, srgb("#a87c34", "chrome"), caps=False)
+            with at(p, (x, -0.03, -0.01)):
+                coat(p, srgb(dyes[i % 6], "cloth_plain"), (1.0, 0.86, 0.62, 0.95, 0.55, 0.8)[i % 6], rng, 0.34 if i % 3 < 2 else 0.27)
+        for i, (x, t) in enumerate(((-long * 0.3, "#8a1c20"), (0.02, "#c8bca0"), (long * 0.32, "#1e4a30"))):
+            with at(p, (x, -0.11, 0.19), 20 * i):
+                p.lathe([(0.09, 0), (0.095, 0.035), (0.085, 0.045), (0.07, 0.1), (0.03, 0.125)], "wool", 9, tint=srgb(t, "wool"))
+                ball(p, (0, 0, 0.14), 0.03, "wool", (0.9, 0.87, 0.8, 0), 6, 3)
+        cells(p, lambda u, v: np.c_[long / 2 - 0.22 + 0.13 * u + 0.02 * np.sin(v * 6), -0.17 - 0.02 * np.sin(u * 3), -0.75 * (1 - v)], 2, 10, "wool", lambda i, j: srgb("#a81e1e" if (j // 2) % 2 else "#d8cdb0", "wool"))
+    with at(p, (0.32, cy, 0)):
+        p.box((-0.24, -0.85, 0), (0.26, 0.8, 0.012), "rubber", (0.7, 0.6, 0.5, 0), skip="b")
+        for i, (dye, s) in enumerate((("", 1.0), ("#8a1c20", 0.72), ("#3a3028", 0.95), ("#24406e", 0.6))):
+            y = -0.6 + 0.38 * i
+            for q in (-1, 1):
+                fallen = i == 1 and q == 1
+                with at(p, (-0.02 + 0.03 * (q > 0), y + q * 0.065, 0.012 + 0.05 * fallen), 90 + float(rng.uniform(-14, 14)), roll=82 if fallen else 0, scale=s):
+                    boot(p, srgb(dye or "#2f4a34", "plastic"))
+            disc(p, (0.03, y, 0.0135), 0.12 * s + 0.03, "glass_dark", (1, 0.9, 0.8, 0), 9)
+    # Back: a door to the lit kitchen, ajar
+    dx = (w - wide) * 0.5
+    with c.on("back", dx):
+        door(p, ajar=0)
+        with at(p, (0, -0.01, 1.42)):
+            wreath(c.a, rng, 0.17, "")
+    # The table with the lamp, keys, a parcel that came late
+    with at(p, (0.3, d - 0.62, 0), 90):
+        table(p, 0.72, 0.34, 0.76, "walnut", (0.75, 0.65, 0.55, 0), legs="turned")
+        with at(p, (0.05, 0, 0.76)):
+            lamp_table(c.a, c.name, "brass", 0.6, 0.35, c.lit("table"))
+        with at(p, (-0.24, -0.02, 0.76), 14):
+            p.box((-0.09, -0.07, 0), (0.09, 0.07, 0.09), "paper", srgb("#a88454", "paper"), skip="b")
+            for s in (-1, 1):
+                p.box((s * 0.04 - 0.002, -0.0715, 0), (s * 0.04 + 0.002, 0.0715, 0.0915), "paper", (0.9, 0.86, 0.74, 0), skip="b")
+        with at(p, (0.27, -0.08, 0.761)):
+            for i in range(3):
+                p.box((-0.03 + 0.014 * i, -0.02 + 0.01 * i, 0), (-0.022 + 0.014 * i, 0.03, 0.004), "chrome", skip="b")
+    with c.on("left", d - 0.62, 1.62):
+        put(p, borrow("mirror"), (0, -0.02, -0.38), scale=0.95)
+    # A sledge against the wall by the stairs, still wet, and one mitten on the floor
+    with at(p, (x0 - 0.1, y0 + 0.75, 0), 90, pitch=-10):
+        for i in range(4):
+            p.box((-0.17 + 0.09 * i, 0, 0.05), (-0.095 + 0.09 * i, 0.015, 1.0), "oak", (0.5, 0.36, 0.24, 0))
+        for z in (0.2, 0.8):
+            p.box((-0.2, 0.015, z), (0.22, 0.04, z + 0.05), "paint", srgb("#8a1c20"))
+        for s in (-1, 1):
+            p.tube([(0.01 + s * 0.2, 0.07, 0.0), (0.01 + s * 0.2, 0.08, 0.9), (0.01 + s * 0.17, 0.02, 1.08)], 0.009, "metal", 5, srgb("#8a1c20", "metal"), caps=False)
+    with at(p, (w * 0.42, y0 - 0.25, 0), 35):
+        puff(p, (-0.045, -0.08, 0), (0.045, 0.06, 0.035), 0.017, "wool", srgb("#a81e1e", "wool"), 0.004, skip="b")
+        puff(p, (0.04, -0.04, 0), (0.075, 0.03, 0.028), 0.013, "wool", srgb("#a81e1e", "wool"), skip="b")
+        puff(p, (-0.05, 0.055, 0), (0.05, 0.1, 0.04), 0.015, "wool", (0.9, 0.87, 0.8, 0), skip="b")
+    rug(p, w * 0.33 + 0.1, y0 - 0.35, 0.62, 0.4, ("#2a4468", CREAM, RED, CREAM))
+    if c.lit("ceiling"):
+        with at(p, (dx + 0.1, d * 0.42, h)):
+            p.lathe([(0.001, -0.17), (0.09, -0.155), (0.15, -0.1), (0.16, -0.05), (0.12, -0.02)], "lit", 14, tint=glow("#ffcf94", 2.2))
+            p.lathe([(0.06, -0.025), (0.13, -0.02), (0.13, 0.0)], "chrome", 12, tint=srgb("#a87c34", "chrome"))
+            c.a.lamp("ceiling", (0, 0, -0.21), 0.26, room=c.name, size=0.08)
+    c.a.sound("clock", (0.3, d - 0.4, 1.4))
+    c.a.sound("creak", (w - 0.4, d * 0.6, 0.9))
+
+
+def boot(p: Mesh, t: Tint) -> None:
+    p.box((-0.045, -0.16, 0), (0.045, 0.1, 0.022), "rubber", skip="b")
+    puff(p, (-0.043, -0.155, 0.018), (0.043, 0.09, 0.1), 0.035, "plastic", t, 0.004, skip="b")
+    p.tube([(0, 0.035, 0.06), (0, 0.04, 0.17), (0, 0.045, 0.3)], [0.05, 0.05, 0.058], "plastic", 8, t, caps=False)
+    p.lathe([(0.058, 0.285), (0.062, 0.31), (0.05, 0.31)], "wool", 8, (0, 0.045, 0), (0.8, 0.77, 0.7, 0))
+
+
+WEAVE = {"curtain": 6.0, "cloth_plain": 4.0, "wool": 2.0, "wallpaper": 1.6}
+"""How much finer than the palette has it: its knit is meant for scarves, and would make curtains of rope."""
+
+BUILD = {"living": living, "kitchen": kitchen, "dining": dining, "bedroom": bedroom, "kidsroom": kidsroom, "den": den, "hall": hall}
+
+
+def furnish(a: Asset, kind: str, w: float, d: float, h: float, seed: int = 0, **options: Any) -> dict[str, Any]:
+    if kind not in BUILD:
+        raise ValueError(f"no room of kind {kind}: {', '.join(KINDS)}")
+    if wrong := set(options) - OPTIONS[""] - OPTIONS[kind]:
+        raise ValueError(f"{kind} takes no {', '.join(sorted(wrong))}; it takes {', '.join(sorted(OPTIONS[''] | OPTIONS[kind]))}")
+    o = {"name": kind, **options}
+    cx, ww, wh, sill = o.get("window") or (w / 2, 2.4, 1.45, 0.55)
+    p, before = a.near, a.near.triangles
+    a.rooms.append({"name": o["name"], "kind": kind, "window": [[round(float(v), 3) for v in p.world((cx, 0, sill + wh / 2))], ww, wh, sill]})
+    mirror = bool(o.get("mirror"))
+    o["window"] = (w - cx if mirror else cx, ww, wh, sill)
+    lit = len(a.bulbs)
+    p.push((w, 0, 0) if mirror else (0, 0, 0), scale=(-1, 1, 1) if mirror else 1)
+    try:
+        first = len(p.faces)
+        BUILD[kind](Room(a, w, d, h, seed, o))
+        for i in range(first, len(p.faces)):
+            if k := WEAVE.get(p.mats[i]):
+                p.uvs[i] = p.uvs[i] * k
+        for b in a.bulbs[lit:]:  # every room's strings are its own
+            b["string"] += 100 * len(a.rooms)
+    finally:
+        p.pop()
+    return {"name": o["name"], "triangles": p.triangles - before}
+
+
+def furnish_preset(a: Asset, preset: str, w: float, d: float, h: float, **changes: Any) -> dict[str, Any]:
+    o = {k: v for k, v in PRESETS[preset].items() if k != "size"} | changes
+    return furnish(a, o.pop("kind"), w, d, h, o.pop("seed"), **o)
+
+
+__all__ = ["GREEN", "KINDS", "OPTIONS", "PLAIN", "PRESETS", "WHITE", "cloth_of", "furnish", "furnish_preset"]

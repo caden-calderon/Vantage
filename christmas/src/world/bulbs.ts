@@ -1,7 +1,8 @@
-import { Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, NodeMaterial, type Vector3 } from 'three/webgpu';
+import { CustomBlending, DoubleSide, Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, NodeMaterial, OneFactor, type Vector3, ZeroFactor } from 'three/webgpu';
 import { Fn as flow, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, positionGeometry, texture, varyingProperty } from 'three/tsl';
 import { shader } from '../core/shader';
 import type { World } from './data';
+import { dusty } from './ground';
 import { DISTANCE } from './haze';
 import { D, NEAREST, REACH, W } from './layout';
 import type { Power } from './power';
@@ -28,6 +29,8 @@ fn alive(seed: f32, string: f32, blink: f32, t: f32) -> f32 {
 export class Bulbs {
   readonly sparks: Mesh;
   readonly glass: Mesh;
+  /** What the pond's ice shows of them, drawn out toward the eye. */
+  readonly mirrored: Mesh;
   private owned: { dispose(): void }[] = [];
   private grid = new Map<number, number[]>();
   private nearAt: InstancedBufferAttribute;
@@ -35,10 +38,11 @@ export class Bulbs {
   private nearKind: InstancedBufferAttribute;
   private here = [NaN, NaN];
   private count: number;
+  private pond: [number, number] = [0, 0];
   private data: { at: Float32Array; way: Float32Array; kind: Float32Array; hue: Float32Array };
   private nearHue: InstancedBufferAttribute;
 
-  constructor(v: View, world: World, power: Power) {
+  constructor(v: View, world: World, power: Power, ice: Record<string, unknown>) {
     const { head, crate } = world, at = crate.get('bulb_at'), look = crate.get('bulb_look'), n = (this.count = at.length / 3), { size, strength, kinds } = head.bulbs;
     // Place and seed; the way it points and its length; radius, circuit, blink and string; light and whether the glass is clear.
     const a = new Float32Array(n * 4), b = new Float32Array(n * 4), c = new Float32Array(n * 4), d = new Float32Array(n * 4);
@@ -143,13 +147,56 @@ fn drawGlass(seen: vec4f, form: vec4f, inside: vec3f, right: vec3f, up: vec3f, a
 }`)({ seen, form, inside: side, right: v.right, up: v.up, ahead: v.ahead }) as never;
     this.glass = new Mesh(shape, g);
     this.glass.frustumCulled = false;
-    this.owned = [quad, m, shape, g];
+
+    // --- In the ice: each bulb once more, at the spot of the pond where the eye meets it, a streak lying in the ice itself, so that banks and benches hide it as they should.
+    // It does not ask the mains: when the street goes dark, the ice remembers.
+    const { pond } = head, pick: number[] = [];
+    for (let i = 0; i < n; i++) if (Math.hypot(at[i * 3] - pond.x, at[i * 3 + 2] - pond.z) < 78 && at[i * 3 + 1] > pond.y + 0.3 && d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2] > 0) pick.push(i);
+    const streaks = new InstancedBufferGeometry(), take = (from: Float32Array) => { const x = new Float32Array(pick.length * 4); pick.forEach((i, k) => x.set(from.subarray(i * 4, i * 4 + 4), k * 4)); return new InstancedBufferAttribute(x, 4); };
+    streaks.setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); streaks.setIndex([0, 1, 2, 0, 2, 3]);
+    streaks.setAttribute('bAt', take(a)); streaks.setAttribute('bWay', take(b)); streaks.setAttribute('bKind', take(c)); streaks.setAttribute('bHue', take(d));
+    streaks.instanceCount = pick.length;
+    const streak = shader<'mat4'>(`
+fn streak(corner: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: vec3f, view: mat4x4f, proj: mat4x4f, pixels: vec2f, t: f32) -> mat4x4f {
+  const ICE = ${(pond.y + 0.012).toFixed(4)};
+  let gone = mat4x4f(vec4f(0.0, 0.0, -2.0, 1.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
+  // Not across the edge of the world: the pond is in the middle of it.
+  let there = vec3f(at.x, 2.0 * ICE - at.y, at.z); let to = there - eye; let d = length(to);
+  if (eye.y < ICE + 0.1) { return gone; }
+  let meet = eye + to * (eye.y - ICE) / (eye.y - there.y);
+  // Ice that has been skated on is rough one way more than the other: a light is drawn out along the line of sight, the more the farther off it is behind the ice.
+  let flat = normalize(to.xz); let across = vec2f(flat.y, -flat.x); let near_ = length(meet - eye); let behind = d - near_;
+  let long = min(0.55 * near_, (0.05 + 0.035 * behind) * near_ / max(eye.y - ICE, 0.4) * 0.6);
+  let half = max(0.006 + 0.0035 * behind, near_ * 0.8 / (proj[1][1] * pixels.y));
+  let q = meet.xz + across * corner.x * half + flat * corner.y * long;
+  let v = normalize(meet - eye); let f0 = 0.035 + 0.965 * pow(1.0 - clamp(-v.y, 0.0, 1.0), 5.0);
+  let size = 2.0 * kind.x * way.w * 0.72;
+  // The same light spread over a longer patch, as much as the eye would see of it there.
+  let spread = size / max(half * long * 4.0 * clamp(-v.y, 0.05, 1.0), 1e-5) * (near_ * near_) / (d * d);
+  return mat4x4f(proj * view * vec4f(q.x, ICE, q.y, 1.0), vec4f(hue.rgb * alive(at.w, kind.w, kind.z, t) * f0 * min(spread, 1.0), d), vec4f(corner.xy, q), vec4f(near_, 0.0, 0.0, 0.0));
+}`, [alive]);
+    const mm = new NodeMaterial(), k = streak({ corner: positionGeometry, ...all, eye: cameraPosition, view: cameraViewMatrix, proj: cameraProjectionMatrix, pixels: v.pixels, t: v.clock }).toVar() as never as { element(i: number): never };
+    mm.vertexNode = Fn(() => { seen.assign(k.element(1)); form.assign(k.element(2)); return k.element(0); })();
+    mm.fragmentNode = shader(`
+fn drawStreak(seen: vec4f, form: vec4f, air: vec3f, kind: texture_2d<f32>, kindS: sampler, broad: texture_2d<f32>, tile: sampler) -> vec4f {
+  let ice = textureSampleLevel(kind, kindS, form.zw * vec2f(${(1 / W).toFixed(8)}, ${(1 / D).toFixed(8)}) + 0.5, 0.0).g;
+  let clear = smoothstep(0.3, 0.7, ice) * (1.0 - dusty(form.zw, ice, broad, tile));
+  let y = abs(form.y); let shape = exp(-form.x * form.x * 3.0) * (1.0 - y * y) * (0.35 + 0.65 * exp(-y * 4.0));
+  return vec4f(seen.rgb * clear * shape * exp(-air.x * max(0.0, seen.w * 0.5)), 0.0);
+}`, [dusty])({ seen, form, air: v.air, ...ice }) as never;
+    mm.transparent = true; mm.depthWrite = false; mm.side = DoubleSide;
+    mm.blending = CustomBlending; mm.blendSrc = OneFactor; mm.blendDst = OneFactor; mm.blendSrcAlpha = ZeroFactor; mm.blendDstAlpha = OneFactor;
+    this.mirrored = new Mesh(streaks, mm);
+    this.mirrored.frustumCulled = false; this.mirrored.renderOrder = 6;
+    this.pond = [pond.x, pond.z];
+    this.owned = [quad, m, shape, g, streaks, mm];
   }
 
   private cell(x: number, z: number): number { return (Math.floor(((x + W / 2 + W) % W) / 4) % 64) * 64 + (Math.floor(((z + D / 2 + D) % D) / 4) % 56); }
 
   /** Which bulbs are near enough to be things. */
   follow(eye: Vector3): void {
+    this.mirrored.visible = Math.hypot(eye.x - this.pond[0], eye.z - this.pond[1]) < 55;
     if (Math.hypot(eye.x - this.here[0], eye.z - this.here[1]) < 0.4) return;
     this.here = [eye.x, eye.z];
     let n = 0;

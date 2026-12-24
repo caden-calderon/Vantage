@@ -1,0 +1,487 @@
+"""Street and yard: the sodium lamp, mailboxes, a basketball hoop, a ladder left at the gutter with the box of lights below it, papers nobody took in."""
+
+from __future__ import annotations
+
+from shape import Asset, Coat, Fine, Sculpt, both, clay, every, lay, np, plain, settled, snowed
+from things import heap, icicle, line, log, ridge, wire
+
+SODIUM = (1.0, 0.26, 0.0)
+ORDER = ("red", "blue", "green", "orange", "amber")
+GREEN_WIRE = "#16301c"
+
+
+def streetlamp() -> Asset:
+    """A cobra head on a wooden pole, fed from below by a pipe up its side: the wires here are buried, so none hang in the air. The arm reaches out over the road, toward -y."""
+    a = Asset("streetlamp")
+    c = Sculpt((-0.2, -0.16, -0.4), (0.2, 0.2, 0.42), 0.009)
+    c.blob((0, 0.01, 0.04), (0.15, 0.085, 0.29), k=0.03)
+    c.limb([(0, 0.02, -0.2, 0.06), (0, 0.025, -0.36, 0.045)], 0.06)
+    c.block((0, -0.13, 0), (0.3, 0.09, 0.5), round_=0.01, k=0.02, mode="carve")
+    lens = c.blob((0, -0.035, 0.09), (0.115, 0.075, 0.165), k=0.004)
+    f = c.field()
+
+    paint = [Coat(every(lambda p: lens(p) - 0.004, lambda p: p[:, 1] + 0.034), "lit", (1.0, 0.27, 0.01), 0.03)]
+    white = settled(f, 0.055, round_=0.05, lip=0.004, steep=1.1, seed=4)
+    reach, high = 1.95, 8.24
+
+    def draw(m: Fine, far: bool) -> None:
+        n = 7 if far else 16
+        rng = np.random.default_rng(3)
+        z = np.array([-0.3, 9.35]) if far else np.linspace(-0.3, 9.35, 9)
+        m.tube([(0.012 * np.sin(h), 0.012 * np.cos(h * 0.7), h) for h in z], np.interp(z, (0, 9.35), (0.135, 0.095)), "wood_raw", n, (0.4, 0.36, 0.32, 0.4))
+        heap(m, (0, 0, 9.34), 0.105, 0.11, far, 1)
+        # The arm: a tube swept up and out from two clamps.
+        arm = clay.smooth([(0, -0.1, 7.5), (0, -0.5, 7.86), (0, -1.05, 8.12), (0, -reach + 0.3, high + 0.02)], 6 if far else 16)
+        m.tube(arm, 0.031, "metal", 5 if far else 9, (0.42, 0.42, 0.43, 0.2), caps=False)
+        m.tube([(0, -0.1, 7.05), (0, -0.52, 7.86)], 0.014, "metal", 4 if far else 6, (0.4, 0.4, 0.41, 0.2), caps=False)
+        top = arm[2 if far else 5 :].copy()
+        top[:, 2] += 0.026
+        ridge(m, top, 0.055, 0.045, far, 2)
+        m.push((0, -reach - 0.02, high), pitch=4)
+        lay(m, f, 130 if far else 900, "metal", (0.42, 0.42, 0.42), paint, glow=lambda p, q: 7.0 - 14 * np.clip(np.hypot(p[:, 0], p[:, 2] - 0.09) - 0.05, 0, 0.25), far=far)
+        snowed(m, f, 60 if far else 340, white, far)
+        m.pop()
+        # Pipe, straps, a band with a number no one can read, a transformer's place left empty.
+        m.tube([(0.128, 0.05, -0.1), (0.118, 0.045, 4.0), (0.112, 0.04, 7.3)], 0.025, "metal", 4 if far else 8, (0.36, 0.36, 0.37, 0.4), caps=False)
+        if not far:
+            wire(m, [(0.112, 0.04, 7.28), (0.115, 0.03, 7.42), (0.09, -0.06, 7.5), (0.03, -0.14, 7.42), (0.01, -0.13, 7.53)], 0.009, far, "#141416")
+            for h in (0.7, 2.2, 3.7, 5.2, 6.7):
+                r = np.interp(h, (0, 9.35), (0.137, 0.097))
+                m.lathe([(r + 0.001, h), (r + 0.004, h + 0.002), (r + 0.004, h + 0.03), (r + 0.001, h + 0.032)], "metal", 16, tint=(0.35, 0.35, 0.36, 0.3))
+            for h in (7.02, 7.5):
+                m.bevel_box((-0.05, -0.135, h - 0.07), (0.05, -0.08, h + 0.07), 0.008, "metal", (0.35, 0.35, 0.36, 0.3))
+            m.box((-0.035, -0.139, 1.72), (0.035, -0.13, 1.84), "metal", (0.55, 0.55, 0.5, 0.3))
+            for _ in range(9):  # Staples of lost-cat notices, a corner of one left.
+                t, h = rng.uniform(-2.4, -0.8), rng.uniform(1.25, 1.65)
+                m.box((0.132 * np.cos(t) - 0.006, 0.132 * np.sin(t) - 0.003, h), (0.132 * np.cos(t) + 0.006, 0.132 * np.sin(t) + 0.003, h + 0.002), "metal")
+        # Snow blown up one side.
+        t = np.radians(150)
+
+        def stripe(u: np.ndarray, v: np.ndarray) -> np.ndarray:
+            h = 0.05 + v * 6.4
+            wide = (0.42 + 0.16 * np.sin(h * 1.9) + 0.1 * np.sin(h * 5.3)) * np.sqrt(np.clip(1 - v, 0, 1)) * np.clip(np.sin(h * 2.6 + 1) + 1.5, 0.12, 1)
+            g = t + (u - 0.5) * 2 * wide
+            r = np.interp(h, (0, 9.35), (0.135, 0.095)) + 0.02 * np.sqrt(np.clip(1 - (2 * u - 1) ** 2, 0, 1)) - 0.004
+            return np.stack([0.012 * np.sin(h) + r * np.cos(g), 0.012 * np.cos(h * 0.7) + r * np.sin(g), h], -1)
+        m.grid(stripe, 2 if far else 5, 6 if far else 34, "snow")
+        heap(m, (0, 0, -0.03), 0.42, 0.2, far, 5)
+    both(a, draw)
+    a.lamp("sodium", (0, -reach - 0.11, high - 0.08), 11.5, SODIUM, 0.09)
+    a.solid_circle((0, 0), 0.17)
+    a.sound("hum", (0, -reach, high))
+    return a
+
+
+def box_body(m: Fine, far: bool, tint: tuple[float, ...], long: float = 0.49, wide: float = 0.17, tall: float = 0.225) -> None:
+    """The arched tin box, its floor on z = 0, door toward -y, a flag on its right side."""
+    n = 4 if far else 11
+    r = wide / 2
+    prof = [(-r, 0.0), (r, 0.0), *[(r * np.cos(t), tall - r + r * np.sin(t)) for t in np.linspace(0, np.pi, n)]]
+    k = len(prof)
+
+    def ring(y: float, s: float = 1.0) -> np.ndarray:
+        return np.array([(x * s, y, tall / 2 + (z - tall / 2) * s) for x, z in prof])
+    y0, y1 = -long / 2, long / 2
+    v = np.vstack([ring(y0), ring(y1)])
+    m.add(v, [(i, (i + 1) % k, k + (i + 1) % k, k + i) for i in range(k)], "metal", tint, smooth=True)
+    m.add(ring(y1), [range(k)[::-1]], "metal", tint)
+    if far:
+        m.add(ring(y0), [range(k)], "metal", tint)
+        return
+    # Door: a pressed panel with a rolled rim, a latch above and a pull.
+    a, b, c = ring(y0 - 0.012, 1.035), ring(y0 + 0.02, 1.035), ring(y0 - 0.006, 0.86)
+    m.add(np.vstack([a, b]), [(i, (i + 1) % k, k + (i + 1) % k, k + i) for i in range(k)], "metal", tint, smooth=True)
+    m.add(np.vstack([a, c]), [(i, k + i, k + (i + 1) % k, (i + 1) % k) for i in range(k)], "metal", tint)
+    m.add(c, [range(k)], "metal", tint)
+    m.bevel_box((-0.013, y0 - 0.034, tall - 0.03), (0.013, y0 - 0.008, tall + 0.012), 0.004, "metal", (0.4, 0.4, 0.4, 0.2))
+    m.bevel_box((-0.022, y0 - 0.026, 0.075), (0.022, y0 - 0.006, 0.09), 0.004, "metal", (0.4, 0.4, 0.4, 0.2))
+    for y in (y0 + 0.16, y1 - 0.1):
+        rib = np.vstack([ring(y, 1.012), ring(y + 0.012, 1.012)])
+        m.add(rib, [(i, (i + 1) % k, k + (i + 1) % k, k + i) for i in range(k)], "metal", tint, smooth=True)
+
+
+def flag(m: Fine, x: float, up: bool = True) -> None:
+    red = plain("#b01c18", "paint")
+    m.push((x, 0.0, 0.13), pitch=0 if up else 88)
+    m.box((0, -0.011, -0.012), (0.004, 0.011, 0.15), "paint", red)
+    m.box((0, -0.011, 0.105), (0.004, 0.062, 0.15), "paint", red)
+    m.pop()
+
+
+def mailbox() -> Asset:
+    """Dented tin on a cedar post with a brace; the flag is up: somebody's cards never went out."""
+    a = Asset("mailbox")
+
+    def draw(m: Fine, far: bool) -> None:
+        tin = (0.72, 0.72, 0.7, 0.3)
+        wood = (0.5, 0.45, 0.4, 0.4)
+        m.push(yaw=0, roll=1.8, pitch=-1)
+        post = m.box if far else (lambda lo, hi, *q: m.bevel_box(lo, hi, 0.008, *q))
+        post((-0.05, -0.02, -0.12), (0.05, 0.08, 1.06), "wood_raw", wood)
+        post((-0.045, -0.25, 1.0), (0.045, 0.2, 1.045), "wood_raw", wood)
+        if not far:
+            m.push((0, -0.015, 0.7), pitch=33)
+            m.bevel_box((-0.032, -0.028, 0.0), (0.032, 0.03, 0.36), 0.006, "wood_raw", wood)
+            m.pop()
+        m.push((0, 0, 1.05), yaw=-2)
+        box_body(m, far, tin)
+        if not far:
+            flag(m, 0.088)
+        # A loaf of snow, lapping over the door.
+        def loaf(u: np.ndarray, v: np.ndarray) -> np.ndarray:
+            t, y = np.pi * (0.06 + 0.88 * u), -0.268 + 0.525 * v
+            e = np.minimum(v, 1 - v) * 0.525 / 0.075
+            k = np.sqrt(np.clip(1 - (1 - np.clip(e, 0, 1)) ** 2, 0, 1))
+            deep = (0.004 + 0.095 * np.sin(t) ** 1.3 * k) * (1 + 0.07 * np.sin(y * 17 + 1))
+            r = 0.088 + deep
+            return np.stack([r * np.cos(t) * (0.99 - 0.05 * np.sin(t)), y, 0.14 + r * np.sin(t) - 0.002], -1)
+        m.grid(lambda u, v: loaf(u, v), 5 if far else 12, 4 if far else 14, "snow")
+        m.pop()
+        # A red bow, tied on for the season.
+        if not far:
+            red = plain("#a01c1e", "cloth_plain")
+            m.lathe([(0.079, 0.86), (0.083, 0.875), (0.079, 0.89)], "cloth_plain", 4, (0, 0.03, 0), red)
+            for s in (-1, 1):
+                m.tube([(0, -0.035, 0.875), (s * 0.05, -0.05, 0.91), (s * 0.09, -0.045, 0.89), (s * 0.06, -0.048, 0.86), (0, -0.035, 0.875)], [0.006, 0.013, 0.012, 0.012, 0.006], "cloth_plain", 6, red)
+                m.tube([(0, -0.04, 0.87), (s * 0.03, -0.045, 0.81), (s * 0.05, -0.04, 0.75)], [0.006, 0.012, 0.01], "cloth_plain", 5, red)
+        m.pop()
+        heap(m, (0, 0.03, -0.03), 0.24, 0.12, far, 2)
+    both(a, draw)
+    a.solid_circle((0, 0), 0.14, 1.2)
+    return a
+
+
+def mailbox_brick() -> Asset:
+    a = Asset("mailbox_brick")
+
+    def draw(m: Fine, far: bool) -> None:
+        m.box((-0.3, -0.3, -0.12), (0.3, 0.3, 1.24), "brick", (0.5, 0.5, 0.5, 0.2), skip="b")
+        cast = (0.55, 0.53, 0.5, 0.3)
+        if far:
+            m.box((-0.345, -0.345, 1.24), (0.345, 0.345, 1.32), "concrete", cast)
+        else:
+            m.bevel_box((-0.345, -0.345, 1.24), (0.345, 0.345, 1.32), 0.015, "concrete", cast)
+        # The box let into it, only its door and a frame to be seen.
+        m.push((0, -0.105, 0.86))
+        box_body(m, far, plain("#26282b", "metal"), 0.46, 0.18, 0.24)
+        m.pop()
+        if not far:
+            m.push((0.13, -0.315, 0.82))
+            flag(m, 0.05, False)
+            m.pop()
+            # A slot for the paper and a cast number plate, blank with frost.
+            m.box((-0.12, -0.304, 0.52), (0.12, -0.299, 0.68), "rubber", (0.3, 0.3, 0.3, 0))
+            for lo, hi in (((-0.135, 0.505), (0.135, 0.52)), ((-0.135, 0.68), (0.135, 0.695)), ((-0.135, 0.52), (-0.12, 0.68)), ((0.12, 0.52), (0.135, 0.68))):
+                m.box((lo[0], -0.312, lo[1]), (hi[0], -0.3, hi[1]), "concrete", cast)
+            ridge(m, line((-0.11, -0.302, 0.522), (0.11, -0.302, 0.522), 7), 0.03, 0.022, far, 4)
+        m.snow([(-0.335, -0.335, 1.32), (0.335, -0.335, 1.32), (0.335, 0.335, 1.32), (-0.335, 0.335, 1.32)], 0.135, 0.022, 0.4 if far else 0.09, 0.012, 6)
+        for i, (p, q) in enumerate((((-0.34, -0.33), (0.34, -0.33)), ((0.33, -0.34), (0.33, 0.34)), ((0.34, 0.33), (-0.34, 0.33)), ((-0.33, 0.34), (-0.33, -0.34)))):
+            ridge(m, line((*p, -0.03), (*q, -0.03), 5 if far else 9), 0.3, 0.13 + 0.03 * (i % 2), far, 20 + i, taper=False)
+    both(a, draw)
+    a.solid_box(-0.32, -0.32, 0.32, 0.32, 1.4)
+    return a
+
+
+def hoop() -> Asset:
+    """Beside the drive, facing the street; the net has frozen stiff."""
+    a = Asset("hoop")
+
+    def draw(m: Fine, far: bool) -> None:
+        n = 5 if far else 11
+        black = plain("#23262a", "metal")
+        m.tube([(0, 0, -0.1), (0, 0, 2.75), (0, -0.12, 3.15), (0, -0.45, 3.5)] if not far else [(0, 0, -0.1), (0, 0, 2.8), (0, -0.45, 3.5)], 0.045, "metal", n, black)
+        m.tube([(0, 0, 2.3), (0, -0.55, 2.98)], 0.02, "metal", 4 if far else 7, black)
+        # Backboard: squared below, rounded shoulders.
+        y = -0.62
+        o = [(-0.56, 2.93), (0.56, 2.93), (0.56, 3.4), *([(0.5, 3.58), (0.36, 3.69)] if not far else [(0.36, 3.69)]), *([(-0.36, 3.69), (-0.5, 3.58)] if not far else [(-0.36, 3.69)]), (-0.56, 3.4)]
+        white = plain("#cfccc4", "paint")
+        for yy, s in ((y - 0.02, 1), (y + 0.02, -1)):
+            m.poly([(x, yy, z) for x, z in o][::s], "paint", white)
+        for i in range(len(o)):
+            p, q = o[i], o[(i + 1) % len(o)]
+            m.poly([(p[0], y - 0.02, p[1]), (p[0], y + 0.02, p[1]), (q[0], y + 0.02, q[1]), (q[0], y - 0.02, q[1])], "paint", white)
+        if not far:
+            red = plain("#b3281c", "paint")
+            for x0, x1, z0, z1 in ((-0.29, 0.29, 3.07, 3.11), (-0.29, 0.29, 3.44, 3.48), (-0.29, -0.25, 3.11, 3.44), (0.25, 0.29, 3.11, 3.44), (-0.55, 0.55, 2.935, 2.96)):
+                m.box((x0, y - 0.0215, z0), (x1, y - 0.02, z1), "paint", red, skip="k")
+            for s in (-1, 1):
+                m.tube([(s * 0.05, 0.02, 3.02), (s * 0.3, y + 0.03, 3.3)], 0.013, "metal", 6, black)
+        # Rim, a bracket, the net.
+        cy, r, orange = y - 0.04 - 0.23, 0.228, plain("#b8461a", "metal")
+        t = np.linspace(0, 2 * np.pi, 13 if far else 33)
+        m.tube([(r * np.cos(u), cy + r * np.sin(u), 3.05) for u in t], 0.009 if not far else 0.012, "metal", 4 if far else 7, orange, caps=False)
+        m.box((-0.07, y - 0.045, 3.0), (0.07, y - 0.02, 3.09), "metal", orange)
+        k = 12
+        rings = [(3.04, 0.222), (2.93, 0.19), (2.82, 0.158), (2.71, 0.14), (2.62, 0.138)]
+        pale = (0.95, 0.96, 1.0, 0)
+        if far:
+            v = np.array([(q * np.cos(u), cy + q * np.sin(u), z) for z, q in (rings[0], rings[2], rings[4]) for u in np.arange(6) / 6 * 2 * np.pi])
+            m.tube([(0, cy - rings[0][1], 3.04), (0, cy - rings[4][1], 2.62)], 0.004, "cloth_plain", 3, pale, caps=False)
+            m.tube([(0.2, cy, 3.04), (0.13, cy, 2.62)], 0.004, "cloth_plain", 3, pale, caps=False)
+            m.tube([(-0.2, cy, 3.04), (-0.13, cy, 2.62)], 0.004, "cloth_plain", 3, pale, caps=False)
+            del v
+        else:
+            rng = np.random.default_rng(3)
+            node = {(i, j): np.array([(q + rng.normal(0, 0.006)) * np.cos((j + 0.5 * (i % 2)) / k * 2 * np.pi) + 0.012 * i, cy + (q + rng.normal(0, 0.006)) * np.sin((j + 0.5 * (i % 2)) / k * 2 * np.pi) + 0.008 * i, z + rng.normal(0, 0.007)])
+                    for i, (z, q) in enumerate(rings) for j in range(k)}
+            for i in range(4):
+                for j in range(k):
+                    for d in (0, 1 if i % 2 else -1):
+                        m.tube([node[i, j], node[i + 1, (j + d) % k]], 0.0036, "cloth_plain", 3, pale, caps=False)
+            for j in range(k):
+                q = node[4, j]
+                icicle(m, (q[0], q[1], q[2] + 0.004), rng.uniform(0.012, 0.09), 0.0055, 4)
+            ridge(m, [(r * np.cos(u), cy + r * np.sin(u), 3.056) for u in t[:-1]], 0.028, 0.024, far, 5, taper=False)
+        ridge(m, [(x, y, z) for x, z in ((-0.52, 3.5), (-0.44, 3.625), (-0.34, 3.69), (0, 3.69), (0.34, 3.69), (0.44, 3.625), (0.52, 3.5))] if far else
+              [(x, y, 3.69 - 0.19 * np.clip((abs(x) - 0.34) / 0.19, 0, 1) ** 1.6) for x in np.linspace(-0.53, 0.53, 22)], 0.07, 0.085, far, 6)
+        heap(m, (0, 0, -0.03), 0.28, 0.13, far, 7)
+        # The ball, where it stopped in October.
+        if not far:
+            t = np.linspace(-np.pi / 2, np.pi / 2, 9)
+            m.lathe([(0.12 * np.cos(u), 0.12 * np.sin(u)) for u in t], "rubber", 14, (0.42, -0.5, 0.045), plain("#9a4a1e", "rubber"))
+            heap(m, (0.42, -0.5, 0.1), 0.108, 0.1, far, 8)
+            heap(m, (0.42, -0.5, -0.03), 0.2, 0.07, far, 9)
+    both(a, draw)
+    a.solid_circle((0, 0), 0.09)
+    return a
+
+
+def ladder() -> Asset:
+    """Wooden, against the gutter 2.8 m up: its top at y = 0. A string half hung trails from the top rung, still lit."""
+    a = Asset("ladder")
+    out, long = 0.86, 3.35
+    lean = np.degrees(np.arctan2(out, 2.8))
+    strung: list[tuple[np.ndarray, np.ndarray, int]] = []
+
+    def draw(m: Fine, far: bool) -> None:
+        rng = np.random.default_rng(5)
+        wood = (0.72, 0.6, 0.42, 0.3)
+        m.push((0, -out, 0), pitch=-lean)
+        w = lambda h: 0.235 - 0.035 * h / long  # noqa: E731
+        for s in (-1, 1):
+            for z0, z1 in ((-0.12, long),):
+                p = np.array([(s * w(z) + dx, dy, z) for z in (z0, z1) for dx, dy in ((-0.016, -0.036), (0.016, -0.036), (0.016, 0.036), (-0.016, 0.036))])
+                m.add(p, [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], "wood_raw", wood)
+        for i in range(11):
+            z = 0.2 + i * 0.3
+            m.tube([(-w(z), 0, z), (w(z), 0, z)], 0.0165, "wood_raw", 4 if far else 8, wood, caps=False)
+            # Bare where boots went up; the rest has its line of snow.
+            if i not in (1, 3, 4):
+                m.pop()
+                o = np.array([0, -out + np.sin(np.radians(lean)) * z, np.cos(np.radians(lean)) * z + 0.013])
+                ridge(m, line(o - (w(z) - 0.02, 0, 0), o + (w(z) - 0.02, 0, 0), 4 if far else 9), 0.042, rng.uniform(0.022, 0.036), far, i)
+                m.push((0, -out, 0), pitch=-lean)
+        m.pop()
+        for s in (-1, 1):
+            heap(m, (s * 0.235, -out, -0.03), 0.12, 0.08, far, s + 3)
+        # The string: over the top rung, down one side, to the ground.
+        top = 0.2 + 9 * 0.3
+        ty, tz = -out + np.sin(np.radians(lean)) * top, np.cos(np.radians(lean)) * top
+        pts = [(-0.17, ty + 0.06, tz - 0.35), (-0.15, ty + 0.035, tz - 0.05), (-0.14, ty, tz + 0.03), (-0.12, ty - 0.045, tz - 0.08), (-0.06, ty - 0.1, tz - 0.7), (0.06, ty - 0.16, tz - 1.35), (-0.03, ty - 0.27, tz - 1.95), (0.1, ty - 0.42, 0.24), (0.3, -out - 0.28, 0.03), (0.62, -out - 0.2, 0.02), (0.85, -out - 0.42, 0.015)]
+        p = wire(m, pts, 0.0032, far, GREEN_WIRE, 30 if far else 90)
+        if not far:
+            run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
+            for i, s in enumerate(np.arange(0.1, run[-1] - 0.05, 0.305)):
+                q = np.array([np.interp(s, run, p[:, k]) for k in range(3)])
+                d = np.array([rng.normal(0, 0.5), rng.normal(-0.35, 0.35), -1.0 if q[2] > 0.1 else 0.25])
+                strung.append((q, d / np.linalg.norm(d), i))
+        # Left on a rung: a hammer? No, a mitten.
+        if not far:
+            m.push((0.1, -out + np.sin(np.radians(lean)) * 1.4 - 0.03, np.cos(np.radians(lean)) * 1.4 - 0.09), yaw=20, roll=8)
+            red = plain("#8c2430", "wool")
+            m.lathe([(0.0, 0.0), (0.03, 0.01), (0.044, 0.05), (0.042, 0.1), (0.034, 0.13), (0.038, 0.18), (0.0, 0.18)], "wool", 10, tint=red)
+            m.pop()
+    both(a, draw)
+    sockets(a, strung, 0)
+    a.solid_poly([(-0.27, -out - 0.06), (0.27, -out - 0.06), (0.24, 0.02), (-0.24, 0.02)])
+    return a
+
+
+def sockets(a: Asset, many: list[tuple[np.ndarray, np.ndarray, int]], string: int, dead: tuple[int, ...] = ()) -> None:
+    """Green sockets on the near mesh and a C9 in each."""
+    for q, d, i in many:
+        a.near.tube([q - d * 0.004, q + d * 0.034], [0.0105, 0.0125], "plastic", 6, plain("#173a22"))
+        color = ORDER[i % 5] if i % 7 != 5 else "white"
+        a.bulb("c9", color, tuple(q + d * 0.032), tuple(d), string, dead=i in dead, clear=color == "white")
+
+
+def lightbox() -> Asset:
+    """A cardboard box of last year's lights, tipped open in the snow, plugged in to see which still work."""
+    a = Asset("lightbox")
+    many: list[tuple[np.ndarray, np.ndarray, int]] = []
+    rng = np.random.default_rng(12)
+    # A tangle: a loop wandering in and over the box, then out on the snow.
+    pts = []
+    for i in range(46):
+        t = i * 2.4 + rng.normal(0, 0.5)
+        r = rng.uniform(0.04, 0.185)
+        pts.append((r * np.cos(t) * 1.15, r * np.sin(t) * 0.85, 0.15 + 0.17 * i / 46 + rng.uniform(-0.04, 0.05)))
+    pts += [(0.16, -0.12, 0.38), (0.25, -0.17, 0.37), (0.31, -0.23, 0.17), (0.4, -0.31, 0.03), (0.56, -0.3, 0.015), (0.66, -0.42, 0.018), (0.55, -0.56, 0.02), (0.38, -0.5, 0.025), (0.42, -0.36, 0.03), (0.6, -0.52, 0.016), (0.82, -0.6, 0.012), (1.0, -0.45, 0.012), (1.2, -0.5, 0.01)]
+    path = clay.smooth(pts, 300)
+
+    def draw(m: Fine, far: bool) -> None:
+        card, dark = (0.62, 0.42, 0.24, 0.3), (0.42, 0.28, 0.16, 0.3)
+        w, d, h = 0.26, 0.2, 0.31
+        m.push((0, 0, -0.03), yaw=0, roll=2)
+        for p0, p1 in (((-w, -d), (w, -d)), ((w, -d), (w, d)), ((w, d), (-w, d)), ((-w, d), (-w, -d))):
+            q = [(*p0, 0), (*p1, 0), (*p1, h), (*p0, h)]
+            m.poly(q, "paper", card)
+            m.poly([(x * 0.98, y * 0.98, z) for x, y, z in q][::-1], "paper", dark)
+        m.poly([(-w, -d, 0.06), (w, -d, 0.06), (w, d, 0.06), (-w, d, 0.06)], "paper", dark)
+        # Flaps, soft with wet.
+        for p0, p1, o, drop in (((-w, -d), (w, -d), (0, -1), 0.6), ((w, -d), (w, d), (1, 0), 0.25), ((w, d), (-w, d), (0, 1), -0.75), ((-w, d), (-w, -d), (-1, 0), 0.8)):
+            e = [np.array((*p1, h)), np.array((*p0, h))]
+            t = np.array([o[0], o[1], -drop]) / np.hypot(1, drop) * 0.19
+            q = [e[1], e[0], e[0] + t, e[1] + t]
+            m.poly([tuple(x) for x in q[::-1]], "paper", card)
+            m.poly([tuple(x - np.array([0, 0, 0.003])) for x in q], "paper", dark)
+        m.pop()
+        p = path[:: 5 if far else 1]
+        m.tube(p, 0.0034 if not far else 0.005, "rubber", 3 if far else 4, plain(GREEN_WIRE, "rubber"), caps=False)
+        if not far:
+            run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
+            for i, s in enumerate(np.linspace(0.8, run[-1] - 0.1, 34)):
+                q = np.array([np.interp(s, run, path[:, k]) for k in range(3)])
+                v = rng.normal(0, 1, 3) + (0, 0, 0.5 if q[2] > 0.1 else 0.7)
+                v /= np.linalg.norm(v)
+                if np.hypot(q[0], q[1]) < 0.3 and q[2] < 0.2:
+                    continue
+                many.append((q, v, i))
+            # Its lid of snow along the rim and a spare carton of bulbs beside it.
+            ridge(m, line((-0.25, 0.2, 0.285), (0.25, 0.2, 0.275), 8), 0.03, 0.02, far, 2)
+            m.push((-0.42, -0.24, -0.01), yaw=24)
+            m.box((-0.09, -0.055, 0), (0.09, 0.055, 0.045), "paper", plain("#8a2420", "paper"), skip="b")
+            m.snow([(-0.085, -0.05, 0.045), (0.085, -0.05, 0.045), (0.085, 0.05, 0.045), (-0.085, 0.05, 0.045)], 0.02, 0.003, 0.06, 0.003)
+            m.pop()
+        for x, y, r, s in ((-0.27, 0.05, 0.16, 1), (0.05, 0.25, 0.2, 2)):
+            heap(m, (x, y, -0.03), r, 0.09, far, s)
+    both(a, draw)
+    sockets(a, many, 1, (4, 17))
+    a.solid_box(-0.28, -0.22, 0.28, 0.22, 0.35)
+    return a
+
+
+def newspapers() -> Asset:
+    """Five days of them in their bags, the oldest only a swelling in the snow."""
+    a = Asset("newspapers")
+
+    def draw(m: Fine, far: bool) -> None:
+        rng = np.random.default_rng(8)
+        for i, (x, y, yaw, sunk) in enumerate(((0.02, -0.1, 15, 0.012), (-0.33, 0.12, -40, -0.004), (0.36, 0.2, 70, -0.02), (0.12, 0.42, -12, -0.036), (-0.2, -0.42, 48, -0.05))):
+            m.push((x, y, 0.033 + sunk), yaw=yaw, pitch=rng.uniform(-3, 6))
+            n = 6 if far else 12
+            m.push(pitch=90)
+            grey = plain("#b4b0a4", "paper")
+            m.lathe([(0.0, -0.165), (0.037, -0.165), (0.043, -0.15), (0.043, 0.15), (0.037, 0.165), (0.0, 0.165)], "paper", n, tint=grey)
+            # The bag, blue or clear, twisted shut at one end.
+            bag = plain("#4a6a96" if i % 2 else "#c9c39a")
+            m.lathe([(0.0445, -0.1), (0.046, 0.0), (0.045, 0.155), (0.03, 0.185), (0.009, 0.205), (0.013, 0.225), (0.026, 0.25)], "plastic", n, tint=bag)
+            m.pop()
+            m.pop()
+            c, s = np.cos(np.radians(yaw)), np.sin(np.radians(yaw))
+            for k in (-0.09, 0.05):
+                if i < 2 and k > 0:
+                    continue
+                heap(m, (x - s * k, y + c * k, 0.02 + sunk), (0.1, 0.075), 0.06 + 0.012 * i, far, i * 3 + (k > 0), n=0 if far else 12)
+    both(a, draw)
+    return a
+
+
+def cooler() -> Asset:
+    """Set out on the step because the refrigerator was full: red, white lid, bottles stuck in the snow beside it."""
+    a = Asset("cooler")
+
+    def draw(m: Fine, far: bool) -> None:
+        red, white = plain("#a5241f"), plain("#d6d2c8")
+        box = (lambda lo, hi, r, *q: m.box(lo, hi, *q)) if far else m.bevel_box
+        m.push(yaw=0)
+        box((-0.29, -0.17, -0.02), (0.29, 0.17, 0.3), 0.022, "plastic", red)
+        m.push((0, 0, 0.3), roll=1.5)
+        box((-0.305, -0.185, 0.0), (0.305, 0.185, 0.07), 0.02, "plastic", white)
+        m.snow([(-0.295, -0.175, 0.07), (0.295, -0.175, 0.07), (0.295, 0.175, 0.07), (-0.295, 0.175, 0.07)], 0.085, 0.01, 0.4 if far else 0.09, 0.006, 3)
+        m.pop()
+        if not far:
+            m.bevel_box((-0.23, -0.178, 0.05), (0.23, -0.168, 0.24), 0.004, "plastic", plain("#8e1e1a"))
+            for s in (-1, 1):
+                m.tube([(s * 0.292, -0.08, 0.2), (s * 0.325, -0.075, 0.215), (s * 0.325, 0.075, 0.215), (s * 0.292, 0.08, 0.2)], 0.009, "plastic", 6, white)
+            m.bevel_box((-0.03, -0.196, 0.27), (0.03, -0.182, 0.335), 0.004, "plastic", white)
+        m.pop()
+        for i, (x, y, lean, yaw, col) in enumerate(((0.45, -0.12, 9, 30, "#3a2210"), (0.53, -0.02, -7, 80, "#1d3a22"), (0.43, 0.06, 5, 200, "#3a2210"), (-0.42, -0.1, 14, 120, "#1d3a22"))):
+            m.push((x, y, -0.07), yaw=yaw, pitch=lean)
+            glass = plain(col, "plastic")
+            m.lathe([(0.03, 0.0), (0.031, 0.13), (0.026, 0.16), (0.0135, 0.19), (0.0125, 0.225), (0.0145, 0.228), (0.0145, 0.238), (0, 0.238)] if not far else [(0.03, 0), (0.028, 0.15), (0.012, 0.19), (0, 0.238)], "plastic", 5 if far else 11, tint=glass)
+            if not far:
+                m.lathe([(0.0315, 0.06), (0.0318, 0.12)], "paper", 11, tint=plain("#cfc7ae", "paper"))
+            m.pop()
+            heap(m, (x, y, -0.02), 0.075, 0.05, far, i + 4)
+        for x0, y0, x1, y1, s in ((-0.32, -0.17, 0.32, -0.19, 1), (-0.3, 0.18, 0.3, 0.2, 2)):
+            ridge(m, line((x0, y0, -0.02), (x1, y1, -0.02), 4 if far else 9), 0.17, 0.08, far, s)
+    both(a, draw)
+    a.solid_box(-0.31, -0.19, 0.31, 0.19, 0.4)
+    return a
+
+
+def trashcan() -> Asset:
+    """Ribbed zinc, lid askew under its loaf of snow."""
+    a = Asset("trashcan")
+
+    def draw(m: Fine, far: bool) -> None:
+        zinc = (0.52, 0.53, 0.55, 0.4)
+        n = 12 if far else 40
+        a_ = np.arange(n + 1) / n * 2 * np.pi
+        prof = [(0.225, -0.04), (0.23, 0.05), (0.236, 0.1), (0.262, 0.6), (0.268, 0.63), (0.275, 0.645)] if not far else [(0.225, -0.04), (0.272, 0.64)]
+        rows = []
+        for r, z in prof:
+            k = 0.004 * (0.08 < z < 0.61) * (not far)
+            rr = r + k * np.where(np.arange(n + 1) % 2, 1, -1)
+            rows.append(np.stack([rr * np.cos(a_), rr * np.sin(a_), np.full(n + 1, z)], -1))
+        k = n + 1
+        m.add(np.vstack(rows), [(i * k + j, i * k + j + 1, (i + 1) * k + j + 1, (i + 1) * k + j) for i in range(len(rows) - 1) for j in range(n)], "metal", zinc, smooth=True)
+        m.push((0.012, -0.008, 0.65), roll=4, pitch=-3)
+        m.lathe([(0.285, -0.035), (0.29, 0.0), (0.25, 0.03), (0.12, 0.065), (0.0, 0.07)] if not far else [(0.288, -0.03), (0.0, 0.07)], "metal", n // 2, tint=zinc)
+        if not far:
+            m.tube([(-0.06, 0, 0.065), (-0.055, 0, 0.1), (0.055, 0, 0.1), (0.06, 0, 0.065)], 0.008, "metal", 6, zinc)
+        heap(m, (0, 0, 0.0), 0.292, 0.17, far, 3)
+        m.pop()
+        if not far:
+            for s in (-1, 1):
+                m.tube([(s * 0.258, -0.06, 0.47), (s * 0.3, -0.055, 0.46), (s * 0.3, 0.055, 0.46), (s * 0.258, 0.06, 0.47)], 0.007, "metal", 6, zinc)
+        heap(m, (0, 0, -0.03), 0.38, 0.13, far, 4)
+    both(a, draw)
+    a.solid_circle((0, 0), 0.3, 0.8)
+    return a
+
+
+def firewood() -> Asset:
+    """Split logs between two posts, 1.7 m of them."""
+    a = Asset("firewood")
+
+    def draw(m: Fine, far: bool) -> None:
+        rng = np.random.default_rng(21)
+        tops = []
+        for row in range(4 if far else 5):
+            count = 6 if far else 9
+            for i in range(count - (row == 4) * 2):
+                step = 1.62 / count
+                x = -0.81 + (i + 0.5 + 0.5 * (row % 2) * (row != 4) + (row == 4)) * step + rng.normal(0, 0.008)
+                if x > 0.84:
+                    continue
+                r = step / 2 * rng.uniform(0.92, 1.1)
+                z = 0.12 + row * step * 0.88
+                log(m, (x, -0.2 + rng.normal(0, 0.015), z), (x + rng.normal(0, 0.012), 0.2, z), r, far, row * 20 + i)
+                tops.append(z + r)
+        for s in (-1, 1):
+            m.tube([(s * 0.89, 0, -0.1), (s * 0.93, 0, 0.95)], 0.03, "wood_raw", 5 if far else 8, (0.5, 0.42, 0.34, 0.2))
+            heap(m, (s * 0.93, 0, 0.94), 0.04, 0.05, far, s + 2)
+        for y in (-0.13, 0.13):
+            m.box((-0.95, y - 0.035, -0.05), (0.95, y + 0.035, 0.04), "wood_raw", (0.4, 0.34, 0.28, 0.2))
+        z = max(tops) - 0.03
+        m.snow([(-0.8, -0.2, z - 0.05), (0.72, -0.2, z - 0.03), (0.72, 0.2, z - 0.03), (-0.8, 0.2, z - 0.05)], 0.15, 0.02, 0.4 if far else 0.12, 0.028, 4)
+        ridge(m, line((-0.92, -0.2, -0.03), (0.92, -0.2, -0.03), 5 if far else 13), 0.26, 0.14, far, 8)
+    both(a, draw)
+    a.solid_box(-0.95, -0.24, 0.95, 0.24, 0.95)
+    return a
+
+
+ASSETS = [streetlamp, mailbox, mailbox_brick, hoop, ladder, lightbox, newspapers, cooler, trashcan, firewood]
+

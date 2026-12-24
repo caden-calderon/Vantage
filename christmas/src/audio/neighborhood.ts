@@ -1,0 +1,135 @@
+import { Clock, Radio, Television } from './indoors';
+import type { Mains } from './mains';
+import { Lamp, Payphone, Swing, ToyTrain, Vent, loop } from './outdoors';
+import { type Kind, type Place, type Source, bearing, fall } from './place';
+import { Dial, type Shelf, clamp, db, release, smooth } from './shelf';
+import type { Listener } from './soundscape';
+
+/** The place as its sound knows it. */
+export interface World { tile: [number, number]; sources: Source[] }
+
+/** How far off each kind is worth playing at all, and how many at once. */
+const KINDS: Record<Kind, [reach: number, most: number]> = { tv: [17, 3], music: [62, 2], furnace: [24, 2], hum: [19, 2], clock: [9, 2], creak: [52, 1], train: [34, 1], payphone: [60, 1] };
+/** Kinds whose hum and breath are part of the town's. */
+const ELECTRIC = new Set<Kind>(['tv', 'music', 'furnace', 'hum', 'train', 'payphone']);
+
+/**
+ * Everything that sounds in one spot, each played only while it is near enough. Under them lies what nobody notices until it stops: all the
+ * transformers, fans and refrigerators of a street together, too low and too even to be a sound of its own.
+ */
+export class Neighborhood {
+  private playing = new Map<Source, Place>();
+  private leaving: [at: number, place: Place][] = [];
+  private town: { hum: OscillatorNode; air: AudioBufferSourceNode; dull: BiquadFilterNode; juice: GainNode; loud: GainNode; pan: StereoPannerNode; dials: Record<'juice' | 'loud' | 'pan', Dial> };
+
+  constructor(private ctx: BaseAudioContext, private shelf: Shelf, private out: AudioNode, private world: World, private mains: Mains, private random: () => number) {
+    const hum = ctx.createOscillator(), air = loop(ctx, shelf, 'vent', 0.62, random()), dull = ctx.createBiquadFilter(), low = ctx.createGain(), juice = ctx.createGain(), loud = ctx.createGain(), pan = ctx.createStereoPanner();
+    hum.setPeriodicWave(ctx.createPeriodicWave(new Float32Array([0, 0, 0, 0, 0]), new Float32Array([0, 1, 0.5, 0.18, 0.16])));
+    hum.frequency.value = 120; low.gain.value = 0.085;
+    dull.type = 'lowpass'; dull.frequency.value = 520; dull.Q.value = 0.4;
+    juice.gain.value = loud.gain.value = 0;
+    hum.connect(low).connect(dull); air.connect(dull);
+    dull.connect(juice).connect(loud).connect(pan).connect(out);
+    hum.start();
+    this.town = { hum, air, dull, juice, loud, pan, dials: { juice: new Dial(juice.gain, 0.5), loud: new Dial(loud.gain, 0.6), pan: new Dial(pan.pan, 0.3) } };
+    this.town.dials.loud.set(0, ctx.currentTime);
+  }
+
+  private make(s: Source): Place {
+    const { ctx, shelf, out, random } = this;
+    switch (s.kind) {
+      case 'tv': return new Television(ctx, shelf, out, s, random);
+      case 'music': return new Radio(ctx, shelf, out, s);
+      case 'clock': return new Clock(ctx, shelf, out, s, random);
+      case 'furnace': return new Vent(ctx, shelf, out, s, random);
+      case 'hum': return new Lamp(ctx, out, s, false);
+      case 'creak': return new Swing(ctx, shelf, out, s, random);
+      case 'train': return new ToyTrain(ctx, shelf, out, s, random);
+      case 'payphone': return new Payphone(ctx, out, s, random);
+    }
+  }
+
+  /** `cover` as in Sound.update; `keen` is what quiet has done to the ears, 1 for nothing. */
+  update(who: Listener, cover: number, keen: number, now: number): void {
+    const { world, mains, playing } = this;
+    // Deep among the trees nothing is left; towards their end it comes back.
+    const through = 1 - 0.97 * smooth(0.5, 0.95, cover);
+    const all = world.sources.filter((s) => KINDS[s.kind]).map((s) => ({ s, at: bearing(s, who, world.tile) }));
+    const wanted = new Set<Source>();
+    for (const [kind, [reach, most]] of Object.entries(KINDS) as [Kind, [number, number]][]) {
+      // Whatever plays already is let go a little later than it would be taken up.
+      const near = all.filter(({ s, at }) => s.kind === kind && at.d < reach).sort((a, b) => a.at.d - (playing.has(a.s) ? 1.5 : 0) - b.at.d + (playing.has(b.s) ? 1.5 : 0));
+      for (const { s } of near.slice(0, most)) wanted.add(s);
+    }
+    for (const [s, place] of playing) if (!wanted.has(s)) { place.leave(now); this.leaving.push([now + 1.6, place]); playing.delete(s); }
+    for (const [at, place] of this.leaving) if (at <= now) place.stop();
+    this.leaving = this.leaving.filter(([at]) => at > now);
+    let much = 0, side = 0;
+    for (const { s, at } of all) {
+      const up = mains.at(s.circuit);
+      if (ELECTRIC.has(s.kind)) { const share = 1 / (1 + (at.d / 20) ** 2); much += share * up; side += share * up * at.right; }
+      if (!wanted.has(s)) continue;
+      let place = playing.get(s);
+      if (!place) { place = this.make(s); playing.set(s, place); }
+      place.update({ now, at, up, keen, through });
+    }
+    const { dials } = this.town;
+    dials.juice.set(much > 0.001 ? 1 : 0, now);
+    // Many far ones make one near one; it grows no louder for standing in the middle of them.
+    dials.loud.set(db(-15.5) * (much / (much + 1.2)) * keen * (1 - 0.9 * smooth(0.55, 1, cover)), now);
+    dials.pan.set(0.7 * clamp(side / Math.max(much, 0.05), -1, 1), now);
+  }
+
+  /** The power goes: everything at once, and the blow that did it. */
+  cut(who: Listener, now: number): void {
+    for (const place of this.playing.values()) place.cut(now);
+    const { hum, juice, dials } = this.town;
+    juice.gain.cancelAndHoldAtTime?.(now);
+    dials.juice.jump(0, now, 0.06);
+    hum.detune.setValueAtTime(0, now); hum.detune.linearRampToValueAtTime(-320, now + 0.24); hum.detune.setValueAtTime(0, now + 1);
+    // Always off to the same side of the world.
+    this.play('thump', now, db(-12), 1, 900, -Math.sin(0.9 - who.yaw) * 0.45);
+  }
+
+  private play(what: 'thump' | 'relay' | 'tink', when: number, loud: number, rate: number, tone: number, side: number): void {
+    const { ctx } = this, all = this.shelf.cuts('power').filter((c) => c.what === what), cut = all[Math.floor(this.random() * all.length)];
+    const source = this.shelf.source(ctx, 'power'), dull = ctx.createBiquadFilter(), gain = ctx.createGain(), pan = ctx.createStereoPanner();
+    source.playbackRate.value = rate; dull.type = 'lowpass'; dull.frequency.value = tone; dull.Q.value = 0.4; gain.gain.value = loud; pan.pan.value = clamp(side, -0.8, 0.8);
+    source.connect(dull).connect(gain).connect(pan).connect(this.out);
+    release(source, dull, gain, pan);
+    source.start(when, cut.at, cut.for);
+  }
+
+  /** One circuit comes back: a switch falls to, everything in the house hums too loud for a moment, the refrigerator shudders into its round. What talks and sings there finds its own way back. */
+  back(circuit: number, who: Listener, keen: number, now: number): void {
+    const own = this.world.sources.filter((s) => s.circuit === circuit).map((s) => bearing(s, who, this.world.tile)).sort((a, b) => a.d - b.d)[0];
+    const { ctx, random } = this, d = own?.d ?? 60, side = (own?.right ?? 2 * random() - 1) * 0.75, near = smooth(30, 4, d), at = now + 0.02;
+    const loud = db(fall(d, 4, 17)) * keen;
+    this.play('relay', at, db(-15) * loud, 0.95 + 0.2 * random(), 700 + 2600 * near, side);
+    if (random() < 0.5) this.play('relay', at + 0.09 + 0.06 * random(), db(-22) * loud, 1.25, 700 + 2600 * near, side);
+    this.play('relay', at + 0.75 + 0.5 * random(), db(-19) * loud, 0.5, 260, side);
+    for (let i = 0, t = at + 0.25; i < 3; i++, t += 0.12 + 0.5 * random()) this.play('tink', t, db(-26) * loud, 1 + 0.2 * random(), 1500 + 3000 * near, side);
+    const hum = ctx.createOscillator(), dull = ctx.createBiquadFilter(), gain = ctx.createGain(), pan = ctx.createStereoPanner();
+    hum.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(9), new Float32Array([0, 1, 0.6, 0.3, 0.35, 0.12, 0.2, 0.08, 0.12])));
+    hum.frequency.value = 120;
+    // The voltage climbs, and the note bends up to its place.
+    hum.detune.setValueAtTime(-90, at); hum.detune.linearRampToValueAtTime(0, at + 0.35);
+    dull.type = 'lowpass'; dull.Q.value = 0.4; dull.frequency.value = 380 + 900 * near;
+    pan.pan.value = side;
+    gain.gain.setValueAtTime(0, at);
+    gain.gain.linearRampToValueAtTime(db(-24) * loud, at + 0.09);
+    gain.gain.setTargetAtTime(db(-36) * loud, at + 0.16, 0.22);
+    gain.gain.setTargetAtTime(0, at + 3.2 + 2 * random(), 0.8);
+    hum.connect(dull).connect(gain).connect(pan).connect(this.out);
+    release(hum, dull, gain, pan);
+    hum.start(at); hum.stop(at + 10);
+  }
+
+  stop(): void {
+    for (const place of [...this.playing.values(), ...this.leaving.map((l) => l[1])]) place.stop();
+    this.playing.clear(); this.leaving = [];
+    const { hum, air, dull, juice, loud, pan } = this.town;
+    hum.stop(); air.stop();
+    for (const n of [hum, air, dull, juice, loud, pan]) n.disconnect();
+  }
+}

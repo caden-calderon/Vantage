@@ -1,0 +1,208 @@
+"""Sounds made from nothing, because no free recording has them: a television through a wall, flakes on a hood, a toy train, a transformer giving up.
+
+Every television voice here is a throat worked out from formants, saying syllables in no language; the laughter is fifty of them. Nobody is quoted.
+"""
+import numpy as np
+from scipy.ndimage import gaussian_filter1d
+from scipy.signal import butter, sosfiltfilt
+
+SR = 48000
+
+# First four formants, Hz, of a man's vowels.
+VOWELS = np.array([[730, 1090, 2440, 3400], [530, 1840, 2480, 3500], [390, 1990, 2550, 3600], [270, 2290, 3010, 3700], [570, 840, 2410, 3300], [440, 1020, 2240, 3300], [300, 870, 2240, 3200], [640, 1190, 2390, 3400], [490, 1350, 1690, 3300], [500, 1500, 2500, 3500]], float)
+WIDE = np.array([80, 100, 140, 220], float)
+# Pitch in Hz, how much longer the throat of a grown man is than theirs, syllables a second, how far the pitch swings.
+SPEAKERS = [(112, 1.0, 4.9, 0.38), (204, 1.16, 5.0, 0.42), (92, 0.97, 3.8, 0.28), (131, 1.03, 5.6, 0.5)]
+
+
+def band(x: np.ndarray, freq: float | list[float], kind: str, order: int = 2) -> np.ndarray:
+    return sosfiltfilt(butter(order, freq, kind, fs=SR, output="sos"), x, axis=0)
+
+
+def throat(pitch: np.ndarray, formants: np.ndarray, rate: int) -> np.ndarray:
+    """A voice as the sum of its overtones, each as loud as the mouth lets it through. `formants` is 4 by samples."""
+    turn = 2 * np.pi * np.cumsum(pitch) / rate
+    out = np.zeros(len(pitch))
+    for k in range(1, int(4200 / pitch.min()) + 1):
+        f = k * pitch
+        # What the vocal cords give, falling 12 dB an octave, less what the lips add back.
+        loud = 1 / (1 + (f / 260) ** 1.1)
+        for n in range(4):
+            c, w = formants[n], WIDE[n]
+            loud = loud * c**2 / np.sqrt((c**2 - f**2) ** 2 + (w * f) ** 2)
+        out += np.where(f < 4400, loud, 0) * np.sin(k * turn + 0.7 * k * k)
+    return out
+
+
+def say(rng: np.random.Generator, who: int, syllables: int) -> np.ndarray:
+    base, size, pace, swing = SPEAKERS[who]
+    rate = 12000
+    lengths = rng.lognormal(0, 0.28, syllables) / pace
+    # The last syllable is drawn out, and phrases breathe in the middle.
+    lengths[-1] *= 1.7
+    if syllables > 8:
+        lengths[syllables // 2] *= 1.45
+    edges = np.concatenate([[0], np.cumsum(lengths)])
+    n = int((edges[-1] + 0.12) * rate)
+    t = np.arange(n) / rate
+    ends_up = rng.random() < 0.28
+    pitch = np.full(n, 1.12) - 0.3 * t / edges[-1]
+    form = np.zeros((4, n))
+    loud, hiss = np.zeros(n), np.zeros(n)
+    stress = rng.integers(0, 3)
+    for i in range(syllables):
+        a, b = int(edges[i] * rate), int(edges[i + 1] * rate)
+        strong = (i + stress) % 3 == 0 or i == syllables - 1
+        v, w = VOWELS[rng.integers(len(VOWELS))], VOWELS[rng.integers(len(VOWELS))]
+        glide = np.linspace(0, 0.6 if rng.random() < 0.4 else 0.1, b - a)[None] ** 1.5
+        form[:, a:b] = (v[:, None] * (1 - glide) + w[:, None] * glide) * size
+        if strong:
+            pitch[a:b] += swing * rng.uniform(0.4, 1) * np.sin(np.linspace(0, np.pi, b - a))
+        # A consonant: the voice is stopped, or hums on through the nose, or hisses.
+        shut, kind = min(int(rng.uniform(0.05, 0.12) * rate), (b - a) // 2), rng.random()
+        loud[a:b] = (1.0 if strong else 0.45) * rng.uniform(0.75, 1.15)
+        loud[a : a + shut] *= 0.3 if kind < 0.35 else 0.03
+        if kind > 0.62:
+            hiss[a : a + shut] = rng.uniform(0.3, 1)
+    loud[int(edges[-1] * rate) :] = 0
+    form[:, int(edges[-1] * rate) :] = form[:, int(edges[-1] * rate) - 1 :][:, :1]
+    if ends_up:
+        pitch += 0.4 * np.clip((t - edges[-1] + 0.35) / 0.35, 0, 1) ** 1.5
+    pitch = base * gaussian_filter1d(pitch, 0.03 * rate) * (1 + 0.012 * gaussian_filter1d(rng.standard_normal(n), 0.012 * rate) * np.sqrt(0.012 * rate * 3.5))
+    x = throat(pitch, gaussian_filter1d(form, 0.022 * rate, axis=1), rate) * gaussian_filter1d(loud, 0.011 * rate)
+    x /= np.sqrt(np.mean(x[np.abs(x) > 0.05 * np.abs(x).max()] ** 2))
+    return np.interp(np.arange(int(n * SR / rate)) * rate / SR, np.arange(n), x) + 0.12 * band(rng.standard_normal(int(n * SR / rate)), [2500, 6000], "band") * np.interp(np.arange(int(n * SR / rate)) * rate / SR, np.arange(n), gaussian_filter1d(hiss, 0.008 * rate))
+
+
+def shape(x: np.ndarray, target: float, rise: float, fall: float, freq: list[float]) -> np.ndarray:
+    """As a television's little loudspeaker gives it back, at `target` dB."""
+    x = band(x, freq, "band")
+    a, b = int(rise * SR), int(fall * SR)
+    x[:a] *= np.linspace(0, 1, a) ** 2
+    x[-b:] *= np.linspace(1, 0, b) ** 2
+    x *= 10 ** (target / 20) / np.sqrt(np.mean(x[a:-b] ** 2))
+    return (np.tanh(x / 0.6) * 0.6)[:, None]
+
+
+def talk() -> list[tuple[int, np.ndarray]]:
+    rng = np.random.default_rng(1994)
+    return [(who, shape(say(rng, who, int(k)), -24, 0.01, 0.06, [110, 5500])) for who in range(4) for k in (3, 5, 6, 8, 9, 11, 13, 16)]
+
+
+def laughs() -> list[np.ndarray]:
+    """A studio audience: some fifty people, not quite together, some of whom go on a little longer. The last one ends in clapping."""
+    rng = np.random.default_rng(1987)
+    out, rate = [], 12000
+    for seconds, crowd, clap in ((1.7, 24, 0), (2.3, 40, 0), (2.8, 50, 0), (3.6, 55, 0.3), (4.4, 55, 1)):
+        n = int((seconds + 0.9) * rate)
+        x, t = np.zeros(n), np.arange(n) / rate
+        for _ in range(crowd):
+            woman = rng.random() < 0.5
+            base, beat = rng.uniform(210, 340) if woman else rng.uniform(120, 200), rng.uniform(4.3, 6.2)
+            start, stop = rng.gamma(2, 0.09), seconds * rng.uniform(0.35, 1)
+            on = (t > start) & (t < start + stop)
+            m = int(on.sum())
+            if m < rate // 4:
+                continue
+            s = np.arange(m) / rate
+            ha = np.clip(np.sin(2 * np.pi * beat * s * (1 - 0.06 * s)) + 0.35, 0, None) ** 1.2
+            pitch = base * (1.25 - 0.38 * s / stop) * (1 + 0.1 * np.sin(2 * np.pi * beat * s))
+            form = np.repeat((VOWELS[rng.choice([0, 7, 1])] * (1.15 if woman else 1))[:, None], m, axis=1)
+            x[on] += throat(pitch, form, rate) * ha * np.exp(-1.6 * s / stop) * rng.lognormal(0, 0.45)
+            x[on] += 0.25 * rng.standard_normal(m) * ha * np.exp(-1.6 * s / stop)
+        x /= np.abs(x).max()
+        for _ in range(int(clap * 420)):
+            at = int(rng.triangular(0.5, 1.6, seconds + 0.6) * rate)
+            m = min(n - at, rate // 60)
+            x[at : at + m] += 0.12 * rng.standard_normal(m) * np.exp(-np.arange(m) / (rate * 0.003)) * rng.lognormal(0, 0.4)
+        up = np.interp(np.arange(int(n * SR / rate)) * rate / SR, np.arange(n), x)
+        out.append(shape(up, -25, 0.03, 0.7, [140, 5000]))
+    return out
+
+
+def stings() -> list[np.ndarray]:
+    """What plays while the picture changes to the outside of the building: a bass and an electric piano, a bar or two, our own."""
+    rng = np.random.default_rng(1991)
+    out = []
+    for beat, line, chord in ((0.16, [(0, 41), (2, 41), (3, 44), (5, 46), (6, 48), (8, 53)], [65, 69, 72, 75]), (0.19, [(0, 38), (3, 45), (4, 48), (6, 50), (9, 43)], [62, 66, 69, 72]), (0.3, [(0, 48), (2, 55), (4, 52), (6, 43), (8, 48)], [64, 67, 72, 74])):
+        n = int((line[-1][0] * beat + 1.6) * SR)
+        x = np.zeros(n)
+        for at, m in line:
+            a = int(at * beat * SR)
+            t = np.arange(n - a) / SR
+            f = 440 * 2 ** ((m - 69) / 12)
+            x[a:] += np.exp(-t * 4.5) * sum(np.sin(2 * np.pi * f * k * t) * np.exp(-t * k * 2.5) / k for k in range(1, 9)) * (1 - np.exp(-t * 400))
+        for hit in (line[2][0], line[-1][0]):
+            for m in chord:
+                a = int((hit * beat + rng.uniform(0, 0.012)) * SR)
+                t = np.arange(n - a) / SR
+                f = 440 * 2 ** ((m - 69) / 12)
+                x[a:] += 0.3 * np.exp(-t * 2.4) * np.sin(2 * np.pi * f * t + 1.6 * np.exp(-t * 7) * np.sin(2 * np.pi * f * t)) * (1 - np.exp(-t * 300))
+        out.append(shape(x, -25, 0.005, 0.5, [90, 5000]))
+    return out
+
+
+def flakes(seconds: float) -> np.ndarray:
+    """Dry snow on a hood: small ticks all round the ears, mostly faint, now and then a bigger, softer one. Runs round without a seam."""
+    rng = np.random.default_rng(12)
+    n = int(seconds * SR)
+    x = np.zeros((n, 2))
+    for _ in range(int(seconds * 34)):
+        big = rng.random() < 0.16
+        length = rng.uniform(0.004, 0.009) if big else rng.uniform(0.0012, 0.0035)
+        m = int(length * 5 * SR)
+        t = np.arange(m) / SR
+        f = rng.uniform(900, 2200) if big else np.exp(rng.uniform(np.log(2800), np.log(8500)))
+        grain = (1 - np.exp(-t / 0.0003)) * np.exp(-t / length) * (np.sin(2 * np.pi * f * t + rng.uniform(0, 6)) * 0.5 + gaussian_filter1d(rng.standard_normal(m), SR / (2 * np.pi * f * 1.4)) * 1.6)
+        loud = rng.lognormal(-1.1, 0.6) * (1.1 if big else 1)
+        side, at = rng.uniform(-1, 1), int(rng.integers(n))
+        # Each ear hears its own side first, and brighter.
+        for ear, s in enumerate((-side, side)):
+            i = (at + int(12 * (1 - s)) + np.arange(m)) % n
+            np.add.at(x[:, ear], i, grain * min(loud, 0.9) * 10 ** ((-6 + 6 * s) / 20))
+    return x
+
+
+def lap(whirr: np.ndarray) -> np.ndarray:
+    """Twice round a circle of tin track: an engine and three cars over twelve joints, two of them loose. `whirr` is a real one's motor. 18 seconds, without a seam."""
+    rng = np.random.default_rng(7)
+    laps, period, joints = 2, 9.0, 12
+    n = int(laps * period * SR)
+    m = SR // 2
+    ramp = np.linspace(0, np.pi / 2, m)[:, None]
+    body = whirr[:n].copy()
+    body[:m] = whirr[:m] * np.sin(ramp) + whirr[n : n + m] * np.cos(ramp)
+    body /= np.sqrt(np.mean(body**2))
+    # It labours a little on one side, where the board is not quite level.
+    body *= (1 + 0.25 * np.sin(2 * np.pi * np.arange(n) / (period * SR)))[:, None]
+    out = 0.07 * body[:, 0]
+    speed = joints / period
+    trucks = [0, 0.14, 0.42, 0.78, 0.96, 1.32, 1.5, 1.86]
+    how = rng.uniform(0.35, 0.7, joints)
+    how[[2, 9]] = (1.3, 1.0)
+    ring = rng.uniform(0.9, 1.15, joints)
+    t = np.arange(int(0.05 * SR)) / SR
+    for j in range(joints * laps):
+        k = j % joints
+        for i, back in enumerate(trucks):
+            for axle in (0, 0.055):
+                at = int((j + back + axle + rng.normal(0, 0.004)) / speed * SR) % n
+                tick = np.exp(-t / 0.004) * np.sin(2 * np.pi * 2350 * ring[k] * t) + 0.6 * np.exp(-t / 0.0025) * np.sin(2 * np.pi * 4300 * ring[k] * t) + 1.1 * np.exp(-t / 0.007) * np.sin(2 * np.pi * 620 * ring[k] * t)
+                tick *= 1 - np.exp(-t / 0.0004)
+                np.add.at(out, (at + np.arange(len(t))) % n, tick * how[k] * (1.25 if i < 2 else 0.8) * rng.uniform(0.75, 1.1))
+    return out[:, None]
+
+
+def thump() -> np.ndarray:
+    """A transformer on a pole, some streets off, letting go: a blow in the ground, a grunt of mains, a short sizzle."""
+    rng = np.random.default_rng(3)
+    t = np.arange(int(1.6 * SR)) / SR
+    blow = np.sin(2 * np.pi * (43 * t + 9 * (1 - np.exp(-t / 0.05)) / 20)) * np.exp(-t / 0.17) * (1 - np.exp(-t / 0.003))
+    wood = np.sin(2 * np.pi * 96 * t) * np.exp(-t / 0.07) + 0.5 * np.sin(2 * np.pi * 171 * t) * np.exp(-t / 0.045)
+    grunt = sum(np.sin(2 * np.pi * 120 * k * t + k) / k**0.8 for k in range(1, 8)) * np.exp(-(((t - 0.075) / 0.05) ** 2))
+    noise = band(rng.standard_normal(len(t)), [150, 1400], "band") * (np.exp(-t / 0.03) + 0.12 * np.exp(-t / 0.3))
+    x = 1.0 * blow + 0.55 * wood * (1 - np.exp(-t / 0.002)) + 0.24 * grunt + 1.5 * noise
+    x = band(x, 1500, "low", 1)
+    x[-SR // 2 :] *= np.cos(np.linspace(0, np.pi / 2, SR // 2)) ** 2
+    x[:96] *= np.linspace(0, 1, 96)
+    return (0.75 * x / np.abs(x).max())[:, None]

@@ -1,0 +1,481 @@
+"""Cars of about 1985 to 2001, nobody's make, after a night of snow. The middle of the car stands on the origin, nose toward -y.
+
+A body is two outlines seen from the side (what is under the windows, what is above) given width, bent round at the ends and rounded together; windows, lamps, seams and trim are painted on
+through it from the side they face.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from shape import Array, Asset, Coat, Field, Fine, Fn, Sculpt, both, clay, every, grown, inside, lay, np, plain, rgb, seam, settled, snowed, soft
+
+Line = list[tuple[float, float]]
+"""Points (z, y): z toward the nose, y up; or (x, y) for what is on the front or the back, one half of it."""
+
+
+@dataclass
+class Car:
+    length: float
+    wide: float
+    """Half the width at the widest."""
+    low: Line
+    cabin: Line
+    color: str
+    axles: tuple[float, float]
+    wheel: float = 0.315
+    belt: float = 0.9
+    roof: float = 0.0
+    """Half the width at the roof; the belt's height is where the cabin starts to lean in."""
+    bow: tuple[float, float] = (0.16, 0.10)
+    """How far nose and tail are rounded in plan."""
+    corner: float = 0.05
+    soft: float = 0.07
+    windows: list[Line] = field(default_factory=list)
+    screen: Line = field(default_factory=list)
+    """Half of the windscreen, (x, y)."""
+    back: Line = field(default_factory=list)
+    lamps: list[tuple[Line, str]] = field(default_factory=list)
+    """On the front, half: outline and what: head, amber, grille, dark, chrome."""
+    tails: list[tuple[Line, str]] = field(default_factory=list)
+    seams: list[Line] = field(default_factory=list)
+    bumper: tuple[float, float, str] = (0.36, 0.54, "body")
+    """From, to, and chrome, grey or body."""
+    trim: tuple[float, float, str] | None = None
+    skirt: tuple[float, str] | None = None
+    """Everything lower than this in another colour."""
+    wood: Line | None = None
+    vinyl: str | None = None
+    chrome_edge: bool = False
+    hub: str = "disc"
+    bed: tuple[float, float, float] | None = None
+    """A pickup's: from z, to z, floor."""
+    slid: float = 0.5
+    """How much of the windscreen the snow has left."""
+    snow: float = 0.11
+    seed: int = 0
+
+
+def outline(points: Line, round_: float) -> Fn:
+    return inside(points, (2, 1), round_)
+
+
+def most(a: Array, b: Array, k: float) -> Array:
+    e = np.maximum(k - np.abs(a - b), 0) / k
+    return np.maximum(a, b) + e * e * k * 0.25
+
+
+def bent(c: Car, x: Array, z: Array) -> Array:
+    """z as if the car's ends were cut off straight."""
+    half = c.length / 2
+    t = np.clip(np.abs(z) / half, 0, 1.2)
+    return z + np.sign(z) * np.where(z > 0, c.bow[0], c.bow[1]) * (np.abs(x) / c.wide) ** 2.4 * t**2
+
+
+def width(c: Car, y: Array, z: Array) -> Array:
+    """Half the width at a height."""
+    tuck = 0.045 * np.clip((0.45 - y) / 0.25, 0, 1) ** 1.5 + 0.022 * np.clip((y - 0.62) / 0.3, 0, 1) ** 2
+    top = max(p[1] for p in c.cabin)
+    lean = np.clip((y - c.belt) / (top - c.belt), 0, 1.1)
+    ends = 0.035 * np.clip(np.abs(z) / (c.length / 2), 0, 1) ** 4
+    return c.wide - tuck - ends - (c.wide - 0.022 - c.roof) * (0.75 * lean + 0.25 * lean**2)
+
+
+def sculpt(c: Car, h: float = 0.0175) -> Field:
+    half, top = c.length / 2, max(p[1] for p in c.cabin)
+    s = Sculpt((-c.wide - 0.09, 0.1, -half - 0.1), (c.wide + 0.09, top + 0.08, half + 0.1), h)
+    ax = s.axes()
+    x, y, z = (np.broadcast_to(v, s.shape) for v in ax)
+    zz = bent(c, x, z)
+
+    def side(line: Line, round_: float) -> Array:
+        # On a table of (y, z), read off at the bent z: an outline is dear to work out for every cell.
+        fn = outline(line, round_)
+        tz, ty = np.arange(-half - 0.4, half + 0.4, h), s.axes()[1].ravel()
+        t = np.stack([fn(np.stack([np.zeros_like(tz), np.full_like(tz, v), tz], -1)) for v in ty])
+        g = np.clip((zz - tz[0]) / h, 0, len(tz) - 1.001)
+        i = g.astype(int)
+        j = np.broadcast_to(np.arange(len(ty))[None, :, None], i.shape)
+        return t[j, i] * (1 - g + i) + t[j, i + 1] * (g - i)
+    w = width(c, y, z)
+    low, cab = most(side(c.low, c.corner), np.abs(x) - w, c.soft), most(side(c.cabin, c.corner * 1.3), np.abs(x) - w, c.soft * 1.3)
+    k = 0.03
+    e = np.maximum(k - np.abs(low - cab), 0) / k
+    f = np.minimum(low, cab) - e * e * k * 0.25
+    # Bumpers stand proud.
+    a, b, kind = c.bumper
+    out = 0.055 if kind != "body" else 0.02
+    ends = np.abs(zz) - (half - 0.02) - out
+    bar = most(most(np.abs(y - (a + b) / 2) - (b - a) / 2, np.abs(x) - w - 0.018, 0.04), ends, 0.05)
+    f = np.minimum(f, np.maximum(bar, half - 0.24 - np.abs(zz)))
+    if c.trim:
+        f = np.where((np.abs(y - (c.trim[0] + c.trim[1]) / 2) < (c.trim[1] - c.trim[0]) / 2) & (np.abs(x) > c.wide * 0.8), f - 0.012, f)
+    # Windows lie a finger's breadth deep.
+    for line in c.windows:
+        f = f + 0.012 * np.clip(-side(line, 0.03) / 0.02, 0, 1) * (np.abs(x) > 0.45) * (y > c.belt - 0.06)
+    if c.bed:
+        z0, z1, floor = c.bed
+        f = np.maximum(f, -np.maximum(np.maximum(np.abs(x) - c.wide + 0.09, np.maximum(z0 - z, z - z1)), floor - y))
+    s.f = f.astype(np.float32)
+    for az in c.axles:
+        r = c.wheel * 1.17
+        for sx in (-1, 1):
+            # A little lip round the arch, then the hollow.
+            s.shape_at(lambda x, y, z: np.maximum(np.abs(np.sqrt(y * y + z * z) - r) - 0.022, np.abs(x) - 0.03), (sx * (c.wide - 0.045), c.wheel, az), (0.05, r + 0.05, r + 0.05), k=0.02)
+            s.shape_at(lambda x, y, z: np.maximum(np.sqrt(y * y + z * z) - r, np.abs(x) - 0.16), (sx * (c.wide - 0.07), c.wheel, az), (0.2, r + 0.03, r + 0.03), k=0.012, mode="carve")
+    return s.field()
+
+
+def coats(c: Car) -> list[Coat]:
+    out: list[Coat] = []
+    body = rgb(c.color, "car")
+    half = c.length / 2
+    top = max(p[1] for p in c.cabin)
+
+    def flank(line: Line, round_: float = 0.03, off: float = 0.42) -> Fn:
+        own = outline(line, round_)
+        return lambda p: np.maximum(own(np.stack([p[:, 0], p[:, 1], bent(c, p[:, 0], p[:, 2])], -1)), off - np.abs(p[:, 0]))
+
+    def end(line: Line, sign: int, reach: float, round_: float = 0.0) -> Fn:
+        own = inside(line, (0, 1), round_)
+        return lambda p: np.maximum(own(np.stack([np.abs(p[:, 0]), p[:, 1], p[:, 2]], -1)), half - reach - sign * bent(c, p[:, 0], p[:, 2]))
+
+    def glass(line: Line, sign: int) -> Fn:
+        """Windscreen or rear window: what of the cabin looks forward or back."""
+        own, mid = inside(line, (0, 1), 0.05), sum(p[0] for p in c.cabin) / len(c.cabin)
+        # Behind the line of the pillar it is the side already.
+        slope = sorted((p for p in c.cabin if (p[0] - mid) * sign > 0), key=lambda p: p[1])
+        a, b = slope[0], max(slope, key=lambda p: (p[1] > top - 0.13, p[0] * sign))
+        at = lambda y: a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])  # noqa: E731
+        return lambda p: np.maximum(own(np.stack([np.abs(p[:, 0]), p[:, 1], p[:, 2]], -1)), sign * (at(p[:, 1]) - bent(c, p[:, 0], p[:, 2])) - 0.16)
+
+    if c.skirt:
+        out.append(Coat(lambda p, y=c.skirt[0]: p[:, 1] - y, "car", rgb(c.skirt[1], "car"), 0.05))
+    if c.vinyl:
+        out.append(Coat(lambda p: np.maximum(c.belt + 0.03 - p[:, 1], p[:, 2] - 0.75), "cloth_plain", rgb(c.vinyl, "cloth_plain"), 0.05))
+    if c.wood:
+        out.append(Coat(flank(c.wood, 0.04, c.wide * 0.8), "trim", rgb("#cdb583", "trim"), 0.05))
+        out.append(Coat(grown(flank(c.wood, 0.04, c.wide * 0.8), 0.026), "walnut", (0.62, 0.42, 0.3), 0.05))
+    # What is underneath.
+    out.append(Coat(lambda p: p[:, 1] - 0.235, "rubber", (0.4, 0.4, 0.4), 0.08))
+    for az in c.axles:
+        out.append(Coat(lambda p, az=az: np.maximum(np.hypot(p[:, 1] - c.wheel, p[:, 2] - az) - c.wheel * 1.155, 0.3 - np.abs(p[:, 0])), "rubber", (0.35, 0.35, 0.35), 0.05))
+    if c.trim:
+        a, b, color = c.trim
+        strip = every(lambda p: np.abs(p[:, 1] - (a + b) / 2) - (b - a) / 2, lambda p: c.wide * 0.8 - np.abs(p[:, 0]))
+        for az in c.axles:
+            strip = every(strip, lambda p, az=az: c.wheel * 1.2 - np.hypot(p[:, 1] - c.wheel, p[:, 2] - az))
+        out.append(Coat(strip, "chrome" if color == "chrome" else "plastic", (0.5, 0.5, 0.5) if color == "chrome" else rgb(color), 0.05))
+    a, b, kind = c.bumper
+    if kind != "body":
+        bar = every(lambda p: np.abs(p[:, 1] - (a + b) / 2) - (b - a) / 2 - 0.012, lambda p: half - 0.2 - np.abs(bent(c, p[:, 0], p[:, 2])))
+        out.append(Coat(bar, "chrome" if kind == "chrome" else "plastic", (0.45, 0.45, 0.45) if kind == "chrome" else rgb("#4a4b4e"), 0.05))
+        if kind == "chrome":
+            out.append(Coat(every(bar, lambda p: np.abs(p[:, 1] - (a + b) / 2) - 0.022), "rubber", (0.5, 0.5, 0.5), 0.05, False))
+    edge = ("chrome", (0.45, 0.45, 0.45)) if c.chrome_edge else ("rubber", (0.5, 0.5, 0.5))
+    glasses = [flank(w) for w in c.windows] + [glass(c.screen, 1)] * bool(c.screen) + [glass(c.back, -1)] * bool(c.back)
+    rim = lambda p: np.min([g(p) for g in glasses], 0) - 0.016  # noqa: E731
+    out.append(Coat(rim, *edge, 0.06, False))
+    out.append(Coat(lambda p: rim(p) + 0.016, "glass_dark", (0.5, 0.5, 0.5), 0.06))
+    look = {"head": ("chrome", (0.62, 0.62, 0.6)), "amber": ("plastic", rgb("#c8641a")), "red": ("plastic", rgb("#8e1414")), "white": ("plastic", rgb("#c9c6bf")), "grille": ("chrome", (0.3, 0.3, 0.3)),
+            "dark": ("rubber", (0.35, 0.35, 0.35)), "chrome": ("chrome", (0.48, 0.48, 0.48)), "body": ("car", body)}
+    for sign, many in ((1, c.lamps), (-1, c.tails)):
+        for line, what in many:
+            flat = what in ("grille", "dark", "chrome")
+            out.append(Coat(end(line, sign, 0.42), *look[what], 0.05, not flat or what == "dark"))
+    for line in c.seams:
+        out.append(seam(line, 0.0042, (2, 1), lambda p: 0.5 - np.abs(p[:, 0]), "rubber", (0.35, 0.35, 0.35)))
+    return out
+
+
+def wheel(m: Fine, c: Car, x: float, z: float, far: bool, rng: np.random.Generator) -> None:
+    """Tyre, rim and cover, turned round x; snow caught on the tread and packed into the cover."""
+    r, w = c.wheel, 0.19
+    side = 1 if x > 0 else -1
+    m.push((x, -z, r - 0.012), yaw=90 if side > 0 else -90)
+    m.push(pitch=90)
+    # Now z points inward along the axle: outside is at the low end, seen from -z.
+    m.push(scale=(1, 1, -1))
+    n = 12 if far else 20
+    black, rim = plain("#1c1c1e", "rubber"), (0.42, 0.42, 0.43, 0.0)
+    if far:
+        m.lathe([(r * 0.6, w / 2 - 0.012), (r * 0.93, w / 2), (r, w * 0.25), (r, -w * 0.4)][::-1], "rubber", n, tint=black)
+        m.lathe([(0.0, w / 2 - 0.02), (r * 0.62, w / 2 - 0.012)][::-1], "metal", n, tint=rim)
+    else:
+        m.lathe([(r * 0.985, -w / 2), (r, -w * 0.38), (r, w * 0.36), (r * 0.975, w * 0.47), (r * 0.85, w * 0.52), (r * 0.68, w * 0.49), (r * 0.63, w * 0.42)], "rubber", n, tint=black)
+        m.lathe([(r * 0.80, w * 0.518), (r * 0.775, w * 0.522)], "plastic", n, tint=plain("#d8d5cc") if c.hub == "wire" else black)
+        if c.hub == "disc":
+            m.lathe([(r * 0.64, w * 0.40), (r * 0.62, w * 0.47), (r * 0.54, w * 0.45), (r * 0.5, w * 0.36), (r * 0.3, w * 0.42), (r * 0.24, w * 0.5), (0, w * 0.53)], "metal", n, tint=rim)
+            for i in range(12):
+                m.push(yaw=i * 30)
+                m.box((r * 0.33, -0.011, w * 0.33), (r * 0.49, 0.011, w * 0.425), "rubber", plain("#161617", "rubber"), skip="b")
+                m.pop()
+        elif c.hub == "wire":
+            m.lathe([(r * 0.64, w * 0.40), (r * 0.62, w * 0.48), (r * 0.55, w * 0.47), (r * 0.52, w * 0.3), (r * 0.22, w * 0.38), (r * 0.2, w * 0.52), (0, w * 0.55)], "chrome", n, tint=(0.45, 0.45, 0.45, 0))
+            for i in range(14):
+                t = i * np.pi / 7
+                for d in (-0.12, 0.12):
+                    m.tube([(r * 0.2 * np.cos(t), r * 0.2 * np.sin(t), w * 0.46), (r * 0.55 * np.cos(t + d), r * 0.55 * np.sin(t + d), w * 0.45)], 0.0035, "chrome", 3, caps=False)
+        else:  # cast spokes
+            m.lathe([(r * 0.64, w * 0.40), (r * 0.62, w * 0.48), (r * 0.56, w * 0.47), (r * 0.53, w * 0.18), (0, w * 0.18)], "metal", n, tint=(0.2, 0.2, 0.2, 0))
+            for i in range(5):
+                m.push(yaw=i * 72 + 18)
+                m.bevel_box((0.0, -0.032, w * 0.24), (r * 0.57, 0.032, w * 0.46), 0.014, "metal", (0.5, 0.5, 0.51, 0))
+                m.pop()
+            m.lathe([(r * 0.2, w * 0.4), (r * 0.18, w * 0.49), (0, w * 0.5)], "metal", 10, tint=(0.5, 0.5, 0.51, 0))
+    m.pop()
+    m.pop()
+    m.pop()
+    # The snow it stands in, blown against it.
+    n = 7 if far else 14
+    reach = rng.uniform(0.9, 1.15)
+
+    def drift(u: Array, v: Array) -> Array:
+        t = (u - 0.5) * 2
+        prof = np.sin(np.clip(v, 0, 1) * np.pi) ** 0.8
+        y = t * r * 1.5 * reach
+        return np.stack([x + side * (0.02 + (v - 0.35) * 0.34) * (1 if side else 1), -z + y * side, -0.02 + (0.055 + 0.015 * np.sin(t * 5 + z * 3)) * prof * (1 - t**2) ** 0.7], -1)
+    m.grid(drift, n, 3 if far else 7, "snow")
+
+
+def snowcap(m: Fine, lo: tuple[float, float, float], hi: tuple[float, float, float], thick: float) -> None:
+    (a, b, _), (d, e, z) = lo, hi
+    m.snow([(a, b, z), (d, b, z), (d, e, z), (a, e, z)], thick, 0.008, 0.08, 0.003)
+
+
+def finish(a: Asset, c: Car, f: Field, extra: Callable[[Fine, bool], None] | None = None) -> Asset:
+    rng = np.random.default_rng(c.seed)
+    top = max(p[1] for p in c.cabin)
+    mid = sum(p[0] for p in c.cabin) / len(c.cabin)
+    front = sorted((p for p in c.cabin if p[0] > mid), key=lambda p: p[1])
+    foot, head = front[0], max(front, key=lambda p: (p[1] > top - 0.13, p[0]))
+    ph = rng.uniform(0, 6.28, 6)
+
+    def keep(x: Array, z: Array, y: Array) -> Array:
+        """Off the upper windscreen it has slid down in a lump, more on the driver's side; the bonnet still held a little warmth."""
+        t = (bent(c, x, z) - head[0]) / max(foot[0] - head[0], 0.1)
+        on_glass = (t > 0.03) & (t < 1.02) & (np.abs(x) < c.wide * 0.86) & (z > mid)
+        line = c.slid * (1 + 0.22 * np.sin(x * 2.6 + ph[0]) + 0.10 * np.sin(x * 7.1 + ph[1])) + 0.16 * x * np.sin(ph[2])
+        bare = on_glass & (t < line)
+        back = ~on_glass & (z < mid) & (y < top - 0.09) & (y > c.belt + 0.05) & (np.sin(x * 3 + ph[3]) + 0.4 * np.sin(x * 9 + ph[4]) + (y - c.belt) * 4 > 0.7)
+        return np.where(bare | back, 0.0, np.where(on_glass, 0.62 + 0.3 * np.clip((t - line) * 3, 0, 1), 1.0))
+    # Only on top: bumpers and trim get their own.
+    white = settled(f, c.snow, h=0.022, round_=0.085, lip=0.012, steep=1.15, keep=keep, bumps=0.07, size=0.5, seed=c.seed, least=0.07)
+    paint = coats(c)
+
+    def draw(m: Fine, far: bool) -> None:
+        r = np.random.default_rng(c.seed + 1)
+        lay(m, f, 1000 if far else 5600, "car", rgb(c.color, "car"), paint, far=far)
+        snowed(m, f, 480 if far else 2300, white, far)
+        for z in c.axles:
+            for x in (-1, 1):
+                wheel(m, c, x * (c.wide - 0.115), z, far, r)
+        # Mirrors
+        mz = foot[0] - 0.42
+        my = c.belt + 0.075
+        for s in (-1, 1):
+            x0, x1 = sorted((s * (c.wide - 0.05), s * (c.wide + 0.13)))
+            lo, hi = (x0, -mz - 0.04, my), (x1, -mz + 0.05, my + 0.115)
+            m.bevel_box(lo, hi, 0.03, "car", plain(c.color, "car")) if not far else m.box(lo, hi, "car", plain(c.color, "car"))
+            if not far:
+                m.box((x0 + 0.03, hi[1], my + 0.02), (x1 - 0.015, hi[1] + 0.002, my + 0.1), "chrome", (0.3, 0.3, 0.3, 0))
+                snowcap(m, lo, (x1, hi[1], hi[2] - 0.004), 0.055)
+        if extra:
+            extra(m, far)
+    both(a, draw)
+    half = c.length / 2
+    a.solid_poly([(-c.wide, -half + 0.12), (-c.wide + 0.2, -half), (c.wide - 0.2, -half), (c.wide, -half + 0.12), (c.wide, half), (-c.wide, half)], top)
+    return a
+
+
+def slats(m: Fine, c: Car, f: Field, xs: Array, y0: float, y1: float, wide: float, mat: str, tint: tuple[float, ...]) -> None:
+    """Upright bars on the grille, laid on whatever the nose looks like there."""
+    zs = np.arange(c.length / 2 + 0.08, c.length / 2 - 0.3, -0.004)
+    for x in [*xs, *(-np.asarray(xs))]:
+        q = []
+        for y in (y0, y1):
+            hit = f.at(np.stack([np.full_like(zs, x), np.full_like(zs, y), zs], -1)) < 0
+            q.append(zs[np.argmax(hit)] + 0.006)
+        m.poly([(x - wide / 2, -q[0], y0), (x + wide / 2, -q[0], y0), (x + wide / 2, -q[1], y1), (x - wide / 2, -q[1], y1)], mat, tint)
+
+
+CHROME, GAP = (0.48, 0.48, 0.48, 0.0), (0.2, 0.2, 0.2, 0.0)
+
+
+def handles(m: Fine, c: Car, at: list[tuple[float, float]], mat: str = "chrome") -> None:
+    for z, y in at:
+        for s in (-1, 1):
+            w = float(width(c, np.array([y]), np.array([z]))[0])
+            x0, x1 = sorted((s * (w - 0.01), s * (w + 0.018)))
+            m.bevel_box((x0, -z - 0.075, y - 0.014), (x1, -z + 0.075, y + 0.014), 0.007, mat, (0.45, 0.45, 0.45, 0) if mat == "chrome" else plain(c.color, "car"))
+
+
+def aerial(m: Fine, x: float, z: float, y: float, long: float = 0.75) -> None:
+    m.tube([(x, -z, y - 0.03), (x * 1.01, -z + 0.03, y + long * 0.5), (x * 1.03, -z + 0.09, y + long)], [0.0035, 0.0025, 0.0015], "chrome", 4)
+
+
+def van() -> Asset:
+    c = Car(length=4.72, wide=0.915, color="#6b1a20", wheel=0.325, axles=(1.45, -1.42), belt=1.0, roof=0.745, corner=0.07, soft=0.1, bow=(0.20, 0.07), hub="cast", slid=0.55, seed=3,
+            low=[(-2.28, 0.21), (2.16, 0.21), (2.34, 0.34), (2.36, 0.58), (2.27, 0.78), (1.98, 0.90), (1.42, 1.02), (1.2, 1.06), (-2.33, 1.06), (-2.36, 0.55), (-2.34, 0.3)],
+            cabin=[(1.62, 0.96), (0.60, 1.60), (0.28, 1.70), (-1.88, 1.705), (-2.17, 1.63), (-2.34, 1.0), (-2.3, 0.9), (1.4, 0.9)],
+            windows=[[(1.17, 1.05), (0.53, 1.50), (0.22, 1.56), (0.20, 1.05)], [(0.10, 1.05), (0.12, 1.57), (-0.92, 1.58), (-0.92, 1.05)], [(-1.02, 1.05), (-1.02, 1.58), (-1.93, 1.55), (-2.06, 1.07)]],
+            screen=[(0, 1.02), (0.80, 1.02), (0.655, 1.575), (0, 1.60)], back=[(0, 1.09), (0.72, 1.09), (0.615, 1.56), (0, 1.58)],
+            lamps=[([(0.0, 0.61), (0.42, 0.61), (0.42, 0.73), (0, 0.745)], "dark"), ([(0.47, 0.605), (0.80, 0.615), (0.80, 0.75), (0.47, 0.735)], "head"),
+                   ([(0.82, 0.605), (1.0, 0.605), (1.0, 0.75), (0.82, 0.75)], "amber"), ([(0, 0.29), (0.6, 0.29), (0.6, 0.35), (0, 0.35)], "dark")],
+            tails=[([(0.76, 0.66), (1.0, 0.66), (1.0, 1.0), (0.80, 1.0)], "red"), ([(0.76, 0.77), (1.0, 0.77), (1.0, 0.83), (0.78, 0.83)], "white")],
+            seams=[[(1.20, 1.03), (1.17, 0.7), (1.1, 0.42), (1.05, 0.27)], [(0.155, 1.6), (0.15, 1.0), (0.15, 0.27), (1.05, 0.27)], [(0.15, 0.27), (-0.95, 0.27), (-0.97, 1.0), (-0.97, 1.62)], [(-0.97, 0.93), (-2.1, 0.93)]],
+            bumper=(0.36, 0.56, "body"), trim=(0.52, 0.585, "#5a5a5e"), skirt=(0.515, "#8f9196"))
+    f = sculpt(c)
+
+    def extra(m: Fine, far: bool) -> None:
+        if far:
+            return
+        handles(m, c, [(0.33, 0.95), (0.0, 0.95)], "car")
+        slats(m, c, f, np.array([0.21]), 0.668, 0.682, 0.41, "chrome", CHROME)
+        aerial(m, 0.72, 1.3, 1.03)
+        # Roof rails, the ends showing out of the snow.
+        for s in (-1, 1):
+            m.tube([(s * 0.6, -0.1, 1.70), (s * 0.6, -0.05, 1.75), (s * 0.6, 0.6, 1.755), (s * 0.6, 1.72, 1.75), (s * 0.6, 1.78, 1.70)], 0.012, "rubber", 6)
+    return finish(Asset("van"), c, f, extra)
+
+
+def wagon() -> Asset:
+    c = Car(length=4.92, wide=0.895, color="#a89a72", wheel=0.32, axles=(1.52, -1.27), belt=0.925, roof=0.70, corner=0.028, soft=0.045, bow=(0.07, 0.05), hub="wire", slid=0.45, seed=9,
+            low=[(-2.3, 0.23), (2.2, 0.23), (2.40, 0.36), (2.43, 0.62), (2.41, 0.80), (2.33, 0.845), (1.17, 0.945), (-2.38, 0.95), (-2.44, 0.60), (-2.40, 0.34)],
+            cabin=[(1.17, 0.90), (0.50, 1.375), (0.3, 1.43), (-2.05, 1.445), (-2.22, 1.40), (-2.42, 0.93), (-2.36, 0.8), (1.0, 0.8)],
+            windows=[[(0.80, 0.965), (0.42, 1.31), (0.13, 1.345), (0.11, 0.965)], [(0.03, 0.965), (0.03, 1.35), (-0.78, 1.355), (-0.86, 0.965)], [(-0.95, 0.965), (-0.88, 1.355), (-1.98, 1.35), (-2.16, 0.975)]],
+            screen=[(0, 0.955), (0.765, 0.955), (0.63, 1.335), (0, 1.36)], back=[(0, 0.985), (0.73, 0.985), (0.625, 1.35), (0, 1.36)],
+            lamps=[([(0.0, 0.57), (0.44, 0.57), (0.44, 0.785), (0, 0.79)], "dark"),
+                   ([(0.455, 0.56), (0.845, 0.56), (0.845, 0.795), (0.455, 0.795)], "chrome"), ([(0.475, 0.655), (0.645, 0.655), (0.645, 0.775), (0.475, 0.775)], "head"), ([(0.665, 0.655), (0.83, 0.655), (0.83, 0.775), (0.665, 0.775)], "head"),
+                   ([(0.475, 0.58), (0.83, 0.58), (0.83, 0.635), (0.475, 0.635)], "amber")],
+            tails=[([(0.745, 0.60), (0.89, 0.60), (0.89, 0.91), (0.745, 0.91)], "chrome"), ([(0.76, 0.70), (0.89, 0.70), (0.89, 0.895), (0.76, 0.895)], "red"), ([(0.76, 0.615), (0.89, 0.615), (0.89, 0.685), (0.76, 0.685)], "white")],
+            seams=[[(0.98, 0.93), (0.98, 0.42), (0.92, 0.27)], [(0.07, 1.38), (0.07, 0.27), (0.92, 0.27)], [(-0.82, 1.38), (-0.92, 0.95), (-0.9, 0.62), (-0.76, 0.27), (0.07, 0.27)]],
+            bumper=(0.375, 0.525, "chrome"), chrome_edge=True, wood=[(2.18, 0.505), (2.18, 0.745), (1.1, 0.855), (-2.28, 0.86), (-2.28, 0.505)])
+    f = sculpt(c)
+
+    def extra(m: Fine, far: bool) -> None:
+        if far:
+            return
+        handles(m, c, [(0.2, 0.893), (-0.7, 0.893)])
+        slats(m, c, f, np.arange(0.03, 0.44, 0.045), 0.58, 0.775, 0.012, "chrome", CHROME)
+        aerial(m, -0.66, 1.4, 0.95)
+        for s in (-1, 1):
+            for y in (0.35, 1.05, 1.8):
+                m.box((s * 0.55 - 0.02, y - 0.03, 1.43), (s * 0.55 + 0.02, y + 0.03, 1.49), "chrome")
+            m.tube([(s * 0.55, 0.2, 1.495), (s * 0.55, 1.95, 1.505)], 0.013, "chrome", 6)
+    return finish(Asset("wagon"), c, f, extra)
+
+
+OLD = Car(length=4.95, wide=0.90, color="#5f7690", wheel=0.315, axles=(1.52, -1.30), belt=0.92, roof=0.685, corner=0.03, soft=0.05, bow=(0.07, 0.06), hub="wire", slid=0.6, seed=14,
+          low=[(-2.32, 0.23), (2.2, 0.23), (2.41, 0.36), (2.45, 0.60), (2.42, 0.79), (2.33, 0.835), (1.08, 0.935), (-1.35, 0.95), (-2.36, 0.90), (-2.45, 0.84), (-2.46, 0.60), (-2.42, 0.34)],
+          cabin=[(1.12, 0.88), (0.42, 1.355), (0.2, 1.405), (-0.92, 1.41), (-1.13, 1.365), (-1.62, 0.90), (-1.5, 0.8), (1.0, 0.8)],
+          windows=[[(0.74, 0.96), (0.35, 1.29), (0.06, 1.325), (0.04, 0.96)], [(-0.04, 0.96), (-0.02, 1.33), (-0.72, 1.325), (-0.86, 1.2), (-0.88, 0.96)]],
+          screen=[(0, 0.955), (0.76, 0.955), (0.62, 1.315), (0, 1.335)], back=[(0, 0.985), (0.70, 0.985), (0.565, 1.31), (0, 1.33)],
+          lamps=[([(0.0, 0.565), (0.36, 0.565), (0.36, 0.785), (0, 0.80)], "grille"),
+                 ([(0.40, 0.56), (0.86, 0.56), (0.86, 0.785), (0.40, 0.785)], "chrome"), ([(0.42, 0.61), (0.62, 0.61), (0.62, 0.765), (0.42, 0.765)], "head"), ([(0.64, 0.61), (0.80, 0.61), (0.80, 0.765), (0.64, 0.765)], "head"),
+                 ([(0.815, 0.57), (1.0, 0.57), (1.0, 0.775), (0.815, 0.775)], "amber")],
+          tails=[([(0.36, 0.60), (1.0, 0.60), (1.0, 0.83), (0.36, 0.83)], "chrome"), ([(0.38, 0.62), (0.57, 0.62), (0.57, 0.81), (0.38, 0.81)], "white"), ([(0.585, 0.62), (1.0, 0.62), (1.0, 0.81), (0.585, 0.81)], "red")],
+          seams=[[(0.94, 0.92), (0.95, 0.42), (0.9, 0.27)], [(0.0, 1.36), (0.0, 0.27), (0.9, 0.27)], [(-0.9, 1.3), (-0.95, 0.94), (-0.9, 0.62), (-0.76, 0.27), (0.0, 0.27)]],
+          bumper=(0.375, 0.525, "chrome"), trim=(0.555, 0.585, "chrome"), chrome_edge=True, vinyl="#27303c")
+
+
+def sedan_old() -> Asset:
+    f = sculpt(OLD)
+
+    def extra(m: Fine, far: bool) -> None:
+        if far:
+            return
+        handles(m, OLD, [(0.13, 0.875), (-0.78, 0.875)])
+        slats(m, OLD, f, np.arange(0.02, 0.35, 0.036), 0.578, 0.775, 0.017, "rubber", GAP)
+        aerial(m, 0.64, 1.35, 0.93)
+    return finish(Asset("sedan_old"), OLD, f, extra)
+
+
+def sedan_new() -> Asset:
+    c = Car(length=4.84, wide=0.915, color="#1f4a3a", wheel=0.315, axles=(1.45, -1.29), belt=0.93, roof=0.63, corner=0.10, soft=0.17, bow=(0.27, 0.20), hub="cast", slid=0.5, seed=21,
+            low=[(-2.25, 0.22), (2.15, 0.22), (2.38, 0.34), (2.42, 0.52), (2.32, 0.70), (1.95, 0.83), (1.15, 0.96), (-1.4, 1.0), (-2.15, 0.99), (-2.38, 0.88), (-2.42, 0.56), (-2.36, 0.32)],
+            cabin=[(1.34, 0.86), (0.42, 1.33), (0.02, 1.425), (-0.45, 1.43), (-1.0, 1.345), (-1.85, 0.93), (-1.7, 0.8), (1.2, 0.8)],
+            windows=[[(0.90, 0.985), (0.42, 1.255), (0.06, 1.33), (0.05, 0.985)], [(-0.04, 0.985), (-0.03, 1.335), (-0.42, 1.335), (-0.86, 1.24), (-1.12, 1.06), (-1.10, 0.99)]],
+            screen=[(0, 0.965), (0.775, 0.96), (0.58, 1.315), (0, 1.36)], back=[(0, 1.03), (0.70, 1.03), (0.53, 1.31), (0, 1.35)],
+            lamps=[([(0.0, 0.585), (0.27, 0.59), (0.24, 0.665), (0, 0.675)], "dark"), ([(0.43, 0.60), (0.70, 0.59), (0.98, 0.64), (0.98, 0.745), (0.72, 0.735), (0.46, 0.675)], "head"),
+                   ([(0.82, 0.60), (0.99, 0.61), (0.99, 0.75), (0.86, 0.75)], "amber"), ([(0, 0.30), (0.42, 0.30), (0.40, 0.385), (0, 0.39)], "dark"), ([(0.56, 0.31), (0.72, 0.31), (0.72, 0.38), (0.56, 0.38)], "white")],
+            tails=[([(0.50, 0.70), (1.0, 0.68), (1.0, 0.86), (0.72, 0.88), (0.48, 0.80)], "red"), ([(0.50, 0.71), (0.64, 0.70), (0.64, 0.83), (0.49, 0.79)], "white")],
+            seams=[[(1.02, 0.95), (1.05, 0.7), (1.02, 0.42), (0.95, 0.27)], [(0.005, 1.38), (0.0, 0.95), (-0.02, 0.27), (0.95, 0.27)], [(-1.17, 1.02), (-1.0, 0.72), (-0.86, 0.5), (-0.78, 0.27), (-0.02, 0.27)], [(-2.6, 0.545), (-2.28, 0.545)], [(2.28, 0.545), (2.6, 0.545)]],
+            bumper=(0.33, 0.53, "body"), trim=(0.50, 0.55, "#1a3f31"))
+    f = sculpt(c)
+
+    def extra(m: Fine, far: bool) -> None:
+        if not far:
+            handles(m, c, [(0.15, 0.865), (-0.82, 0.865)], "car")
+    return finish(Asset("sedan_new"), c, f, extra)
+
+
+def pickup() -> Asset:
+    c = Car(length=5.25, wide=0.96, color="#8a2a22", wheel=0.365, axles=(1.62, -1.55), belt=1.14, roof=0.735, corner=0.04, soft=0.06, bow=(0.08, 0.03), hub="disc", slid=0.5, seed=28, snow=0.12,
+            low=[(-2.48, 0.40), (2.38, 0.36), (2.56, 0.46), (2.58, 0.80), (2.55, 1.0), (2.44, 1.05), (1.28, 1.155), (-2.55, 1.16), (-2.60, 0.80), (-2.58, 0.48)],
+            cabin=[(1.24, 1.08), (0.62, 1.70), (0.38, 1.775), (-0.45, 1.78), (-0.58, 1.72), (-0.66, 1.1), (-0.6, 0.95), (1.1, 0.95)],
+            windows=[[(0.88, 1.19), (0.55, 1.62), (0.28, 1.69), (-0.32, 1.69), (-0.36, 1.19)]],
+            screen=[(0, 1.17), (0.80, 1.17), (0.665, 1.655), (0, 1.69)], back=[(0, 1.25), (0.66, 1.25), (0.60, 1.63), (0, 1.65)],
+            lamps=[([(0.0, 0.70), (0.86, 0.70), (0.86, 0.985), (0, 0.985)], "chrome"), ([(0.0, 0.72), (0.50, 0.72), (0.50, 0.965), (0, 0.965)], "dark"),
+                   ([(0.53, 0.82), (0.82, 0.82), (0.82, 0.965), (0.53, 0.965)], "head"), ([(0.53, 0.72), (0.84, 0.72), (0.84, 0.80), (0.53, 0.80)], "amber")],
+            tails=[([(0.80, 0.70), (1.0, 0.70), (1.0, 1.07), (0.80, 1.07)], "red"), ([(0.80, 0.70), (1.0, 0.70), (1.0, 0.77), (0.80, 0.77)], "white")],
+            seams=[[(1.04, 1.14), (1.05, 0.6), (0.98, 0.45)], [(-0.43, 1.72), (-0.44, 0.45), (0.98, 0.45)], [(-0.70, 1.2), (-0.70, 0.40)], [(-0.70, 0.45), (-0.70, 0.40)]],
+            bumper=(0.45, 0.62, "chrome"), trim=(0.70, 0.735, "chrome"), skirt=(0.70, "#c8bea6"), chrome_edge=False, bed=(-2.50, -0.78, 0.72))
+    f = sculpt(c)
+
+    def extra(m: Fine, far: bool) -> None:
+        if far:
+            return
+        handles(m, c, [(-0.3, 1.07)])
+        slats(m, c, f, np.array([0.25]), 0.832, 0.855, 0.5, "chrome", CHROME)
+        slats(m, c, f, np.arange(0.06, 0.5, 0.075), 0.725, 0.96, 0.008, "chrome", CHROME)
+        aerial(m, 0.72, 1.4, 1.14)
+        # Two sandbags' worth of lumps and a shovel standing in the bed, left there since the drive.
+        m.push((0.52, 0.98, 0.78), pitch=-16, roll=9)
+        m.tube([(0, 0, 0), (0, 0, 1.02)], 0.016, "wood_raw", 7)
+        m.tube([(-0.06, 0, 1.1), (-0.05, 0, 1.03), (0, 0, 1.0), (0.05, 0, 1.03), (0.06, 0, 1.1)], 0.011, "rubber", 6)
+        m.tube([(-0.065, 0, 1.1), (0.065, 0, 1.1)], 0.014, "rubber", 7)
+        m.pop()
+    return finish(Asset("pickup"), c, f, extra)
+
+
+def sedan_buried() -> Asset:
+    """Only the shape of a car, a bit of one wing and its lamp, and an aerial. Nobody has been out for days."""
+    a = Asset("sedan_buried")
+    f = sculpt(OLD)
+    h = 0.05
+    x, z = np.arange(-1.9, 1.901, h), np.arange(-3.4, 3.401, h)
+    gx, gz = np.meshgrid(x, z, indexing="ij")
+    y = np.arange(0, 1.5, 0.02)
+    top = np.zeros_like(gx)
+    for v in y:
+        top[f.at(np.stack([gx.ravel(), np.full(gx.size, v), gz.ravel()], -1)).reshape(gx.shape) < 0] = v
+    # Snow leans against it as steeply as it will lie, more on the side the wind came from.
+    hill = top.copy()
+    for _ in range(40):
+        for ax, way, drop in ((0, 1, 0.105), (0, -1, 0.062), (1, 1, 0.09), (1, -1, 0.09)):
+            hill = np.maximum(hill, np.roll(hill, way, ax) - drop)
+    rng = np.random.default_rng(2)
+    n = clay.noise((*gx.shape, 1), 0.7, h, rng)[..., 0] + 0.4 * clay.noise((*gx.shape, 1), 0.25, h, rng)[..., 0]
+    hill = soft(hill, 2)
+    hill = hill + (0.2 + 0.03 * n) * np.clip(hill / 0.35, 0, 1) - 0.03
+    # The street side of the nose was brushed bare when something passed.
+    gap = np.exp(-(((gx - 0.98) / 0.33) ** 2 + ((gz - 2.35) / 0.42) ** 2))
+    hill = hill * (1 - 0.72 * np.clip(gap * 1.5 - 0.15, 0, 1))
+    hill[[0, -1]] = hill[:, [0, -1]] = -0.05
+
+    def draw(m: Fine, far: bool) -> None:
+        g = Field(np.where(True, np.arange(-0.2, 2.0, h)[None, :, None] - hill[:, None], 0).astype(np.float32) * 0.75, np.array([x[0], -0.2, z[0]]), h)
+        lay(m, g, 700 if far else 3600, "snow", drop=lambda p: p[:, 1] + 0.03)
+        lay(m, f, 300 if far else 2600, "car", rgb(OLD.color, "car"), coats(OLD), far=far, drop=lambda p: g.at(p) + 0.09)
+        if not far:
+            wheel(m, OLD, OLD.wide - 0.115, OLD.axles[0], False, rng)
+            aerial(m, 0.64, 1.35, 1.0, 0.8)
+            m.box((0.655, -1.27, 1.7), (0.66, -1.17, 1.76), "wool", plain("#b03030", "wool"))
+    both(a, draw)
+    a.solid_box(-1.1, -2.6, 1.05, 2.6, 1.4)
+    return a
+
+
+ASSETS = [van, wagon, sedan_old, sedan_new, pickup, sedan_buried]

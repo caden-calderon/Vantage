@@ -15,6 +15,7 @@ from __future__ import annotations
 import gzip
 import json
 import sys
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -22,6 +23,8 @@ import numba
 import numpy as np
 from PIL import Image
 from scipy import ndimage
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "kit"))
 from palette import BULB, NUMBER, PALETTE, SIZE, strength  # noqa: E402
@@ -33,6 +36,8 @@ W, D = PLAN["tile"]
 KINDS, COLORS = list(SIZE), list(BULB)
 LOTS = [lot["name"] for lot in PLAN["lots"]]
 PARK = len(LOTS) + 1
+MOVING: set[str] = {"train_engine", "train_car", "swing_seat", "swing_seat_snow"}
+"""Drawn one by one, since they move."""
 TYPES = {"uint8": "u8", "uint16": "u16", "uint32": "u32", "int8": "i8", "int16": "i16", "float32": "f32", "float16": "f16"}
 missing: list[str] = []
 
@@ -248,7 +253,8 @@ def shape(parts: list[dict[str, np.ndarray]], name: str) -> tuple[dict[str, np.n
     uv = np.zeros((len(old), 4), np.uint16)
     uv[:, :2] = fit(tile, tl, th)
     if all("light" in p for p in parts):
-        uv[:, 2:] = np.round(np.clip(get("light")[old], 0, 1) * 65535)
+        # Pictures come with their top row first, v = 1.
+        uv[:, 2:] = np.round(np.clip(get("light")[old] * [1, -1] + [0, 1], 0, 1) * 65535)
     nrm = np.zeros((len(old), 4), np.int8)
     nrm[:, :3] = np.round(get("nrm")[old] * 127)
     out = {f"{name}_place": place, f"{name}_uv": uv, f"{name}_nrm": nrm, f"{name}_tint": get("tint")[old], f"{name}_index": index.astype(np.uint32 if len(old) > 65535 else np.uint16)}
@@ -270,6 +276,26 @@ def placed(part: dict[str, np.ndarray], m: np.ndarray, at: np.ndarray, glow: np.
     if glow is not None:
         out["glow"] = glow
     return out
+
+
+def glazed(p: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """Window glass: where each corner lies in its own sash, 0 to 1 both ways, and in the tint how wide and tall that is, in quarters of 4 m. For frost, which grows from the edges."""
+    n, index = len(p["pos"]), p["index"]
+    link = coo_matrix((np.ones(len(index) * 2), (np.r_[index[:, 0], index[:, 1]], np.r_[index[:, 1], index[:, 2]])), (n, n))
+    _, piece = connected_components(link, directed=False)
+    side = np.stack([-p["nrm"][:, 2], p["nrm"][:, 0]], -1)
+    side /= np.maximum(np.linalg.norm(side, axis=1, keepdims=True), 1e-6)
+    uv = np.stack([(p["pos"][:, [0, 2]] * side).sum(-1), p["pos"][:, 1]], -1)
+    lo, hi = np.full((piece.max() + 1, 2), 1e9), np.full((piece.max() + 1, 2), -1e9)
+    np.minimum.at(lo, piece, uv)
+    np.maximum.at(hi, piece, uv)
+    size = np.maximum(hi - lo, 1e-3)
+    tint = np.zeros((n, 4), np.uint8)
+    tint[:, :2] = np.clip(np.round(size[piece] / 4 * 255), 1, 255)
+    tint[:, 2] = piece * 37 % 256
+    # `shape` turns the second round, as pictures want it.
+    at = (uv - lo[piece]) / size[piece]
+    return p | {"light": np.stack([at[:, 0], 1 - at[:, 1]], -1), "tint": tint}
 
 
 def nearest_lot(x: float, z: float) -> int:
@@ -305,6 +331,45 @@ def picture(path: Path, a: np.ndarray, quality: int) -> None:
     Image.fromarray(a).save(path, quality=quality, subsampling="4:4:4", speed=5)
 
 
+def deep(path: Path) -> np.ndarray:
+    """A PNG of 16 bits a channel, which PIL cannot read."""
+    b = path.read_bytes()
+    at, idat, (w, h) = 8, b"", (0, 0)
+    while at < len(b):
+        n, kind = int.from_bytes(b[at : at + 4]), b[at + 4 : at + 8]
+        if kind == b"IHDR":
+            w, h = int.from_bytes(b[at + 8 : at + 12]), int.from_bytes(b[at + 12 : at + 16])
+        elif kind == b"IDAT":
+            idat += b[at + 8 : at + 8 + n]
+        at += n + 12
+    raw = np.frombuffer(zlib.decompress(idat), np.uint8).reshape(h, 1 + w * 6)
+    return unfilter(raw[:, 0].copy(), raw[:, 1:].copy()).reshape(h, w, 3, 2) @ np.array([256, 1])
+
+
+@numba.njit(cache=True)
+def unfilter(kinds: np.ndarray, rows: np.ndarray) -> np.ndarray:
+    h, n = rows.shape
+    for y in range(h):
+        for x in range(n):
+            a = int(rows[y, x - 6]) if x >= 6 else 0
+            b = int(rows[y - 1, x]) if y else 0
+            c = int(rows[y - 1, x - 6]) if y and x >= 6 else 0
+            k = kinds[y]
+            if k == 1:
+                add = a
+            elif k == 2:
+                add = b
+            elif k == 3:
+                add = (a + b) // 2
+            elif k == 4:
+                p = a + b - c
+                add = a if abs(p - a) <= abs(p - b) and abs(p - a) <= abs(p - c) else b if abs(p - b) <= abs(p - c) else c
+            else:
+                add = 0
+            rows[y, x] = (int(rows[y, x]) + add) & 255
+    return rows
+
+
 def assets(names: list[str]) -> None:
     things = PLAN["things"]
     # A house alone in its own axes, with its own pictures of light.
@@ -314,25 +379,26 @@ def assets(names: list[str]) -> None:
         parts, info = asset(lot["name"])
         arrays, heads = {}, {}
         for part, p in parts.items():
-            a, heads[part] = shape([placed(p, np.eye(3), np.zeros(3))], part)
+            a, heads[part] = shape([glazed(placed(p, np.eye(3), np.zeros(3))) if part == "pane" else placed(p, np.eye(3), np.zeros(3))], part)
             arrays |= a
-        most = [[1, 1, 1], [1, 1, 1]]
-        look = {}
         f = LIGHT / f"{lot['name']}.json"
-        baked = json.loads(f.read_text()) if f.exists() else None
-        for part in ("near", "far"):
-            for which in "ab":
-                src = LIGHT / f"{lot['name']}_{part}_{which}.png"
-                if baked and src.exists():
-                    im = np.asarray(Image.open(src))
-                    im = (im / 257 + 0.5).astype(np.uint8) if im.dtype != np.uint8 else im
-                    picture(OUT / f"{lot['name']}_{part}_{which}.avif", im[..., :3], 82)
-                    look[part] = True
-        crate(OUT / f"{lot['name']}.crate", arrays, {"parts": heads, "baked": baked if look else None, "most": most})
+        baked = None
+        if f.exists() and all((LIGHT / f"{lot['name']}_{p}_{w}.png").exists() for p in ("near", "far") for w in "ab") and (KIT / f"{lot['name']}.npz").exists():
+            most = json.loads(f.read_text())["most"]
+            baked = {p: {w: most[f"{p}_{w}"] for w in "ab"} for p in ("near", "far")}
+            for p in ("near", "far"):
+                for w in "ab":
+                    picture(OUT / f"{lot['name']}_{p}_{w}.avif", (deep(LIGHT / f"{lot['name']}_{p}_{w}.png") / 257 + 0.5).astype(np.uint8), 80)
+        else:
+            missing.append(f"light of {lot['name']}")
+        crate(OUT / f"{lot['name']}.crate", arrays, {"parts": heads, "baked": baked})
     # Whatever stands about, gathered by the lot it stands on or nearest to: drawn in one go, since the light on each is its own anyway.
     groups: dict[int, list[int]] = {}
     for i, t in enumerate(things):
-        if t["asset"] in ("great_spruce", "sapling_lit"):
+        if t["asset"] in MOVING:
+            continue
+        if t["asset"] == "great_spruce":
+            groups[len(LOTS) + 1] = [i]
             continue
         groups.setdefault(LOTS.index(t["lot"]) if t.get("lot") else nearest_lot(t["x"], t["z"]) if t["asset"] in ("streetlamp", "hydrant") else len(LOTS), []).append(i)
     for g, members in groups.items():
@@ -349,8 +415,8 @@ def assets(names: list[str]) -> None:
                 some.append(placed(p, turn(t["yaw"], t["scale"]), np.array([t["x"], t["y"], t["z"]]) - origin, corner_light(i, t["asset"], part, p["corner"])))
             a, heads[part] = shape(some, part)
             arrays |= a
-        crate(OUT / f"yard_{g}.crate", arrays, {"parts": heads, "origin": origin.tolist()})
-    for name in sorted({t["kind"] for t in PLAN["trees"]} | {"great_spruce", "sapling_lit"}):
+        crate(OUT / f"yard_{g}.crate", arrays, {"parts": heads, "origin": origin.tolist(), "swap": 34 if g > len(LOTS) else 17})
+    for name in sorted({t["kind"] for t in PLAN["trees"]} | {m for m in MOVING if (KIT / f"{m}.npz").exists()}):
         if names and name not in names:
             continue
         parts, _ = asset(name)
@@ -456,12 +522,11 @@ def world() -> None:
         arrays["cover"] = np.nan_to_num(baked["cover"], nan=0, posinf=0).astype(np.float16)
     arrays["bulb_at"], arrays["bulb_look"] = bulbs, looks
     arrays["lamp"] = np.array([[*at, *rgb, c, size, ["porch", "table", "ceiling", "candle", "fire", "tv", "figure", "sodium"].index(k)] for at, rgb, _, k, c, size, _ in lamps], np.float32)
-    kinds = sorted({t["kind"] for t in PLAN["trees"]} | {"great_spruce", "sapling_lit"})
+    kinds = sorted({t["kind"] for t in PLAN["trees"]})
     trees = [[kinds.index(t["kind"]), t["x"], t["y"], t["z"], t["yaw"], t["scale"]] for t in PLAN["trees"]]
-    trees += [[kinds.index(t["asset"]), t["x"], t["y"], t["z"], t["yaw"], t["scale"]] for t in PLAN["things"] if t["asset"] in ("great_spruce", "sapling_lit")]
     arrays["trees"] = np.array(trees, np.float32)
     head = {"tile": [W, D], "lots": PLAN["lots"], "pond": PLAN["pond"], "road": PLAN["road"], "kinds": kinds, "most": [round(v, 5) for v in most], "solids": solids, "sounds": sounds,
-            "things": [{k: t[k] for k in ("asset", "x", "y", "z", "yaw")} for t in PLAN["things"]], "yards": sorted(int(f.stem.split("_")[1]) for f in OUT.glob("yard_*.crate")),
+            "things": [{k: t[k] for k in ("asset", "x", "y", "z", "yaw")} for t in PLAN["things"]], "moving": sorted(m for m in MOVING if (KIT / f"{m}.npz").exists()), "yards": sorted(int(f.stem.split("_")[1]) for f in OUT.glob("yard_*.crate")),
             "bulbs": {"kinds": KINDS, "size": [SIZE[k] for k in KINDS], "colors": [BULB[c][0] for c in COLORS], "strength": [[strength(k, c) for c in COLORS] for k in KINDS]},
             "palette": [[s.metres, s.rough, ["matt", "snow", "lit", "screen", "cloth"].index(s.kind)] for s in PALETTE.values()], "glow": GLOW}
     crate(OUT / "world.crate", arrays, head)

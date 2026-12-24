@@ -1,0 +1,145 @@
+# /// script
+# requires-python = ">=3.12,<3.14"
+# dependencies = ["numpy", "scipy", "pillow", "numba", "warp-lang==1.20.1"]
+# ///
+"""Light on every corner of everything that stands about (plan.json's `things`), each where it stands. Needs air.py's ground and air for what comes by way of other surfaces.
+
+usage: ~/.cache/vantage-agents/gpu uv run tools/light/things.py [ASSET or NUMBER ...]       all of them without names
+
+out/light/things/NNN_ASSET.npz   NNN is the thing's place in plan.json's `things`. near, far: float16 (corners, 5): electric rgb, sky (1 is all of it), sodium, for each corner of the mesh
+                                 in the .blend. Only corners that tools/kit/export.py kept are filled in (its PART_corner); the others are 0.
+out/light/things.json            {"NNN_ASSET": {"near": hash, "far": hash}}: the first 16 letters of sha1 over PART_pos and PART_corner of out/kit/ASSET.npz, as bytes one after the other.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import warp as wp
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rays  # noqa: E402
+from air import bounced, ground_at, texture  # noqa: E402
+from rays import CARD, Tree, direct, from_snow, look, over  # noqa: E402
+from world import LIGHT, NAMES, SNOW, everything, heights, lights, solid  # noqa: E402
+
+wp.set_module_options({"enable_backward": False})
+
+
+@wp.kernel
+def corners(id: wp.uint64, t: Tree, h: wp.array2d(dtype=float), kind: wp.array(dtype=wp.uint8), tone: wp.array(dtype=wp.vec3), ground: wp.array2d(dtype=wp.vec4), sky: wp.array2d(dtype=float),
+            air: wp.Texture3D, airsky: wp.Texture3D, at: wp.array(dtype=wp.vec3), nrm: wp.array(dtype=wp.vec3), snow: wp.array(dtype=wp.uint8), snow_at: wp.array(dtype=wp.vec3),
+            snow_much: wp.array(dtype=wp.vec3), side: int, light: wp.array(dtype=wp.vec4), open: wp.array(dtype=float)):
+    i = wp.tid()
+    rng = wp.rand_init(23, i)
+    n = nrm[i]
+    p = at[i] + n * 0.006
+    # What is sunk in the snow is lit as at its surface.
+    level = ground_at(h, p[0], p[2]) + 0.02
+    if p[1] < level:
+        p = wp.vec3(p[0], level, p[2])
+    sum = direct(id, t, p, n, 1.0, 0.0001, 0.006, wp.rand_init(29, i)).light
+    if snow[i] > wp.uint8(0) and snow_at.shape[0] > 0:
+        g = from_snow(at[i], n, snow_at, snow_much)
+        sum += wp.vec4(g[0], g[1], g[2], 0.0)
+    more = wp.vec4()
+    free = float(0.0)
+    for a in range(side):
+        for b in range(side):
+            hit = look(id, p, over(n, (float(a) + wp.randf(rng)) / float(side), (float(b) + wp.randf(rng)) / float(side)), 70.0)
+            if hit.face < 0:
+                free += 1.0
+            else:
+                v, s = bounced(id, hit, kind, tone, ground, sky, air, airsky)
+                more += v
+                free += s
+    f = 1.0 / float(side * side)
+    light[i] = sum + more * f
+    open[i] = free * f
+
+
+def points(part: dict[str, np.ndarray], many: int, rng: np.random.Generator) -> np.ndarray:
+    """(many, corners, 3): places on the faces round each corner, a little way in: a corner itself often sits inside the next thing."""
+    pos, index = part["pos"].astype(np.float64), part["index"].astype(np.int64)
+    n = len(pos)
+    flat = index.ravel()
+    order = np.argsort(flat, kind="stable")
+    first = np.searchsorted(flat[order], np.arange(n))
+    count = np.maximum(np.bincount(flat, minlength=n), 1)
+    out = []
+    for k in range(many):
+        pick = order[np.minimum(first + (k + rng.integers(0, 2, n)) % count, len(order) - 1)]
+        tri = index[pick // 3]
+        mid = pos[tri].mean(1) - pos
+        far = np.linalg.norm(mid, axis=1, keepdims=True)
+        out.append(pos + mid * np.minimum(0.45, 0.1 / np.maximum(far, 1e-6)) * rng.uniform(0.5, 1, (n, 1)))
+    return np.stack(out)
+
+
+def mark(part: dict[str, np.ndarray]) -> str:
+    return hashlib.sha1(part["pos"].tobytes() + part["corner"].tobytes()).hexdigest()[:16]
+
+
+def main() -> None:
+    want, t0 = [a for a in sys.argv[1:] if not a.startswith("--")], time.time()
+    if not (LIGHT / "air.npz").exists():
+        raise SystemExit("tools/light/air.py first")
+    placed = everything()
+    todo = [p for p in placed if p.thing >= 0 and (not want or p.asset in want or str(p.thing) in want)]
+    if not todo:
+        raise SystemExit("nothing to do: none of that is built yet")
+    lamps = lights(placed)
+    tree = rays.tree(lamps, 0.06, 0.02, 0.004)
+    own = [l for l in lamps if l.buried > 0]
+    g, a = np.load(LIGHT / "ground.npz"), np.load(LIGHT / "air.npz")
+    e = g["ground"].astype(np.float32)
+    ground, sky = wp.array(e[..., [0, 1, 2, 4]], dtype=wp.vec4, device=CARD), wp.array(e[..., 3], dtype=float, device=CARD)
+    air, airsky = texture(a["air"]), texture(a["sky"] / 255.0)
+    h = wp.array(heights(), dtype=float, device=CARD)
+    folder = LIGHT / "things"
+    folder.mkdir(exist_ok=True)
+    note = LIGHT / "things.json"
+    known = json.loads(note.read_text()) if note.exists() else {}
+    results: dict[int, dict] = {p.thing: {} for p in todo}
+    total = 0
+    houses = {p.asset for p in placed if p.thing < 0 and not p.tree}
+    for part in ("near", "far"):
+        s = solid(placed, near=houses | ({p.asset for p in placed if not p.tree} if part == "near" else set()))
+        mesh = rays.mesh(s)
+        kind, tone = wp.array(s.kind, dtype=wp.uint8, device=CARD), wp.array(s.albedo, dtype=wp.vec3, device=CARD)
+        for p in todo:
+            m = p.parts.get(part, p.parts["near"])
+            many = 6 if part == "near" else 12
+            at = p.put(points(m, many, np.random.default_rng(p.thing)))
+            n, all_ = len(m["pos"]), at.reshape(-1, 3)
+            mine = [l for l in own if np.hypot(l.at[0] - p.at[0], l.at[2] - p.at[2]) < 12]
+            nrm = np.tile(p.way(m["nrm"]), (many, 1)).astype(np.float32)
+            light, free = wp.zeros(len(all_), dtype=wp.vec4, device=CARD), wp.zeros(len(all_), dtype=float, device=CARD)
+            wp.launch(corners, len(all_), [mesh.id, tree, h, kind, tone, ground, sky, air, airsky, wp.array(all_.astype(np.float32), dtype=wp.vec3, device=CARD), wp.array(nrm, dtype=wp.vec3, device=CARD),
+                                           wp.array(np.tile(m["mat"] == NAMES.index("snow"), many).astype(np.uint8), dtype=wp.uint8, device=CARD),
+                                           wp.array(np.array([l.at for l in mine], np.float32).reshape(-1, 3), dtype=wp.vec3, device=CARD),
+                                           wp.array(np.array([l.rgb * l.buried / SNOW for l in mine], np.float32).reshape(-1, 3), dtype=wp.vec3, device=CARD), 5], [light, free], device=CARD)
+            v = np.c_[light.numpy(), free.numpy()].reshape(many, n, 5).mean(0)[:, [0, 1, 2, 4, 3]]
+            # Corners that differ only in their texture's place or tint are one spot, and must not show a seam.
+            _, same = np.unique(np.c_[np.round(m["pos"] * 2000), np.round(m["nrm"] * 4)].astype(np.int64), axis=0, return_inverse=True)
+            same = same.ravel()
+            c = np.bincount(same)
+            v = np.stack([np.bincount(same, v[:, k]) / c for k in range(5)], -1)[same]
+            out = np.zeros((int(m["corner"].max()) + 1, 5), np.float16)
+            out[m["corner"]] = v
+            results[p.thing][part] = out
+            total += n
+            known.setdefault(f"{p.thing:03d}_{p.asset}", {})[part] = mark(m)
+    for p in todo:
+        np.savez(folder / f"{p.thing:03d}_{p.asset}.npz", **results[p.thing])
+    note.write_text(json.dumps(known, indent=1))
+    print(f"{len(todo)} things, {total} corners in {time.time() - t0:.0f} s, {wp.get_mempool_used_mem_high(CARD) / 1e6:.0f} MB on the card")
+
+
+if __name__ == "__main__":
+    main()

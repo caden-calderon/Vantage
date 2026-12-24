@@ -14,7 +14,7 @@ export function createView() {
     /** How far the wind has blown so far, and how fast the walker is moving. */
     drift: uniform(new Vector3()), walk: uniform(new Vector3()),
     /** Extinction per metre, forwardness, how much of the night sky the snow in the air passes on. */
-    air: uniform(new Vector3(0.019, 0.7, 1.0)),
+    air: uniform(new Vector3(0.0125, 0.7, 1.0)),
     /** Mean wind, and what it is blowing right now with its gusts, metres a second. */
     wind: uniform(new Vector3(-0.42, -1.05, 0.3)), gale: uniform(new Vector3()),
     /** How much snow falls. */
@@ -22,10 +22,10 @@ export function createView() {
     /** Flakes: brightness, how far they hide what is behind, brightness of the far sheets, density of each flake. */
     snow: uniform(new Vector4(2.6, 0.7, 1.5, 1.0)),
     /** Night sky: what an open white surface gets from it, all told. */
-    night: uniform(new Vector3(0.00021, 0.00043, 0.00125)),
+    night: uniform(new Vector3(0.00016, 0.0004, 0.00135)),
     /** Colour of the sodium lamps, which changes as they warm. */
     sodium: uniform(new Vector3(1, 0.26, 0.0)),
-    exposure: uniform(330),
+    exposure: uniform(170),
   };
 }
 export type View = ReturnType<typeof createView>;

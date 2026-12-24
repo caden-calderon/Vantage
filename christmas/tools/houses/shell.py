@@ -1,0 +1,559 @@
+"""The parts a house is made of. A house is described once and built twice: `fine` for 0 to 14 m, and coarse, where every part draws less of itself.
+
+Work happens in frames. Inside `with h.wall(...)` x runs along the wall from its left end as seen from outside, z is height, -y points out of the house; windows and
+doors declared there cut their own holes, and the wall is laid around them when the block ends.
+"""
+
+from __future__ import annotations
+
+import math
+import sys
+import zlib
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kit"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "rooms"))
+from kit import PLAIN, Asset, Mesh, srgb  # noqa: E402
+
+Rect = tuple[float, float, float, float]
+"""x0, z0, x1, z1 on a wall"""
+Tint = tuple[float, ...]
+
+
+def hue(hex_: str, base: str = "trim", wear: float = 0.0) -> Tint:
+    """A tint; what is lighter than the material can go keeps its hue."""
+    c = np.array([int(hex_.lstrip("#")[i : i + 2], 16) / 255 for i in (0, 2, 4)])
+    want = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    unit = np.array(srgb("#404040", base)[:3]) / 0.05126945837404324
+    t = want * unit
+    if t.max() > 1:
+        t /= t.max()
+    return (*map(float, t), wear)
+
+
+def coat(hex_: str) -> tuple[str, Tint]:
+    """Paint in any colour: light ones on the light base."""
+    c = [int(hex_.lstrip("#")[i : i + 2], 16) for i in (0, 2, 4)]
+    return ("trim", hue(hex_, "trim")) if max(c) > 0xAC else ("paint", hue(hex_, "paint"))
+
+
+WHITE, BLACK = hue("#e9e6dc"), hue("#17181a", "metal")
+ROOM = hue("#e2cfa6", "plaster")
+
+
+def smooth(a: float, b: float, x: np.ndarray | float) -> np.ndarray:
+    t = np.clip((np.asarray(x, float) - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def ripple(x: np.ndarray, y: np.ndarray, seed: float) -> np.ndarray:
+    """Soft lumps a metre or two across, about -1 to 1: the same for the near and the far house."""
+    s = seed * 2.39
+    return (np.sin(x * 1.7 + s + 1.4 * np.sin(y * 0.9 + s * 1.7)) + 0.7 * np.sin(y * 2.3 + s * 0.6 + 0.9 * np.sin(x * 1.3 + s)) + 0.45 * np.sin(x * 4.1 - y * 1.6 + s * 2.2)) / 2.0
+
+
+class House:
+    def __init__(self, a: Asset, fine: bool, rooms: dict) -> None:
+        self.a, self.fine, self.m = a, fine, a.near if fine else a.far
+        self.holes: list[Rect] = []
+        self.roofs: list = []
+        self.strings = 0
+        self.rooms = rooms
+        """What the fine pass put in each room, for the coarse one to thin out."""
+
+    def rand(self, tag: str) -> np.random.Generator:
+        return np.random.default_rng(zlib.crc32(f"{self.a.name}/{tag}".encode()))
+
+    @contextmanager
+    def at(self, p: Sequence[float], yaw: float = 0, pitch: float = 0, roll: float = 0) -> Iterator[None]:
+        meshes = [self.m] + ([self.a.pane] if self.fine else [])
+        for q in meshes:
+            q.push(p, yaw, pitch, roll)
+        yield
+        for q in meshes:
+            q.pop()
+
+    # --- Walls
+    @contextmanager
+    def wall(self, p: Sequence[float], yaw: float, w: float, z0: float, z1: float, skin: tuple[str, Tint], patches: Sequence[tuple[float, float, float, float, str, Tint]] = (),
+             tops: Sequence[tuple[float, float]] | None = None, corners: Tint | None = None, corner_from: float = 0.0, corner_to: float | None = None, ends: str = "lr") -> Iterator[None]:
+        """tops: the wall's upper edge as (x, z) from left to right, bulging upward only; left out it is level at z1. patches lie over the skin, later ones over earlier ones."""
+        with self.at(p, yaw):
+            before, self.holes = self.holes, []
+            yield
+            top = list(tops or [(0, z1), (w, z1)])
+            lay(self.m, z0, top, self.holes, [(-1e9, -1e9, 1e9, 1e9, *skin), *patches])
+            if corners:
+                for end in ends:
+                    x0, x1 = (-0.018, 0.085) if end == "l" else (w - 0.085, w + 0.018)
+                    t = corner_to or (top[0][1] if end == "l" else top[-1][1])
+                    self.m.box((x0, -0.018, corner_from), (x1, 0.01, t), "trim", corners, skip="kbt" + ("l" if end == "l" else "r"))
+            self.holes = before
+
+    def ledge(self, x0: float, x1: float, z: float, mat: str = "brick", tint: Tint = PLAIN, out: float = 0.05, tall: float = 0.075, snow: bool = True) -> None:
+        """A course standing out of the wall, where brick stops and siding begins."""
+        self.m.box((x0, -out, z - tall), (x1, 0.0, z), mat, tint, skip="k")
+        if snow and self.fine:
+            self.snow_bar([(x0 + 0.01, -out / 2, z), (x1 - 0.01, -out / 2, z)], out, 0.035, seg=0.35, tag=f"ledge{x0}{z}")
+
+    # --- Windows
+    def window(self, x: float, sill: float, w: float, tall: float, units: Sequence[tuple[str, float]] = (("dh", 1),), grid: tuple[int, int] = (1, 1), trim: float = 0.07, tint: Tint = WHITE,
+               shutters: tuple[str, Tint] | None = None, louvre: bool = True, shutter: float = 0.33, sill_of: tuple[str, Tint] | None = None, behind: str = "curtain", arch: bool = False, fill: tuple[str, Tint] = ("trim", WHITE), deep: float = 0.13,
+               snow: float = 1.0, **more: object) -> Rect:
+        """x: its middle. units: sashes side by side with their share of the width: dh (double-hung), fix, slide, case. grid: lights across and up in each sash."""
+        m, fine = self.m, self.fine
+        r = x0, z0, x1, z1 = (x - w / 2, sill, x + w / 2, sill + tall)
+        self.holes.append(r)
+        ring(m, r, trim, -0.028, 0.0, "trim", tint, inner=0.06 if fine else 0.045, grow=True, arch=arch, fill=fill)
+        run = sum(k for _, k in units)
+        at, n = x0, len(units)
+        spring = z1 - w / 2 if arch else z1
+        for i, (kind, share) in enumerate(units):
+            wide = w * share / run
+            u0, u1 = at + (0.02 if i else 0), at + wide - (0.02 if i < n - 1 else 0)
+            at += wide
+            if i < n - 1:
+                m.box((u1, 0.0, z0), (u1 + 0.04, 0.06, z1), "trim", tint, skip="kbt")
+            self._sashes((u0, z0, u1, spring), kind, grid, tint)
+        if arch:
+            m.box((x0, 0.0, spring - 0.03), (x1, 0.06, spring + 0.03), "trim", tint, skip="klr")
+            self._sunburst(x, spring + 0.03, w / 2, tint)
+        if sill_of:
+            m.box((x0 - 0.05, -0.05, z0 - 0.075), (x1 + 0.05, 0.05, z0 + 0.005), *sill_of, skip="k")
+        else:
+            m.box((x0 - trim - 0.02, -0.06, z0 - 0.04), (x1 + trim + 0.02, 0.05, z0 + 0.004), "trim", tint, skip="k")
+        if snow > 0:
+            self.snow_bar([(x0 - 0.02, -0.012, z0 + 0.004), (x1 + 0.02, -0.012, z0 + 0.004)], 0.095, 0.075 * snow, seg=0.17, tag=f"sill{x:.2f}{sill:.2f}", sag=0.45)
+            if fine and "dh" in {k for k, _ in units}:
+                at = x0
+                for kind, share in units:
+                    wide = w * share / run
+                    if kind == "dh":
+                        zm = z0 + (spring - z0) / 2
+                        self.snow_bar([(at + 0.05, 0.043, zm + 0.02), (at + wide - 0.05, 0.043, zm + 0.02)], 0.024, 0.016 * snow, seg=0.3, tag=f"rail{at:.2f}{sill:.2f}", sag=0.5)
+                    at += wide
+        if shutters:
+            for side in (-1, 1):
+                c = x + side * (w / 2 + trim + 0.01 + shutter / 2)
+                self.shutter((c - shutter / 2, z0 - 0.01, c + shutter / 2, z1 + 0.01), shutters, louvre)
+        if behind != "room":
+            self.behind(r, behind, y=deep, **more)  # type: ignore[arg-type]
+        return r
+
+    def _sashes(self, r: Rect, kind: str, grid: tuple[int, int], tint: Tint) -> None:
+        x0, z0, x1, z1 = r
+        if kind == "dh":
+            zm = (z0 + z1) / 2
+            parts = [((x0, zm - 0.018, x1, z1), 0.022, 0.04), ((x0, z0, x1, zm + 0.018), 0.045, 0.045)]
+        elif kind == "slide":
+            xm = (x0 + x1) / 2
+            parts = [((x0, z0, xm + 0.02, z1), 0.022, 0.04), ((xm - 0.02, z0, x1, z1), 0.045, 0.04)]
+        else:
+            parts = [(r, 0.03, 0.045 if kind == "case" else 0.028)]
+        for s, y, t in parts:
+            ring(self.m, s, t, y, y + 0.022, "trim", tint, inner=y + 0.022, sides="i" if self.fine else "")
+            a, b, c, d = s[0] + t, s[1] + t, s[2] - t, s[3] - t
+            if self.fine:
+                self.a.pane.poly([(a, y + 0.012, b), (c, y + 0.012, b), (c, y + 0.012, d), (a, y + 0.012, d)], "glass_dark")
+            nx, nz = grid
+            for i in range(1, nx):
+                g = a + (c - a) * i / nx
+                self._bar((g - 0.01, b, g + 0.01, d), y + 0.004, tint)
+            for j in range(1, nz):
+                g = b + (d - b) * j / nz
+                self._bar((a, g - 0.01, c, g + 0.01), y + 0.004, tint)
+
+    def _bar(self, r: Rect, y: float, tint: Tint) -> None:
+        if self.fine:
+            self.m.box((r[0], y, r[1]), (r[2], y + 0.014, r[3]), "trim", tint, skip="kbt" if r[3] - r[1] > r[2] - r[0] else "klr")
+        else:
+            self.m.poly([(r[0], y, r[1]), (r[2], y, r[1]), (r[2], y, r[3]), (r[0], y, r[3])], "trim", tint)
+
+    def _sunburst(self, x: float, z: float, r: float, tint: Tint) -> None:
+        n = 16 if self.fine else 8
+        a = np.linspace(0, math.pi, n + 1)
+        rim = np.stack([x + r * np.cos(a), np.full(n + 1, 0.0), z - 0.03 + r * np.sin(a)], -1)
+        rim[:, 2] = np.maximum(rim[:, 2], z)
+        inner = np.stack([x + (r - 0.04) * np.cos(a), np.full(n + 1, 0.0), np.maximum(z - 0.03 + (r - 0.04) * np.sin(a), z)], -1)
+        for q, y in ((rim, 0.03), (inner, 0.03)):
+            q[:, 1] = y
+        self.m.add(np.vstack([rim, inner]), [(k, k + 1, n + 2 + k, n + 1 + k) for k in range(n)], "trim", tint)
+        if self.fine:
+            self.a.pane.add(np.vstack([inner + (0, 0.012, 0), [(x, 0.042, z)]]), [(k, k + 1, n + 1) for k in range(n)], "glass_dark")
+        for t in np.linspace(0, math.pi, 7)[1:-1]:
+            d, s = np.array([math.cos(t), 0, math.sin(t)]), np.array([-math.sin(t), 0, math.cos(t)]) * 0.009
+            p, q = np.array([x, 0.034, z]) + d * r * 0.3, np.array([x, 0.034, z - 0.02]) + d * (r - 0.03)
+            self.m.poly([p - s, q - s, q + s, p + s], "trim", tint)
+        b = np.linspace(0, math.pi, 9)
+        for k in range(8):
+            v = [(x + q * math.cos(t), 0.033, z + q * math.sin(t)) for q, t in ((r * 0.32, b[k]), (r * 0.32, b[k + 1]), (r * 0.27, b[k + 1]), (r * 0.27, b[k]))]
+            self.m.poly(v, "trim", tint)
+
+    def shutter(self, r: Rect, paint: tuple[str, Tint], louvre: bool = True) -> None:
+        x0, z0, x1, z1 = r
+        if not self.fine:
+            self.m.box((x0, -0.03, z0), (x1, 0, z1), *paint, skip="kb")
+            return
+        if not louvre:
+            zm = z0 + (z1 - z0) * 0.55
+            self.slab((x0, z0, x1, z1), -0.03, [(x0 + 0.055, z0 + 0.07, x1 - 0.055, zm - 0.035), (x0 + 0.055, zm + 0.035, x1 - 0.055, z1 - 0.07)], *paint, 0.012, edge=0.03)
+            return
+        zm = (z0 + z1) / 2
+        ring(self.m, r, 0.045, -0.032, 0.0, *paint, inner=-0.008)
+        self.m.box((x0 + 0.045, -0.032, zm - 0.03), (x1 - 0.045, -0.008, zm + 0.03), *paint, skip="klr")
+        for a, b in ((z0 + 0.045, zm - 0.03), (zm + 0.03, z1 - 0.045)):
+            n = max(3, round((b - a) / 0.052))
+            for k in range(n):
+                p, q = a + (b - a) * k / n, a + (b - a) * (k + 1) / n
+                self.m.poly([(x0 + 0.045, -0.026, p), (x1 - 0.045, -0.026, p), (x1 - 0.045, -0.006, q), (x0 + 0.045, -0.006, q)], *paint)
+
+    # --- What stands close behind the glass where nobody gets to look into a room
+    def behind(self, r: Rect, style: str, y: float = 0.13, much: float = 0.1, tint: Tint | None = None, depth: float = 0.75, pad: tuple[float, float, float, float] = (0.3, 0.35, 0.3, 0.25), wall: Tint = ROOM,
+               lamp: str = "table", candles: int = 0, down: float = 0.5, color: Sequence[float] = (1, 0.42, 0.10), room: str = "", at: float | None = None, high: float = 0.45, gap: float = 0.0) -> None:
+        """curtain (sheer, drawn), tied (two, held back), blind (slats), shade (roller, `down` of the way), open (nothing); add a lamp (`much`) in a shallow box, or none: dark."""
+        m, (x0, z0, x1, z1) = self.m, r
+        a, b, c, d = x0 - pad[0], z0 - pad[1], x1 + pad[2], z1 + pad[3]
+        back = y + depth
+        tunnel(m, r, 0.045, y, "trim", WHITE)
+        dark = much <= 0 and not candles
+        if dark and style in ("dark", "blind", "curtain", "shade") and not self.fine:
+            back = y + 0.1
+        m.poly([(a, back, b), (c, back, b), (c, back, d), (a, back, d)], "plaster", wall)
+        m.poly([(a, y, b), (a, back, b), (a, back, d), (a, y, d)], "plaster", wall)
+        m.poly([(c, back, b), (c, y, b), (c, y, d), (c, back, d)], "plaster", wall)
+        m.poly([(a, y, b), (c, y, b), (c, back, b), (a, back, b)], "carpet")
+        m.poly([(a, back, d), (c, back, d), (c, y, d), (a, y, d)], "plaster", wall)
+        lay(m, b, [(a, d), (c, d)], [r], [(-1e9, -1e9, 1e9, 1e9, "plaster", wall)], y=y, flip=True)
+        t = tint or hue("#efe4cb", "curtain")
+        e = 0.03
+        if style == "curtain":
+            if gap:
+                xm = (x0 + x1) / 2
+                self.drape(x0 - e, xm - gap / 2, z0 - 0.05, z1 + e, y + 0.05, t)
+                self.drape(xm + gap / 2, x1 + e, z0 - 0.05, z1 + e, y + 0.05, t)
+            else:
+                self.drape(x0 - e, x1 + e, z0 - 0.05, z1 + e, y + 0.05, t)
+        elif style == "tied":
+            xm = (x0 + x1) / 2
+            self.drape(x0 - e, xm + 0.02, z0 - 0.05, z1 + e, y + 0.05, t, tie=-1)
+            self.drape(xm - 0.02, x1 + e, z0 - 0.05, z1 + e, y + 0.065, t, tie=1)
+        elif style == "blind":
+            self.slats((x0 - 0.01, z0 + (z1 - z0) * (1 - max(down, 0.02)) if down < 0.98 else z0 + 0.01, x1 + 0.01, z1), y + 0.03, t)
+        elif style == "shade":
+            z = z1 - (z1 - z0) * down
+            m.poly([(x0 - 0.01, y + 0.03, z), (x1 + 0.01, y + 0.03, z), (x1 + 0.01, y + 0.03, z1), (x0 - 0.01, y + 0.03, z1)], "curtain", t)
+            m.box((x0, y + 0.024, z - 0.02), (x1, y + 0.036, z), "trim", t, skip="lr")
+        xm = (x0 + x1) / 2
+        if candles == 3:  # an arch of three on one foot
+            m.box((xm - 0.12, y - 0.045, z0 + 0.005), (xm + 0.12, y - 0.015, z0 + 0.03), "plastic", hue("#efe6cf", "plastic"), skip="b")
+            for dx, up in ((-0.095, 0.02), (0, 0.075), (0.095, 0.02)):
+                self.candle(xm + dx, z0 + up, y - 0.03, 0.1)
+        elif candles:
+            self.candle(xm, z0, y - 0.03)
+        if much > 0 and self.fine:
+            self.a.lamp(lamp, (at if at is not None else (x0 + x1) / 2 + 0.12 * (x1 - x0), back - 0.25, z0 + (z1 - z0) * high), much, color, 0.06, room=room)
+
+    def drape(self, x0: float, x1: float, z0: float, z1: float, y: float, tint: Tint, tie: int = 0, mat: str = "curtain") -> None:
+        """Cloth hanging in folds. tie: -1 or 1, held back to that side."""
+        w = x1 - x0
+        folds = max(2, round(w / 0.11))
+        s = x0 * 7.7 + z0 * 3.1
+
+        def at(u: np.ndarray, v: np.ndarray) -> np.ndarray:
+            deep = 0.022 + 0.008 * np.sin(u * 9 + s)
+            x = x0 + u * w
+            if tie:
+                keep = 1 - 0.62 * np.exp(-(((v - 0.36) / 0.2) ** 2)) - 0.3 * smooth(0.36, 0.1, v)
+                x = np.where(tie < 0, x0 + u * w * keep, x1 - (1 - u) * w * keep)
+                deep = deep * 0.7
+            z = z0 + (z1 - z0) * v
+            return np.stack([x, y + deep * np.sin(u * folds * 2 * np.pi + s + 0.5 * np.sin(u * 13 + s)), z], -1)
+
+        if self.fine:
+            self.m.grid(at, folds * 4 if not tie else folds * 3, 7 if tie else 1, mat, tint)
+        else:
+            self.m.grid(at, 2 if not tie else 3, 5 if tie else 1, mat, tint)
+
+    def slats(self, r: Rect, y: float, tint: Tint) -> None:
+        x0, z0, x1, z1 = r
+        n = max(2, round((z1 - z0) / (0.036 if self.fine else 0.3)))
+        z = np.linspace(z1, z0, n + 1)
+        for k in range(n):
+            low = z[k + 1] - 0.003
+            self.m.poly([(x0, y, low), (x1, y, low), (x1, y + 0.018, z[k]), (x0, y + 0.018, z[k])], "curtain", tint)
+
+    def candle(self, x: float, z: float, y: float = 0.1, tall: float = 0.15) -> None:
+        """An electric candle on the sill: ivory plastic, a drip, a C7."""
+        ivory = hue("#efe6cf", "plastic")
+        if self.fine:
+            self.m.lathe([(0.036, 0), (0.036, 0.008), (0.016, 0.02), (0.0115, 0.03), (0.0115, tall), (0.0135, tall + 0.005), (0.0135, tall + 0.022), (0.0, tall + 0.023)], "plastic", 8, (x, y, z), ivory)
+            self.a.bulb("candle", "white", (x, y, z + tall + 0.02), (0, 0, 1), string=self.next_string())
+        else:
+            self.m.lathe([(0.02, 0), (0.0115, 0.03), (0.0115, tall + 0.02)], "plastic", 3, (x, y, z), ivory)
+
+    def next_string(self) -> int:
+        self.strings += 1
+        return self.strings - 1
+
+    # --- Rooms
+    def room(self, kind: str, x0: float, x1: float, deep: float, floor: float, ceil: float, windows: Sequence[Rect], seed: int = 0, y: float = 0.18, inside: tuple[str, Tint] = ("plaster", ROOM), preset: str = "", detail: int = 0, far: int = 1100,
+             **options: object) -> None:
+        """A real room behind windows of the wall being built, x0 to x1 along it. The window wall's inside and its reveals are ours, the rest is rooms.furnish's.
+        detail: thin it to so many triangles even close by, for rooms nobody gets near."""
+        lay(self.m, floor, [(x0, ceil), (x1, ceil)], list(windows), [(-1e9, -1e9, 1e9, 1e9, *inside)], y=y, flip=True)
+        for r in windows:
+            tunnel(self.m, r, 0.045, y, "trim", WHITE)
+        from thin import thinned
+
+        name = str(options.get("name", kind))
+        with self.at((x0, y, floor)):
+            if self.fine:
+                from rooms import furnish, furnish_preset
+
+                m, i, j = self.m, len(self.m.faces), len(self.m.verts)
+                k = m.count
+                a, b, c, d = windows[0]
+                options.setdefault("window", ((a + c) / 2 - x0, c - a, d - b, b - floor))
+                got = furnish_preset(self.a, preset, x1 - x0, deep, ceil - floor, **options) if preset else furnish(self.a, kind, x1 - x0, deep, ceil - floor, seed, **options)
+                self.rooms[name] = (m.faces[i:], m.uvs[i:], m.mats[i:], m.tints[i:], m.smooth[i:], np.vstack(m.verts[j:]), k)
+                self.strings = max([self.strings, *(b["string"] + 1 for b in self.a.bulbs)])
+                print(f"  room {name}: {got.get('triangles', '?')} triangles")
+                if detail:
+                    for part in (m.faces, m.uvs, m.mats, m.tints, m.smooth):
+                        del part[i:]
+                    del m.verts[j:]
+                    m.count = k
+                    thinned(m, self.rooms[name], detail)
+            else:
+                thinned(self.m, self.rooms[name], far)
+
+    # --- Doors
+    def slab(self, r: Rect, y: float, panels: Sequence[Rect], mat: str, tint: Tint, depth: float = 0.012, edge: float = 0.0) -> None:
+        """A board with raised panels sunk into it."""
+        m = self.m
+        if not self.fine:
+            m.poly([(r[0], y, r[1]), (r[2], y, r[1]), (r[2], y, r[3]), (r[0], y, r[3])], mat, tint)
+            dim = (*(v * 0.8 for v in tint[:3]), tint[3])
+            for a, b, c, d in panels:
+                m.poly([(a, y - 0.004, b), (c, y - 0.004, b), (c, y - 0.004, d), (a, y - 0.004, d)], mat, dim)
+            return
+        lay(m, r[1], [(r[0], r[3]), (r[2], r[3])], list(panels), [(-1e9, -1e9, 1e9, 1e9, mat, tint)], y=y)
+        for a, b, c, d in panels:
+            v = []
+            for inset, back in ((0, 0), (0.012, depth), (0.03, depth), (0.055, depth * 0.25)):
+                v += [(a + inset, y + back, b + inset), (c - inset, y + back, b + inset), (c - inset, y + back, d - inset), (a + inset, y + back, d - inset)]
+            f = [(k * 4 + i, k * 4 + (i + 1) % 4, k * 4 + 4 + (i + 1) % 4, k * 4 + 4 + i) for k in (0, 1, 2) for i in range(4)]
+            m.add(np.array(v), [*f, (12, 13, 14, 15)], mat, tint)
+        if edge:
+            ring(m, r, 0.001, y, y + edge, mat, tint, inner=y, sides="o")
+
+    def door(self, x: float, z: float, paint: tuple[str, Tint], w: float = 0.91, tall: float = 2.03, style: str = "six", storm: tuple[str, Tint] | None = None, sides: Sequence[int] = (), side: float = 0.32, trim: float = 0.09, trim_tint: Tint = WHITE,
+             hall: float = 0.12, transom: float = 0.0, knob: int = 1, brass: Tint | None = None, step: bool = True) -> Rect:
+        """x: the slab's middle; z: its foot. sides: -1 and or 1 for sidelights. knob: 1 right, -1 left. hall: how bright it is behind."""
+        m, fine = self.m, self.fine
+        x0, x1, z1 = x - w / 2, x + w / 2, z + tall
+        a, b = x0 - (side + 0.05 if -1 in sides else 0), x1 + (side + 0.05 if 1 in sides else 0)
+        top = z1 + (transom + 0.05 if transom else 0)
+        whole = (a, z, b, top)
+        self.holes.append(whole)
+        ring(m, whole, trim, -0.03, 0.0, "trim", trim_tint, inner=0.09, grow=True)
+        gold = brass or hue("#c08a34", "metal")
+        glass: list[Rect] = []
+        for s in sides:
+            c0, c1 = (a, x0 - 0.05) if s < 0 else (x1 + 0.05, b)
+            m.box((x0 - 0.05 if s < 0 else x1, 0.0, z), (x0 if s < 0 else x1 + 0.05, 0.09, z1), "trim", trim_tint, skip="kbt")
+            self._sashes((c0, z + 0.55, c1, z1), "fix", (1, 4), trim_tint)
+            self.slab((c0, z, c1, z + 0.55), 0.03, [(c0 + 0.05, z + 0.08, c1 - 0.05, z + 0.47)], "trim", trim_tint, 0.01)
+            glass.append((c0, z + 0.55, c1, z1))
+        if transom:
+            m.box((a, 0.0, z1), (b, 0.09, z1 + 0.05), "trim", trim_tint, skip="klr")
+            self._sashes((a, z1 + 0.05, b, top), "fix", (max(3, round((b - a) / 0.3)), 1), trim_tint)
+            glass.append((a, z1 + 0.05, b, top))
+        y, p = 0.055, []
+        c, g = 0.115, 0.055
+        l, r = (x0 + c, x - g), (x + g, x1 - c)
+        if style == "six":
+            p = [(q[0], z + u, q[1], z + v) for q in (l, r) for u, v in ((0.2, 0.75), (0.93, 1.57), (1.68, 1.9))]
+        elif style in ("oval", "fan"):
+            p = [(q[0], z + u, q[1], z + v) for q in (l, r) for u, v in (((0.18, 0.5),) if style == "oval" else ((0.2, 0.75), (0.93, 1.5)))]
+        elif style == "lights":  # three small panes stepping up, as on ranches of the sixties
+            p = []
+        self.slab((x0, z + 0.01, x1, z1), y, p, *paint, 0.014)
+        warm = (1.0, 0.46, 0.14, 0.012 + 0.12 * min(hall, 0.5))
+        if style == "lights":
+            for k in range(3):
+                q = (x - 0.27 + k * 0.19, z + 1.28 + k * 0.13, x - 0.11 + k * 0.19, z + 1.5 + k * 0.13)
+                ring(m, q, 0.018, y - 0.012, y, *paint, inner=y)
+                m.poly([(q[0], y - 0.003, q[1]), (q[2], y - 0.003, q[1]), (q[2], y - 0.003, q[3]), (q[0], y - 0.003, q[3])], *(("lit", warm) if hall > 0 else ("glass_dark", PLAIN)))
+        if style in ("oval", "fan"):
+            n = 16 if fine else 8
+            t = np.linspace(0, 2 * np.pi if style == "oval" else np.pi, n + 1)
+            cz, rx, rz = (z + 1.18, 0.21, 0.52) if style == "oval" else (z + 1.62, 0.3, 0.24)
+            o = np.stack([x + (rx + 0.035) * np.cos(t), np.full(n + 1, y - 0.014), cz + (rz + 0.035) * np.sin(t)], -1)
+            i = np.stack([x + rx * np.cos(t), np.full(n + 1, y - 0.004), cz + rz * np.sin(t)], -1)
+            m.add(np.vstack([o, i]), [(k, k + 1, n + 2 + k, n + 1 + k) for k in range(n)], *paint)
+            m.add(np.vstack([i, [(x, y - 0.003, cz)]]), [(k, k + 1, n + 1) for k in range(n)], *(("lit", warm) if hall > 0 else ("glass_dark", PLAIN)))
+            if fine:
+                for q in (np.linspace(0, np.pi, 6)[1:-1] if style == "fan" else np.linspace(0, 2 * np.pi, 9)[:-1]):
+                    m.tube([(x, y - 0.006, cz), (x + rx * math.cos(q), y - 0.006, cz + rz * math.sin(q))], 0.004, "metal", 3, gold, caps=False)
+        if fine:
+            kx = x + knob * (w / 2 - 0.07)
+            for dz, rad in ((0.95, 0.028), (1.13, 0.022)):
+                m.push((kx, y, z + dz), 0, 90)
+                m.lathe([(0.032, 0), (0.03, 0.008), (0.012, 0.014), (0.012, 0.03), (rad, 0.04), (rad * 0.85, 0.056), (0, 0.06)] if dz < 1 else [(0.026, 0), (0.024, 0.014), (0, 0.016)], "metal", 10, tint=gold)
+                m.pop()
+            m.box((x0 + 0.03, y - 0.003, z + 0.02), (x1 - 0.03, y, z + 0.17), "metal", gold, skip="kb")
+        if step:
+            m.box((a, -0.04, z - 0.03), (b, 0.09, z + 0.012), "metal", hue("#8a7a58", "metal"), skip="kb")
+        if storm:
+            s = (x0 + 0.005, z + 0.012, x1 - 0.005, z1 - 0.005)
+            ring(m, s, 0.065, -0.012, 0.012, *storm, inner=0.012)
+            mid = z + 0.86
+            m.box((s[0] + 0.06, -0.012, mid - 0.03), (s[2] - 0.06, 0.012, mid + 0.03), *storm, skip="klr")
+            self.slab((s[0] + 0.065, z + 0.07, s[2] - 0.065, z + 0.42), 0.0, [], *storm)
+            if fine:
+                for u, v in ((z + 0.42, mid - 0.03), (mid + 0.03, z1 - 0.07)):
+                    self.a.pane.poly([(s[0] + 0.065, 0, u), (s[2] - 0.065, 0, u), (s[2] - 0.065, 0, v), (s[0] + 0.065, 0, v)], "glass_dark")
+                kx = x + knob * (w / 2 - 0.035)
+                m.box((kx - 0.012, -0.05, z + 0.93), (kx + 0.012, -0.012, z + 1.07), "metal", BLACK, skip="k")
+                m.tube([(x - knob * (w / 2 - 0.05), 0.018, mid - 0.06), (x + knob * 0.12, 0.018, mid - 0.06)], 0.014, storm[0], 6, storm[1])
+        if glass and hall > 0:
+            # The hall's light shows through the side panes: a shallow box with a thin curtain.
+            d = 0.11
+            for r_ in glass:
+                self.behind(r_, "curtain", y=d, much=hall * 0.5, depth=0.35, pad=(0.01, 0.01, 0.01, 0.01), high=0.7, at=(r_[0] + r_[2]) / 2)
+        elif glass:
+            for r_ in glass:
+                m.poly([(r_[0], 0.1, r_[1]), (r_[2], 0.1, r_[1]), (r_[2], 0.1, r_[3]), (r_[0], 0.1, r_[3])], "glass_dark")
+        return whole
+
+    def garage(self, x: float, w: float, tall: float = 2.13, z: float = -0.12, cols: int = 8, rows: int = 4, paint: tuple[str, Tint] = ("trim", WHITE), trim: Tint = WHITE, windows: bool = False, flush: bool = False) -> Rect:
+        """Four sections with pressed panels. windows: a row of small dark panes in the third section."""
+        m = self.m
+        r = x0, z0, x1, z1 = (x - w / 2, z, x + w / 2, z + tall)
+        self.holes.append(r)
+        ring(m, r, 0.1, -0.025, 0.0, "trim", trim, inner=0.12, grow=True)
+        y, h, c = 0.09, tall / rows, w / cols
+        panes = []
+        for j in range(rows):
+            a, b = z0 + j * h + (0.004 if self.fine else 0), z0 + (j + 1) * h
+            cells = [(x0 + i * c + 0.05, a + 0.085, x0 + (i + 1) * c - 0.05, b - 0.085) for i in range(cols)]
+            if windows and j == rows - 2:
+                panes = cells
+            self.slab((x0, a, x1, b), y, [] if flush or (windows and j == rows - 2) else cells, *paint)
+            if self.fine and j:
+                m.poly([(x0, y + 0.012, a - 0.004), (x1, y + 0.012, a - 0.004), (x1, y, a), (x0, y, a)], "rubber")
+        for q in panes:
+            ring(m, q, 0.02, y - 0.012, y, *paint, inner=y)
+            m.poly([(q[0], y - 0.002, q[1]), (q[2], y - 0.002, q[1]), (q[2], y - 0.002, q[3]), (q[0], y - 0.002, q[3])], "glass_dark")
+        m.box((x0, y - 0.01, z0 - 0.03), (x1, y + 0.02, z0 + 0.02), "rubber", skip="kblr")
+        if self.fine:
+            m.box((x - 0.06, y - 0.04, z0 + h + 0.1), (x + 0.06, y - 0.03, z0 + h + 0.125), "metal", BLACK)
+            for k in (-0.05, 0.05):
+                m.box((x + k - 0.008, y - 0.035, z0 + h + 0.1), (x + k + 0.008, y, z0 + h + 0.125), "metal", BLACK, skip="kf")
+        return r
+
+    # --- Snow lying on narrow things: sills, rails, sockets, gutters
+    def snow_bar(self, path: Sequence[Sequence[float]], w: float, tall: float, seg: float = 0.2, tag: str = "", over: float = 0.006, sag: float = 0.0, gaps: float = 0.0) -> None:
+        """A ridge along the path. sag: how much lower in the middle than at the ends; gaps: share of it that has dropped off."""
+        rng, p = self.rand("bar" + tag), np.asarray(path, float)
+        run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
+        if run[-1] < 0.03:
+            return
+        n = max(2, round(run[-1] / (seg if self.fine else seg * 5)))
+        s = np.r_[0, 0.25 / n, np.arange(1, n) / n, 1 - 0.25 / n, 1] if self.fine else np.linspace(0, 1, n + 1)
+        q = np.stack([np.interp(s * run[-1], run, p[:, k]) for k in range(3)], -1)
+        d = np.gradient(q, axis=0)
+        side = np.stack([d[:, 1], -d[:, 0], np.zeros(len(d))], -1)
+        side /= np.maximum(np.linalg.norm(side, axis=1, keepdims=True), 1e-9)
+        amp = tall * (1 - sag * np.sin(np.pi * s)) * (1 + 0.22 * np.sin(s * run[-1] * 5.1 + rng.uniform(0, 6)) + rng.uniform(-0.1, 0.1, len(s)))
+        amp[0] = amp[-1] = tall * 0.12
+        if gaps:
+            amp *= smooth(-0.15, 0.1, np.sin(s * run[-1] * 2.3 + rng.uniform(0, 6)) + 1 - 2 * gaps)
+        section = [(-0.5, 0, -1), (-0.5, 0.42, -1), (-0.3, 0.88, 0), (0.02, 1, 0), (0.3, 0.86, 0), (0.5, 0.4, 1), (0.5, 0, 1)] if self.fine else [(-0.5, 0, 0), (0, 1, 0), (0.5, 0, 0)]
+        k = len(section)
+        v = np.concatenate([q + side * (a * w + o * over) + np.stack([0 * s, 0 * s, amp * b - (0.004 if b == 0 else 0)], -1) for a, b, o in section])
+        r = len(s)
+        self.m.add(v, [(c * r + i, (c + 1) * r + i, (c + 1) * r + i + 1, c * r + i + 1)[::-1] for c in range(k - 1) for i in range(r - 1)], "snow", PLAIN, smooth=True)
+
+
+# --- Flat things
+def lay(m: Mesh, z0: float, tops: Sequence[tuple[float, float]], holes: Sequence[Rect], skins: Sequence[tuple], y: float = 0.0, flip: bool = False) -> None:
+    """A wall with holes, as one sheet without loose joints. tops: upper edge from left to right. flip: seen from the other side (+y)."""
+    left, right = tops[0][0], tops[-1][0]
+    top = max(z for _, z in tops)
+    patches = skins[1:]
+    clip = lambda vals, lo, hi: sorted({round(min(max(v, lo), hi), 5) for v in vals})  # noqa: E731
+    xs = clip([left, right, *(v for h in holes for v in (h[0], h[2])), *(v for p in patches for v in (p[0], p[2])), *(x for x, _ in tops)], left, right)
+    zs = clip([z0, top, *(v for h in holes for v in (h[1], h[3])), *(v for p in patches for v in (p[1], p[3])), *(z for _, z in tops)], z0, top)
+    many: dict[int, tuple[dict, list]] = {}
+    for a, b in zip(xs, xs[1:]):
+        for c, d in zip(zs, zs[1:]):
+            u, v = (a + b) / 2, (c + d) / 2
+            if any(h[0] < u < h[2] and h[1] < v < h[3] for h in holes):
+                continue
+            poly = [(a, c), (b, c), (b, d), (a, d)]
+            for (p, q), (r, s) in zip(tops, tops[1:]):
+                if r > p + 1e-9:
+                    poly = below(poly, p, q, (s - q) / (r - p))
+            if len(poly) < 3:
+                continue
+            which = max(i for i, k in enumerate(skins) if k[0] < u < k[2] and k[1] < v < k[3])
+            index, faces = many.setdefault(which, ({}, []))
+            f = list(dict.fromkeys(index.setdefault((round(p, 5), round(q, 5)), len(index)) for p, q in poly))
+            if len(f) > 2:
+                faces.append(f[::-1] if flip else f)
+    for which, (index, faces) in many.items():
+        m.add(np.array([(p, y, q) for p, q in index]), faces, skins[which][4], skins[which][5])
+
+
+def below(poly: list[tuple[float, float]], x: float, z: float, slope: float) -> list[tuple[float, float]]:
+    """The part of a polygon under a line."""
+    side = [q - z - slope * (p - x) for p, q in poly]
+    out = []
+    for i, (p, s) in enumerate(zip(poly, side)):
+        r, t = poly[(i + 1) % len(poly)], side[(i + 1) % len(poly)]
+        if s <= 1e-9:
+            out.append(p)
+        if (s > 1e-9) != (t > 1e-9) and abs(s - t) > 1e-9:
+            k = s / (s - t)
+            out.append((p[0] + (r[0] - p[0]) * k, p[1] + (r[1] - p[1]) * k))
+    return out
+
+
+def ring(m: Mesh, r: Rect, t: float, y0: float, y1: float, mat: str, tint: Tint, inner: float | None = None, sides: str = "oi", grow: bool = False, arch: bool = False, fill: tuple[str, Tint] = ("trim", WHITE)) -> None:
+    """A frame. A sash lies inside r; a casing grows outward from the opening r by t. inner: how far back its inside goes."""
+    x0, z0, x1, z1 = r
+    o, i = ((x0 - t, z0 - t, x1 + t, z1 + t), r) if grow else (r, (x0 + t, z0 + t, x1 - t, z1 - t))
+    inner = y1 if inner is None else inner
+    if arch:
+        n, w = 16, (x1 - x0) / 2
+        a = np.linspace(0, math.pi, n + 1)
+        c, s = (x0 + x1) / 2, z1 - w
+        outline = lambda g, bottom: [(x0 - g, bottom), (x1 + g, bottom), *((c + (w + g) * math.cos(q), s + (w + g) * math.sin(q)) for q in a)]  # noqa: E731
+        p, q = outline(t, z0 - t), outline(0, z0)
+        # What the square hole leaves open above the arch.
+        for k in range(n):
+            (u, v), (u2, v2) = q[k + 2], q[k + 3]
+            m.poly([(u, 0, v), (u, 0, z1), (u2, 0, z1), (u2, 0, v2)], *fill)
+    else:
+        p, q = [[(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])] for b in (o, i)]
+    n = len(p)
+    v = [(x, y0, z) for x, z in p] + [(x, y0, z) for x, z in q] + [(x, y1, z) for x, z in p] + [(x, inner, z) for x, z in q]
+    f = [(k, (k + 1) % n, n + (k + 1) % n, n + k) for k in range(n)]
+    if "o" in sides:
+        f += [(k, 2 * n + k, 2 * n + (k + 1) % n, (k + 1) % n) for k in range(n)]
+    if "i" in sides:
+        f += [(n + k, n + (k + 1) % n, 3 * n + (k + 1) % n, 3 * n + k) for k in range(n)]
+    m.add(np.array(v), f, mat, tint)
+
+
+def tunnel(m: Mesh, r: Rect, y0: float, y1: float, mat: str, tint: Tint) -> None:
+    """The four sides of an opening, seen from within it."""
+    x0, z0, x1, z1 = r
+    v = [(x, y, z) for y in (y0, y1) for x, z in ((x0, z0), (x1, z0), (x1, z1), (x0, z1))]
+    m.add(np.array(v), [(k, (k + 1) % 4, 4 + (k + 1) % 4, 4 + k) for k in range(4)], mat, tint)

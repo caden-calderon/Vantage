@@ -1,25 +1,37 @@
 import { Gait, wander } from './gait';
 
-/** eyes: you are there. video: you filmed it on a phone. */
+/** eyes: you are there. video: you filmed it, a camcorder of about a kilo at your eye. */
 export type Look = 'eyes' | 'video';
 
 /** What to add to where the visitor looks: metres to the right, up and ahead, and radians. */
 export interface Offset { right: number; up: number; ahead: number; yaw: number; pitch: number; roll: number }
 
+/** The camcorder. How stiffly it is pulled to where one wants to look, a second, how soon it settles there, and how much of a turn it takes along at once. Softer than this, a mouse feels late. */
+const SPRING = 11, DAMP = 0.68, FOLLOW = 0.7;
+/** The share of a sudden start or stop that its weight keeps to itself at first. */
+const HEFT = 0.3;
+/** Radians: slow sway of the aim, what each step does to it, and the tremor of cold hands. Seen through a lens this narrow a little is plenty. */
+const SWAY = 0.0068, STEP = 0.0016, TREMOR = 0.00028;
+
+const limit = (x: number, most: number) => Math.max(-most, Math.min(most, x));
 const cap = (x: number, most: number) => most * Math.tanh(x / most);
 
 /**
  * The same body seen two ways. Eyes counter-turn so that whatever is looked at holds still, and only nearer and
- * farther things slide past it. A phone in the hand has its turning smoothed out by the stabiliser, not quite all of it.
+ * farther things slide past it. A camcorder is part of the head and
+ * two hands: no stabiliser worth the name, but its own weight.
  */
 export class Gaze {
   readonly offset: Offset = { right: 0, up: 0, ahead: 0, yaw: 0, pitch: 0, roll: 0 };
   /** Metres to what the eyes are resting on. */
   private near = 30;
-  private swing = 0;
-  private swung = 0;
-  private dip = 0;
-  private dipped = 0;
+  /** Where the camera points from where the eye wants it, and how fast that is changing. */
+  private yaw = 0;
+  private yawing = 0;
+  private tip = 0;
+  private pitching = 0;
+  private panned = 0;
+  private tilted = 0;
 
   update(dt: number, look: Look, body: Gait, pitch: number, sight: number, turning: number, tilting: number): Offset {
     const o = this.offset, { right, up, ahead } = body.head, t = body.age;
@@ -33,22 +45,23 @@ export class Gaze {
       o.roll = body.roll;
       return o;
     }
-    // Arms take up some of the bounce. The wrist runs on a little at the end of a pan, then comes back.
-    this.swing += (Math.max(-3, Math.min(3, turning)) * 0.012 - this.swing) * (1 - Math.exp(-dt * 7));
-    this.swung += (this.swing - this.swung) * (1 - Math.exp(-dt * 3));
-    this.dip += (Math.max(-3, Math.min(3, tilting)) * 0.01 - this.dip) * (1 - Math.exp(-dt * 7));
-    this.dipped += (this.dip - this.dipped) * (1 - Math.exp(-dt * 3));
+    // Both hands and a brow hold it: it goes where the head goes, up and down as well, but its weight keeps it from turning as quickly.
+    const steps = Math.max(1, Math.ceil(dt / 0.012)), h = dt / steps, pan = limit(turning, 4), tilt = limit(tilting, 4);
+    this.yawing -= HEFT * (pan - this.panned); this.pitching -= HEFT * (tilt - this.tilted); this.panned = pan; this.tilted = tilt;
+    for (let i = 0; i < steps; i++) {
+      this.yawing += (-SPRING * SPRING * this.yaw - 2 * DAMP * SPRING * (this.yawing + (1 - FOLLOW) * pan)) * h; this.yaw += this.yawing * h;
+      this.pitching += (-SPRING * SPRING * this.tip - 2 * DAMP * SPRING * (this.pitching + (1 - FOLLOW) * tilt)) * h; this.tip += this.pitching * h;
+    }
     const pace = Math.min(1, up < 0 ? -up / 0.03 : 0), half = Math.PI * body.phase, full = 2 * half;
-    // No two steps shake the hand alike, and now and then the stabiliser has it all.
-    const busy = 0.4 + 0.6 * pace, loose = 0.75 + 0.75 * wander(t * 0.8, 37), slack = 0.8 + 0.7 * wander(t * 0.6, 38);
-    o.right = right * 0.85; o.up = up * 0.7 - 0.1; o.ahead = ahead + 0.12;
-    // What the stabiliser leaves of each step arrives late.
-    o.pitch = body.nod * 0.4 + this.dip - this.dipped + pace * loose * 0.0015 * Math.sin(full - 0.9)
-      + busy * 0.0026 * wander(t * 1.3, 31) + 0.0075 * wander(t * 0.21, 32) + 0.001 * body.lungs();
-    o.yaw = this.swing - this.swung + pace * slack * 0.002 * Math.sin(half - 0.7) + busy * 0.003 * wander(t * 1.1, 33) + 0.009 * wander(t * 0.17, 34);
-    o.roll = cap(pace * 0.0015 * Math.sin(half - 0.5) + busy * 0.0009 * wander(t * 0.9, 35) + 0.0032 * wander(t * 0.16, 36) + body.roll * 0.35, 0.0065);
+    // No two steps shake it alike. Held still it sways slowly, and a small tremor never quite leaves the hands.
+    const loose = 0.75 + 0.6 * wander(t * 0.8, 37), slack = 0.8 + 0.6 * wander(t * 0.6, 38), busy = 0.55 + 0.45 * pace;
+    o.right = right * 0.95 + 0.03; o.up = up * 0.85 - 0.02; o.ahead = ahead + 0.1;
+    o.pitch = body.nod * 0.7 + cap(this.tip, 0.08) + STEP * pace * loose * Math.sin(full - 1.1) + SWAY * (0.75 * wander(t * 0.23, 32) + 0.4 * busy * wander(t * 0.9, 31)) + 0.0016 * body.lungs() + TREMOR * wander(t * 7.3, 39);
+    o.yaw = cap(this.yaw, 0.09) + 1.2 * STEP * pace * slack * Math.sin(half - 0.9) + SWAY * (wander(t * 0.19, 34) + 0.45 * busy * wander(t * 0.8, 33)) + TREMOR * wander(t * 6.7, 40);
+    // Few people hold one level.
+    o.roll = cap(0.004 * wander(t * 0.11, 36) + 0.0011 * busy * wander(t * 0.7, 35) + 0.0018 * pace * Math.sin(half - 0.7) + body.roll * 0.6, 0.0085);
     return o;
   }
 
-  reset(): void { this.swing = this.swung = this.dip = this.dipped = 0; this.near = 30; }
+  reset(): void { this.yaw = this.yawing = this.tip = this.pitching = this.panned = this.tilted = 0; this.near = 30; }
 }

@@ -2,6 +2,7 @@ import { shader } from '../core/shader';
 import { TILE } from './flurry';
 import { D, W } from './layout';
 import { airAt, heaven } from './light';
+import { omen } from './omen';
 import { curtains } from './weather';
 
 /** Metres a ray is followed: past it nothing comes through but bulbs. */
@@ -74,7 +75,7 @@ fn veils(eye: vec3f, v: vec3f, far: f32, pixel: f32, drift: vec3f, air: vec3f, n
 
 /** Solids seen through the air, the sky where there are none, and far snow. The flakes are drawn over this. */
 export const compose = shader(`
-fn compose(uv: vec2f, solid: vec4f, fog: texture_2d<f32>, eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, lens: vec2f, pixels: vec2f, air: vec3f, night: vec3f, drift: vec3f, snow: vec4f, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler, tile: texture_2d<f32>, tileS: sampler, cloud: texture_3d<f32>, cloudS: sampler) -> vec4f {
+fn compose(uv: vec2f, solid: vec4f, fog: texture_2d<f32>, eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, lens: vec2f, pixels: vec2f, air: vec3f, night: vec3f, drift: vec3f, snow: vec4f, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler, tile: texture_2d<f32>, tileS: sampler, omenAt: vec3f, omenWay: vec4f, t: f32, cloud: texture_3d<f32>, cloudS: sampler) -> vec4f {
   let size = vec2f(textureDimensions(fog));
   let far = min(${FAR.toFixed(1)}, -log(max(solid.a, 0.0001)) / ${DISTANCE});
   let c = uv * size - 0.5;
@@ -97,5 +98,12 @@ fn compose(uv: vec2f, solid: vec4f, fog: texture_2d<f32>, eye: vec3f, right: vec
   let open = smoothstep(${Math.exp(-DISTANCE * 120).toFixed(5)}, ${Math.exp(-DISTANCE * FAR).toFixed(5)}, solid.a);
   let behind = solid.rgb + heaven(v, night) * open;
   let veil = snow.z * veils(eye, v, far, lens.y / pixels.y, drift, air, night, sodium, air3, mains, smooth_, tile, tileS, cloud, cloudS);
-  return vec4f(behind * exp(-air.x * far) + sum / total + veil, 1.0);
-}`, [heaven, veils]);
+  var seen = behind * exp(-air.x * far) + sum / total;
+  if (omenWay.w > 0.0) {
+    // Whatever passes over keeps the light of the clouds beyond it from coming through; what is on this side of it still does.
+    let thing = omen(eye, v, omenAt, omenWay, t) * open;
+    seen *= 1.0 - 0.42 * thing.x;
+    seen += vec3f(1.0, 0.05, 0.02) * 0.0011 * thing.y;
+  }
+  return vec4f(seen + veil, 1.0);
+}`, [heaven, veils, omen]);

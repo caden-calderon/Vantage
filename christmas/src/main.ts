@@ -1,4 +1,5 @@
 import { Vector3, WebGPURenderer } from 'three/webgpu';
+import { Sound } from './audio';
 import type { Look } from './core/gaze';
 import { deviceOf } from './core/glow';
 import { Walker } from './core/walker';
@@ -44,11 +45,16 @@ async function main(): Promise<void> {
 
   document.body.appendChild(renderer.domElement);
   const walker = new Walker(scene.camera, scene.ground, renderer.domElement);
-  walker.onStep = (s) => scene.step(s);
+  const sound = new Sound(renderer.domElement, { tile: world.head.tile, sources: world.head.sounds });
+  walker.onStep = (s) => { scene.step(s); sound.step(s, scene.under(s.x, s.z)); };
+  scene.power.onCut = () => sound.cut();
+  scene.power.onBack = (circuit) => sound.back(circuit);
+  scene.omen.onPass = (from, seconds) => sound.bells(from, seconds);
   walker.look = look;
   addEventListener('keydown', (e) => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === 'Digit1') scene.power.cut(Math.floor(performance.now()));
+    if (e.code === 'Digit2') scene.omen.pass(scene.view.eye.value, walker.yaw);
     if (e.code !== 'KeyV') return;
     look = look === 'eyes' ? 'video' : 'eyes';
     scene.look = walker.look = look;
@@ -73,6 +79,7 @@ async function main(): Promise<void> {
     clock += dt;
     walker.update(dt);
     scene.render(clock, frame++, document.hidden ? still : walker.velocity, walker);
+    sound.update(walker, scene.gust, scene.under(walker.position.x, walker.position.z), scene.cover(walker.position), (c) => scene.power.up[c] ?? 1);
     window.vantage = { frame, adapter: adapter.info.vendor, at: walker.position.toArray() };
   });
 }

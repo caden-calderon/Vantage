@@ -11,10 +11,10 @@ import type { View } from './view';
 const Fn = flow as unknown as (f: () => unknown) => () => never;
 const f = (n: number) => n.toFixed(6);
 const LEVELS = ['near', 'far', 'speck'] as const;
-/** Where each version gives way to the next, and over how many metres. The great tree keeps its best for longer. */
-const SWAPS = [13, 38], MELT = 3, GREAT = 2.2;
+/** Where each version gives way to the next, and over how many metres. */
+const SWAPS = [13, 38], MELT = 3;
 
-interface Kind { levels: { mesh: Mesh; spot: InstancedBufferAttribute; turn: InstancedBufferAttribute; many: number }[]; spots: { x: number; y: number; z: number; yaw: number; scale: number }[]; box: Box3; wide: number; far: number }
+interface Kind { levels: { mesh: Mesh; spot: InstancedBufferAttribute; turn: InstancedBufferAttribute; many: number }[]; spots: { x: number; y: number; z: number; yaw: number; scale: number }[]; box: Box3 }
 
 /** Trees, each kind drawn many times over. Their light is not baked: it is whatever passes through the air where they stand. */
 export class Trees {
@@ -29,7 +29,7 @@ export class Trees {
     world.trees.forEach((m, k) => {
       const spots = [], one = m.parts.near;
       for (let i = 0; i < n; i++) if (list[i * 6] === k) spots.push({ x: list[i * 6 + 1], y: list[i * 6 + 2], z: list[i * 6 + 3], yaw: list[i * 6 + 4], scale: list[i * 6 + 5] });
-      const great = world.head.kinds[k] === 'great_spruce', reach = Math.max(...[one.lo[0], one.hi[0], one.lo[2], one.hi[2]].map(Math.abs));
+      const reach = Math.max(...[one.lo[0], one.hi[0], one.lo[2], one.hi[2]].map(Math.abs));
       const levels = LEVELS.filter((l) => m.parts[l]).map((level, i) => {
         const g = shapeOf(m, level, true) as InstancedBufferGeometry, spot = new InstancedBufferAttribute(new Float32Array(Math.max(1, spots.length) * 4), 4), turn = new InstancedBufferAttribute(new Float32Array(Math.max(1, spots.length) * 4), 4);
         g.setAttribute('spot', spot); g.setAttribute('turn', turn);
@@ -39,7 +39,7 @@ export class Trees {
         this.owned.push(g, mesh.material as NodeMaterial);
         return { mesh, spot, turn, many: 0 };
       });
-      this.kinds.push({ levels, spots, box: new Box3(), wide: reach, far: great ? GREAT : 1 });
+      this.kinds.push({ levels, spots, box: new Box3() });
       this.kinds[k].box.min.set(-reach, one.lo[1], -reach); this.kinds[k].box.max.set(reach, one.hi[1], reach);
     });
   }
@@ -105,9 +105,9 @@ fn drawTree(p: vec4f, n0: vec4f, uv: vec2f, tint: vec4f, lit: vec3f, eye: vec3f,
         b[n] = Math.cos(s.yaw); b[n + 1] = Math.sin(s.yaw); b[n + 2] = share; b[n + 3] = (i * 0.618) % 1;
       };
       let level = 0;
-      while (level < last && d > SWAPS[level] * k.far + MELT / 2) level++;
+      while (level < last && d > SWAPS[level] + MELT / 2) level++;
       // Coming to the end of this one, the next is already there.
-      const share = level < last ? (SWAPS[level] * k.far + MELT / 2 - d) / MELT : 1;
+      const share = level < last ? (SWAPS[level] + MELT / 2 - d) / MELT : 1;
       put(level, Math.min(1, share));
       if (share < 1) put(level + 1, -Math.max(0.001, share));
     }

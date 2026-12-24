@@ -8,10 +8,13 @@ import type { World } from './data';
 import { cloud, clumps, veilTile } from './flurry';
 import { GroundMesh } from './ground';
 import { compose, march } from './haze';
-import { wrap } from './layout';
+import { D, W, way, wrap } from './layout';
+import { Camcorder, tallness } from './camcorder';
 import { develop } from './lens';
 import { createLight } from './light';
+import { Moving } from './moving';
 import { Obstacles } from './obstacles';
+import { Omen } from './omen';
 import { Optics, type Visitor } from './optics';
 import { Power } from './power';
 import { Prints } from './prints';
@@ -33,6 +36,7 @@ export class Christmas {
   readonly view = createView();
   readonly optics = new Optics();
   readonly power: Power;
+  readonly omen = new Omen();
   readonly ground: Ground;
   readonly scene = new Scene();
   private land: GroundMesh;
@@ -40,6 +44,7 @@ export class Christmas {
   private solids: Solids;
   private trees: Trees;
   private bulbs: Bulbs;
+  private moving: Moving;
   private snow!: Snowfall;
   private blocks: Obstacles;
   private light;
@@ -50,20 +55,24 @@ export class Christmas {
   private all = new Matrix4();
   private disposables: { dispose(): void }[] = [];
 
+  private road: [number, number][];
+
   constructor(private renderer: WebGPURenderer, quality: Quality, world: World) {
+    this.road = world.head.road.line;
     this.power = new Power(world);
     this.light = createLight(world, this.power);
     this.prints = new Prints(world.head);
     this.land = new GroundMesh(this.view, world, this.light, this.prints);
     this.solids = new Solids(this.view, world, this.light, this.power);
     this.trees = new Trees(this.view, world, this.light);
-    this.bulbs = new Bulbs(this.view, world, this.power);
+    this.bulbs = new Bulbs(this.view, world, this.power, this.land.ice);
+    this.moving = new Moving(this.view, world, this.light, this.power);
     this.blocks = new Obstacles(world.head.solids);
-    this.scene.add(this.solids.scene, this.trees.scene, ...this.land.meshes, this.bulbs.sparks, this.bulbs.glass);
+    this.scene.add(this.solids.scene, this.trees.scene, ...this.land.meshes, this.bulbs.sparks, this.bulbs.glass, this.bulbs.mirrored, this.moving.group);
     this.ground = {
       height: (x, z) => this.land.height(x, z) + 0.02 * this.land.under(x, z).packed,
       confine: (p) => this.blocks.confine(p),
-      wrap: (p) => { const [x, z] = wrap(p); if (x || z) this.optics.shift(x, z); },
+      wrap: (p) => { const [x, z] = wrap(p); if (x || z) { this.optics.shift(x, z); this.omen.shift(x, z); } },
       sight: (p, yaw, pitch) => this.blocks.sight(p, yaw, pitch),
     };
     this.pipeline = this.buildPipeline(quality);
@@ -81,27 +90,36 @@ export class Christmas {
     // The air covers the whole picture, then the flakes go over it, all in one pass.
     const behind = new NodeMaterial();
     behind.vertexNode = vec4(positionGeometry.xy, 0, 1);
-    behind.fragmentNode = compose({ uv: screenUV, solid: solidTex.sample(screenUV), fog, ...see, pixels: v.pixels, air: v.air, night: v.night, drift: v.drift, snow: v.snow, ...place, tile, tileS: sampler(tile), ...sky });
+    behind.fragmentNode = compose({ uv: screenUV, solid: solidTex.sample(screenUV), fog, ...see, pixels: v.pixels, air: v.air, night: v.night, drift: v.drift, snow: v.snow, ...place, tile, tileS: sampler(tile), omenAt: this.omen.at, omenWay: this.omen.way, t: v.clock, ...sky });
     behind.depthTest = behind.depthWrite = false;
     const sheet = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)), backdrop = new Mesh(sheet, behind);
     backdrop.frustumCulled = false; backdrop.renderOrder = -2;
     this.snow.scene.add(backdrop);
     const drawn = pass(this.snow.scene, this.camera, { samples: 0, depthBuffer: false }), hdr = drawn.getTextureNode(), glow = new Glow(drawn, deviceOf(this.renderer)), o = this.optics, [b0, b1, b2, b3] = o.breath.clouds;
-    o.watch(glow.texture);
-    const pipeline = new RenderPipeline(this.renderer, develop({ uv: screenUV, pixel: screenCoordinate.xy, hdr, smp: sampler(hdr), halo: glow.out, solid: solidTex, exposure: v.exposure, frame: v.frame, look: o.look, state: o.state, ...see, night: v.night, feet: o.feet, t: v.clock, b0, b1, b2, b3, thickness: o.breath.thickness, ...place, ...sky }));
+    o.watch(glow.texture, solids.renderTarget.texture, v.lens);
+    const flat = texture(drawn.renderTarget.texture), air = { night: v.night, t: v.clock, b0, b1, b2, b3, thickness: o.breath.thickness, ...place, ...sky };
+    const tape = new Camcorder(o, glow, { hdr: flat, smp: sampler(flat), halo: texture(glow.texture), solid: texture(solids.renderTarget.texture), exposure: v.exposure, ...see, ...air });
+    const pipeline = new RenderPipeline(this.renderer, develop({ uv: screenUV, pixel: screenCoordinate.xy, hdr, smp: sampler(hdr), halo: glow.out, solid: solidTex, exposure: v.exposure, frame: v.frame, look: o.look, state: o.state, ...see, feet: o.feet, ...air, ...tape.tape }));
     pipeline.outputColorTransform = false;
-    this.disposables.push(solids, fog, behind, sheet, drawn, glow, pipeline, clumpArt, tileArt, this.cloud);
+    this.disposables.push(solids, fog, behind, sheet, drawn, glow, tape, pipeline, clumpArt, tileArt, this.cloud);
     return pipeline;
   }
 
-  resize(aspect: number): void { this.camera.aspect = aspect; this.camera.updateProjectionMatrix(); }
-  set look(look: Look) { this.optics.set(look); this.camera.fov = look === 'video' ? 47 : 62; this.camera.updateProjectionMatrix(); }
+  resize(aspect: number): void { this.camera.aspect = aspect; this.camera.fov = this.optics.look.value > 0.5 ? tallness(aspect) : 62; this.camera.updateProjectionMatrix(); }
+  set look(look: Look) { this.optics.set(look); this.resize(this.camera.aspect); }
 
   step(s: Step): void {
     const { packed, ice, deep } = this.land.under(s.x, s.z);
     if (ice < 0.6) this.prints.add(s, 0.012 + 0.1 * deep * (1 - packed));
   }
   under(x: number, z: number) { return this.land.under(x, z); }
+  /** 0 on the open street, 1 deep among the trees. */
+  cover(p: Vector3): number {
+    let near = 1e9;
+    for (const [x, z] of this.road) near = Math.min(near, Math.hypot(way(p.x, x, W), way(p.z, z, D)));
+    const t = Math.min(1, Math.max(0, (near - 30) / 20));
+    return t * t * (3 - 2 * t);
+  }
 
   /** `now` runs on the scene's own clock, so a given moment always draws the same frame. */
   render(now: number, frame: number, velocity: Vector3, visitor?: Visitor): void {
@@ -113,6 +131,7 @@ export class Christmas {
     v.eye.value.setFromMatrixPosition(c.matrixWorld);
     v.clock.value = v.time.value = now % 3600;
     this.power.update(dt > 0 && dt < 0.5 ? dt : 0);
+    this.omen.update(dt > 0 && dt < 0.5 ? dt : 0);
     // Gusts are part of the distance blown, never a changing speed times the clock.
     const gust = now + 0.8 * Math.sin(now * 0.23) + 0.35 * Math.sin(now * 0.61 + 1), w = v.wind.value, gale = 1 + 0.8 * 0.23 * Math.cos(now * 0.23) + 0.35 * 0.61 * Math.cos(now * 0.61 + 1);
     if (dt > 0 && dt < 0.5) { const blow = gust - this.blown.gust; v.drift.value.x += w.x * blow; v.drift.value.y += w.y * dt; v.drift.value.z += w.z * blow; } else if (dt) v.drift.value.set(w.x * gust, w.y * now, w.z * gust);
@@ -125,6 +144,7 @@ export class Christmas {
     this.solids.follow(v.eye.value, this.frustum);
     this.trees.follow(v.eye.value, this.frustum);
     this.bulbs.follow(v.eye.value);
+    this.moving.follow(now, v.eye.value, dt > 0 && dt < 0.5 ? dt : 0);
     this.prints.follow(this.renderer, v.eye.value.x, v.eye.value.z);
     const t = Math.tan((c.fov * Math.PI) / 360);
     v.lens.value.set(t * c.aspect, t);
@@ -135,5 +155,5 @@ export class Christmas {
 
   get gust(): number { return this.view.gale.value.x / this.view.wind.value.x; }
 
-  dispose(): void { for (const d of [...this.disposables, this.power, this.light, this.optics, this.land, this.solids, this.trees, this.bulbs, this.snow, this.prints]) d.dispose(); }
+  dispose(): void { for (const d of [...this.disposables, this.power, this.light, this.optics, this.land, this.solids, this.trees, this.bulbs, this.moving, this.snow, this.prints]) d.dispose(); }
 }

@@ -1,0 +1,83 @@
+import cuts from './cuts.json';
+
+/** A row of short sounds in one file. tools/audio/cut.py makes the files and the table of where each sound lies. */
+export type Row = keyof typeof cuts;
+export interface Cut { at: number; for: number;
+  /** Notes: their pitch. Breaths: drawn in. Speech: whose. Swing: on its way back. Switches: which. */
+  midi?: number; in?: boolean; who?: number; back?: boolean; what?: string }
+
+export const MUSIC: Row[] = ['celesta', 'bowed'];
+export const AMBIENCE = (Object.keys(cuts) as Row[]).filter((r) => !MUSIC.includes(r));
+/** What is only ever heard dulled is kept at a lower rate: seven minutes of old records would take 80 MB otherwise. */
+const RATES: Partial<Record<Row, number>> = { song: 16000, talk: 16000, laugh: 16000, sting: 16000, horn: 16000, breeze: 16000, vent: 24000, bowed: 16000 };
+
+/** The recordings: fetched early, decoded when there is something to play them on. */
+export class Shelf {
+  private files = new Map<Row, Promise<ArrayBuffer>>();
+  private buffers = new Map<Row, AudioBuffer>();
+
+  fetch(rows: Row[]): void {
+    for (const row of rows) {
+      if (this.files.has(row)) continue;
+      const file = fetch(`${import.meta.env.BASE_URL}audio/${row}.ogg`).then((r) => { if (!r.ok) throw new Error(`audio/${row}.ogg: ${r.status}`); return r.arrayBuffer(); });
+      // Whoever decodes it hears about a failure; until then it is not an unhandled one.
+      file.catch(() => undefined);
+      this.files.set(row, file);
+    }
+  }
+
+  async decode(ctx: BaseAudioContext, rows: Row[]): Promise<void> {
+    this.fetch(rows);
+    await Promise.all(rows.map(async (row) => {
+      if (this.buffers.has(row)) return;
+      const rate = RATES[row], decoder = rate ? new OfflineAudioContext(1, 1, rate) : ctx;
+      try { this.buffers.set(row, await decoder.decodeAudioData((await this.files.get(row)!).slice(0))); }
+      catch (e) { this.files.delete(row); throw e; }
+      // Decoded once is enough: the packed file can go.
+      this.files.set(row, Promise.resolve(new ArrayBuffer(0)));
+    }));
+  }
+
+  cuts(row: Row): Cut[] { return cuts[row]; }
+
+  source(ctx: BaseAudioContext, row: Row): AudioBufferSourceNode {
+    const node = ctx.createBufferSource();
+    node.buffer = this.buffers.get(row)!;
+    return node;
+  }
+}
+
+/** Draws from a set without coming back to anything it gave lately. */
+export class Deck<T> {
+  private lately: T[] = [];
+  constructor(private all: T[], private random: () => number) {}
+  draw(): T {
+    const rest = this.all.filter((c) => !this.lately.includes(c)), one = rest[Math.floor(this.random() * rest.length)];
+    this.lately.push(one);
+    if (this.lately.length > this.all.length * 0.5) this.lately.shift();
+    return one;
+  }
+}
+
+export const db = (v: number): number => 10 ** (v / 20);
+export const clamp = (v: number, a = 0, b = 1): number => Math.max(a, Math.min(b, v));
+export const smooth = (a: number, b: number, v: number): number => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
+
+/** Leads a parameter somewhere without a click, and leaves it alone when it is already there. */
+export class Dial {
+  private last = NaN;
+  /** `coarse` moves it in steps of 3 ms: inaudible for a filter's settings, and far cheaper than a new filter for every sample. */
+  constructor(private param: AudioParam, private lag = 0.12, coarse = false) { if (coarse) param.automationRate = 'k-rate'; }
+  set(value: number, now: number): void {
+    if (Math.abs(value - this.last) <= Math.abs(this.last) * 0.004 + 1e-6) return;
+    if (Number.isNaN(this.last)) this.param.setValueAtTime(value, now); else this.param.setTargetAtTime(value, now, this.lag);
+    this.last = value;
+  }
+  /** At once, at another pace than its own. */
+  jump(value: number, now: number, lag: number): void { this.param.setTargetAtTime(value, now, lag); this.last = value; }
+}
+
+/** Lets go of a chain of nodes once its source has finished. */
+export function release(source: AudioScheduledSourceNode, ...nodes: AudioNode[]): void {
+  source.onended = () => { source.disconnect(); for (const n of nodes) n.disconnect(); };
+}

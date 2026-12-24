@@ -54,7 +54,7 @@ PALETTE: dict[str, Stuff] = {
     "walnut": Stuff(1.2, "Wood066", None, 0.45, 0.4),
     "floral": Stuff(0.7, "quatrefoil_jacquard_fabric", (168, 128, 104), 0.95, 0.8),
     "plaid": Stuff(0.5, "Fabric051", None, 0.95, 0.8),
-    "cloth_plain": Stuff(0.6, "Fabric018", (128, 128, 128), 0.95, 0.8),  # to be tinted
+    "cloth_plain": Stuff(0.6, None, (128, 128, 128), 0.95, 0.8),  # to be tinted
     "wool": Stuff(0.35, "knitted_fleece", (140, 140, 140), 1.0, 1.0),  # scarves, mittens, blankets; to be tinted
     "linoleum": Stuff(1.2, None, (190, 180, 160), 0.4, 0.2),
     "paper": Stuff(1.0, "Paper003", (150, 150, 150), 0.7, 0.3),  # wrapping paper, books, cards, pictures: colour by tint
@@ -63,19 +63,20 @@ PALETTE: dict[str, Stuff] = {
     # What gives light, and what lets it through
     "lit": Stuff(1.0, None, (255, 255, 255), 0.6, 0.0, "lit"),
     "screen": Stuff(1.0, None, (255, 255, 255), 0.2, 0.0, "screen"),
-    "curtain": Stuff(0.8, "Fabric018", (220, 214, 200), 0.95, 0.5, "cloth"),
+    "curtain": Stuff(0.5, None, (220, 214, 200), 0.95, 0.5, "cloth"),
 }
 NUMBER = {name: i for i, name in enumerate(PALETTE)}
 
 # Old bulbs: colour of the light they give, linear sRGB, brightest channel 1, and how much light they give against a clear one of the same watts (as seen, not as watts).
-# From docs/research/real-place.md 3.3: a black body at 2400 K through coloured glass. Blue is a fortieth of amber: it lights its own glass and a palm of snow.
+# From docs/research/real-place.md 3.3: a black body at 2400 K through coloured glass. By those numbers amber drowns everything, since blue is a fortieth of it; but eyes used to the dark, and
+# memory, see the jewels first. So amber and orange are held back here and red, green and blue helped, each by about half or twice, no more: blue is still by far the dimmest.
 BULB = {
-    "white": ((1.0, 0.36, 0.053), 1.0),
-    "amber": ((1.0, 0.23, 0.0), 0.83),  # sold as yellow
-    "orange": ((1.0, 0.075, 0.0), 0.52),
-    "red": ((1.0, 0.014, 0.003), 0.22),
-    "green": ((0.035, 1.0, 0.02), 0.155),
-    "blue": ((0.02, 0.16, 1.0), 0.028),
+    "white": ((1.0, 0.4, 0.075), 0.85),
+    "amber": ((1.0, 0.25, 0.0), 0.5),  # sold as yellow
+    "orange": ((1.0, 0.08, 0.0), 0.36),
+    "red": ((1.0, 0.014, 0.004), 0.3),
+    "green": ((0.04, 1.0, 0.05), 0.3),
+    "blue": ((0.02, 0.17, 1.0), 0.075),
     "pink": ((1.0, 0.09, 0.12), 0.2),
 }
 LUMENS = {"c9": 35.0, "c7": 22.0, "mini": 2.5, "icicle": 2.5, "candle": 22.0, "bubble": 20.0}

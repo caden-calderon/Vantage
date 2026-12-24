@@ -1,4 +1,4 @@
-import { Box3, BufferAttribute, BufferGeometry, type Frustum, InstancedBufferGeometry, Mesh, NodeMaterial, Scene, type Texture, Vector3 } from 'three/webgpu';
+import { Box3, BufferAttribute, BufferGeometry, CustomBlending, DoubleSide, type Frustum, InstancedBufferGeometry, Mesh, NodeMaterial, OneFactor, OneMinusSrcAlphaFactor, Scene, type Texture, Vector3, ZeroFactor } from 'three/webgpu';
 import { Fn as flow, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, sampler, screenCoordinate, texture, uniform, varyingProperty, wgsl } from 'three/tsl';
 import { shader } from '../core/shader';
 import type { Model, Part, World } from './data';
@@ -10,8 +10,8 @@ import type { View } from './view';
 
 const Fn = flow as unknown as (f: () => unknown) => () => never;
 const f = (n: number) => n.toFixed(6);
-/** Where the near version of a house or a yard gives way to the far one, and over how many metres they dissolve. */
-const SWAP = 17, MELT = 3;
+/** Over how many metres the near version of a house or a yard dissolves into the far one. */
+const MELT = 3;
 
 /** The shapes of one level of a model, as the card wants them. */
 export function shapeOf(m: Model, level: string, instanced = false): BufferGeometry {
@@ -48,26 +48,32 @@ fn stuffAt(mat: f32, tile: vec2f, n0: vec3f, p: vec3f, tint: vec4f, colour: text
   return Stuff(pow(c, vec3f(2.2)) * tint.rgb * 2.0, n, r.b, s.z);
 }`;
 
+/** What a shader needs to draw the palette's materials: code to include, and its inputs. */
+export function stuffOf(world: World): { code: unknown; inputs: Record<string, unknown> } {
+  const colour = texture(world.stuff.colour), relief = texture(world.stuff.relief);
+  return { code: wgsl(`const PALETTE = array<vec3f, ${world.head.palette.length}>(${world.head.palette.map((p) => `vec3f(${p.map(f).join(', ')})`).join(', ')});\n${stuffAt}`), inputs: { colour, relief, smp: sampler(colour) } };
+}
+
 /** Everything whose light was worked out beforehand: houses, rooms, cars, snowmen, what stands in the yards. */
 export class Solids {
   readonly scene = new Scene();
-  private things: { mesh: Mesh; box: Box3; mid: Vector3; at: Vector3; turn: number; level: 'near' | 'far'; share: { value: number }; spot: { value: Vector3 }; only: boolean }[] = [];
+  private panes: { mesh: Mesh; spot: { value: Vector3 }; of: number }[] = [];
+  private things: { mesh: Mesh; box: Box3; mid: Vector3; at: Vector3; turn: number; level: 'near' | 'far'; share: { value: number }; spot: { value: Vector3 }; only: boolean; swap: number }[] = [];
   private owned: { dispose(): void }[] = [];
   private box = new Box3();
-  private stuff: Record<string, unknown>;
+  readonly stuff: Record<string, unknown>;
   /** What the page knows of each material, and how it is laid on: code every solid's shader starts with. */
-  private code: unknown;
+  readonly code: unknown;
 
   constructor(private view: View, private world: World, private light: Light, private power: Power) {
-    this.code = wgsl(`const PALETTE = array<vec3f, ${world.head.palette.length}>(${world.head.palette.map((p) => `vec3f(${p.map(f).join(', ')})`).join(', ')});\n${stuffAt}`);
-    const colour = texture(world.stuff.colour), relief = texture(world.stuff.relief);
-    this.stuff = { colour, relief, smp: sampler(colour) };
+    ({ code: this.code, inputs: this.stuff } = stuffOf(world));
     world.head.lots.forEach((l, i) => this.stand(world.houses[i], new Vector3(l.x, l.y, l.z), l.yaw, i + 1));
     for (const [i, yard] of world.yards) this.stand(yard, new Vector3(...yard.origin), 0, i < world.head.lots.length ? i + 1 : world.head.lots.length + 1);
   }
 
   private stand(m: Model, at: Vector3, yaw: number, circuit: number): void {
     const c = Math.cos(yaw), s = Math.sin(yaw), turned = (x: number, z: number) => [x * c + z * s, -x * s + z * c], levels = (['near', 'far'] as const).filter((l) => m.parts[l]);
+    if (m.parts.pane) this.glaze(m, yaw, circuit);
     for (const level of levels) {
       const part = m.parts[level], g = shapeOf(m, level), box = new Box3();
       for (const x of [part.lo[0], part.hi[0]]) for (const z of [part.lo[2], part.hi[2]]) { const [a, b] = turned(x, z); box.expandByPoint(new Vector3(a, part.lo[1], b)); box.expandByPoint(new Vector3(a, part.hi[1], b)); }
@@ -75,9 +81,51 @@ export class Solids {
       mesh.frustumCulled = false;
       mesh.renderOrder = level === 'near' ? 0 : 1;
       this.scene.add(mesh);
-      this.things.push({ mesh, box, mid: box.getCenter(new Vector3()), at, turn: yaw, level, share, spot, only: levels.length === 1 });
+      this.things.push({ mesh, box, mid: box.getCenter(new Vector3()), at, turn: yaw, level, share, spot, only: levels.length === 1, swap: m.swap });
       this.owned.push(g, mesh.material as NodeMaterial);
     }
+  }
+
+  /** Glass: a faint picture of the night in it, and frost grown in from the corners where the house is old. */
+  private glaze(m: Model, yaw: number, circuit: number): void {
+    const part = m.parts.pane, g = shapeOf(m, 'pane'), n = new NodeMaterial(), v = this.view, spot = uniform(new Vector3()), lot = this.world.head.lots[circuit - 1];
+    const p = varyingProperty('vec3', 'vPaneP'), nrm = varyingProperty('vec3', 'vPaneN'), at = varyingProperty('vec4', 'vPaneAt'), size = varyingProperty('vec4', 'vPaneSize'), old = /cape|ranch/.test(lot.type) ? 1 : 0.45, c = f(Math.cos(yaw)), s = f(Math.sin(yaw));
+    const put = shader<'vec3'>(`
+fn putPane(place: vec4u, spot: vec3f) -> vec3f {
+  let q = vec3f(place.xyz) / 65535.0 * vec3f(${part.lo.map((x, i) => f(part.hi[i] - x)).join(', ')}) + vec3f(${part.lo.map(f).join(', ')});
+  return vec3f(q.x * ${c} + q.z * ${s}, q.y, q.z * ${c} - q.x * ${s}) + spot;
+}`);
+    n.vertexNode = Fn(() => {
+      const q = put({ place: attribute('place', 'uvec4'), spot }).toVar();
+      p.assign(q); nrm.assign(shader<'vec3'>(`fn facePane(n: vec4f) -> vec3f { return vec3f(n.x * ${c} + n.z * ${s}, n.y, n.z * ${c} - n.x * ${s}); }`)({ n: attribute('normal', 'vec4') })); at.assign(attribute('coords', 'vec4')); size.assign(attribute('tint', 'vec4'));
+      return cameraProjectionMatrix.mul(cameraViewMatrix).mul(q as never);
+    })();
+    n.fragmentNode = shader(`
+fn drawPane(p: vec3f, n0: vec3f, at: vec4f, size: vec4f, eye: vec3f, night: vec3f, relief: texture_2d_array<f32>, colour: texture_2d_array<f32>, smp: sampler, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler) -> vec4f {
+  let away = distance(p, eye); let v = (p - eye) / away; let n = normalize(n0);
+  let r = reflect(v, n); let k = 0.06 + 0.94 * pow(1.0 - clamp(abs(dot(v, n)), 0.0, 1.0), 5.0);
+  let near_ = airAt(p + n * 0.5, sodium, air3, mains, smooth_);
+  let mirror = k * (airAt(p + r * 7.0, sodium, air3, mains, smooth_) * 0.09 + heaven(r, night));
+  // How far in from the sash, in metres; frost creeps in from the lower corners first.
+  let wide = size.xy * 4.0; let q = at.zw * wide; let e = min(min(q.x, wide.x - q.x), min(q.y, (wide.y - q.y) * 1.8));
+  let low = 1.0 - at.w; let side = 1.0 - min(at.z, 1.0 - at.z) * 2.0;
+  let much = ${f(old)} * (0.35 + 0.65 * fract(size.b * 7.31)) * (0.25 + 0.75 * low * low) * (0.35 + 0.65 * side * side);
+  let layer = ${this.world.head.palette.length > 21 ? 21 : 0};
+  let fern = textureSampleLevel(colour, smp, q * 1.7 + size.b * 3.0, layer, 0.0).g * 0.6 + textureSampleLevel(colour, smp, q.yx * 4.6 + size.b * 7.0, layer, 0.0).g * 0.4;
+  let frost = smoothstep(0.0, 0.55, much * 0.34 + 0.05 - e + (fern - 0.3) * 0.3 * much) * smoothstep(0.02, 0.5, fern + 0.35 - e * 2.0);
+  let cover = clamp(frost, 0.0, 0.86);
+  // Lit from outside by what hangs round it, and from within.
+  let white = (near_ * 0.12 + night * 0.25) * (0.7 + 0.6 * fern);
+  let film = 0.05 * smoothstep(0.5, 0.0, at.w);
+  return vec4f(mirror + white * cover, max(cover * 0.72, k * 0.5) + film);
+}`, [airAt, heaven])({ p, n0: nrm, at, size, eye: cameraPosition, night: v.night, ...this.stuff, ...this.light.place }) as never;
+    // The distance the solids keep in alpha stays what is behind the glass.
+    n.transparent = true; n.depthWrite = false; n.side = DoubleSide; n.blending = CustomBlending; n.blendSrc = OneFactor; n.blendDst = OneMinusSrcAlphaFactor; n.blendSrcAlpha = ZeroFactor; n.blendDstAlpha = OneFactor;
+    const mesh = new Mesh(g, n);
+    mesh.frustumCulled = false; mesh.renderOrder = 8;
+    this.scene.add(mesh);
+    this.panes.push({ mesh, spot, of: this.things.length });
+    this.owned.push(g, n);
   }
 
   private paint(part: Part, baked: { a: Texture; b: Texture; most: { a: number[]; b: number[] } } | undefined, yaw: number, circuit: number, share: unknown, spot: unknown, close: boolean): NodeMaterial {
@@ -142,10 +190,12 @@ ${pics ? `
     for (const o of this.things) {
       const x = eye.x + way(eye.x, o.at.x + o.mid.x, W) - o.mid.x, z = eye.z + way(eye.z, o.at.z + o.mid.z, D) - o.mid.z;
       this.box.copy(o.box).translate(o.spot.value.set(x, o.at.y, z));
-      const d = this.box.distanceToPoint(eye), k = (SWAP + MELT / 2 - d) / MELT;
+      const d = this.box.distanceToPoint(eye), k = (o.swap + MELT / 2 - d) / MELT;
       o.share.value = o.only ? 1 : o.level === 'near' ? Math.min(1, k) : k <= 0 ? 1 : k >= 1 ? 0 : -k;
+      // Glass goes with the house it is in, as far as anyone could make it out.
       o.mesh.visible = (o.level === 'near' || o.only ? k > 0 || o.only : k < 1) && d < REACH && sight.intersectsBox(this.box);
     }
+    for (const g of this.panes) { const o = this.things[g.of]; g.spot.value.copy(o.spot.value); g.mesh.visible = o.mesh.visible; }
   }
 
   dispose(): void { for (const d of this.owned) d.dispose(); }

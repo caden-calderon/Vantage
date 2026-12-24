@@ -47,9 +47,18 @@ fn glint(q: vec2f, v: vec3f, px: f32, l: vec3f) -> f32 {
   return smoothstep(0.975, 0.997, c) * (1.0 - smoothstep(0.0006, 0.0006 + px, away)) * min(1.0, 0.0015 / px) * step(0.9, r.w);
 }`);
 
+/** How much snow lies on the ice at a spot: 0 black ice, 1 none to be seen. kind: how far it is ice at all. */
+export const dusty = shader<'float'>(`
+fn dusty(q: vec2f, kind: f32, broad: texture_2d<f32>, tile: sampler) -> f32 {
+  let a = textureSampleLevel(broad, tile, ${turned(LUMPS, 0.9)} * q, 1.0).b; let b = textureSampleLevel(broad, tile, ${turned(LUMPS * 2.63, 2.6)} * q, 1.0).b;
+  return clamp(smoothstep(0.42, 0.8, a * 0.5 + b * 0.5 + 0.35 * (1.0 - kind)), 0.0, 0.92);
+}`);
+
 /** The snow everything stands on, and the ice. */
 export class GroundMesh {
   readonly meshes: Mesh[] = [];
+  /** What a mirror in the ice has to know. */
+  readonly ice: Record<string, unknown>;
   private pieces: { x: number; z: number; low: number; high: number }[] = [];
   private spots: InstancedBufferAttribute[] = [];
   private owned: { dispose(): void }[] = [];
@@ -82,6 +91,7 @@ export class GroundMesh {
 
     const { grain, lumps } = snowfield(), fine = texture(grain), broad = texture(lumps);
     const sharp = texture(prints.sharp.target.texture), middle = texture(prints.middle.target.texture), wide = texture(prints.wide.texture), kind = texture(sort), lands = texture(land), dirs = texture(toward), a = texture(world.ground.a), b = texture(world.ground.b), m = world.head.most;
+    this.ice = { kind, kindS: sampler(kind), broad, tile: sampler(broad) };
     const place = varyingProperty('vec3', 'vGround');
     const lay = shader(`
 fn layGround(corner: vec3f, spot: vec4f, land: texture_2d<f32>) -> vec4f {
@@ -200,17 +210,17 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
 
   // Black ice under a dusting of snow.
   if (sort.g > 0.02) {
-    let dust = smoothstep(0.35, 0.75, l_1.b * 0.5 + l_2.b * 0.5 + 0.3 * (1.0 - sort.g) + (g1.b - 0.5) * 0.4);
+    let dust = dusty(p.xz, sort.g, broad, tile);
     let bent = normalize(vec3f(-(l1s + l2s) * 0.08 - (g1s + g2s) * 0.012, 1.0).xzy);
     let r = reflect(v, bent); let f0 = 0.03 + 0.97 * pow(1.0 - clamp(-v.y, 0.0, 1.0), 5.0);
     // Lines skates have cut, white in the black.
     let cut = abs(fract(length(q - vec2f(-30.0, 2.0)) * 0.9 + 0.35 * sin(q.x * 0.9 + q.y * 0.4)) - 0.5); let cut2 = abs(fract(length(q - vec2f(-5.0, 21.0)) * 0.7 + 0.3 * sin(q.y * 1.1 - q.x * 0.6)) - 0.5);
     let scratch = (1.0 - smoothstep(0.0, 0.006 + long, min(cut, cut2))) * 0.006 / (0.006 + long) * 0.7;
     let black = vec3f(0.010, 0.013, 0.017) * lit * 0.3183 + f0 * (airAt(p + r * 7.0, sodium, air3, mains, smooth_) * 0.15 + heaven(r, night)) + albedo * 0.3183 * lit * scratch;
-    sum = mix(sum, mix(black, sum, clamp(dust, 0.0, 0.9)), smoothstep(0.3, 0.7, sort.g));
+    sum = mix(sum, mix(black, sum, dust), smoothstep(0.3, 0.7, sort.g));
   }
   return vec4f(sum, exp(-${DISTANCE} * away));
-}`, [printAt, glint, airAt, heaven])({ p: place, eye: cameraPosition, land: lands, kind, dirs, sharp, middle, wide, smp: sampler(sharp), a, b, aS: sampler(a), fine, broad, tile: sampler(fine), night: v.night, ...light.place }) as never;
+}`, [printAt, glint, airAt, heaven, dusty])({ p: place, eye: cameraPosition, land: lands, kind, dirs, sharp, middle, wide, smp: sampler(sharp), a, b, aS: sampler(a), fine, broad, tile: sampler(fine), night: v.night, ...light.place }) as never;
 
     for (const { step } of LEVELS) {
       const n = (PIECE * FINE) / step, pos: number[] = [], idx: number[] = [], c = step / FINE, N = n + 3;

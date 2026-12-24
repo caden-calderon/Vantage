@@ -83,6 +83,12 @@ def made(name: str, metres: float, rough: float) -> tuple[np.ndarray, np.ndarray
         u = np.minimum(np.arange(N) % (N // 4), N // 4 - 1 - np.arange(N) % (N // 4)) / (N / 4)
         line = np.minimum(np.minimum.outer(u, u) * 60, 1)
         return (0.8 + 0.2 * line) * (1 + 0.05 * noise(24, 14)), 0.0006 * line, rough + 0.05 * noise(8, 15)
+    if name in ("curtain", "cloth_plain"):
+        # A plain weave, a thread a millimetre or so, some threads thicker than others.
+        t = np.arange(N) * 2 * np.pi * 256 / N
+        slub = 0.35 * noise(120, 22, 14) * np.sin(t)[:, None] + 0.35 * noise(120, 23, 1 / 14) * np.sin(t)[None, :]
+        weave = np.sin(t)[:, None] * np.sin(t)[None, :]
+        return 1 + 0.07 * weave + 0.05 * slub + 0.025 * noise(9, 24), 0.00012 * weave + 0.0001 * slub, flat * rough
     if name in ("lit", "screen"):
         return flat, flat * 0, flat * rough
     # Paint, plastic, metal: nearly flat, with the orange peel and wear that keep a highlight from being a line drawn with a ruler.
