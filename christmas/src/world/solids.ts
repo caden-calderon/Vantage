@@ -29,14 +29,14 @@ export function shapeOf(m: Model, level: string, instanced = false): BufferGeome
 /** One look at any material in the palette: its colour and relief, laid on by its own coordinates. */
 const stuffAt = `
 struct Stuff { albedo: vec3f, n: vec3f, rough: f32, kind: f32 };
-fn stuffAt(mat: f32, tile: vec2f, n0: vec3f, p: vec3f, tint: vec4f, colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler) -> Stuff {
+fn stuffAt(mat: f32, tile: vec2f, tx: vec2f, ty: vec2f, n0: vec3f, px: vec3f, py: vec3f, tint: vec4f, colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler) -> Stuff {
   let layer = i32(mat + 0.5); let s = PALETTE[layer];
-  let uv = tile / s.x; let dx = dpdx(uv); let dy = dpdy(uv);
+  let uv = tile / s.x; let dx = tx / s.x; let dy = ty / s.x;
   // Pictures have their top row first; the surface's own coordinates run up.
   const over = vec2f(1.0, -1.0);
   let c = textureSampleGrad(colour, smp, uv * over, layer, dx * over, dy * over).rgb; let r = textureSampleGrad(relief, smp, uv * over, layer, dx * over, dy * over).rgb;
   // The surface's own two ways, from how its coordinates run over it.
-  let px = dpdx(p); let py = dpdy(p); let across = cross(py, n0) * dx.x + cross(n0, px) * dy.x; let along = cross(py, n0) * dx.y + cross(n0, px) * dy.y;
+  let across = cross(py, n0) * dx.x + cross(n0, px) * dy.x; let along = cross(py, n0) * dx.y + cross(n0, px) * dy.y;
   let k = inverseSqrt(max(max(dot(across, across), dot(along, along)), 1e-20));
   // Snow lies loose: its grain stands out more than its picture has it.
   let o = clamp((r.xy * 2.0 - 1.0) * select(1.0, 2.4, layer == 0), vec2f(-0.85), vec2f(0.85));
@@ -185,18 +185,18 @@ fn drawSolid(p: vec4f, n0: vec3f, uv: vec4f, tint: vec4f, gl: vec4f, gl2: vec4f,
   let away = distance(p.xyz, eye); let v = (p.xyz - eye) / away;
   cover = melts(pixel, share);
   let up = textureLoad(own, vec2i(${circuit}, 0), 0);
-${close ? `  // Sprays of needles are cut out of their picture.
-  let at = (uv.xy * vec2f(${tile[2]}, ${tile[3]}) + vec2f(${tile[0]}, ${tile[1]})) * vec2f(1.0, -1.0); let atx = dpdx(at); let aty = dpdy(at);
-  if (PALETTE[i32(p.w + 0.5)].z > 4.5) { cover &= sprigs(at, atx, aty, i32(p.w + 0.5), relief, smp); }
-` : ''}  // Snow keeps the distance from its rim in its tint's blue.
-  let paint = select(tint, vec4f(tint.r, tint.g, tint.r, tint.a), p.w < 0.5);
-  let s = stuffAt(p.w, vec2f(${tile[0]}, ${tile[1]}) + uv.xy * vec2f(${tile[2]}, ${tile[3]}), normalize(n0), p.xyz, paint, colour, relief, smp);
-${close ? `  let px = dpdx(p.xyz); let py = dpdy(p.xyz); let rim = vec3f(tint.b, dpdx(tint.b), dpdy(tint.b)) * 2.0;
+  // How everything changes from pixel to pixel has to be asked before anyone leaves; and most of a bough's pixels leave, for they fall between its needles.
+  let tile = vec2f(${tile[0]}, ${tile[1]}) + uv.xy * vec2f(${tile[2]}, ${tile[3]}); let tx = dpdx(tile); let ty = dpdy(tile); let px = dpdx(p.xyz); let py = dpdy(p.xyz);
+${pics ? '  let lx = dpdx(uv.zw); let ly = dpdy(uv.zw);\n' : ''}${close ? `  let rim = vec3f(tint.b, dpdx(tint.b), dpdy(tint.b)) * 2.0;
+  if (PALETTE[i32(p.w + 0.5)].z > 4.5) { const over = vec2f(1.0, -1.0); cover &= sprigs(tile * over, tx * over, ty * over, i32(p.w + 0.5), relief, smp); }
   if (p.w < 0.5 && tint.b < 0.498) { cover &= crumbles(p.xyz, px, py, normalize(n0), v, rim, away, colour, smp); }
-` : ''}  if (cover == 0u) { discard; }
+` : ''}  if (cover == 0u) { discard; return vec4f(0.0); }
+  // Snow keeps the distance from its rim in its tint's blue.
+  let paint = select(tint, vec4f(tint.r, tint.g, tint.r, tint.a), p.w < 0.5);
+  let s = stuffAt(p.w, tile, tx, ty, normalize(n0), px, py, paint, colour, relief, smp);
   var electric: vec3f; var sky: f32; var lamp: f32; var tv = 0.0;
 ${pics ? `
-  let ea = clamp(textureSample(a, aS, uv.zw).rgb, vec3f(0.0), vec3f(1.0)); let eb = clamp(textureSample(b, aS, uv.zw).rgb, vec3f(0.0), vec3f(1.0));
+  let ea = clamp(textureSampleGrad(a, aS, uv.zw, lx, ly).rgb, vec3f(0.0), vec3f(1.0)); let eb = clamp(textureSampleGrad(b, aS, uv.zw, lx, ly).rgb, vec3f(0.0), vec3f(1.0));
   electric = ea * ea * vec3f(${baked!.most.a.map(f).join(', ')}); let rest = eb * eb * vec3f(${baked!.most.b.map(f).join(', ')});
   sky = rest.x; lamp = rest.y; tv = rest.z;` : `
   let g = clamp(gl, vec4f(0.0), vec4f(1.0)); let g2 = clamp(gl2.x, 0.0, 1.0);
@@ -209,7 +209,7 @@ ${pics ? `
   // A load of snow is thick: bright on its back, in its own shade below, and never quite smooth.
   var body = 1.0;
   if (p.w < 0.5) {
-    body = mix(0.42, 1.12, smoothstep(-0.55, 0.75, s.n.y));
+    body = mix(0.42, 1.12, smoothstep(-0.55, 0.75, mix(normalize(n0).y, s.n.y, 0.25)));
     if (away < 9.0) { let g = p.xz + p.yy * vec2f(0.8, 0.6); body *= mix(0.93 + 0.36 * (textureSampleLevel(colour, smp, g * 1.3, 16, 3.0).g * 0.55 + textureSampleLevel(colour, smp, g.yx * 5.0, 16, 2.5).g * 0.45), 1.0, smoothstep(5.0, 9.0, away)); }
   }
   // As in trees.ts: needles are the darkest green there is, not black; but only in the dark.

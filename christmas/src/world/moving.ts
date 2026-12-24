@@ -63,7 +63,7 @@ fn drawMoving(p: vec4f, n0: vec3f, uv: vec2f, tint: vec4f, lit: vec3f, eye: vec3
   let away = distance(p.xyz, eye); let up = textureLoad(own, vec2i(${circuit}, 0), 0);
   var t = tint;
   ${paint ? `let grey = max(t.r, max(t.g, t.b)) - min(t.r, min(t.g, t.b)); t = mix(vec4f(vec3f(${paint.map(f).join(', ')}) * (t.r + t.g + t.b), t.a), t, smoothstep(0.02, 0.06, grey));` : ''}
-  let s = stuffAt(p.w, uv, normalize(n0), p.xyz, t, colour, relief, smp);
+  let s = stuffAt(p.w, uv, dpdx(uv), dpdy(uv), normalize(n0), dpdx(p.xyz), dpdy(p.xyz), t, colour, relief, smp);
   var sum = s.albedo * 0.3183 * (lit * 0.4 * (0.75 + 0.25 * s.n.y) + night * (0.55 + 0.45 * s.n.y));
   if (s.kind > 1.5 && s.kind < 2.5) { sum = tint.rgb * tint.a * 0.16 * up.rgb; }
   return vec4f(sum, exp(-${DISTANCE} * away));
