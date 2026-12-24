@@ -28,6 +28,23 @@ Prints lead to the ladder and none lead away. Someone came down the couple's wal
 that is still moving. Another stops in the middle of the grandmother's lawn beside a paperboy's bag. A child's red bicycle stands under a tarp at the den house. The dark house has its papers piled up.
 When the street goes dark, the pond still shows the lights. The snowman in the park looks at the houses.
 
+## Speed (T550, 1680x945, walking, at a fixed 1650 MHz)
+Opening view 7.6 ms median, 9.4 at the 95th percentile; by the great tree 6.9 and 8.3. Of that solids and ground 4.3, air over them with flakes, halos and smoke 1.4, haze 1.1. Camcorder about 0.5 more.
+30 seconds of walking through a power cut, the flyover and both looks: no late frame out of 1,806. 580 MB on the card, 69 MB in `public/world`. Measure with `scripts/bench.mjs time` on built pages, only when nothing
+else uses the card; `scripts/parts.mjs` for a quick look.
+
+## What blind reviewers said
+Four rounds, each by a new Opus and by Neon, who saw only pictures (`out/review/`, not in git). Neon's marks went from 4, 3, 5 and 6 (light, snow, period, emotion) to 6, 4, 8 and 7. The camcorder and the
+colonial with the candles passed for photographs. Always praised: the street lamps, the blue night, the houses, the emptiness. Always last: snow within arm's reach.
+
+## Weak spots
+1. Nobody has listened to any of it: levels and character of every sound were judged by numbers and spectrograms.
+2. Snow on evergreens and bushes from less than 2 m: better each round, still the first thing that gives it away.
+3. Nativity figures are plain, pictures on indoor walls are simple shapes.
+4. Edges of deep prints are jagged by a pixel at a distance: relief is marched, and that has no smoothing.
+5. Televisions flicker on what is in their room only; the snow outside gets their light steadily.
+6. A house's light changes a little (6 to 20%) as it goes over to its far version.
+
 ## Traps already paid for
 - three takes only functions in `wgslFn`: constants and structs go in a `wgsl()` node handed over as an include.
 - Pictures have their top row first and v runs up: the packer turns the light coordinates over.
@@ -36,3 +53,8 @@ When the street goes dark, the pond still shows the lights. The snowman in the p
 - Do not send a picture to the card every frame while a bake runs: the power cut stood still for half a second at a time.
 - A thing and a house may not have the same name: both are files in `out/kit`.
 - Never name a shell function after a program it calls.
+- What a bulb shows and what it throws are two numbers (`SHOWN` in bulbs.ts, `LUMENS` in palette.py). At its true brightness its bloom swallowed the tree it hung in; walls lit by it at full strength read as neon tube.
+- Colour of old bulbs: glass a little impure, a warm heart, a halo of its own colour. Pure red, green and blue, or colour that sits on the wall and not in the bulb, reads as LED at once.
+- Needles must be cut out finer than their colour is read (`sprigAt`), or boughs turn to paddles a few steps off.
+- Snow on houses and trees: its tint's blue is not colour but the distance from its rim; the page crumbles it there (`crumbles`). Snow on props does not have that.
+- `out/kit` and `out/light` are not in git and take about half an hour to make again: `out/assets` (free textures and models, see docs/research/assets.md) has to be fetched first.
