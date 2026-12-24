@@ -2,6 +2,7 @@ import { Box3, BufferAttribute, BufferGeometry, CustomBlending, DoubleSide, type
 import { Fn as flow, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, sampler, screenCoordinate, texture, uniform, varyingProperty, wgsl } from 'three/tsl';
 import { shader } from '../core/shader';
 import type { Model, Part, World } from './data';
+import { keen } from './bulbs';
 import { Covered, covering, melts } from './cover';
 import { DISTANCE } from './haze';
 import { D, REACH, W, way } from './layout';
@@ -94,7 +95,7 @@ export class Solids {
   /** What the page knows of each material, and how it is laid on: code every solid's shader starts with. */
   readonly code: unknown;
 
-  constructor(private view: View, private world: World, private light: Light, private power: Power) {
+  constructor(private view: View, private world: World, private light: Light, private power: Power, private state: unknown) {
     ({ code: this.code, inputs: this.stuff } = stuffOf(world));
     world.head.lots.forEach((l, i) => this.stand(world.houses[i], new Vector3(l.x, l.y, l.z), l.yaw, i + 1));
     for (const [i, yard] of world.yards) this.stand(yard, new Vector3(...yard.origin), 0, i < world.head.lots.length ? i + 1 : world.head.lots.length + 1);
@@ -178,7 +179,7 @@ fn putSolid(place: vec4u, spot: vec3f) -> vec4f {
     const [tl0, tl1, th0, th1] = part.tile, tile = [tl0, tl1, th0 - tl0, th1 - tl1].map(f);
     const pics = baked ? { a: texture(baked.a), b: texture(baked.b) } : null, own = texture(this.power.circuits);
     m.fragmentNode = new Covered(shader(`
-fn drawSolid(p: vec4f, n0: vec3f, uv: vec4f, tint: vec4f, gl: vec4f, gl2: vec4f, eye: vec3f, pixel: vec2f, share: f32, night: vec3f, t: f32, own: texture_2d<f32>, ${pics ? 'a: texture_2d<f32>, b: texture_2d<f32>, aS: sampler, ' : ''}colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler) -> vec4f {
+fn drawSolid(p: vec4f, n0: vec3f, uv: vec4f, tint: vec4f, gl: vec4f, gl2: vec4f, eye: vec3f, pixel: vec2f, share: f32, night: vec3f, t: f32, own: texture_2d<f32>, state: texture_2d<f32>, ${pics ? 'a: texture_2d<f32>, b: texture_2d<f32>, aS: sampler, ' : ''}colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler) -> vec4f {
   let away = distance(p.xyz, eye); let v = (p.xyz - eye) / away;
   cover = melts(pixel, share);
   let up = textureLoad(own, vec2i(${circuit}, 0), 0);
@@ -216,7 +217,7 @@ ${pics ? `
   let screen = vec3f(0.5, 0.68, 1.0) * flick * up.a;
   var sum = s.albedo * green * 0.3183 * (fall + screen * tv) * bend;
   if (s.kind > 1.5) {
-    if (s.kind < 2.5) { sum = tint.rgb * tint.a * 8.0 * up.rgb * 0.02 + sum * 0.2; }
+    if (s.kind < 2.5) { sum = tint.rgb * tint.a * 8.0 * up.rgb * 0.02 * keen(state) + sum * 0.2; }
     else if (s.kind < 3.5) {
       // The picture is painted into the tint; reception is poor, a bar of brightness rolls through it, and now and then it is all snow.
       let speck = fract(sin(dot(floor(uv.xy * 5200.0), vec2f(12.9898, 78.233)) + floor(t * 24.0) * 1.7) * 43758.5453); let lost = step(0.86, fract(sin(floor(t * 0.07 + ${f((circuit * 0.71) % 1)}) * 91.7) * 43758.5453));
@@ -231,7 +232,7 @@ ${pics ? `
     sum += k * smoothstep(0.45, 0.85, shine) * (airAt(p.xyz + r * 2.5, sodium, air3, mains, smooth_) * 0.2 + heaven(r, night) * step(0.0, r.y));
   }
   return vec4f(max(sum, vec3f(0.0)), exp(-${DISTANCE} * away));
-}`, [covering as never, melts, crumbles, sprigs, airAt, heaven, this.code as never])({ p, n0: n, uv, tint, gl, gl2, eye: cameraPosition, pixel: screenCoordinate.xy, share, night: v.night, t: v.clock, own, ...(pics ? { ...pics, aS: sampler(pics.a) } : {}), ...this.stuff, ...this.light.place })) as never;
+}`, [covering as never, melts, crumbles, sprigs, keen, airAt, heaven, this.code as never])({ p, n0: n, uv, tint, gl, gl2, eye: cameraPosition, pixel: screenCoordinate.xy, share, night: v.night, t: v.clock, own, state: this.state, ...(pics ? { ...pics, aS: sampler(pics.a) } : {}), ...this.stuff, ...this.light.place })) as never;
     return m;
   }
 

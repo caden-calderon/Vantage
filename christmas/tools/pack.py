@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import io
 import json
+import os
 import sys
 import zlib
 from concurrent.futures import ThreadPoolExecutor
@@ -57,7 +59,15 @@ def crate(path: Path, arrays: dict[str, np.ndarray], more: dict | None = None) -
     h = json.dumps(head, separators=(",", ":"), allow_nan=False).encode()
     h += b" " * (-len(h) % 4)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(gzip.compress(len(h).to_bytes(4, "little") + h + b"".join(body), 9, mtime=0))
+    whole(path, gzip.compress(len(h).to_bytes(4, "little") + h + b"".join(body), 9, mtime=0))
+
+
+def whole(path: Path, b: bytes) -> None:
+    """All at once: somebody may be loading the page just now."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(f".{path.name}.{os.getpid()}")
+    part.write_bytes(b)
+    part.replace(path)
 
 
 # --- Assets -----------------------------------------------------------------------------------------------------------------------------------------------------
@@ -338,8 +348,9 @@ def corner_light(i: int, name: str, part: str, corners: np.ndarray) -> np.ndarra
 
 
 def picture(path: Path, a: np.ndarray, quality: int) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    Image.fromarray(a).save(path, quality=quality, subsampling="4:4:4", speed=5)
+    b = io.BytesIO()
+    Image.fromarray(a).save(b, "AVIF", quality=quality, subsampling="4:4:4", speed=5)
+    whole(path, b.getvalue())
 
 
 def deep(path: Path) -> np.ndarray:
@@ -402,7 +413,10 @@ def assets(names: list[str]) -> None:
             baked = {p: {w: most[f"{p}_{w}"] for w in "ab"} for p in ("near", "far")}
             for p in ("near", "far"):
                 for w in "ab":
-                    picture(OUT / f"{lot['name']}_{p}_{w}.avif", (deep(LIGHT / f"{lot['name']}_{p}_{w}.png") / 257 + 0.5).astype(np.uint8), 80)
+                    source, out = LIGHT / f"{lot['name']}_{p}_{w}.png", OUT / f"{lot['name']}_{p}_{w}.avif"
+                    # Pictures take most of the time, and most have not changed.
+                    if not out.exists() or out.stat().st_mtime < source.stat().st_mtime:
+                        picture(out, (deep(source) / 257 + 0.5).astype(np.uint8), 80)
         else:
             missing.append(f"light of {lot['name']}")
         crate(OUT / f"{lot['name']}.crate", arrays, {"parts": heads, "baked": baked})

@@ -27,6 +27,10 @@ fn alive(seed: f32, string: f32, blink: f32, t: f32) -> f32 {
   return step(fract(at), 0.45 + 0.4 * one);
 }`);
 
+/** Before a bright wall the eye narrows, and a painted bulb would sink into the light it throws there. It never does to anyone who looks: a burning thing stays the brightest in the picture. */
+export const keen = shader<'float'>(`
+fn keen(state: texture_2d<f32>) -> f32 { return exp(-1.5 * min(textureLoad(state, vec2i(0), 0).x, 0.0)); }`);
+
 /** Every old bulb there is. Drawn with the solids and as solid as they: a branch or a sash hides one cleanly, and the haze takes its share by its own distance. */
 export class Bulbs {
   readonly sparks: Mesh;
@@ -44,7 +48,7 @@ export class Bulbs {
   private data: { at: Float32Array; way: Float32Array; kind: Float32Array; hue: Float32Array };
   private nearHue: InstancedBufferAttribute;
 
-  constructor(v: View, world: World, power: Power, ice: Record<string, unknown>) {
+  constructor(v: View, world: World, power: Power, ice: Record<string, unknown>, private state: unknown) {
     const { head, crate } = world, at = crate.get('bulb_at'), look = crate.get('bulb_look'), n = (this.count = at.length / 3), { size, strength, kinds } = head.bulbs;
     // Place and seed; the way it points and its length; radius, circuit, blink and string; light and whether the glass is clear.
     const a = new Float32Array(n * 4), b = new Float32Array(n * 4), c = new Float32Array(n * 4), d = new Float32Array(n * 4);
@@ -73,13 +77,13 @@ export class Bulbs {
     quad.instanceCount = n;
     const all = { at: attribute('bAt', 'vec4'), way: attribute('bWay', 'vec4'), kind: attribute('bKind', 'vec4'), hue: attribute('bHue', 'vec4') };
     const spark = shader<'mat4'>(`
-fn spark(corner: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: vec3f, view: mat4x4f, proj: mat4x4f, pixels: vec2f, t: f32, circuits: texture_2d<f32>) -> mat4x4f {
+fn spark(corner: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: vec3f, view: mat4x4f, proj: mat4x4f, pixels: vec2f, t: f32, circuits: texture_2d<f32>, state: texture_2d<f32>) -> mat4x4f {
   let mid = nearest(at.xyz + way.xyz * way.w * 0.45, eye);
   let d = distance(mid, eye);
   let gone = mat4x4f(vec4f(0.0, 0.0, -2.0, 1.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
   if (d < ${CLOSE.toFixed(1)} || d > ${REACH.toFixed(1)}) { return gone; }
   let own = textureLoad(circuits, vec2i(i32(kind.y), 0), 0);
-  let light = hue.rgb * own.rgb * alive(at.w, kind.w, kind.z, t);
+  let light = hue.rgb * own.rgb * alive(at.w, kind.w, kind.z, t) * keen(state);
   var c = view * vec4f(mid, 1.0);
   // Toward the eye by its own thickness, so it does not sink into the board it hangs on.
   c = vec4f(c.xyz * (1.0 - 0.02 / d), 1.0);
@@ -97,9 +101,9 @@ fn spark(corner: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: vec
   let edge = 1.0 - smoothstep(${(REACH - 14).toFixed(1)}, ${REACH.toFixed(1)}, d);
   if (max(light.r, max(light.g, light.b)) * less * edge <= 1e-6 && d > 25.0) { return gone; }
   return mat4x4f(vec4f(p.xy + o / pixels * p.w, p.z, p.w), vec4f(light * less * edge, d), vec4f(corner.xy, hue.a, min(half.x, 8.0)), vec4f(0.0));
-}`, [near, alive]);
+}`, [near, alive, keen]);
     const m = new NodeMaterial();
-    const s = spark({ corner: positionGeometry, ...all, eye: cameraPosition, view: cameraViewMatrix, proj: cameraProjectionMatrix, pixels: v.pixels, t: v.clock, circuits }).toVar() as unknown as { element(i: number): { rgb: never; a: never; xyz: never } & never };
+    const s = spark({ corner: positionGeometry, ...all, eye: cameraPosition, view: cameraViewMatrix, proj: cameraProjectionMatrix, pixels: v.pixels, t: v.clock, circuits, state }).toVar() as unknown as { element(i: number): { rgb: never; a: never; xyz: never } & never };
     m.vertexNode = Fn(() => { lit.assign((s.element(1) as { rgb: never }).rgb); away.assign((s.element(1) as { a: never }).a); form.assign(s.element(2)); return s.element(0); })();
     m.fragmentNode = shader(`
 fn drawSpark(lit: vec3f, form: vec4f, away: f32) -> vec4f {
@@ -129,17 +133,17 @@ fn drawSpark(lit: vec3f, form: vec4f, away: f32) -> vec4f {
     shape.setAttribute('bAt', this.nearAt); shape.setAttribute('bWay', this.nearWay); shape.setAttribute('bKind', this.nearKind); shape.setAttribute('bHue', this.nearHue);
     shape.instanceCount = 1;
     const bulb = shader<'mat4'>(`
-fn bulb(corner: vec3f, normal: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: vec3f, view: mat4x4f, proj: mat4x4f, t: f32, circuits: texture_2d<f32>) -> mat4x4f {
+fn bulb(corner: vec3f, normal: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: vec3f, view: mat4x4f, proj: mat4x4f, t: f32, circuits: texture_2d<f32>, state: texture_2d<f32>) -> mat4x4f {
   let foot = nearest(at.xyz, eye); let y = way.xyz;
   let x = normalize(cross(y, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(y.y) > 0.9))); let z = cross(x, y);
   let p = foot + (x * corner.x + z * corner.z) * kind.x + y * corner.y * way.w;
   let n = x * normal.x + z * normal.z + y * normal.y;
   let d = distance(p, eye); let own = textureLoad(circuits, vec2i(i32(kind.y), 0), 0);
   let shown = step(distance(foot + y * way.w * 0.45, eye), ${CLOSE.toFixed(1)});
-  let light = hue.rgb * own.rgb * alive(at.w, kind.w, kind.z, t);
+  let light = hue.rgb * own.rgb * alive(at.w, kind.w, kind.z, t) * keen(state);
   return mat4x4f(proj * view * vec4f(p, 1.0) * vec4f(1.0, 1.0, 1.0, 1.0) * shown + vec4f(0.0, 0.0, -2.0, 1.0) * (1.0 - shown), vec4f(light, d), vec4f(n, hue.a), vec4f(corner.x, corner.y, corner.z, at.w));
-}`, [near, alive]);
-    const g = new NodeMaterial(), q = bulb({ corner: positionGeometry, normal: attribute('normal', 'vec3'), ...all, eye: cameraPosition, view: cameraViewMatrix, proj: cameraProjectionMatrix, t: v.clock, circuits }).toVar() as never as { element(i: number): never };
+}`, [near, alive, keen]);
+    const g = new NodeMaterial(), q = bulb({ corner: positionGeometry, normal: attribute('normal', 'vec3'), ...all, eye: cameraPosition, view: cameraViewMatrix, proj: cameraProjectionMatrix, t: v.clock, circuits, state }).toVar() as never as { element(i: number): never };
     const seen = varyingProperty('vec4', 'vBulbSeen');
     g.vertexNode = Fn(() => { seen.assign(q.element(1)); form.assign(q.element(2)); side.assign((q.element(3) as { xyz: never }).xyz); return q.element(0); })();
     g.fragmentNode = shader(`
@@ -208,19 +212,19 @@ fn drawStreak(seen: vec4f, form: vec4f, air: vec3f, kind: texture_2d<f32>, kindS
     g.setIndex(from.getIndex()); g.instanceCount = from.instanceCount;
     const lit = varyingProperty('vec4', 'vHaloLit'), at = varyingProperty('vec3', 'vHaloAt');
     const halo = shader<'mat4'>(`
-fn halo(corner: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: vec3f, view: mat4x4f, proj: mat4x4f, pixels: vec2f, t: f32, circuits: texture_2d<f32>) -> mat4x4f {
+fn halo(corner: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: vec3f, view: mat4x4f, proj: mat4x4f, pixels: vec2f, t: f32, circuits: texture_2d<f32>, state: texture_2d<f32>) -> mat4x4f {
   let mid = nearest(at.xyz + way.xyz * way.w * 0.45, eye); let d = distance(mid, eye);
   let gone = mat4x4f(vec4f(0.0, 0.0, -2.0, 1.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
   if (d > 70.0 || d < 0.3 || kind.x > 0.05) { return gone; }
-  let light = hue.rgb * textureLoad(circuits, vec2i(i32(kind.y), 0), 0).rgb * alive(at.w, kind.w, kind.z, t);
+  let light = hue.rgb * textureLoad(circuits, vec2i(i32(kind.y), 0), 0).rgb * alive(at.w, kind.w, kind.z, t) * keen(state);
   if (max(light.r, max(light.g, light.b)) <= 1e-7) { return gone; }
   let p = proj * view * vec4f(mid, 1.0); let scale = proj[1][1] * pixels.y / d;
   // About as wide as a hand held round it.
   let r = clamp(0.115 * scale * max(0.35, smoothstep(0.0, 0.014, kind.x)), 3.5, 90.0);
   let much = 0.075 * (1.0 - smoothstep(45.0, 70.0, d)) * min(1.0, 0.115 * scale / r) * smoothstep(0.3, 1.5, d);
   return mat4x4f(vec4f(p.xy + corner.xy * r / pixels * p.w, p.z, p.w), vec4f(light * much, d), vec4f(corner.xy, 0.0, 0.0), vec4f(0.0));
-}`, [near, alive]);
-    const k = halo({ corner: positionGeometry, at: attribute('bAt', 'vec4'), way: attribute('bWay', 'vec4'), kind: attribute('bKind', 'vec4'), hue: attribute('bHue', 'vec4'), eye: v.eye, view: cameraViewMatrix, proj: cameraProjectionMatrix, pixels: v.pixels, t: v.clock, circuits: texture(power.circuits) }).toVar() as never as { element(i: number): { xyz: never } };
+}`, [near, alive, keen]);
+    const k = halo({ corner: positionGeometry, at: attribute('bAt', 'vec4'), way: attribute('bWay', 'vec4'), kind: attribute('bKind', 'vec4'), hue: attribute('bHue', 'vec4'), eye: v.eye, view: cameraViewMatrix, proj: cameraProjectionMatrix, pixels: v.pixels, t: v.clock, circuits: texture(power.circuits), state: this.state }).toVar() as never as { element(i: number): { xyz: never } };
     m.vertexNode = Fn(() => { lit.assign(k.element(1) as never); at.assign(k.element(2).xyz); return k.element(0) as never; })();
     m.fragmentNode = shader(`
 fn drawHalo(lit: vec4f, at: vec3f, clear: f32) -> vec4f {

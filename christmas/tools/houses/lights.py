@@ -215,7 +215,7 @@ def lantern(h: House, x: float, z: float, y: float = 0.0, tall: float = 0.36, ti
     if not h.fine:  # from the street: a hood, a glow, a foot
         m.lathe([(0.1 * s, 0.2 * s), (0.03 * s, 0.28 * s)], "metal", 4, (x, c, base), t)
         m.lathe([(0.055 * s, -0.02 * s), (0.055 * s, 0.01)], "metal", 4, (x, c, base), t)
-        glow = (1.0, 0.5, 0.17, min(1.0, 0.42 * much)) if much > 0 else (0.2, 0.2, 0.18, 0.0)
+        glow = (1.0, 0.5, 0.17, min(1.0, 1.1 * much)) if much > 0 else (0.2, 0.2, 0.18, 0.0)
         m.lathe([(0.015, 0.015), (0.032, 0.07), (0.0, 0.11)], "lit" if much > 0 else "plastic", 4, (x, c, base), glow)
         return
     if not hang:
@@ -230,11 +230,14 @@ def lantern(h: House, x: float, z: float, y: float = 0.0, tall: float = 0.36, ti
             m.tube([(x + low * math.cos(q), c + low * math.sin(q), base), (x + top * math.cos(q), c + top * math.sin(q), base + 0.2 * s)], 0.005, "metal", 3, t, caps=False)
             r = q + 2 * math.pi / n
             h.a.pane.poly([(x + low * math.cos(q), c + low * math.sin(q), base), (x + low * math.cos(r), c + low * math.sin(r), base), (x + top * math.cos(r), c + top * math.sin(r), base + 0.2 * s), (x + top * math.cos(q), c + top * math.sin(q), base + 0.2 * s)], "glass_dark")
-    glow = (1.0, 0.5, 0.17, min(1.0, 0.42 * much)) if much > 0 else (0.2, 0.2, 0.18, 0.0)
+    glow = (1.0, 0.5, 0.17, min(1.0, 1.1 * much)) if much > 0 else (0.2, 0.2, 0.18, 0.0)
     m.lathe([(0.01, 0), (0.016, 0.02), (0.03, 0.055), (0.026, 0.08), (0, 0.098)], "lit" if much > 0 else "plastic", 8 if h.fine else 4, (x, c, base + 0.012), glow)
     if much > 0 and h.fine:
         # In front of the glass bulb, not inside it, where it would be shut in.
-        h.a.lamp("porch", (x, c - 0.045, base + 0.1 * s), much, (1, 0.42, 0.10), 0.03)
+        h.a.lamp("porch", (x, c - 0.045, base + 0.1 * s), much * 0.55, (1, 0.42, 0.10), 0.05)
+        # Its panes are old and dusty and glow as a whole: that fills the shade its own hood and foot would throw on the wall, which is black only round a bare point of light.
+        for side in (-1, 1):
+            h.a.lamp("porch", (x + side * 0.12 * s, c - 0.12, base + 0.11 * s), much * 0.225, (1, 0.42, 0.10), 0.07)
     if snow and h.fine and not hang:
         first = len(m.faces)
         m.lathe([(0.1 * s, -0.035 * s), (0.108 * s, -0.01), (0.085 * s, 0.03), (0.045 * s, 0.055), (0, 0.062)], "snow", 8, (x, c, base + 0.24 * s))
