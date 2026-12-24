@@ -8,6 +8,6 @@ $cpu tools/blender.sh -b --factory-startup -P tools/kit/export.py 2>&1 | grep -E
 [ "${AIR:-}" ] && $gpu uv run -q tools/light/air.py 2>&1 | tail -2
 names=("$@")
 if [ $# = 0 ]; then for n in $(node -p "require('./plan/plan.json').lots.map((l) => l.name).join(' ')"); do [ "out/light/$n.json" -nt "out/kit/$n.npz" ] || names+=("$n"); done; fi
-for n in "${names[@]}"; do [ -f "out/kit/$n.npz" ] && { echo "== $n"; $cpu uv run -q tools/light/house.py "$n" 2>&1 | tail -2; }; done
+for n in "${names[@]}"; do [ -f "out/kit/$n.npz" ] && { echo "== $n"; $gpu uv run -q tools/light/house.py "$n" 2>&1 | tail -2; }; done
 $gpu uv run -q tools/light/things.py 2>&1 | tail -2
 $cpu uv run -q tools/pack.py assets world 2>&1 | tail -1

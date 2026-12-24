@@ -163,7 +163,7 @@ ${pics ? `
   let m = textureSampleLevel(mains, smooth_, p.xz * vec2f(${f(1 / W)}, ${f(1 / D)}) + 0.5, 0.0);
   // Relief finer than the baked light: as if most of it came from out in front and above.
   let bend = clamp(0.72 + 0.55 * dot(s.n, normalize(n0 + vec3f(0.0, 0.35, 0.0))) - 0.27 * dot(n0, normalize(n0 + vec3f(0.0, 0.35, 0.0))), 0.35, 1.3);
-  let fall = electric * up.rgb + sodium * (lamp * m.a) + night * sky;
+  let fall = electric * up.rgb + sodium * (lamp * m.a) + night * (sky + 0.22 * clamp(0.6 - 0.5 * n0.y, 0.0, 1.0));
   // Televisions jump from shot to shot.
   let shot = floor(t * 0.31 + ${f((circuit * 0.37) % 1)}) * 1.618 + floor(t * 0.83) * 0.7071; let flick = 0.25 + 0.75 * fract(sin(shot * 12.9898) * 43758.5453);
   let screen = vec3f(0.5, 0.68, 1.0) * flick * up.a;

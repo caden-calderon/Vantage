@@ -16,7 +16,7 @@ const mix = (a: number, b: number, t: number) => a + (b - a) * t, ease = (a: num
  * drops, blue and green go first and red stays longest.
  */
 export class Power {
-  /** What each square metre's electric light has left, in colour; alpha the sodium lamps'. */
+  /** What the electric light on each four square metres has left, in colour; alpha the sodium lamps'. */
   readonly mains: DataTexture;
   readonly sodium = uniform(new Vector3(1, 0.26, 0));
   /** By circuit: colour of what is left of its light, and in w how far up it is. In a picture 1 texel high. */
@@ -34,14 +34,15 @@ export class Power {
   private waver = new Float32Array(MOST);
   private told = new Set<number>();
   private colour = new Float32Array(MOST * 4).fill(1);
-  private last = '';
+  /** What was last sent to the card. */
+  private sent = new Float32Array(MOST * 4).fill(-1);
 
   constructor(world: World) {
     this.houses = world.head.lots.length;
     this.park = this.houses + 1;
     this.shares = world.crate.get<Uint8Array>('shares');
     const make = (w: number, h: number) => { const t = new DataTexture(new Uint16Array(w * h * 4).fill(DataUtils.toHalfFloat(1)), w, h, RGBAFormat, HalfFloatType); t.wrapS = t.wrapT = RepeatWrapping; t.needsUpdate = true; return t; };
-    this.mains = make(W, D);
+    this.mains = make(W / 2, D / 2);
     this.mains.minFilter = this.mains.magFilter = LinearFilter;
     this.circuits = make(MOST, 1);
   }
@@ -73,8 +74,7 @@ export class Power {
   }
 
   update(dt: number): void {
-    if (this.since < 0) { if (this.last !== 'full') { this.last = 'full'; this.up.fill(1); this.colour.fill(1); this.sodium.value.set(1, 0.26, 0); this.write(); } return; }
-    this.last = '';
+    if (this.since < 0) return;
     this.since += dt;
     const t = this.since;
     let rest = 0;
@@ -98,19 +98,22 @@ export class Power {
       if (t > this.back[c] && !this.told.has(c)) { this.told.add(c); this.onBack(c); }
       rest = Math.max(rest, this.back[c] + this.waver[c] + 2.5);
     }
-    if (t > rest) this.since = -1;
+    if (t > rest) { this.since = -1; this.up.fill(1); this.colour.fill(1); this.sodium.value.set(1, 0.26, 0); }
     this.write();
   }
 
   private write(): void {
+    // Nothing changes for most of a dark street, and pictures are dear to send.
+    if (this.sent.every((x, i) => Math.abs(x - this.colour[i]) < 0.004)) return;
+    this.sent.set(this.colour);
     const half = DataUtils.toHalfFloat, c = this.colour, own = this.circuits.image.data as unknown as Uint16Array, out = this.mains.image.data as unknown as Uint16Array, s = this.shares;
     for (let i = 0; i < c.length; i++) own[i] = half(c[i]);
     this.circuits.needsUpdate = true;
     let lamps = 0, n = 0;
     for (let k = this.park + 1; k < this.park + 6; k++) { lamps += c[k * 4 + 3]; n++; }
     const sodium = half(lamps / n);
-    for (let i = 0, a = 0; a < s.length; a += 3, i += 4) {
-      const p = s[a] * 4, q = s[a + 1] * 4, f = s[a + 2] / 255;
+    for (let z = 0, i = 0; z < D; z += 2) for (let x = 0; x < W; x += 2, i += 4) {
+      const a = (z * W + x) * 3, p = s[a] * 4, q = s[a + 1] * 4, f = s[a + 2] / 255;
       for (let k = 0; k < 3; k++) out[i + k] = half(c[p + k] * f + c[q + k] * (1 - f));
       out[i + 3] = sodium;
     }

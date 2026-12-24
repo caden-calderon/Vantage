@@ -56,6 +56,25 @@ wp.set_module_options({"enable_backward": False})
 
 
 @wp.kernel
+def sides(id: wp.uint64, pos: wp.array(dtype=wp.vec3), index: wp.array(dtype=int), room: wp.array2d(dtype=float)):
+    """How much room there is before a triangle and behind it."""
+    f, back = wp.tid()
+    p0, p1, p2 = pos[index[f * 3]], pos[index[f * 3 + 1]], pos[index[f * 3 + 2]]
+    n = wp.normalize(wp.cross(p1 - p0, p2 - p0))
+    if back == 1:
+        n = -n
+    rng = wp.rand_init(5, f)
+    sum = wp.float32(0.0)
+    for k in range(24):
+        u, v = wp.randf(rng), wp.randf(rng)
+        if u + v > 1.0:
+            u, v = 1.0 - u, 1.0 - v
+        hit = look(id, p0 + (p1 - p0) * u + (p2 - p0) * v + n * 0.002, over(n, wp.randf(rng), wp.randf(rng)), 3.0)
+        sum += wp.where(hit.face < 0, 3.0, hit.t)
+    room[f, back] = sum / 24.0
+
+
+@wp.kernel
 def lay(flat: wp.uint64, size: int, reach: float, face: wp.array2d(dtype=int), uv: wp.array2d(dtype=wp.vec2)):
     """Which triangle each texel lies on, or next to."""
     j, i = wp.tid()
@@ -357,7 +376,9 @@ def main() -> None:
         blender = bake(folder)
     away = lambda at: np.hypot((at[0] - me.at[0] + W / 2) % W - W / 2, (at[2] - me.at[2] + D / 2) % D - D / 2)
     close = [p for p in placed if away(p.at) < 80]
-    tree = rays.tree([one for one in lamps if one.kind != "tv"], 0.1, 0.02, 0.02)
+    outer = [one for one in lamps if one.kind != "tv"]
+    # The far shape is only roughly the near one, whose bulbs these are: there a shadow ray stops sooner before its bulb.
+    trees = {"near": rays.tree(outer, 0.1, 0.002, 0.02), "far": rays.tree(outer, 0.1, 0.04, 0.02)}
     tvs = [one for one in lamps if one.kind == "tv" and one.circuit == me.circuit]
     if not tvs:
         tvs = [type(lamps[0])(me.at + (0, 1, 0), np.array([1e-9] * 3), 0.1, me.circuit, "tv")]
@@ -379,8 +400,17 @@ def main() -> None:
         a = me.parts[part]
         what = np.where(cloth[a["mat"]], 2, np.where(a["mat"] == NAMES.index("snow"), 3, 1)).astype(np.uint8)
         pos = wp.array(me.put(a["pos"]).astype(np.float32), dtype=wp.vec3, device=CARD)
-        nrm = wp.array(me.way(a["nrm"]).astype(np.float32), dtype=wp.vec3, device=CARD)
         index = wp.array(a["index"].astype(np.int32).ravel(), dtype=int, device=CARD)
+        # Some faces were laid the wrong way round: they look into their own wall, and the side one sees would stay black. They are lit on the other.
+        room = wp.zeros((len(a["index"]), 2), dtype=float, device=CARD)
+        wp.launch(sides, (len(a["index"]), 2), [mesh.id, pos, index], [room], device=CARD)
+        room = room.numpy()
+        wrong = (room[:, 0] < 0.12 * room[:, 1]) & (room[:, 1] > 0.4)
+        turned = np.zeros(len(a["pos"]), bool)
+        turned[a["index"][wrong]] = True
+        print(f"  {part}: {wrong.sum()} of {len(wrong)} triangles lie the wrong way round", flush=True)
+        a = {**a, "nrm": np.where(turned[:, None], -a["nrm"], a["nrm"])}
+        nrm = wp.array(me.way(a["nrm"]).astype(np.float32), dtype=wp.vec3, device=CARD)
         uv = np.c_[a["light"], np.zeros(len(a["light"]))].astype(np.float32)
         st = wp.array(uv, dtype=wp.vec3, device=CARD)
         flat = wp.Mesh(points=st, indices=index, bvh_constructor="sah", bvh_leaf_size=2)
@@ -398,7 +428,7 @@ def main() -> None:
         for first in range(0, len(flats[0]), step):
             n = min(step, len(flats[0]) - first)
             bufs = [wp.zeros(n, dtype=k, device=CARD) for k in (wp.vec4, wp.vec2, wp.vec3, wp.vec3)]
-            wp.launch(texels, n, [mesh.id, tree, tv, pos, nrm, st, index, kind, snow_at, snow_much, face, bary, first, 1 / size, 1 if quick else 2, 5], bufs, device=CARD)
+            wp.launch(texels, n, [mesh.id, trees[part], tv, pos, nrm, st, index, kind, snow_at, snow_much, face, bary, first, 1 / size, 1 if quick else 2, 5], bufs, device=CARD)
             for o, b in zip(flats, bufs):
                 o[first : first + n] = b.numpy()
         for o, v in zip(outs, flats):

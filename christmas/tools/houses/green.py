@@ -183,19 +183,19 @@ def _thrown(h: House, where: list, o: dict, clumps: np.ndarray, sizes: np.ndarra
     p, n, t, under = where
     kind, colors = o.get("kind", "c9"), o.get("colors", FACTORY)
     rng = h.rand(f"thrown{p[0][0]:.3f}{p[0][1]:.3f}")
-    sid, count = h.next_string(), 0
+    sid = h.next_string()
     mini = kind == "mini"
     wire = hue("#17301c", "plastic")
     line: list[np.ndarray] = []
     for k in range(len(p)):
-        if count and count % (50 if mini else 25) == 0:
+        if k and k % (50 if mini else 25) == 0:
             sid = h.next_string()
         way = n[k] + rng.normal(0, 0.45, 3) + (0, 0, 0.15 if t[k] > 0 else -0.25)
         if under[k]:  # pressed flat by the snow on it
             way = way - n[k] * (way @ n[k]) * 0.75
         way /= np.linalg.norm(way)
         base = p[k] + n[k] * (0.012 if mini else 0.02)
-        color, dead = pick(rng, colors, count, o.get("wrong", 0.12), o.get("dead", 0.03))
+        color, dead = pick(rng, colors, k, o.get("wrong", 0.12), o.get("dead", 0.03))
         socket(h, base, way, kind, wire)
         out = 0.018 if mini else 0.034
         tip = base + way * out * 1.4
@@ -205,7 +205,6 @@ def _thrown(h: House, where: list, o: dict, clumps: np.ndarray, sizes: np.ndarra
         if not mini and not under[k] and depth < 0.3:
             depth = 0.0
         h.a.bulb(kind, color, base + way * out, way, sid, dead, o.get("blink", 0), depth, clear=mini)
-        count += 1
         shows = t[k] < 0.03
         if line and k and not mini:
             mid = (p[k - 1] + p[k]) / 2 + (n[k - 1] + n[k]) * 0.03 - (0, 0, 0.015)

@@ -25,9 +25,9 @@ PALETTE: dict[str, Stuff] = {
     # Outdoors
     "siding": Stuff(0.8128, None, (205, 203, 196), 0.55, 1.0),  # vinyl or aluminium, eight boards of 4 inches; long way of the board along u
     "siding_wide": Stuff(1.6256, None, (205, 203, 196), 0.6, 1.0),  # eight boards of 8 inches
-    "brick": Stuff(1.7, "red_brick_03", None, 0.85, 1.0),
+    "brick": Stuff(1.15, "red_brick_03", None, 0.85, 1.0),
     "brick_old": Stuff(1.6, "brick_wall_09", None, 0.85, 1.0),
-    "brick_tan": Stuff(1.7, "red_brick_03", (176, 146, 108), 0.85, 1.0),
+    "brick_tan": Stuff(1.15, "red_brick_03", (176, 146, 108), 0.85, 1.0),
     "shingle": Stuff(2.4, "grey_roof_01", None, 0.92, 1.0),
     "trim": Stuff(1.0, None, (212, 210, 204), 0.5, 0.35),  # painted wood: corner boards, frames, columns, gutters
     "paint": Stuff(1.0, None, (128, 128, 128), 0.38, 0.35),  # neutral, to be tinted: doors, shutters, mailboxes, metal furniture

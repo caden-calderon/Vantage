@@ -78,7 +78,8 @@ fn drawTree(p: vec4f, face: f32, n0: vec4f, uv: vec2f, tint: vec4f, lit: vec3f, 
   let n = normalize(n0.xyz) * mix(1.0, face, snow);
   // Alpha of a tree's tint is how open a spot is to the outside.
   let open = tint.a;
-  let sky = night * (0.35 + 0.65 * clamp(n.y * 0.6 + 0.4, 0.0, 1.0)) * open;
+  // From above, and back up off the snow that lies everywhere.
+  let sky = night * (0.25 + 0.65 * clamp(n.y * 0.6 + 0.4, 0.0, 1.0) + 0.5 * clamp(0.5 - 0.5 * n.y, 0.0, 1.0)) * (0.25 + 0.75 * open);
   // Of the light that passes a spot from all round, a face gets about a third.
   let near_ = lit * 0.36 * (0.35 + 0.65 * open) * mix(0.9, 1.15, snow);
   return vec4f(c * 0.3183 * (sky + near_), exp(-${DISTANCE} * away));

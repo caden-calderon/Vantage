@@ -41,7 +41,7 @@ HOUSES = [
     {"name": "kids", "type": "split-level", "drive": -6.4, "wide": 5.2},
     {"name": "blue", "type": "cape", "drive": 7.4, "wide": 2.8},
     {"name": "engineer", "type": "two-storey", "drive": -6.6, "wide": 5.4},
-    {"name": "party", "type": "ranch-long", "drive": -8.4, "wide": 5.0},
+    {"name": "party", "type": "ranch-long", "drive": -8.4, "wide": 3.4},
     {"name": "grandmother", "type": "cape-dormers", "drive": -7.6, "wide": 2.8},
     {"name": "den", "type": "split-foyer", "drive": 5.0, "wide": 5.4},
     {"name": "dinner", "type": "colonial-brick", "drive": -9.2, "wide": 3.0},

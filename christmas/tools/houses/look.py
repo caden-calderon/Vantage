@@ -72,7 +72,7 @@ def main() -> None:
     cam = bpy.data.objects.new("eye", bpy.data.cameras.new("eye"))
     sc.collection.objects.link(cam)
     sc.camera = cam
-    for i, v in enumerate(views, int(os.environ.get("LOOK_TAG", 0))):
+    for i, v in enumerate(views, int(os.environ.get("LOOK_TAG", "0"))):
         v, _, f = v.partition("@")
         a, b = (Vector(tuple(map(float, p.split(",")))) for p in v.split(">"))
         cam.location = a

@@ -18,6 +18,7 @@ import { Omen } from './omen';
 import { Optics, type Visitor } from './optics';
 import { Power } from './power';
 import { Prints } from './prints';
+import { Smoke } from './smoke';
 import { Snowfall } from './snow';
 import { Solids } from './solids';
 import { Trees } from './trees';
@@ -75,10 +76,10 @@ export class Christmas {
       wrap: (p) => { const [x, z] = wrap(p); if (x || z) { this.optics.shift(x, z); this.omen.shift(x, z); } },
       sight: (p, yaw, pitch) => this.blocks.sight(p, yaw, pitch),
     };
-    this.pipeline = this.buildPipeline(quality);
+    this.pipeline = this.buildPipeline(quality, world);
   }
 
-  private buildPipeline(q: Quality): RenderPipeline {
+  private buildPipeline(q: Quality, world: World): RenderPipeline {
     const v = this.view, { place } = this.light;
     const solids = pass(this.scene, this.camera, { samples: q.samples, storeMultisampledColorBuffer: false, storeMultisampledDepthBuffer: false }), solidTex = solids.getTextureNode();
     const clumpArt = clumps(), tileArt = veilTile(v.wind.value.x / v.wind.value.y, v.wind.value.z / v.wind.value.y), cloudTex = texture3D(this.cloud), tile = texture(tileArt), sky = { cloud: cloudTex, cloudS: sampler(cloudTex as never) };
@@ -94,7 +95,9 @@ export class Christmas {
     behind.depthTest = behind.depthWrite = false;
     const sheet = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)), backdrop = new Mesh(sheet, behind);
     backdrop.frustumCulled = false; backdrop.renderOrder = -2;
-    this.snow.scene.add(backdrop);
+    const smoke = new Smoke({ ...v, clear }, world, this.light, cloudTex);
+    this.snow.scene.add(backdrop, smoke.mesh);
+    this.disposables.push(smoke);
     const drawn = pass(this.snow.scene, this.camera, { samples: 0, depthBuffer: false }), hdr = drawn.getTextureNode(), glow = new Glow(drawn, deviceOf(this.renderer)), o = this.optics, [b0, b1, b2, b3] = o.breath.clouds;
     o.watch(glow.texture, solids.renderTarget.texture, v.lens);
     const flat = texture(drawn.renderTarget.texture), air = { night: v.night, t: v.clock, b0, b1, b2, b3, thickness: o.breath.thickness, ...place, ...sky };

@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-const [, , query = '', secs = '16', keys = 'KeyC,KeyL,KeyV,KeyV,Digit1,Digit1,Digit2,Digit3,Digit4,Digit4,Digit5,Digit6,Digit7,KeyL,KeyC,KeyM'] = process.argv;
+const [, , query = '', secs = '16', keys = 'KeyV,KeyV,KeyM,Digit2,Digit1,KeyV'] = process.argv;
 const profile = mkdtempSync(join(tmpdir(), 'vsmoke-')), port = 9850 + Math.floor(Math.random() * 100);
 const chrome = spawn('nvidia-offload', ['google-chrome-stable', '--headless=new', '--mute-audio', '--autoplay-policy=no-user-gesture-required', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--enable-gpu', '--enable-features=Vulkan', '--use-angle=vulkan', '--window-size=1680,945', 'about:blank'], { stdio: 'ignore', detached: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); const end = () => { try { process.kill(-chrome.pid); } catch {} }; process.on('exit', end);
@@ -19,11 +19,11 @@ await send('Runtime.enable'); await send('Page.enable'); await send('Page.addScr
   P.getCurrentTexture = function () { const w = this.canvas.width, h = this.canvas.height; if (!t || t.width !== w || t.height !== h) t = c.device.createTexture({ size: [w, h], format: c.format, usage: 0x17 }); return t; }; }` });
 await send('Emulation.setDeviceMetricsOverride', { width: 1680, height: 945, deviceScaleFactor: 1, mobile: false }); await send('Page.navigate', { url: `${process.env.VANTAGE_URL ?? 'http://localhost:5220/'}?${query}` });
 await sleep(4000);
-await read(`document.querySelector('canvas').click(); window.T = []; let l = performance.now(); (function f(n) { T.push(n - l); l = n; requestAnimationFrame(f); })(l); document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));`);
+await read(`document.querySelector('canvas').click(); window.T = []; let l = performance.now(); window.late = []; window.did = 'start'; (function f(n) { T.push(n - l); if (n - l > 60) late.push(did + ' +' + ((n - began) / 1000).toFixed(1) + 's: ' + Math.round(n - l) + ' ms'); l = n; requestAnimationFrame(f); })(l); window.began = l; document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));`);
 const list = keys.split(',').filter(Boolean), gap = (Number(secs) * 1000) / (list.length + 1);
-for (const k of list) { await sleep(gap); await read(`for (const t of ['keydown','keyup']) document.dispatchEvent(new KeyboardEvent(t, { code: '${k}', bubbles: true }))`); }
+for (const k of list) { await sleep(gap); await read(`did = '${k}'; began = performance.now(); for (const t of ['keydown','keyup']) document.dispatchEvent(new KeyboardEvent(t, { code: '${k}', bubbles: true }))`); }
 await sleep(gap);
-console.log(await read(`(() => { const s = T.slice(5).sort((a, b) => a - b); return JSON.stringify({ frames: s.length, median: s[s.length >> 1].toFixed(1), p95: s[Math.floor(s.length * .95)].toFixed(1), p99: s[Math.floor(s.length * .99)].toFixed(1), most: s.slice(-4).map((x) => x.toFixed(0)), at: vantage.at, stage: vantage.stage, error: vantage.error }); })()`));
+console.log(await read(`(() => { const s = T.slice(5).sort((a, b) => a - b); return JSON.stringify({ frames: s.length, median: s[s.length >> 1].toFixed(1), p95: s[Math.floor(s.length * .95)].toFixed(1), p99: s[Math.floor(s.length * .99)].toFixed(1), most: s.slice(-4).map((x) => x.toFixed(0)), at: vantage.at, stage: vantage.stage, error: vantage.error, late }); })()`));
 // Headless pages cannot take the pointer.
 const bad = [...new Set(log)].filter((l) => !/pointer lock/.test(l));
 console.log(bad.length ? bad.slice(0, 6).join('\n') : 'no errors'); end(); await sleep(300); rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); process.exit(bad.length ? 1 : 0);

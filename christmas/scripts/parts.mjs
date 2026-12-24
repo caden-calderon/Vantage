@@ -1,5 +1,5 @@
 // What each part of the picture costs: times a view with everything, then with one thing left out at a time, all in one page. The card's clock is noted beside each, and whole runs are repeated to show the drift.
-// usage: node scripts/parts.mjs [VIEW] [WIDTHxHEIGHT] [FRAMES]
+// usage: node scripts/parts.mjs [VIEW] [WIDTHxHEIGHT] [FRAMES] [PART+PART ...]
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -18,12 +18,13 @@ const read = async (e) => (await send('Runtime.evaluate', { expression: e, retur
 await send('Page.enable'); await send('Page.navigate', { url: `${process.env.VANTAGE_URL ?? 'http://localhost:5220/'}?test&${process.env.QUERY ?? ''}` });
 for (let i = 0; i < 150 && !(await read('window.vantage?.ready === true')); i++) await sleep(100);
 await read(`window.S = vantage.inside(); window.keep = new Map(); window.off = (l) => { for (const o of l) { keep.set(o, o.layers.mask); o.layers.mask = 0; } }; window.on = () => { for (const [o, m] of keep) o.layers.mask = m; keep.clear(); }; window.kids = (s) => s.children;`);
-const parts = { all: '[]', ground: 'S.land.meshes', solids: 'kids(S.solids.scene)', trees: 'kids(S.trees.scene)', bulbs: '[S.bulbs.sparks, S.bulbs.glass]', flakes: 'kids(S.snow.scene).slice(1)', 'air and flakes': 'kids(S.snow.scene)', 'all solids': '[...S.land.meshes, ...kids(S.solids.scene), ...kids(S.trees.scene), S.bulbs.sparks, S.bulbs.glass]', 'all again': '[]' };
+const only = process.argv[5]?.split('+'); const parts = { all: '[]', ground: 'S.land.meshes', solids: 'kids(S.solids.scene)', trees: 'kids(S.trees.scene)', bulbs: '[S.bulbs.sparks, S.bulbs.glass]', flakes: 'kids(S.snow.scene).slice(1)', 'air and flakes': 'kids(S.snow.scene)', 'all solids': '[...S.land.meshes, ...kids(S.solids.scene), ...kids(S.trees.scene), S.bulbs.sparks, S.bulbs.glass]', 'all again': '[]' };
 const clock = () => execFileSync('nvidia-smi', ['--query-gpu=clocks.gr,utilization.gpu,temperature.gpu', '--format=csv,noheader']).toString().trim();
 let whole = 0;
 for (const [name, list] of Object.entries(parts)) {
+  if (only && !only.includes(name)) continue;
   await read(`off(${list})`);
-  const r = JSON.parse(await read(`vantage.time('${view}', ${w}, ${h}, 'walk', ${count}).then(JSON.stringify)`) ?? '{}');
+  const r = JSON.parse(await read(`vantage.time(${view.includes(',') ? `[${view}]` : `'${view}'`}, ${w}, ${h}, 'walk', ${count}).then(JSON.stringify)`) ?? '{}');
   const c = clock();
   await read('on()');
   if (name === 'all') whole = r.median;
