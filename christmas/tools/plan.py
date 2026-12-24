@@ -343,9 +343,42 @@ for _ in range(9000):
     sort = rng.choice(["maple", "spruce", "spruce", "birch", "snag"], p=[0.3, 0.3, 0.2, 0.08, 0.12])
     grow(f"{sort}_{rng.integers(1, {'maple': 5, 'spruce': 5}.get(sort, 3))}", x, z, rng.uniform(1.5, 2.6), rng.uniform(0.7, 1.35), "woods")
 
+# Two ways through the woods, as someone before you found them. Whatever grew in them is taken out, so that all other trees keep their places.
+TRAILS = [[(86, 6), (100, 9), (114, 3), (128, 7), (142, 5), (156, 9), (166, 5)], [(-20, 82), (-15, 94), (-22, 106), (-16, 118), (-21, 130), (-17, 140)]]
+
+
+def off_trail(t: dict) -> bool:
+    for trail in TRAILS:
+        for (ax, az), (bx, bz) in zip(trail, trail[1:]):
+            for u in np.linspace(0, 1, 12):
+                dx, dz = abs(ax + (bx - ax) * u - t["x"]) % W, abs(az + (bz - az) * u - t["z"]) % D
+                if np.hypot(min(dx, W - dx), min(dz, D - dz)) < (1.0 + 1.5 * t["scale"] if "spruce" in t["kind"] else 1.3):
+                    return False
+    return True
+
+
+trees = [t for t in trees if off_trail(t)]
+def heap(x: float, z: float, r: float, tall: float) -> None:
+    """Snow drifted up against something: the ground itself, higher on one side."""
+    n = int((r * 2.6) * FINE) + 1
+    ci, cj = int((z + D / 2) * FINE), int((x + W / 2) * FINE)
+    ii, jj = np.mgrid[ci - n : ci + n + 1, cj - n : cj + n + 1]
+    dx, dz = (jj + 0.5) / FINE - W / 2 - x, (ii + 0.5) / FINE - D / 2 - z
+    lee = 1 + 0.35 * (dx * 0.8 - dz * 0.6) / np.maximum(np.hypot(dx, dz), 0.2)
+    height[ii % nz, jj % nx] += tall * lee * np.exp(-((np.hypot(dx, dz) / r) ** 2))
+
+
+FOOT = {"maple": (0.62, 0.17), "birch": (0.5, 0.12), "snag": (0.45, 0.12), "spruce": (0.9, 0.16)}
+stand = {id(t): height_at(t["x"], t["z"]) for t in [*things, *trees]}
+for t in trees:
+    r, tall = FOOT[t["kind"].split("_")[0]]
+    heap(t["x"], t["z"], r * t["scale"], tall * t["scale"])
+for t in things:
+    if t["asset"] in ("mailbox", "mailbox_brick", "streetlamp", "hydrant", "birdbath", "payphone", "hoop", "bench_log", "bench_skates") or t["asset"].startswith(("snowman", "trashcan")):
+        heap(t["x"], t["z"], 0.5, 0.1)
 for t in [*things, *trees]:
     # Trees stand a little into the snow, or the heaps at their feet lie on it like plates.
-    t["y"] = round(height_at(t["x"], t["z"]) - (0.09 * t["scale"] if "kind" in t else 0), 3)
+    t["y"] = round(stand[id(t)] - (0.05 * t["scale"] if "kind" in t else 0), 3)
 for o in lots:
     for k_ in ("x", "z", "yaw", "u", "rise", "y"):
         o[k_] = round(o[k_], 4)
@@ -354,7 +387,7 @@ for o in lots:
 np.save(ROOT / "plan/ground.npy", height.astype(np.float32))
 np.save(ROOT / "plan/kind.npy", (np.clip(kind, 0, 1) * 255).astype(np.uint8))
 plan = {"tile": [W, D], "road": {"half": ROAD, "line": [[round(float(x), 3), round(float(z), 3)] for x, z in line[::8]]}, "pond": {"x": px, "z": pz, "a": pa, "b": pb, "y": ICE},
-        "lots": lots, "things": things, "trees": trees}
+        "trails": TRAILS, "lots": lots, "things": things, "trees": trees}
 (ROOT / "plan/plan.json").write_text(json.dumps(plan, indent=1))
 
 # --- A drawing, to look at.

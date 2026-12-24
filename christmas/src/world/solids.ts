@@ -105,7 +105,7 @@ fn drawPane(p: vec3f, n0: vec3f, at: vec4f, size: vec4f, eye: vec3f, night: vec3
   let away = distance(p, eye); let v = (p - eye) / away; let n = normalize(n0);
   let r = reflect(v, n); let k = 0.06 + 0.94 * pow(1.0 - clamp(abs(dot(v, n)), 0.0, 1.0), 5.0);
   let near_ = airAt(p + n * 0.5, sodium, air3, mains, smooth_);
-  let mirror = k * (airAt(p + r * 7.0, sodium, air3, mains, smooth_) * 0.09 + heaven(r, night));
+  let mirror = k * (airAt(p + r * 7.0, sodium, air3, mains, smooth_) * 0.16 + heaven(r, night) * 1.6);
   // How far in from the sash, in metres; frost creeps in from the lower corners first.
   let wide = size.xy * 4.0; let q = at.zw * wide; let e = min(min(q.x, wide.x - q.x), min(q.y, (wide.y - q.y) * 1.8));
   let low = 1.0 - at.w; let side = 1.0 - min(at.z, 1.0 - at.z) * 2.0;
@@ -164,7 +164,10 @@ ${pics ? `
   let m = textureSampleLevel(mains, smooth_, p.xz * vec2f(${f(1 / W)}, ${f(1 / D)}) + 0.5, 0.0);
   // Relief finer than the baked light: as if most of it came from out in front and above.
   let bend = clamp(0.72 + 0.55 * dot(s.n, normalize(n0 + vec3f(0.0, 0.35, 0.0))) - 0.27 * dot(n0, normalize(n0 + vec3f(0.0, 0.35, 0.0))), 0.35, 1.3);
-  let fall = electric * up.rgb + sodium * (lamp * m.a) + night * (sky + 0.22 * clamp(0.6 - 0.5 * n0.y, 0.0, 1.0));
+  let round_ = ${picture ? '0.0' : '0.05'}; var about = vec3f(0.0);
+  if (round_ > 0.0) { about = airAt(p.xyz + n0 * 0.7 + vec3f(0.0, 0.25, 0.0), sodium, air3, mains, smooth_) * round_; }
+  // Snow lies everywhere and sends light back up and round into whatever is turned away from it.
+  let fall = electric * up.rgb + sodium * (lamp * m.a) + about + night * (sky * ${picture ? '1.0' : '0.8'} + ${picture ? '0.22' : '0.34'} * clamp(0.75 - 0.45 * n0.y, 0.0, 1.0));
   // Televisions jump from shot to shot.
   let shot = floor(t * 0.31 + ${f((circuit * 0.37) % 1)}) * 1.618 + floor(t * 0.83) * 0.7071; let flick = 0.25 + 0.75 * fract(sin(shot * 12.9898) * 43758.5453);
   let screen = vec3f(0.5, 0.68, 1.0) * flick * up.a;

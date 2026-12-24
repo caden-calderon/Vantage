@@ -186,7 +186,7 @@ def blur(f: Array, passes: int = 1) -> Array:
         for ax in range(3):
             p = np.concatenate([np.take(f, [0], ax), f, np.take(f, [-1], ax)], ax)
             n = f.shape[ax]
-            f = 0.25 * np.take(p, range(0, n), ax) + 0.5 * f + 0.25 * np.take(p, range(2, n + 2), ax)
+            f = 0.25 * np.take(p, range(n), ax) + 0.5 * f + 0.25 * np.take(p, range(2, n + 2), ax)
     return f
 
 

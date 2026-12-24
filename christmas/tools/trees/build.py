@@ -31,9 +31,9 @@ def spruce_tree(name: str) -> tuple[Asset, Heap | None]:
     a, speck = Asset(name), None if great else Heap()
     a.near, a.far = Heap(), Heap()
     s = spruce.SHAPES[name]
-    many = spruce.build(s, a.near, a.far, speck)
+    spruce.build(s, a.near, a.far, speck)
     if great:
-        spruce.wind(s, a, many)
+        spruce.wind(s, a, a.far)
         spruce.star(s, a, a.far)
     # Low boughs can be brushed past, not walked through.
     a.solid_circle((0, 0), 0.8 if s.first < 1.5 else round(s.trunk * 1.6 + 0.12, 2))

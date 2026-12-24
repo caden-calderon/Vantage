@@ -51,7 +51,8 @@ fn glint(q: vec2f, v: vec3f, px: f32, l: vec3f) -> f32 {
 export const dusty = shader<'float'>(`
 fn dusty(q: vec2f, kind: f32, broad: texture_2d<f32>, tile: sampler) -> f32 {
   let a = textureSampleLevel(broad, tile, ${turned(LUMPS, 0.9)} * q, 1.0).b; let b = textureSampleLevel(broad, tile, ${turned(LUMPS * 2.63, 2.6)} * q, 1.0).b;
-  return clamp(smoothstep(0.42, 0.8, a * 0.5 + b * 0.5 + 0.35 * (1.0 - kind)), 0.0, 0.92);
+  // Swept hours ago: snow has drifted back in from the edges, in tongues, and lies in a thin veil over the rest.
+  return clamp(0.06 + smoothstep(0.4, 0.78, a * 0.55 + b * 0.45 + 0.75 * (1.0 - kind)), 0.0, 0.95);
 }`);
 
 /** The snow everything stands on, and the ice. */
@@ -144,7 +145,8 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
   let w = max(max(0.0039, px), 0.016 * far.x + 0.05 * far.y);
   let r1 = printAt(q + vec2f(w, 0.0), lod, far, sharp, middle, wide, smp).x; let l1 = printAt(q - vec2f(w, 0.0), lod, far, sharp, middle, wide, smp).x;
   let f1 = printAt(q + vec2f(0.0, w), lod, far, sharp, middle, wide, smp).x; let b1 = printAt(q - vec2f(0.0, w), lod, far, sharp, middle, wide, smp).x;
-  var slope = vec2f(r1 - l1, f1 - b1) / (2.0 * w);
+  // Far off, a print is a faint dent and not a dash.
+  var slope = vec2f(r1 - l1, f1 - b1) / (2.0 * w) * (1.0 - 0.55 * far.y);
 
   // Light: what lands on level snow here, and which way most of it comes.
   let ea = textureSampleGrad(a, aS, at, dx * ${SIZE}, dy * ${SIZE}).rgb; let eb = textureSampleGrad(b, aS, at, dx * ${SIZE}, dy * ${SIZE}).rgb;
@@ -191,7 +193,7 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
   let high = sqrt(max(0.06, 1.0 - min(flat * flat, 0.94)));
   // Snow is lit through as well as on: light creeps round into what leans away.
   let lean = clamp((1.0 + dot(tilt, main) / high) / sqrt(1.0 + dot(slope, slope)), 0.12, 2.6);
-  let shade = 1.0 - 0.82 * smoothstep(0.35 * high / max(flat, 0.05), 1.7 * high / max(flat, 0.05), ledge);
+  let shade = 1.0 - (0.82 - 0.4 * far.y) * smoothstep(0.35 * high / max(flat, 0.05), 1.7 * high / max(flat, 0.05), ledge);
   let direct = (electric + lamp) * (0.8 * lean * shade + 0.2 * open);
   let skylit = sky * open * (0.45 + 0.55 * n.y);
   let edge = clamp((h - 0.25 * (r2 + l2 + f2 + b2)) / 0.02, 0.0, 1.0) * (1.0 - far.x);
@@ -217,7 +219,7 @@ fn snowGround(p: vec3f, eye: vec3f, land: texture_2d<f32>, kind: texture_2d<f32>
     let cut = abs(fract(length(q - vec2f(-30.0, 2.0)) * 0.9 + 0.35 * sin(q.x * 0.9 + q.y * 0.4)) - 0.5); let cut2 = abs(fract(length(q - vec2f(-5.0, 21.0)) * 0.7 + 0.3 * sin(q.y * 1.1 - q.x * 0.6)) - 0.5);
     let scratch = (1.0 - smoothstep(0.0, 0.006 + long, min(cut, cut2))) * 0.006 / (0.006 + long) * 0.7;
     let black = vec3f(0.010, 0.013, 0.017) * lit * 0.3183 + f0 * (airAt(p + r * 7.0, sodium, air3, mains, smooth_) * 0.15 + heaven(r, night)) + albedo * 0.3183 * lit * scratch;
-    sum = mix(sum, mix(black, sum, dust), smoothstep(0.3, 0.7, sort.g));
+    sum = mix(sum, mix(black, sum, dust), smoothstep(0.08, 0.5, sort.g));
   }
   return vec4f(sum, exp(-${DISTANCE} * away));
 }`, [printAt, glint, airAt, heaven, dusty])({ p: place, eye: cameraPosition, land: lands, kind, dirs, sharp, middle, wide, smp: sampler(sharp), a, b, aS: sampler(a), fine, broad, tile: sampler(fine), night: v.night, ...light.place }) as never;

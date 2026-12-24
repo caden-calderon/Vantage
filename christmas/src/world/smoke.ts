@@ -35,7 +35,7 @@ fn rise(corner: vec3f, spot: vec4f, eye: vec3f, gale: vec3f) -> mat4x4f {
   let big = spot.w; let tall = select(9.0, 2.6, big < 0.5) * (0.6 + 0.4 * big);
   // It leans with the wind, more the higher it is.
   let h = corner.y; let lean = vec3f(gale.x, 0.0, gale.z) * h * h * tall * 0.55;
-  let q = foot + across * corner.x * (0.25 + 1.5 * sqrt(h)) * big + vec3f(0.0, h * tall, 0.0) + lean;
+  let q = foot + across * corner.x * (0.3 + 2.4 * h) * big + vec3f(0.0, h * tall, 0.0) + lean;
   return mat4x4f(vec4f(q, distance(q, eye)), vec4f(corner.x, h, spot.x * 0.37 + spot.z * 0.21, big), vec4f(select(0.0, 1.0, d < ${(REACH - 10).toFixed(1)}), 0.0, 0.0, 0.0), vec4f(0.0));
 }`, [near]);
     const m = new NodeMaterial();
@@ -50,11 +50,13 @@ fn drawSmoke(p: vec4f, at: vec4f, t: f32, clear: f32, air: vec3f, night: vec3f, 
   let behind = -log(max(clear, 0.0001)) / ${DISTANCE}; let shown = smoothstep(-0.2, 0.6, behind - p.w);
   if (shown <= 0.0) { return vec4f(0.0); }
   let h = at.y; let small = at.w < 0.5; let pace = select(0.09, 0.3, small);
-  let q = vec3f(at.x * (0.16 + 0.34 * h), h * 0.9 - t * pace, at.z + t * 0.012);
+  // It wanders from side to side as it goes up, and turns over on itself.
+  let bend = (0.34 * sin(h * 7.0 - t * 0.5 + at.z * 5.0) + 0.2 * sin(h * 15.0 - t * 0.9 + at.z * 9.0)) * smoothstep(0.02, 0.5, h); let x = at.x - bend;
+  let q = vec3f(x * (0.12 + 0.3 * h), h * 0.8 - t * pace, at.z + t * 0.012);
   let a = textureSampleLevel(cloud, cloudS, q * vec3f(1.0, 0.8, 1.0), 0.0).x; let b = textureSampleLevel(cloud, cloudS, q * 2.3 + vec3f(a * 0.25, 0.0, 0.3), 0.0).x;
-  let body = 1.0 - smoothstep(0.15, 1.0, abs(at.x + (a - 0.5) * 0.9 * h));
+  let body = 1.0 - smoothstep(0.05, 0.62, abs(x + (a - 0.5) * 1.3 * h));
   let puff = select(1.0, smoothstep(0.35, 0.6, sin(t * 0.23 + at.z) * 0.5 + 0.5), small);
-  let thick = body * smoothstep(0.2, 0.75, a * 0.6 + b * 0.5 + 0.35 * (1.0 - h)) * smoothstep(0.0, 0.05, h) * (1.0 - smoothstep(0.35, 1.0, h)) * puff;
+  let thick = body * smoothstep(0.2, 0.75, a * 0.6 + b * 0.5 + 0.35 * (1.0 - h)) * smoothstep(0.0, 0.05, h) * (1.0 - smoothstep(0.12, 0.85, h)) * puff;
   let cover = thick * 0.55 * shown;
   let lit = airAt(p.xyz, sodium, air3, mains, smooth_) * 0.14 + heaven(vec3f(0.0, 0.4, 0.0), night) * 2.6;
   return vec4f(lit * exp(-air.x * p.w), 1.0) * cover;

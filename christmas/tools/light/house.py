@@ -87,7 +87,7 @@ def lay(flat: wp.uint64, size: int, reach: float, face: wp.array2d(dtype=int), u
 
 @wp.kernel
 def texels(id: wp.uint64, t: Tree, tv: Tree, pos: wp.array(dtype=wp.vec3), nrm: wp.array(dtype=wp.vec3), st: wp.array(dtype=wp.vec3), index: wp.array(dtype=int), kind: wp.array(dtype=wp.uint8),
-           snow_at: wp.array(dtype=wp.vec3), snow_much: wp.array(dtype=wp.vec3), face: wp.array(dtype=int), uv: wp.array(dtype=wp.vec2), first: int, texel: float, many: int, side: int,
+           turned: wp.array(dtype=wp.uint8), snow_at: wp.array(dtype=wp.vec3), snow_much: wp.array(dtype=wp.vec3), face: wp.array(dtype=int), uv: wp.array(dtype=wp.vec2), first: int, texel: float, many: int, side: int,
            a: wp.array(dtype=wp.vec4), b: wp.array(dtype=wp.vec2), where: wp.array(dtype=wp.vec3), way: wp.array(dtype=wp.vec3)):
     """a: electric rgb and sodium; b: television and how much of the sky is open; where: the place; way: which way it faces."""
     i = wp.tid()
@@ -111,6 +111,8 @@ def texels(id: wp.uint64, t: Tree, tv: Tree, pos: wp.array(dtype=wp.vec3), nrm: 
         w = 1.0 - u - v
         p = pos[c0] * u + pos[c1] * v + pos[c2] * w
         n = wp.normalize(nrm[c0] * u + nrm[c1] * v + nrm[c2] * w)
+        if turned[f] > wp.uint8(0):
+            n = -n
         o = g
         if wp.dot(g, n) < 0.0:
             o = -g
@@ -408,10 +410,8 @@ def main() -> None:
         wp.launch(sides, (len(a["index"]), 2), [mesh.id, pos, index], [room], device=CARD)
         room = room.numpy()
         wrong = (room[:, 0] < 0.12 * room[:, 1]) & (room[:, 1] > 0.4)
-        turned = np.zeros(len(a["pos"]), bool)
-        turned[a["index"][wrong]] = True
+        turned = wp.array(wrong.astype(np.uint8), dtype=wp.uint8, device=CARD)
         print(f"  {part}: {wrong.sum()} of {len(wrong)} triangles lie the wrong way round", flush=True)
-        a = {**a, "nrm": np.where(turned[:, None], -a["nrm"], a["nrm"])}
         nrm = wp.array(me.way(a["nrm"]).astype(np.float32), dtype=wp.vec3, device=CARD)
         uv = np.c_[a["light"], np.zeros(len(a["light"]))].astype(np.float32)
         st = wp.array(uv, dtype=wp.vec3, device=CARD)
@@ -430,7 +430,7 @@ def main() -> None:
         for first in range(0, len(flats[0]), step):
             n = min(step, len(flats[0]) - first)
             bufs = [wp.zeros(n, dtype=k, device=CARD) for k in (wp.vec4, wp.vec2, wp.vec3, wp.vec3)]
-            wp.launch(texels, n, [mesh.id, trees[part], tv, pos, nrm, st, index, kind, snow_at, snow_much, face, bary, first, 1 / size, 1 if quick else 2, 5], bufs, device=CARD)
+            wp.launch(texels, n, [mesh.id, trees[part], tv, pos, nrm, st, index, kind, turned, snow_at, snow_much, face, bary, first, 1 / size, 1 if quick else 2, 5], bufs, device=CARD)
             for o, b in zip(flats, bufs):
                 o[first : first + n] = b.numpy()
         for o, v in zip(outs, flats):

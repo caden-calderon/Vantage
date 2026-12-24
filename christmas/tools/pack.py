@@ -28,7 +28,7 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "kit"))
-from palette import BULB, NUMBER, PALETTE, SIZE, strength  # noqa: E402
+from palette import BULB, NUMBER, PALETTE, SIZE, strength
 
 ROOT = Path(__file__).resolve().parents[1]
 KIT, LIGHT, OUT = ROOT / "out/kit", ROOT / "out/light", ROOT / "public/world"
@@ -246,12 +246,12 @@ def shape(parts: list[dict[str, np.ndarray]], name: str) -> tuple[dict[str, np.n
     for p in parts:
         joined.append(p["index"] + at)
         at += len(p["pos"])
-    get = lambda k: np.concatenate([p[k] for p in parts])  # noqa: E731
+    get = lambda k: np.concatenate([p[k] for p in parts])
     index, old = order(np.concatenate(joined), at)
     pos, tile = get("pos")[old], get("tile")[old]
     lo, hi = pos.min(0), np.maximum(pos.max(0), pos.min(0) + 1e-3)
     tl, th = tile.min(0), np.maximum(tile.max(0), tile.min(0) + 1e-3)
-    fit = lambda v, a, b: np.round((v - a) / (b - a) * 65535).astype(np.uint16)  # noqa: E731
+    fit = lambda v, a, b: np.round((v - a) / (b - a) * 65535).astype(np.uint16)
     place = np.zeros((len(old), 4), np.uint16)
     place[:, :3], place[:, 3] = fit(pos, lo, hi), get("mat")[old]
     uv = np.zeros((len(old), 4), np.uint16)
@@ -330,7 +330,7 @@ def corner_light(i: int, name: str, part: str, corners: np.ndarray) -> np.ndarra
             if STAMPS.get(f"{i:03d}_{name}", {}).get(part) != asset(name)[2].get(part):
                 # The shape has changed since: the thing's mean light will do until it is worked out anew.
                 missing.append(f"light of {name} {i}")
-                v = np.tile(v.mean(0), (corners.max() + 1, 1))
+                v = np.tile(v[v.any(1)].mean(0), (corners.max() + 1, 1))
             v = v[corners]
             return np.round(np.sqrt(np.clip(v / np.array([GLOW, GLOW, GLOW, 1, GLOW]), 0, 1)) * 255).astype(np.uint8)
     return np.tile(np.array([30, 18, 12, 200, 20], np.uint8), (len(corners), 1))
@@ -485,7 +485,7 @@ def world() -> None:
             continue
         _, info, _ = asset(t["asset"])
         m, at = turn(t["yaw"], t["scale"]), np.array([t["x"], t["y"], t["z"]])
-        put = lambda p: page(np.array(p, float)) @ m.T + at  # noqa: E731, B023
+        put = lambda p: page(np.array(p, float)) @ m.T + at  # noqa: B023
         for b in info["bulbs"]:
             bulbs.append(put(b["at"]))
             way = page(np.array(b["dir"], float)) @ (m / t["scale"]).T
@@ -543,7 +543,7 @@ def world() -> None:
     kinds = sorted({t["kind"] for t in PLAN["trees"]})
     trees = [[kinds.index(t["kind"]), t["x"], t["y"], t["z"], t["yaw"], t["scale"]] for t in PLAN["trees"]]
     arrays["trees"] = np.array(trees, np.float32)
-    head = {"tile": [W, D], "lots": PLAN["lots"], "pond": PLAN["pond"], "road": PLAN["road"], "kinds": kinds, "most": [round(v, 5) for v in most], "solids": solids, "sounds": sounds,
+    head = {"tile": [W, D], "lots": PLAN["lots"], "pond": PLAN["pond"], "road": PLAN["road"], "trails": PLAN.get("trails", []), "kinds": kinds, "most": [round(v, 5) for v in most], "solids": solids, "sounds": sounds,
             "things": [{k: t[k] for k in ("asset", "x", "y", "z", "yaw")} for t in PLAN["things"]], "moving": sorted(m for m in MOVING if (KIT / f"{m}.npz").exists()), "yards": sorted(int(f.stem.split("_")[1]) for f in OUT.glob("yard_*.crate")),
             "bulbs": {"kinds": [*KINDS, "sodium"], "size": [*(SIZE[k] for k in KINDS), [0.1, 0.24]], "strength": [*([strength(k, c) for c in COLORS] for k in KINDS), [SODIUM]]},
             "palette": [[s.metres, s.rough, ["matt", "snow", "lit", "screen", "cloth"].index(s.kind)] for s in PALETTE.values()], "glow": GLOW}

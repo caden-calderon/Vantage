@@ -24,7 +24,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from palette import BULB, LUMENS, NUMBER, PALETTE, SIZE, strength  # noqa: E402
+from palette import BULB, LUMENS, NUMBER, PALETTE, SIZE, strength
 
 ROOT = Path(__file__).resolve().parents[2]
 KIT, TEX = ROOT / "out/kit", ROOT / "out/kit/tex"
@@ -35,7 +35,7 @@ PLAIN: Tint = (0.5, 0.5, 0.5, 0.0)
 
 def srgb(hex_: str, base: str = "paint") -> Tint:
     """The tint that turns a neutral material (its mean colour) into this colour: srgb("#7a1f1f") for a red door. Brighter than twice the material is cut off."""
-    lin = lambda v: v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4  # noqa: E731
+    lin = lambda v: v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
     want = [lin(int(hex_.lstrip("#")[i : i + 2], 16) / 255) for i in (0, 2, 4)]
     mean = PALETTE[base].base or (128, 128, 128)
     return (*(min(1.0, w / lin(m / 255) / 2) for w, m in zip(want, mean)), 0.0)
@@ -186,7 +186,7 @@ class Mesh:
         u, v = np.meshgrid(np.linspace(0, 1, nu + 1), np.linspace(0, 1, nv + 1))
         p = np.asarray(fn(u.ravel(), v.ravel()), float)
         q = p.reshape(nv + 1, nu + 1, 3)
-        run = lambda ax: np.concatenate([np.zeros_like(q[:1, :, 0] if ax == 0 else q[:, :1, 0]), np.cumsum(np.linalg.norm(np.diff(q, axis=ax), axis=-1), axis=ax)], axis=ax)  # noqa: E731
+        run = lambda ax: np.concatenate([np.zeros_like(q[:1, :, 0] if ax == 0 else q[:, :1, 0]), np.cumsum(np.linalg.norm(np.diff(q, axis=ax), axis=-1), axis=ax)], axis=ax)
         uv = np.stack([run(1), run(0)], -1).reshape(-1, 2)
         n = nu + 1
         self.add(p, [(j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i) for j in range(nv) for i in range(nu)], mat, tint, uv, smooth)
@@ -198,7 +198,7 @@ class Mesh:
         nv = max(3, round(max(np.linalg.norm(d - a), np.linalg.norm(c - b)) / cell)) + 4
         rng = np.random.default_rng(seed)
         wide, tall = max(np.linalg.norm(b - a), 1e-3), max(np.linalg.norm(d - a), 1e-3)
-        ease = lambda n, size: np.r_[0, 0.02 * min(1, 0.5 / size), 0.12 * min(1, 1.2 / size), np.linspace(0.3 * min(1, 0.9 / size), 1 - 0.3 * min(1, 0.9 / size), n - 5), 1 - 0.12 * min(1, 1.2 / size), 1 - 0.02 * min(1, 0.5 / size), 1]  # noqa: E731
+        ease = lambda n, size: np.r_[0, 0.02 * min(1, 0.5 / size), 0.12 * min(1, 1.2 / size), np.linspace(0.3 * min(1, 0.9 / size), 1 - 0.3 * min(1, 0.9 / size), n - 5), 1 - 0.12 * min(1, 1.2 / size), 1 - 0.02 * min(1, 0.5 / size), 1]
         us, vs = ease(nu, wide), ease(nv, tall)
         phase = rng.uniform(0, 6.28, 8)
 
@@ -433,4 +433,4 @@ def fresh() -> None:
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
-__all__ = ["Asset", "BULB", "KIT", "LUMENS", "Mesh", "NUMBER", "PALETTE", "PLAIN", "ROOT", "SIZE", "TEX", "flat", "fresh", "load", "material", "srgb", "strength", "tris", "unwrap"]
+__all__ = ["BULB", "KIT", "LUMENS", "NUMBER", "PALETTE", "PLAIN", "ROOT", "SIZE", "TEX", "Asset", "Mesh", "flat", "fresh", "load", "material", "srgb", "strength", "tris", "unwrap"]

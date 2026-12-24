@@ -99,7 +99,7 @@ fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec
   // Only far enough off to be a sparkle: up close the same thing is a flash in the face.
   let sparkle = smoothstep(1.6, 4.5, d);
   let glint = 0.5 + mix(0.3, 1.0, sparkle) * r4 * r4 * r4 + 1.4 * pow(max(0.0, sin(t * (4.0 + 9.0 * r1) + turn.x)), 10.0) * r3 * sparkle;
-  let glow = (airAt(at, sodium, air3, mains, smooth_) * 0.1 + heaven(to / d, night)) * glint;
+  let glow = (airAt(at, sodium, air3, mains, smooth_) * 0.13 + heaven(to / d, night) * 0.75) * glint;
   let light = max(max(glow.r, glow.g), max(glow.b, 1e-7));
   // Its colour, in 64 steps a channel, as one whole number.
   let hue = dot(floor(glow / light * 63.0 + 0.5), vec3f(1.0, 64.0, 4096.0));

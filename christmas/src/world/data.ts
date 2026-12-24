@@ -9,7 +9,7 @@ export type { Source } from '../audio/place';
 export interface Part { lo: number[]; hi: number[]; tile: number[]; triangles: number }
 export interface Baked { near: { a: number[]; b: number[] }; far: { a: number[]; b: number[] } }
 export interface Head {
-  tile: [number, number]; lots: Lot[]; pond: { x: number; z: number; a: number; b: number; y: number }; road: { half: number; line: [number, number][] }; kinds: string[]; most: number[]; solids: Solid[]; sounds: Source[];
+  tile: [number, number]; lots: Lot[]; pond: { x: number; z: number; a: number; b: number; y: number }; road: { half: number; line: [number, number][] }; trails: [number, number][][]; kinds: string[]; most: number[]; solids: Solid[]; sounds: Source[];
   things: { asset: string; x: number; y: number; z: number; yaw: number }[]; yards: number[]; moving: string[]; palette: [number, number, number][]; glow: number;
   bulbs: { kinds: string[]; size: [number, number][]; strength: number[][][] };
 }

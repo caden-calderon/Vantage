@@ -24,7 +24,7 @@ LIT, GLOW = list(PALETTE).index("lit"), 0.4
 """The star at the top is the one thing that gives light by itself: there alpha is strength over 8, as everywhere in the kit."""
 
 
-__all__ = ["ORDER", "PALETTE", "UP", "Asset", "Heap", "dome", "mound", "quads", "ribbon", "save", "tube", "unit"]
+__all__ = ["ORDER", "PALETTE", "UP", "Asset", "Heap", "blown", "dome", "pillow", "quads", "ribbon", "save", "tube", "unit"]
 
 
 def unit(v: np.ndarray) -> np.ndarray:
@@ -112,17 +112,23 @@ def openness(a: Asset, levels: list[Heap], rays: int = 28, reach: float = 5.0, s
         turn = np.arange(rays) * 2.399963
         ball = np.stack([np.sqrt(1 - z * z) * np.cos(turn), np.sqrt(1 - z * z) * np.sin(turn), z], -1)
         spin = np.linalg.qr(rng.normal(size=(16, 3, 3)))[0]
-        out = np.empty(len(v))
+        # Corners a few centimetres apart that look the same way see the same: each such knot of them is asked once.
+        vm = np.zeros(len(v), int)
+        vm[f.ravel()] = np.repeat(m, 3)
+        cell = 0.035 if len(v) < 60000 else 0.05
+        key = np.c_[np.round(v / cell).astype(int), np.round(n * 1.2).astype(int), vm]
+        _, first, knot = np.unique(key, axis=0, return_index=True, return_inverse=True)
+        out = np.empty(len(first))
         cast = tree.ray_cast
-        for i in range(len(v)):
+        for o, i in enumerate(first):
             d = unit(ball @ spin[i % 16] + n[i] * 1.02)
             at = Vector(v[i] + n[i] * 0.012)
             much = 0.0
             for k in range(rays):
                 far = cast(at, Vector(d[k]), reach)[3]
                 much += 1.0 if far is None else (far / reach) ** 2
-            out[i] = much / rays
-        a.near.open = out
+            out[o] = much / rays
+        a.near.open = out[knot.ravel()]
         _lit.add(a.name)
     for h in levels:
         w, _, wn, wm = h.whole()
@@ -144,11 +150,6 @@ def openness(a: Asset, levels: list[Heap], rays: int = 28, reach: float = 5.0, s
                 near = [j for _, j, _ in kd.find_n(w[i], 6)]
                 fit = np.maximum(0.05, n[near] @ wn[i])
                 h.open[i] = float((a.near.open[near] * fit).sum() / fit.sum())
-    # Where the mound at the foot runs out it must look like the ground, which knows nothing of the tree over it.
-    for h in (a.near, *levels):
-        z = np.vstack(h.verts)[:, 2]
-        flat = np.clip(1 - z / 0.09, 0, 1) * (np.vstack(h.normal)[:, 2] > 0.6)
-        h.open = h.open * (1 - flat) + flat
 
 
 _lit: set[str] = set()
@@ -214,37 +215,72 @@ def ribbon(h: Heap, p: np.ndarray, wide: np.ndarray, side: np.ndarray, mat: str,
     h.put(v, f, mat, np.repeat(t, 2, axis=0) if t.ndim == 2 else t)
 
 
-def dome(h: Heap, at: np.ndarray, out: np.ndarray, size: float, thick: float, rng: np.random.Generator, sides: int = 8, rings: int = 3, stretch: np.ndarray | None = None) -> None:
-    """A lump of snow stuck to something: a ragged cushion over `at`, bulging along `out`."""
+def pillow(h: Heap, p: np.ndarray, wide: np.ndarray, deep: np.ndarray, across: int, rng: np.random.Generator, sag: float = 0.3) -> None:
+    """Snow lying along a twig or a limb: a soft roll over the points of `p`, round at both ends, its rims hanging a little below them. wide: half its width, deep: its height, for each point.
+    Its normals are those of the round thing it stands for, so few corners look like many."""
+    d = unit(np.gradient(p, axis=0))
+    side = unit(np.cross(d, UP) + 1e-6)
+    up = np.cross(side, d)
+    x, y = {3: ([-1.0, 0.0, 1.0], [-sag, 1.0, -sag]), 4: ([-1.0, -0.5, 0.5, 1.0], [-sag, 0.86, 0.86, -sag]),
+            5: ([-0.96, -0.76, 0.0, 0.76, 0.96], [-sag, 0.55, 1.0, 0.55, -sag]), 6: ([-0.95, -0.94, -0.42, 0.42, 0.94, 0.95], [-sag, 0.34, 0.93, 0.93, 0.34, -sag])}[across]
+    x, y, k = np.array(x), np.array(y), len(p)
+    u = np.linspace(-1, 1, k)
+    round_ = np.clip(1 - np.abs(u) ** 3.2, 0, 1) ** 0.5
+    w = wide * (0.34 + 0.66 * round_)
+    t = deep * (0.12 + 0.88 * round_)
+    jx, jy = 1 + rng.uniform(-0.2, 0.2, (k, len(x))), 1 + rng.uniform(-0.18, 0.18, (k, len(x)))
+    v = p[:, None] + side[:, None] * (w[:, None] * x * jx)[..., None] + up[:, None] * (t[:, None] * y * jy)[..., None]
+    # The ends run out past the last point and bow down.
+    v[0] -= d[0] * w[0] * (0.9 * (1 - x**2))[:, None]
+    v[-1] += d[-1] * w[-1] * (0.9 * (1 - x**2))[:, None]
+    n = side[:, None] * (x * 0.95)[None, :, None] + up[:, None] * np.maximum(y, 0.12)[None, :, None] + d[:, None] * (np.sign(u) * np.abs(u) ** 5 * 1.1)[:, None, None]
+    h.put(v.reshape(-1, 3), quads(k, len(x)), "snow", 0.5, None, unit(n).reshape(-1, 3))
+
+
+def dome(h: Heap, at: np.ndarray, out: np.ndarray, size: float, thick: float, rng: np.random.Generator, sides: int = 8, rings: int = 2, stretch: float = 1.0) -> None:
+    """A lump of snow stuck to something: a soft ragged cushion over `at`, bulging along `out`. stretch: how much longer it is up and down than across."""
     out = unit(out)
     a = unit(np.cross(out, UP if abs(out[2]) < 0.9 else (1.0, 0, 0)))
     b = np.cross(out, a)
-    t = np.arange(sides) / sides * 2 * np.pi
+    t = (np.arange(sides) + rng.uniform(-0.25, 0.25, sides)) / sides * 2 * np.pi
     turn = rng.uniform(0, 6.28, 3)
-    edge = 1 + 0.24 * np.sin(2 * t + turn[0]) + 0.18 * np.sin(3 * t + turn[1]) + 0.08 * np.sin(5 * t + turn[2])
-    v = [at + out * thick]
+    edge = 1 + 0.20 * np.sin(2 * t + turn[0]) + 0.15 * np.sin(3 * t + turn[1]) + 0.08 * np.sin(5 * t + turn[2])
+    way = np.cos(t)[:, None] * a + np.sin(t)[:, None] * b
+    v, n = [at + out * thick], [out]
     for k in range(1, rings + 1):
-        q = k / rings
-        ring = at + (np.cos(t) * edge * size * q)[:, None] * a + (np.sin(t) * edge * size * q * (1.0 if stretch is None else stretch))[:, None] * b
-        ring = ring + out * (thick * (np.sqrt(max(0.0, 1 - q * q)) * (1 + 0.15 * rng.uniform(-1, 1)) - (0.35 if k == rings else 0)))
-        v.extend(ring)
+        q = (k / rings) ** 0.8
+        flat = (np.cos(t) * edge * size * q)[:, None] * a + (np.sin(t) * edge * size * q * stretch)[:, None] * b
+        v.extend(at + flat + out * (thick * (np.sqrt(max(0.0, 1 - q * q)) - (0.4 if k == rings else 0))))
+        n.extend(unit(way * q + out * max(0.15, np.sqrt(max(0.0, 1 - q * q)))))
     f = [(0, 1 + i, 1 + (i + 1) % sides) for i in range(sides)]
     for k in range(rings - 1):
         o = 1 + k * sides
         for i in range(sides):
             j = (i + 1) % sides
             f += [(o + i, o + sides + i, o + sides + j), (o + i, o + sides + j, o + j)]
-    h.put(np.array(v), np.array(f), "snow")
+    h.put(np.array(v), np.array(f), "snow", 0.5, None, np.array(n))
 
 
-def mound(h: Heap, r: float, sides: int, seed: int) -> None:
-    """Snow drawn up a little round the foot of a trunk of radius r, running out flat so that no edge shows on the ground."""
-    a = np.arange(sides + 1) / sides * 2 * np.pi
-    wave = 1 + 0.18 * np.sin(a * 2 + seed) + 0.10 * np.sin(a * 3 + 1)
-    rows, normals = [], []
-    for q, z, lean in ((r * 2.2 + 0.85, -0.05, 0.0), (r * 1.8 + 0.5, 0.025, 0.06), (r * 1.4 + 0.22, 0.085, 0.3), (r * 1.12 + 0.05, 0.17, 0.7), (r * 0.75, 0.25, 0.9)):
-        lift = z * (1 + 0.4 * np.sin(a + seed)) if z > 0 else np.full(len(a), z)
-        out = np.stack([np.cos(a), np.sin(a), np.zeros(len(a))], -1)
-        rows.append(out * (q * wave)[:, None] + UP * lift[:, None])
-        normals.append(unit(UP + out * lean))
-    h.put(np.vstack(rows), quads(len(rows), sides + 1), "snow", 0.5, None, np.vstack(normals))
+def blown(near: Heap, far: Heap | None, trunk: np.ndarray, girth: np.ndarray, wind: float, rng: np.random.Generator, foot: float, clots: int) -> None:
+    """What the wind has stuck to one side of a trunk: a clot that climbs from the ground, and smaller ones higher up, each a huddle of lumps. trunk: points from the ground up."""
+    top = trunk[:, 2]
+
+    def lump(z: float, turn: float, size: float, thick: float, sides: int = 7) -> None:
+        at = np.array([np.interp(z, top, trunk[:, k]) for k in range(3)])
+        r = float(np.interp(z, top, girth))
+        out = np.array([np.cos(turn), np.sin(turn), 0])
+        dome(near, at + out * r * 0.97, out + UP * 0.25, size, thick, rng, sides, 2, rng.uniform(1.0, 1.6))
+        if far is not None and size > 0.07:
+            dome(far, at + out * r * 0.97, out + UP * 0.25, size * 1.15, thick * 1.1, rng, 5, 1, 1.3)
+
+    r0 = float(np.interp(0.4, top, girth))
+    for _ in range(round(16 * min(1.6, 0.5 + r0 * 2))):
+        # Broad at the ground, a tongue higher up.
+        t = rng.uniform() ** 1.6
+        lump(foot * t, wind + rng.normal(0, 0.75) * (1 - 0.7 * t), min(0.17, 0.03 + r0 * 0.42) * (1.15 - 0.65 * t) * rng.uniform(0.7, 1.2), min(0.07, 0.02 + r0 * 0.14) * (1.1 - 0.6 * t))
+    for _ in range(clots):
+        z, turn = rng.uniform(foot, min(6.5, top[-1])), wind + rng.normal(0, 0.45)
+        big = rng.uniform(0.5, 1.0)
+        r1 = float(np.interp(z, top, girth))
+        for _ in range(round(2 + 5 * big)):
+            lump(z + rng.normal(0, 0.17) * big, turn + rng.normal(0, 0.24), min(0.12, 0.015 + r1 * 0.34) * rng.uniform(0.45, 1.0) * big, min(0.05, 0.012 + r1 * 0.12) * rng.uniform(0.7, 1.1))

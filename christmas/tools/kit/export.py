@@ -14,7 +14,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from kit import KIT, NUMBER, fresh, load  # noqa: E402
+from kit import KIT, NUMBER, fresh, load
 
 
 def arrays(ob: bpy.types.Object) -> dict[str, np.ndarray]:

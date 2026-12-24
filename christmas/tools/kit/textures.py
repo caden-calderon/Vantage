@@ -15,7 +15,7 @@ from PIL import Image
 from scipy import ndimage
 
 sys.path.insert(0, str(Path(__file__).parent))
-from palette import PALETTE  # noqa: E402
+from palette import PALETTE
 
 ROOT = Path(__file__).resolve().parents[2]
 IN, OUT, N = ROOT / "out/assets/textures", ROOT / "out/kit/tex", 1024

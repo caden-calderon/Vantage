@@ -17,7 +17,7 @@ import numpy as np
 from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from kit import KIT, ROOT, SIZE, Mesh, fresh, load, strength  # noqa: E402
+from kit import KIT, ROOT, SIZE, Mesh, fresh, load, strength
 
 LIGHT = 26.0
 """Watts Blender gives a point light that stands for one table lamp."""

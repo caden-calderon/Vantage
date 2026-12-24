@@ -46,7 +46,7 @@ export class Prints {
   private tick = 0;
   private rand = seeded(7);
 
-  constructor(world: { road: { line: [number, number][]; half: number }; lots: { name: string; x: number; y: number; z: number; yaw: number; drive: number }[]; pond: { x: number; z: number; a: number; b: number } }) {
+  constructor(world: { road: { line: [number, number][]; half: number }; trails: [number, number][][]; lots: { name: string; x: number; y: number; z: number; yaw: number; drive: number }[]; pond: { x: number; z: number; a: number; b: number } }) {
     const old = earlier(world).sort((a, b) => b.fill - a.fill);
     for (const s of old) this.shelve(s);
     this.lines = new InstancedInterleavedBuffer(new Float32Array(Math.max(30000, old.length * 1.3) * FLOATS), FLOATS);
@@ -77,14 +77,17 @@ fn stampUv(corner: vec3f, place: vec4f, sort: vec4f) -> vec2f {
 fn pressed(uv: vec2f, sort: vec4f, sheet: texture_2d<f32>, smp: sampler, soften: f32) -> vec4f {
   let fill = sort.y; let left = 1.0 - fill;
   // New snow rounds a print off before it hides it.
-  let blur = fill * 0.006;
+  let blur = 0.0016 + fill * 0.009;
+  let q = uv + (vec2f(sin(uv.y * 61.0 + sort.w * 40.0 + sort.y * 90.0), sin(uv.x * 83.0 + sort.y * 70.0)) * 0.0035);
   let bias = fill * soften;
-  let s = 0.25 * (textureSampleBias(sheet, smp, uv + vec2f(blur, blur * 0.3), bias) + textureSampleBias(sheet, smp, uv + vec2f(-blur * 0.3, blur), bias)
-    + textureSampleBias(sheet, smp, uv - vec2f(blur, blur * 0.3), bias) + textureSampleBias(sheet, smp, uv - vec2f(-blur * 0.3, blur), bias));
+  let s = 0.25 * (textureSampleBias(sheet, smp, q + vec2f(blur, blur * 0.3), bias) + textureSampleBias(sheet, smp, q + vec2f(-blur * 0.3, blur), bias)
+    + textureSampleBias(sheet, smp, q - vec2f(blur, blur * 0.3), bias) + textureSampleBias(sheet, smp, q - vec2f(-blur * 0.3, blur), bias));
   // Tread shows on a hard floor. In deep snow a boot leaves a hole, and what fell in from its rim.
   let deep = smoothstep(0.03, 0.09, sort.z);
   let cover = min(1.0, s.g * mix(1.0, 0.6, fill));
-  let h = -s.g * sort.z * (1.0 - s.r * mix(0.45, 0.2, deep)) * left + s.b * select(mix(0.016, 0.034, deep), sort.z, abs(sort.x - 5.0) < 0.5) * left;
+  // Deep holes slump: the walls lean in, and the floor is what fell from them.
+  let hole = mix(s.g, s.g * s.g * (0.55 + 0.45 * s.g), deep);
+  let h = -hole * sort.z * (1.0 - s.r * mix(0.45, 0.12, deep)) * left + s.b * select(mix(0.016, 0.034, deep), sort.z, abs(sort.x - 5.0) < 0.5) * left;
   return vec4f(cover * ${LOWEST} + h, s.a * s.g * pow(left, 1.4), 0.0, cover);
 }`)({ uv: varying(uv), sort: varying(sort), sheet, smp: sampler(sheet), soften: this.soften });
     // three would cut the output down to the map's two channels; as a struct it keeps the alpha that blending reads.

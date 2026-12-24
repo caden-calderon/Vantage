@@ -5,7 +5,7 @@ import { mod } from './layout';
 /** heading: which way it points, as the walker's yaw. mirror: -1 for a left foot. fill: how far it has snowed in, 0 to 1. wide: how much wider than long it is stretched. */
 export interface Stamp { x: number; z: number; heading: number; size: number; mirror: number; cell: number; fill: number; depth: number; wide?: number; born?: number }
 
-interface Place { road: { line: [number, number][]; half: number }; lots: { name: string; x: number; y: number; z: number; yaw: number; drive: number }[]; pond: { x: number; z: number; a: number; b: number } }
+interface Place { road: { line: [number, number][]; half: number }; trails: [number, number][][]; lots: { name: string; x: number; y: number; z: number; yaw: number; drive: number }[]; pond: { x: number; z: number; a: number; b: number } }
 
 /** Everyone and everything that went before you tonight. Each line of prints means something; nobody who made one is to be seen. */
 export function earlier(world: Place): Stamp[] {
@@ -22,9 +22,10 @@ export function earlier(world: Place): Stamp[] {
       while (i < run.length - 1 && run[i] < s) i++;
       const t = (s - run[i - 1]) / Math.max(1e-6, run[i] - run[i - 1]), dx = points[i][0] - points[i - 1][0], dz = points[i][1] - points[i - 1][1], heading = Math.atan2(-dx, -dz), left = n % 2 === 0;
       const sway = 0.12 * Math.sin(s * 0.23 + a) + 0.05 * Math.sin(s * 0.7 + b), side = (left ? -shoe.stance : shoe.stance) + sway + normal() * 0.012;
-      out.push({ x: points[i - 1][0] + dx * t + Math.cos(heading) * side, z: points[i - 1][1] + dz * t - Math.sin(heading) * side, heading: heading + (left ? shoe.toes : -shoe.toes) + normal() * 0.05, size: shoe.size * (1 + deep), mirror: left ? -1 : 1, cell: shoe.cell,
-        fill: Math.min(0.92, Math.max(0, fill + normal() * 0.03)), depth: deep * (0.9 + 0.2 * rand()) });
-      if (deep > 0.06) out.push({ x: points[i - 1][0] + dx * t + Math.cos(heading) * side - Math.sin(heading) * 0.12, z: points[i - 1][1] + dz * t - Math.sin(heading) * side - Math.cos(heading) * 0.12, heading, size: 0.75 * shoe.size, mirror: 1, cell: CELLS.scuff, fill, depth: deep * 0.4 });
+      out.push({ x: points[i - 1][0] + dx * t + Math.cos(heading) * side, z: points[i - 1][1] + dz * t - Math.sin(heading) * side, heading: heading + (left ? shoe.toes : -shoe.toes) + normal() * 0.05, size: shoe.size * (1 + deep) * (0.92 + 0.2 * rand()), mirror: left ? -1 : 1, cell: shoe.cell, wide: 0.35 * rand() * Math.min(1, deep / 0.08),
+        fill: Math.min(0.92, Math.max(0, fill + (0.06 + deep) * normal())), depth: deep * (0.7 + 0.5 * rand()) });
+      if (deep > 0.06) out.push({ x: points[i - 1][0] + dx * t + Math.cos(heading) * side - Math.sin(heading) * 0.12, z: points[i - 1][1] + dz * t - Math.sin(heading) * side - Math.cos(heading) * 0.12, heading, size: (0.55 + 0.5 * rand()) * shoe.size, mirror: rand() < 0.5 ? 1 : -1, cell: CELLS.scuff, fill, depth: deep * (0.25 + 0.3 * rand()) });
+      if (deep > 0.06 && rand() < 0.6) out.push({ x: points[i - 1][0] + dx * t + Math.cos(heading) * (side + normal() * 0.12) - Math.sin(heading) * 0.2, z: points[i - 1][1] + dz * t - Math.sin(heading) * side - Math.cos(heading) * 0.2, heading: rand() * 6.3, size: 0.5 + 0.5 * rand(), mirror: 1, cell: CELLS.clods, fill: fill * 0.8, depth: 0.03 });
     }
   };
   /** A pair of tyres along the points, about 1.45 m apart. */
@@ -95,7 +96,6 @@ export function earlier(world: Place): Stamp[] {
   const stop: [number, number][] = [at('grandmother', 5.5, 10.8), at('grandmother', 4.2, 9), at('grandmother', 4.0, 7.2)];
   walk(stop, 0.1, 0.12, boot(0.8), 0.55);
   // A way through the woods, gone over by one other person, some time ago.
-  walk([[86, 6], [100, 9], [114, 3], [128, 7], [142, 5], [156, 9], [170, 4]], 0.09, 0.4);
-  walk([[-20, 82], [-15, 94], [-22, 106], [-16, 118], [-21, 130], [-17, 140]], 0.09, 0.5);
+  (world.trails ?? []).forEach((t, i) => walk(t, 0.09, 0.4 + 0.1 * i));
   return out;
 }

@@ -9,8 +9,12 @@ import numpy as np
 from shell import BLACK, WHITE, House, Tint, hue
 
 FACTORY = ("red", "blue", "green", "orange", "amber")
-GREEN_WIRE, WHITE_WIRE = hue("#17301c", "plastic"), hue("#c9c5b8", "plastic")
+GREEN_WIRE, WHITE_WIRE = hue("#0d1a10", "plastic"), hue("#c9c5b8", "plastic")
 ORANGE_CORD = hue("#c8500e", "plastic")
+REACH = {"c9": 0.042, "c7": 0.036, "mini": 0.018, "icicle": 0.018}
+"""From the cord to where the glass begins"""
+EAVE = 0.46
+"""Between bulbs along gutters and gables: far enough for each to have a patch of its own"""
 
 
 def pick(rng: np.random.Generator, colors: Sequence[str], k: int, wrong: float, dead: float) -> tuple[str, bool]:
@@ -25,12 +29,12 @@ def socket(h: House, at: np.ndarray, way: np.ndarray, kind: str, tint: Tint) -> 
     if kind in ("mini", "icicle"):
         h.m.tube([at - way * 0.004, at + way * 0.02], [0.0036, 0.0030], "plastic", 3, tint, caps=False)
     else:
-        r = 0.0125 if kind == "c9" else 0.0100
-        h.m.tube([at - way * 0.006, at + way * 0.036], [r * 0.8, r * 1.04], "plastic", 5, tint, caps=False)
+        r = 0.0162 if kind == "c9" else 0.0135
+        h.m.tube([at - way * 0.012, at + way * (REACH[kind] + 0.003)], [r * 0.78, r * 1.04], "plastic", 5, tint, caps=False)
 
 
 def string(h: House, path: Sequence[Sequence[float]], kind: str = "c9", space: float = 0.305, colors: Sequence[str] = FACTORY, neat: float = 0.4, sets: int | None = None, count: int | None = None, blink: int = 0, wrong: float = 0.12,
-           dead: float = 0.03, tail: float = 0.35, way: Sequence[float] = (0, 0, -1), clip: float = 0.62, tag: str = "", wire: Tint = GREEN_WIRE, slump: float = 0.1, only: Sequence[int] = (), lead: bool = False, per: int = 25) -> None:
+           dead: float = 0.03, tail: float = 0.35, way: Sequence[float] = (0, 0, -1), clip: float = 0.0, tag: str = "", wire: Tint = GREEN_WIRE, slump: float = 0.2, only: Sequence[int] = (), lead: bool = False, per: int = 25) -> None:
     """Bulbs along a path. neat: 0 a child hung them, 1 a man with a level. sets: how many strings of `per` there were; the path beyond stays bare.
     only: numbers of sets that blink. way: where bulbs would point if everyone behaved. lead: a plug and cord hang from the first bulb too."""
     if not h.fine:
@@ -46,12 +50,12 @@ def string(h: House, path: Sequence[Sequence[float]], kind: str = "c9", space: f
     if count:
         n = min(n, count)
     # Clips: between them the cord hangs through.
-    clips, s = [0.0], 0.0
+    clips, s, clip = [0.0], 0.0, clip or max(0.62, space * 2)
     while s < run[-1]:
         s += clip * (1 + rng.uniform(-0.35, 0.35) * messy) * (2 if rng.random() < 0.12 * messy else 1)
         clips.append(min(s, run[-1]))
     clips = np.array(clips)
-    off = rng.normal(0, 0.007 * messy, len(clips))
+    off = rng.normal(0, 0.016 * messy, len(clips))
     deep = rng.uniform(0.4, 1.0, len(clips)) * messy * slump
 
     def cord(s: float) -> np.ndarray:
@@ -70,9 +74,9 @@ def string(h: House, path: Sequence[Sequence[float]], kind: str = "c9", space: f
     for k in range(n):
         if k % per == 0:
             sid = h.next_string()
-        s = (k + 0.5) * space * (1 + 0.0) + rng.normal(0, 0.012 * messy)
+        s = (k + 0.5) * space + rng.normal(0, 0.03 * messy)
         q = cord(s)
-        tilt = rng.normal(0, 0.05 + 0.24 * messy, 3)
+        tilt = rng.normal(0, 0.03 + 0.34 * messy, 3)
         if rng.random() < 0.13 * messy:  # turned some other way altogether
             tilt = tilt + rng.normal(0, 0.8, 3)
         d = want + tilt
@@ -80,7 +84,7 @@ def string(h: House, path: Sequence[Sequence[float]], kind: str = "c9", space: f
         d /= np.linalg.norm(d)
         c, off_ = pick(rng, colors, k, wrong, dead)
         socket(h, q, d, kind, wire)
-        h.a.bulb(kind, c, q + d * (0.018 if mini else 0.034), d, sid, off_, blink if not only or k // per in only else 0, clear=mini)
+        h.a.bulb(kind, c, q + d * REACH[kind], d, sid, off_, blink if not only or k // per in only else 0, clear=mini)
         if pts and not mini:
             pts.append(cord(s - space / 2) - (0, 0, 0.012 * messy + 0.002))
         pts.append(q)
@@ -95,10 +99,10 @@ def string(h: House, path: Sequence[Sequence[float]], kind: str = "c9", space: f
     if lead:
         s = pts[0]
         pts = [s - (0.02, 0, 0.4), s - (0.04, 0, 0.2), *pts]
-    h.m.tube(pts, 0.0024 if mini else 0.0038, "plastic", 3, wire, caps=False)
+    h.m.tube(pts, 0.0024 if mini else 0.0044, "plastic", 3, wire, caps=False)
 
 
-def fallen(h: House, path: Sequence[Sequence[float]], kind: str = "c9", space: float = 0.305, colors: Sequence[str] = FACTORY, tag: str = "", buried: float = 0.0, **more: object) -> None:
+def fallen(h: House, path: Sequence[Sequence[float]], kind: str = "c9", space: float = 0.42, colors: Sequence[str] = FACTORY, tag: str = "", buried: float = 0.0, **more: object) -> None:
     """The part of a string that has come off and hangs or lies as it fell: the path is where the cord runs, bulbs dangle from it anyhow."""
     if not h.fine:
         return
@@ -115,11 +119,11 @@ def fallen(h: House, path: Sequence[Sequence[float]], kind: str = "c9", space: f
         c, off = pick(rng, colors, k, 0.12, 0.04)
         socket(h, q, d, kind, GREEN_WIRE)
         low = q[2] < 0.05
-        h.a.bulb(kind, c, q + d * 0.034, d, sid, off, 0, float(rng.uniform(0.2, 0.9)) if low else buried, **more)  # type: ignore[arg-type]
+        h.a.bulb(kind, c, q + d * REACH[kind], d, sid, off, 0, float(rng.uniform(0.2, 0.9)) if low else buried, **more)  # type: ignore[arg-type]
         if pts:
             pts.append((pts[-1] + q) / 2 + rng.normal(0, 0.012, 3))
         pts.append(q)
-    h.m.tube(pts, 0.0038, "plastic", 3, GREEN_WIRE, caps=False)
+    h.m.tube(pts, 0.0044, "plastic", 3, GREEN_WIRE, caps=False)
 
 
 def icicle_lights(h: House, path: Sequence[Sequence[float]], every: float = 0.19, dead: Sequence[tuple[float, float]] = (), tag: str = "", tail: float = 0.3, longest: int = 5) -> None:
@@ -220,4 +224,4 @@ def lantern(h: House, x: float, z: float, y: float = 0.0, tall: float = 0.36, ti
         m.lathe([(0.1 * s, -0.035 * s), (0.108 * s, -0.01), (0.085 * s, 0.03), (0.045 * s, 0.055), (0, 0.062)], "snow", 8, (x, c, base + 0.24 * s))
 
 
-__all__ = ["BLACK", "FACTORY", "GREEN_WIRE", "ORANGE_CORD", "WHITE", "WHITE_WIRE", "cord", "fallen", "icicle_lights", "lantern", "outlet", "pick", "socket", "spiral", "string"]
+__all__ = ["BLACK", "EAVE", "FACTORY", "GREEN_WIRE", "ORANGE_CORD", "REACH", "WHITE", "WHITE_WIRE", "cord", "fallen", "icicle_lights", "lantern", "outlet", "pick", "socket", "spiral", "string"]

@@ -12,7 +12,7 @@ const Fn = flow as unknown as (f: () => unknown) => () => never;
 const f = (n: number) => n.toFixed(6);
 const LEVELS = ['near', 'far', 'speck'] as const;
 /** Where each version gives way to the next, and over how many metres. */
-const SWAPS = [13, 38], MELT = 3;
+const SWAPS = [14, 40], MELT = 1.8;
 
 interface Kind { levels: { mesh: Mesh; spot: InstancedBufferAttribute; turn: InstancedBufferAttribute; many: number }[]; spots: { x: number; y: number; z: number; yaw: number; scale: number }[]; box: Box3 }
 
@@ -79,9 +79,9 @@ fn drawTree(p: vec4f, face: f32, n0: vec4f, uv: vec2f, tint: vec4f, lit: vec3f, 
   // Alpha of a tree's tint is how open a spot is to the outside.
   let open = tint.a;
   // From above, and back up off the snow that lies everywhere.
-  let sky = night * (0.25 + 0.65 * clamp(n.y * 0.6 + 0.4, 0.0, 1.0) + 0.5 * clamp(0.5 - 0.5 * n.y, 0.0, 1.0)) * (0.25 + 0.75 * open);
+  let sky = night * (0.25 + 0.65 * clamp(n.y * 0.6 + 0.4, 0.0, 1.0) + 0.5 * clamp(0.6 - 0.4 * n.y, 0.0, 1.0)) * (0.35 + 0.65 * open);
   // Of the light that passes a spot from all round, a face gets about a third.
-  let near_ = lit * 0.36 * (0.35 + 0.65 * open) * mix(0.9, 1.15, snow);
+  let near_ = lit * mix(0.5, 0.4, snow) * (0.35 + 0.65 * open);
   return vec4f(c * 0.3183 * (sky + near_), exp(-${DISTANCE} * away));
 }`, [melts, heaven, wgsl(`const METRES = array<f32, ${metres.length}>(${metres.join(', ')});`) as never])({ p, face: frontFacing.select(1, -1), n0: n, uv, tint, lit, eye: cameraPosition, pixel: screenCoordinate.xy, night: v.night, colour, smp: sampler(colour) }) as never;
     m.side = DoubleSide;

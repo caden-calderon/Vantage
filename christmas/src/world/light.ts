@@ -24,7 +24,7 @@ export const heaven = shader<'vec3'>(`
 fn heaven(v: vec3f, night: vec3f) -> vec3f {
   let low = exp(-3.5 * max(v.y, 0.0));
   let town = pow(max(0.0, dot(normalize(v.xz + vec2f(1e-5)), vec2f(0.8, -0.6))), 2.0) * exp(-6.0 * max(v.y, 0.0));
-  return night * 0.3183 * (0.8 + 0.5 * low) + vec3f(1.0, 0.42, 0.2) * 0.00007 * town;
+  return night * 0.3183 * (0.5 + 0.42 * low) + vec3f(1.0, 0.42, 0.2) * 0.00007 * town;
 }`);
 
 export function createLight(world: World, power: Power) {

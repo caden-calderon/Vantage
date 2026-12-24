@@ -7,7 +7,7 @@
 usage: ~/.cache/vantage-agents/gpu uv run tools/light/things.py [ASSET or NUMBER ...]       all of them without names
 
 out/light/things/NNN_ASSET.npz   NNN is the thing's place in plan.json's `things`. near, far: float16 (corners, 5): electric rgb, sky (1 is all of it), sodium, for each corner of the mesh
-                                 in the .blend. Only corners that tools/kit/export.py kept are filled in (its PART_corner); the others are 0.
+                                 in the .blend. Only corners that tools/kit/export.py kept are worked out (its PART_corner); the others hold the thing's mean.
 out/light/things.json            {"NNN_ASSET": {"near": hash, "far": hash}}: the first 16 letters of sha1 over PART_pos and PART_corner of out/kit/ASSET.npz, as bytes one after the other.
 """
 
@@ -139,7 +139,8 @@ def main() -> None:
             same = same.ravel()
             c = np.bincount(same)
             v = np.stack([np.bincount(same, v[:, k]) / c for k in range(5)], -1)[same]
-            out = np.zeros((int(m["corner"].max()) + 1, 5), np.float16)
+            # Rows nobody filled get the thing's mean, so that a mean over all rows is one of light and not of gaps.
+            out = np.tile(v.mean(0).astype(np.float16), (int(m["corner"].max()) + 1, 1))
             out[m["corner"]] = v
             results[p.thing][part] = out
             total += n

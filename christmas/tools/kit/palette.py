@@ -69,18 +69,19 @@ NUMBER = {name: i for i, name in enumerate(PALETTE)}
 
 # Old bulbs: colour of the light they give, linear sRGB, brightest channel 1, and how much light they give against a clear one of the same watts (as seen, not as watts).
 # From docs/research/real-place.md 3.3: a black body at 2400 K through coloured glass. By those numbers amber drowns everything, since blue is a fortieth of it; but eyes used to the dark, and
-# memory, see the jewels first. So amber and orange are held back here and red, green and blue helped, each by about half or twice, no more: blue is still by far the dimmest.
+# memory, see the jewels first. So amber and orange are held back here and red, green and blue helped a little. None of them is pure: old paint and glass let some of the wire's own warm
+# white through, and it is that which keeps them from looking like LEDs.
 BULB = {
-    "white": ((1.0, 0.4, 0.075), 0.85),
-    "amber": ((1.0, 0.25, 0.0), 0.5),  # sold as yellow
-    "orange": ((1.0, 0.08, 0.0), 0.36),
-    "red": ((1.0, 0.014, 0.004), 0.3),
-    "green": ((0.04, 1.0, 0.05), 0.3),
-    "blue": ((0.02, 0.17, 1.0), 0.075),
+    "white": ((1.0, 0.42, 0.09), 0.8),
+    "amber": ((1.0, 0.28, 0.012), 0.5),  # sold as yellow
+    "orange": ((1.0, 0.115, 0.008), 0.36),
+    "red": ((1.0, 0.04, 0.012), 0.27),
+    "green": ((0.2, 1.0, 0.09), 0.23),
+    "blue": ((0.035, 0.18, 1.0), 0.055),
     "pink": ((1.0, 0.09, 0.12), 0.2),
 }
-LUMENS = {"c9": 35.0, "c7": 22.0, "mini": 2.5, "icicle": 2.5, "candle": 22.0, "bubble": 20.0}
-"""Of a clear one. A table lamp of 60 W gives 830 and is 1.0 in the units of light used everywhere here."""
+LUMENS = {"c9": 22.0, "c7": 15.0, "mini": 1.7, "icicle": 1.7, "candle": 16.0, "bubble": 14.0}
+"""Of a clear one, held to two thirds of the real 35 and 22: the walls behind a string must stay darker than the string. A table lamp of 60 W gives 830 and is 1.0 in the units of light used here."""
 UNIT = 830.0
 ORDER = ("red", "blue", "green", "orange", "amber")
 """How C7 and C9 strings came from the factory; one bulb in eight has since been replaced by whatever was in the box."""

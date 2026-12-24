@@ -10,6 +10,8 @@ import type { View } from './view';
 
 /** three's typings know nothing of functions that hand back a matrix's columns. */
 const Fn = flow as unknown as (f: () => unknown) => () => never;
+/** How much brighter a bulb looks than the light it throws would have it, so that bulbs lead and walls follow. */
+const SHOWN = 2.4;
 /** Metres within which a bulb is a thing of glass, and beyond which it is a spark. They overlap by nothing: each knows its own. */
 const CLOSE = 7;
 const near = shader<'vec3'>(NEAREST);
@@ -52,7 +54,7 @@ export class Bulbs {
       b.set([x, y, z, long], i * 4);
       c.set([r, circuit, blink, string + circuit * 40], i * 4);
       // A spark is as bright as the glass is: its light over the round it shows. What lies under snow is drawn by the snow.
-      const area = Math.PI * r * long * 0.72 * 4, k = dead ? 0 : (1 - buried) / area;
+      const area = Math.PI * r * long * 0.72 * 4, k = dead ? 0 : (SHOWN * (1 - buried)) / area;
       d.set([light[0] * k, light[1] * k, light[2] * k, clear || kinds[kind] === 'mini' || kinds[kind] === 'icicle' ? 1 : 0], i * 4);
       const cell = this.cell(at[i * 3], at[i * 3 + 2]);
       (this.grid.get(cell) ?? this.grid.set(cell, []).get(cell)!).push(i);
@@ -81,10 +83,11 @@ fn spark(corner: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: vec
   c = vec4f(c.xyz * (1.0 - 0.02 / d), 1.0);
   let p = proj * c;
   let scale = proj[1][1] * pixels.y / d;
-  let real = vec2f(kind.x * 0.95, way.w * 0.42) * scale;
+  // Seen as film and wet eyes see them: rounder and fatter than the glass is.
+  let real = vec2f(kind.x * 1.5, way.w * 0.5) * scale;
   let up = normalize((view * vec4f(way.xyz, 0.0)).xy + vec2f(1e-5));
   let long = length((view * vec4f(way.xyz, 0.0)).xy);
-  let half = vec2f(max(real.x, 0.72), max(mix(real.x, real.y, long), 0.72));
+  let half = vec2f(max(real.x, 0.95), max(mix(real.x, real.y, long), 0.95));
   let less = min(1.0, real.x * mix(real.x, real.y, long) / (half.x * half.y));
   let o = vec2f(up.y, -up.x) * corner.x * half.x + up * corner.y * half.y;
   // Fades before its next copy could be as near, and is not there where it does not burn.
@@ -101,8 +104,11 @@ fn drawSpark(lit: vec3f, form: vec4f, away: f32) -> vec4f {
   // Below two pixels it is all of its square; larger ones are round.
   if (r > 1.0 && form.w > 1.4) { discard; }
   let whole = select(1.0, 1.27, form.w <= 1.4);
-  let hot = mix(1.0, 0.7 + 1.6 * exp(-r * 5.0), smoothstep(1.5, 4.0, form.w));
-  return vec4f(lit * hot / whole, exp(-${DISTANCE} * away));
+  let most = dot(lit, vec3f(0.62, 0.4, 0.05)); let heart = exp(-r * 4.0);
+  // The wire is the same hot thing in every bulb, whatever the glass: it shows as a warm heart, less so through the painted ones, and hardly at all through blue.
+  let wire = vec3f(1.0, 0.62, 0.3) * most * mix(0.35, 0.8, form.z);
+  let glass = lit * mix(1.0, 0.75 + 0.9 * heart, smoothstep(1.2, 3.0, form.w));
+  return vec4f((glass + wire * mix(0.3, heart, smoothstep(1.2, 3.0, form.w))) / whole, exp(-${DISTANCE} * away));
 }`)({ lit, form, away }) as never;
     this.sparks = new Mesh(quad, m);
     this.sparks.frustumCulled = false;

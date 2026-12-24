@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import numpy as np
-from heap import PALETTE, UP, Asset, Heap, dome, mound, quads, ribbon, tube, unit
+from heap import PALETTE, UP, Asset, Heap, blown, dome, quads, ribbon, tube, unit
 
 
 @dataclass
@@ -238,7 +238,7 @@ def lie(h: Heap, p: np.ndarray, r: np.ndarray, rng: np.random.Generator, level: 
     if len(p) < 2:
         return
     long = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
-    gap = {0: float(np.clip(0.33 + 2 * r.mean(), 0.35, 0.55)), 1: 1.3, 2: 2.6}[level]
+    gap = {0: float(np.clip(0.30 + 2 * r.mean(), 0.32, 0.5)), 1: 1.1, 2: 2.4}[level]
     n = max(2, round(long[-1] / gap) + 1)
     at = np.linspace(0, long[-1], n)
     q = np.stack([np.interp(at, long, p[:, k]) for k in range(3)], -1)
@@ -246,11 +246,11 @@ def lie(h: Heap, p: np.ndarray, r: np.ndarray, rng: np.random.Generator, level: 
     d = unit(np.gradient(q, axis=0))
     level_ = np.sqrt(np.clip(1 - d[:, 2] ** 2, 0, 1))
     much_ = np.interp(at, long, load) if load is not None else np.ones(n)
-    keep = np.clip((level_ - 0.32) / 0.3, 0, 1) * much_ * much
-    f = keep * (1 + (0.28 * np.sin(at * 5.1 + rng.uniform(0, 6)) + rng.uniform(-0.3, 0.3, n)) * (level == 0))
-    f = np.where(keep < 0.18, 0, np.clip(f, 0.25, 1.4))
+    keep = np.clip((level_ - 0.16) / 0.3, 0, 1) * much_ * much
+    f = keep * (1 + (0.30 * np.sin(at * 5.1 + rng.uniform(0, 6)) + rng.uniform(-0.35, 0.35, n)) * (level == 0))
+    f = np.where(keep < 0.15, 0, np.clip(f, 0.35, 1.5))
     if level == 0 and n > 5:
-        f[rng.uniform(0, 1, n) < 0.05] = 0
+        f[rng.uniform(0, 1, n) < 0.07] = 0
     up = unit(UP - d * d[:, 2:3])
     side = np.cross(d, up)
     # One strip for each unbroken stretch.
@@ -267,24 +267,26 @@ def lie(h: Heap, p: np.ndarray, r: np.ndarray, rng: np.random.Generator, level: 
         if b - a < 1:
             continue
         k = np.arange(a, b + 1)
-        s = np.maximum(f[k], 0.25)
+        s = np.maximum(f[k], 0.35)
         end = np.ones(len(k))
         end[0], end[-1] = 0.35, 0.35
-        ww, hh = w[k] * 1.03, (0.03 + 0.46 * np.minimum(w[k], 0.13)) * s * end * (1.0 if level == 0 else 1.15)
+        ww, hh = (w[k] * 1.04 + (0.006, 0.012, 0.02)[level]) * (0.5 + 0.5 * end), ((0.036, 0.044, 0.05)[level] + 0.46 * np.minimum(w[k], 0.13)) * s * end
         c, u, v = q[k], up[k], side[k]
         if level == 0 and w[k].max() > 0.045:
             prof = [(-0.78, 0.10, -0.1), (-1.06, 0.34, 0.45), (-0.55, 0.86, 0.95), (0.05, 1.0, 1.08), (0.6, 0.82, 0.9), (1.06, 0.34, 0.4), (0.78, 0.10, -0.1)]
         elif level == 0:
-            prof = [(-0.9, 0.45, 0.0), (0.0, 0.6, 1.0), (0.9, 0.45, 0.0)]
+            prof = [(-1.05, 0.3, 0.05), (0.0, 0.6, 1.0), (1.05, 0.3, 0.05)]
         elif level == 1 and w[k].max() > 0.05:
-            prof = [(-1.04, 0.1, 0.0), (0.0, 0.95, 1.0), (1.04, 0.1, 0.0)]
+            prof = [(-1.06, 0.1, 0.0), (0.0, 0.95, 1.0), (1.06, 0.1, 0.0)]
         else:
             # Seen from a distance: one strip, tipped so that it shows both from the side and from above.
             t = 1 if rng.uniform() < 0.5 else -1
             prof = [(-0.9 * t, 0.2, 0.0), (0.7 * t, 0.9, 1.3)][:: 1 if t > 0 else -1]
         rows = np.stack([c + v * (x * ww)[:, None] + u * (y * w[k] * 0.97 + z * hh)[:, None] for x, y, z in prof], 1)
+        # Round to the light, however few its corners.
+        n_ = np.stack([v * x * 0.9 + u * max(0.2, 1 - abs(x) * 0.8) for x, _, _ in prof], 1)
         # side = d x up, so across runs against it to face out.
-        h.put(rows[:, ::-1].reshape(-1, 3), quads(len(k), len(prof)), "snow")
+        h.put(rows[:, ::-1].reshape(-1, 3), quads(len(k), len(prof)), "snow", 0.5, None, unit(n_[:, ::-1].reshape(-1, 3)))
 
 
 @dataclass
@@ -370,6 +372,8 @@ def build(s: Shape, near: Heap, far: Heap, speck: Heap, wood_tint: tuple[float, 
                     slivers += 1
                     way = p[-1] - p[0]
                     ribbon(h, np.array([p[0], p[0] + way * 1.25]), np.array([0.05, 0]), np.cross(way, rng.normal(size=3)), "bark_maple", np.array(wood_tint) * 0.7)
+                    if s.snow and slivers % 2 and abs(unit(way)[2]) < 0.93:
+                        ribbon(h, np.array([p[0], p[0] + way * 1.1]) + UP * 0.035, np.array([0.05, 0]), UP + unit(np.cross(way, UP)), "snow")
                 continue
             if level == 1 and not root and np.linalg.norm(np.diff(p, axis=0), axis=1).sum() < 0.45:
                 continue
@@ -393,10 +397,14 @@ def build(s: Shape, near: Heap, far: Heap, speck: Heap, wood_tint: tuple[float, 
                 else:
                     ribbon(h, q, np.maximum(2.3 * w, (0, 0.024, 0.045)[level]), np.cross(unit(q[-1] - q[0]), rng.normal(size=3)), bark, paint(q, w))
                 start = end
-            if s.snow and (level == 0 or r[min(1, len(r) - 1)] > (0.010, 0.026, 0.05)[level]):
-                a = 1 if not root else int(np.argmax(p[:, 2] > 1.0))
-                if len(p) - a > 1:
-                    lie(h, p[a:], r[a:], rng, level, s.snow)
+            if s.snow and r[min(1, len(r) - 1)] > (0.007, 0.007, 0.03)[level]:
+                # It lies on the limb as this level draws it, not on the finer one it came from.
+                q, w = p_, r_
+                if root:
+                    a = int(np.argmax(q[:, 2] > 1.0))
+                    q, w = q[a:], w[a:]
+                if len(q) > 1:
+                    lie(h, q, w, rng, level, s.snow)
     many = twigs(k, chains)
     count = min(s.twigs, len(many))
     for n, t in enumerate(many[:count]):
@@ -404,10 +412,10 @@ def build(s: Shape, near: Heap, far: Heap, speck: Heap, wood_tint: tuple[float, 
         ribbon(near, t.p[[0, 1, 2, 3]] if n % 2 else t.p[[0, 1, 3]], t.wide * (np.array([1, 0.8, 0.55, 0]) if n % 2 else np.array([1, 0.75, 0])), t.side, "bark_maple", dark)
         for q in t.small:
             ribbon(near, q, np.array([t.wide * 0.62, 0]), np.cross(q[1] - q[0], t.p[-1] - t.p[0]) + 1e-3, "bark_maple", dark)
-        if s.snow and n % 4 == 0:
+        if s.snow and n % 2 == 0:
             a = t.p[1] - t.p[0]
-            if abs(unit(a)[2]) < 0.75:
-                v = np.array([t.p[0], t.p[0] * 0.5 + t.p[1] * 0.5 + UP * 0.026, t.p[1], t.p[0] * 0.5 + t.p[1] * 0.5 - UP * 0.002 + unit(np.cross(a, UP)) * 0.012])
+            if abs(unit(a)[2]) < 0.85:
+                v = np.array([t.p[0], t.p[0] * 0.5 + t.p[1] * 0.5 + UP * 0.03, t.p[1], t.p[0] * 0.5 + t.p[1] * 0.5 - UP * 0.002 + unit(np.cross(a, UP)) * 0.012])
                 near.put(v, np.array([(0, 3, 1), (3, 2, 1)]), "snow")
         for h, one_in, fat in ((far, max(1, count // 215), 2.3), (speck, max(1, count // 40), 4.0)):
             if n % one_in == 0:
@@ -424,7 +432,7 @@ def build(s: Shape, near: Heap, far: Heap, speck: Heap, wood_tint: tuple[float, 
                 out = np.array([np.cos(a), np.sin(a), 0])
                 q = top + out * r0 * 0.8
                 ribbon(h, np.array([q - UP * 0.1, q + UP * rng.uniform(0.1, 0.55) + out * 0.03]), np.array([r0 * 6.4 / n, 0]), np.cross(out, UP), s.bark, 0.3)
-        dome(near, top, UP, r0 * 0.95, 0.12, rng, 9, 2)
+        dome(near, top, UP, r0 * 0.95, 0.12, rng, 9, 3)
     if s.scale != 1:
         k.p, k.r = k.p * s.scale, k.r * s.scale
         for h in (near, far, speck):
@@ -440,26 +448,24 @@ def foot(k: Skeleton, near: Heap, far: Heap) -> None:
     s, rng = k.s, np.random.default_rng(k.s.seed + 9)
     if not s.snow:
         return
-    for h, sides in ((near, 14), (far, 6)):
-        mound(h, float(k.r[1]), sides, s.seed)
-    trunk = [i for i in range(len(k.p)) if k.r[i] > 0.09]
-    for i in trunk:
+    for i in (i for i in range(len(k.p)) if k.r[i] > 0.05):
         for j in sorted(k.kids[i], key=lambda j: -k.r[j])[1:]:
-            # Snow wedged between a limb and what it leaves.
+            # Clots where a limb leaves what bears it.
             go = k.p[j] - k.p[i]
-            if k.r[j] > 0.05 and go[2] > 0 and np.linalg.norm(go[:2]) > 0.35 * np.linalg.norm(go) and k.parent[i] >= 0 and unit(k.p[i] - k.p[k.parent[i]])[2] > 0.8:
+            if k.r[j] > 0.03 and np.linalg.norm(go[:2]) > 0.3 * np.linalg.norm(go):
                 out = unit(go * [1, 1, 0])
-                size = float(k.r[j]) * 1.15
-                dome(near, k.p[i] + out * k.r[i] * 0.85 + UP * (k.r[j] * 0.75 + go[2] / np.linalg.norm(go[:2]) * k.r[i] * 0.85), UP + out * 0.35, size, size * 0.75, rng, 8, 3)
-    if s.trunk > 0.1 and s.scale == 1:
-        wind = s.seed * 1.7
-        for _ in range(7):
-            z = rng.uniform(0.5, min(6.0, s.height * 0.5)) ** 1.0
-            i = int(np.argmin(np.abs(k.p[:, 2] - z) + 5 * (k.r < 0.09)))
-            a = wind + rng.normal(0, 0.7)
-            out = np.array([np.cos(a), np.sin(a), 0.25])
-            size = min(float(k.r[i]) * 0.75, 0.2) * rng.uniform(0.4, 1.0)
-            dome(near, k.p[i] + unit(out * [1, 1, 0]) * k.r[i] * 0.93, out, size, 0.05, rng, 11, 2, rng.uniform(1.2, 2.4))
+                along = unit(go)
+                n = 3 if k.r[j] > 0.06 else 2
+                for m in range(n):
+                    size = min(0.17, float(k.r[j]) * 1.0 + 0.025) * (1.1 - 0.24 * m) * rng.uniform(0.85, 1.15)
+                    at = k.p[i] + along * (k.r[i] / max(0.35, float(np.linalg.norm(along[:2]))) + size * (0.25 + 0.8 * m)) + UP * k.r[j] * 0.8
+                    dome(near, at, UP + out * 0.25 + rng.normal(0, 0.1, 3), size, size * 0.8, rng, 8, 2)
+                    if m == 0 and k.r[j] > 0.05:
+                        dome(far, at, UP + out * 0.25, size * 1.15, size * 0.95, rng, 5, 1)
+    if s.trunk > 0.03 and s.scale == 1:
+        a = k.chains()[0]
+        a = [i for i in a if k.p[i][2] > -0.1]
+        blown(near, far, k.p[a], k.r[a], s.seed * 1.7, rng, min(0.75, 0.2 + s.trunk * 1.5), 7 if s.trunk > 0.1 else 3)
 
 
 def mini(k: Skeleton, near: Heap, far: Heap, a: Asset) -> None:
