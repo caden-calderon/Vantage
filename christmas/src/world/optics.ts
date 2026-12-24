@@ -102,6 +102,8 @@ export class Optics {
   /** Seconds the camcorder has been running since it was last taken up. */
   readonly age = uniform(99);
   roll(): void { this.age.value = 0; }
+  /** How hard the focus is searching, 0 to 1: for the ear. */
+  searching = 0;
   /** Exposure, white balance and focus, in three pixels. */
   readonly state;
   /** This frame has nothing to do with the last. */
@@ -161,6 +163,7 @@ export class Optics {
     const runs = this.zoom.speed !== 0; let kick = dt > 0 && time >= when && time - dt < when ? THROW : 0;
     if (dt > 0 && runs !== this.ran && this.zoom.at > 0.15) kick += (runs ? 0.25 : 0.4) * THROW * (0.4 + this.zoom.at) * (wander(time, 64) > 0 ? 1 : -1);
     this.ran = runs; this.kick.value = kick;
+    this.searching = kick ? 1 : Math.max(0, this.searching - dt * 1.7);
   }
 
   /** The world was moved under the walker. */

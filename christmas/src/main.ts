@@ -54,8 +54,8 @@ async function main(): Promise<void> {
   style.opacity = '0'; style.transition = 'opacity 4.5s cubic-bezier(0.4, 0, 0.3, 1)';
   document.body.appendChild(renderer.domElement);
   const walker = new Walker(scene.camera, scene.ground, renderer.domElement);
-  const sound = new Sound(renderer.domElement, { tile: world.head.tile, sources: world.head.sounds });
-  walker.onStep = (s) => { scene.step(s); sound.step(s, scene.under(s.x, s.z)); };
+  const sound = new Sound(renderer.domElement, { tile: world.head.tile, sources: world.head.sounds, lots: world.head.lots });
+  walker.onStep = (s) => { scene.step(s); sound.step(s, scene.under(s.x, s.z), scene.surface(s.x, s.z)); };
   scene.power.onCut = () => sound.cut();
   scene.power.onLull = () => scene.omen.pass(scene.view.eye.value, walker.yaw);
   onLost = () => { sound.dispose(); walker.dispose(); };
@@ -74,9 +74,12 @@ async function main(): Promise<void> {
     look = look === 'eyes' ? 'video' : 'eyes';
     scene.look = walker.look = look;
     if (look === 'video') scene.optics.roll();
+    sound.camcorder(look === 'video');
     keep();
   });
   const { zoom } = scene.optics;
+  zoom.onEnd = (which) => sound.zoomEnd(which);
+  sound.camcorder(look === 'video');
   addEventListener('wheel', (e) => {
     e.preventDefault();
     // A mouse wheel comes in clicks of about 100, a touchpad in crumbs.
@@ -104,6 +107,7 @@ async function main(): Promise<void> {
     walker.update(dt);
     scene.render(clock, frame++, document.hidden ? still : walker.velocity, walker);
     sound.update(walker, scene.gust, scene.under(walker.position.x, walker.position.z), scene.cover(walker.position), (c) => scene.power.up[c] ?? 1);
+    sound.zoom(look === 'video' ? zoom.speed : 0); sound.focus(look === 'video' ? scene.optics.searching : 0); sound.inside(scene.inside);
     if (frame === 8) { style.opacity = '1'; if (look === 'video') scene.optics.age.value = -1.4; }
     window.vantage = { frame, adapter: adapter.info.vendor, at: walker.position.toArray() };
   });
