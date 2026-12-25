@@ -50,10 +50,9 @@ def built(name: str) -> tuple[Asset, House]:
 def footprint(a: Asset) -> tuple[float, float, float, float]:
     """The walls alone, from what stops a walker: x0, y0, x1, y1."""
     big = [np.array(s["poly"]) for s in a.solids if "poly" in s and s["top"] > 3 and np.ptp(np.array(s["poly"]), axis=0).min() > 2]
-    if not big:  # the two one can walk into bring their own
-        big = [np.array([(-9.0, 0.0), (9.6, 7.6)] if a.name == "ladder" else [(-9.05, 0.0), (5.1, 7.8)])]
-    if a.name in ("ladder", "grandmother"):
-        big.append(np.array([(-9.0, 0.0), (9.6, 7.6)] if a.name == "ladder" else [(-4.7, 0.0), (5.1, 7.3)]))
+    walls = {"ladder": (-9.0, 0.0, 9.6, 7.6), "grandmother": (-9.05, 0.0, 5.1, 7.8), "blue": (-4.9, 0.0, 8.95, 7.4)}.get(a.name)
+    if walls:  # those one can walk into bring their own
+        big.append(np.array([walls[:2], walls[2:]]))
     q = np.vstack(big)
     return (*q.min(0), *q.max(0))
 

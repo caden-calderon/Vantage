@@ -460,20 +460,25 @@ def rails(p: Mesh, long: float) -> None:
 
 def wall_clock(p: Mesh, r: float, hour: float, minute: float, rim: str = "#8a7a60", dial: str = "#e0dccc") -> None:
     """On a wall at y 0. hour, minute: where its hands stand."""
-    n = 16
+    n = 24
     q = np.arange(n) / n * 2 * math.pi
-    p.poly([(r * math.cos(t), -0.02, r * math.sin(t)) for t in q], "trim", srgb(dial, "trim"))
-    ring = np.array([(r * k * math.cos(t), y, r * k * math.sin(t)) for k, y in ((1.12, 0.0), (1.1, -0.026), (0.99, -0.026)) for t in q])
-    p.add(ring, [(j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i) for j in range(2) for i in range(n)], "paint", srgb(rim))
+    p.poly([(r * math.cos(t), -0.018, r * math.sin(t)) for t in q], "trim", srgb(dial, "trim"))
+    ring = np.array([(r * k * math.cos(t), y, r * k * math.sin(t)) for k, y in ((1.12, 0.0), (1.1, -0.03), (0.99, -0.03), (0.98, -0.018)) for t in q])
+    p.add(ring, [(j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i) for j in range(3) for i in range(n)], "paint", srgb(rim))
+    way = 1 if np.linalg.det(p.frames[-1][:3, :3]) > 0 else -1  # in a room built the other way round it still goes the way clocks go
+    ink: Tint = (0.012, 0.012, 0.014, 0)
+
+    def bar(turn: float, a: float, b: float, w0: float, w1: float, y: float) -> None:
+        t = turn * 2 * math.pi * way
+        d, s = np.array([math.sin(t), math.cos(t)]) * r, np.array([math.cos(t), -math.sin(t)]) * r
+        v = [d * a - s * w0, d * a + s * w0, d * b + s * w1, d * b - s * w1]
+        p.poly([(e[0], y, e[1]) for e in v], "plastic", ink)
+
     for i in range(12):
-        t = i * math.pi / 6
-        x, z = r * 0.84 * math.sin(t), r * 0.84 * math.cos(t)
-        s = 0.045 * r * (1.6 if i % 3 == 0 else 1)
-        quad(p, x - s, z - s, x + s, z + s, "plastic", (0.02, 0.02, 0.02, 0), -0.0205)
-    for turn, long, w in ((hour / 12 + minute / 720, 0.52, 0.055), (minute / 60, 0.78, 0.035)):
-        t = turn * 2 * math.pi
-        d, s = np.array([math.sin(t), math.cos(t)]) * r, np.array([math.cos(t), -math.sin(t)]) * r * w
-        p.poly([(-d[0] * 0.12 - s[0], -0.0215 - w * 0.02, -d[1] * 0.12 - s[1]), (-d[0] * 0.12 + s[0], -0.0215 - w * 0.02, -d[1] * 0.12 + s[1]), (d[0] * long, -0.0215 - w * 0.02, d[1] * long)][::-1], "plastic", (0.02, 0.02, 0.02, 0))
+        bar(i / 12, 0.66 if i % 3 == 0 else 0.76, 0.92, 0.045 if i % 3 == 0 else 0.026, 0.045 if i % 3 == 0 else 0.026, -0.0195)
+    bar(hour / 12 + minute / 720, -0.14, 0.54, 0.05, 0.036, -0.022)
+    bar(minute / 60, -0.18, 0.8, 0.036, 0.022, -0.0245)
+    ball(p, (0, -0.025, 0), r * 0.06, "plastic", ink, 6, 3)
 
 
 def bicycle(p: Mesh, dye: str = "#b01c1c", k: float = 0.72, wrapped: bool = True, rng: Rng | None = None) -> None:

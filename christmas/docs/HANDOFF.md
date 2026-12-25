@@ -38,7 +38,7 @@ The snowman in the park looks at the houses. Once Santa has passed over, the coo
 
 ## Speed (T550, 1680x945, walking, through the camcorder)
 4 to 6 ms on the street and in the park, 5 to 6 in the three houses, 6.8 to 8.4 in the middle of the woods; at the 95th percentile 10.8 at worst. A frame at 60 a second has 16.7. A minute of a visitor's walk with every key, power cut and flyover
-among it: 3,572 frames, 99 of 100 within 16.8 ms, the longest 50 (`scripts/smoke.mjs`). About 127 MB in `public/world`; Caden wants to be asked above 130. The list of places: `scripts/shoot.mjs` with `NAME=time@VIEW`.
+among it: 3,572 frames, 99 of 100 within 16.8 ms, the longest 50 (`scripts/smoke.mjs`). About 128 MB in `public/world`; Caden wants to be asked above 130. The list of places: `scripts/shoot.mjs` with `NAME=time@VIEW`.
 
 ## What blind reviewers said
 Eight rounds by new Opus agents and by Neon, who saw only pictures (`out/review/`, not in git). Marks out of 10 hardly move from round to round (last: light 4.5 to 6, snow 3.5 to 4, period 7.5 to 8, emotion 7), so ask for pairs instead:

@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import math
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -46,6 +46,7 @@ from borrow import borrow, put
 from drape import fall, shapes
 from kit import PLAIN, Asset, Mesh, Tint, srgb
 from pictures import drawing, paint, stood
+from prints import framed, hang
 from things import (
     afghan,
     at,
@@ -318,12 +319,20 @@ def fireplace(c: Room, wide: float = 1.5, brick: str = "brick", fire: str = "bur
     n = 11
     pts = [(-x - 0.1 + (wide + 0.2) * i / (n - 1), my + 0.012, mz + 0.098 - 0.02 * abs(math.sin(i * math.pi / 5 * 1.5))) for i in range(n)]  # it lies along the front edge
     garland(a, rng, pts, c("lights", "warm") if c("lights") != "multi" else "warm", bows=(0.0, 0.5, 1.0), thick=0.06)
-    dyes = [srgb(k, "wool") for k in ("#6e1014", "#7e1416", "#17452a", "#6e1014", "#17452a")]
+    alike = c("tale") == "matching"  # there they were bought by the set; anywhere else each was somebody's own
+    dyes = [srgb(k, "wool") for k in ("#6e1014", "#c0ae8c", "#17452a", "#24406e", "#9a6a20")]
+    cuffs = [srgb(k, "wool") for k in ("#e8e0d0", "#7e1416", "#d8c89a", "#e0d8c8", "#5a1c18")]
+    bands = {1: srgb("#7e1416", "wool"), 3: srgb("#c8bca0", "wool")}
+    left = stockings // 2 if fire == "burning" and stockings > 1 else 0
+    slots = [-x * 0.8 + 1.38 * x * (i / max(1, stockings - 1)) for i in range(stockings)]
+    if left:  # nobody hangs wool over a fire that burns: they went to the sides, close together
+        slots = [*np.linspace(-x + 0.07, max(-ow - 0.14, -x + 0.07), max(left, 2))[-left:], *np.linspace(ow + 0.09, max(x - 0.09, ow + 0.26), stockings - left)]
     for i in range(stockings):
-        with at(p, (-x * 0.8 + 1.38 * x * (i / max(1, stockings - 1)) + float(rng.uniform(-0.03, 0.03)), my - 0.004, mz - 0.012), roll=float(rng.uniform(-4, 4))):
+        with at(p, (slots[i] + float(rng.uniform(-0.03, 0.03)) * (0.3 if left else 1), my - 0.004 - (0.03 * (i % 2) if left else 0), mz - 0.012), roll=float(rng.uniform(-4, 4))):
             p.tube([(-0.045, 0.0, 0.05), (-0.045, -0.012, 0.045), (-0.045, -0.016, 0.02), (-0.045, -0.026, 0.008), (-0.045, -0.032, 0.02)], 0.0032, "chrome", 5, srgb("#a87c34", "chrome"))  # a brass hook over the edge
             with at(p, (0, -0.004, -0.012)):
-                stocking(p, dyes[(i + c.seed) % 5], tall=float(rng.uniform(0.36, 0.44)), full=0.0 if i == stockings - 1 else 0.8, stripes=(0.8, 0.76, 0.68, 0) if i == 1 else None, cane=i in (0, 2) and i < stockings - 1)
+                tall, n_ = float(rng.uniform(0.36, 0.44)), 0 if alike else (i + c.seed) % 5
+                stocking(p, dyes[n_], cuffs[n_], tall=tall if not left else 0.76 * tall + 0.02 * (-1) ** i, full=0.0 if i == stockings - 1 else 0.8, stripes=bands.get(n_), cane=i in (0, 2) and i < stockings - 1)
     with at(p, (0, y - 0.09, mz + 0.07)):
         for k, tall in ((-0.62, 0.2), (-0.5, 0.13), (0.55, 0.16)):
             with at(p, (k * wide / 1.5, 0, 0)):
@@ -490,6 +499,56 @@ def over(p: Mesh, start: Callable[[np.ndarray, np.ndarray], np.ndarray], nu: int
 
 # --- The rooms
 
+COVERS = {("show", "living"): "stripes", ("show", "family"): "wine", ("party", "living"): "chevron", ("engineer", "living"): "band", ("den", "den"): "rib", ("icicles", "living"): ""}
+"""What lies over the back of the sofa, by house and room. The granny squares are the ladder house's; empty: nothing."""
+
+
+def cover(p: Mesh, room: str, x: float, wide: float, wool: Sequence[str]) -> None:
+    kind = COVERS.get((p.__dict__.get("house", ""), room), "granny")
+    dyes = {"stripes": ("#e0d6c0", "#a8505a", "#e0d6c0", "#6a8a9a"), "plaid": ("#6e1a1c", "#1e3a2c", "#c8b070"), "chevron": ("#5a2c18", "#c8702a", "#d8b060", "#e0d4b8"), "band": ("#4a5058", "#8a1c1c", "#c8c0ac"), "rib": ("#c8bca0", "#a89a7c"), "wine": ("#8a262a", "#5a161a")}
+    if kind:
+        afghan(p, x, wide, dyes.get(kind, wool), kind=kind)
+
+
+def made_line(c: Room, x0: float, x1: float, z: float) -> None:
+    """A string between two nails on the back wall with this month's drawings pegged to it."""
+    p = c.p
+    sag = lambda x: z - 0.09 * (1 - ((x - (x0 + x1) / 2) / ((x1 - x0) / 2)) ** 2)
+    with c.on("back", 0):
+        p.tube([(x, -0.02, sag(x)) for x in np.linspace(x0, x1, 9)], 0.0028, "cloth_plain", 3, srgb("#d8ccb0", "cloth_plain"), caps=False)
+        for i, (name, w_, h_) in enumerate((("rocket_crayon", 0.2, 0.26), ("dinosaur_crayon", 0.27, 0.21), ("flowers_crayon", 0.2, 0.26), ("sleigh_crayon", 0.27, 0.21))):
+            x = x0 + (x1 - x0) * (i + 0.55) / 4.1
+            with at(p, (x, -0.024, sag(x) - h_ / 2 + 0.012), roll=(3, -2, 4, -3)[i]):
+                hang(p, "prints", name, w_, h_, 0)
+                for s in (-1, 1):
+                    p.box((s * w_ * 0.36 - 0.006, -0.011, h_ / 2 - 0.035), (s * w_ * 0.36 + 0.006, -0.002, h_ / 2 + 0.018), "wood_raw", (0.72, 0.6, 0.42, 0), skip="kb")
+
+
+def low_set(c: Room, on: str) -> None:
+    """A set in a wooden case on a painted chest that came out of a nursery, the recorder on a pile of games beside it. Back at y 0."""
+    p, a, rng = c.p, c.a, c.rng
+    paint_ = srgb("#c8b078", "paint")
+    drawers(p, 1.22, 0.6, "paint", paint_, 2, 0.48, 2)
+    with at(p, (-0.16, -0.46, 0.6)):
+        television(a, c.name, 0.78, on, wood=True, much=0.11, deep=0.42)
+    with at(p, (0.42, -0.26, 0.6), -6):
+        for i, name in enumerate(("game_castle", "game_harvest", "puzzle_box")):
+            with at(p, (0, 0, 0.052 * i), (3, -7, 5)[i]):
+                p.box((-0.15, -0.11, 0), (0.15, 0.11, 0.05), "paper", srgb(("#2e4632", "#8a2c20", "#34507a")[i], "paper"), skip="b")
+                if i == 2:
+                    with at(p, (0, 0, 0.0508), pitch=-90):
+                        hang(p, "wares", name, 0.3, 0.22, 0)
+    with at(p, (0.42, -0.25, 0.757), 8):
+        recorder(p)
+    top = 0.6 + 0.78 * 0.8
+    with at(p, (-0.36, -0.24, top)):  # a snowman of cotton wool, a jar with a candle stub in it, and somebody's photograph
+        for r, z in ((0.05, 0.045), (0.036, 0.115), (0.026, 0.165)):
+            ball(p, (0, 0, z), r, "wool", (0.9, 0.88, 0.84, 0), 9, 5)
+        p.lathe([(0.03, 0.18), (0.03, 0.184), (0.018, 0.185), (0.017, 0.215), (0.0005, 0.216)], "paper", 9, tint=srgb("#1c1c20", "paper"))
+    with at(p, (0.02, -0.22, top), 8):
+        stood(p, 0.22, 0.17, "family", rng, "oak", border=0.016)
+
+
 def living(c: Room) -> None:
     layout = c("layout", "hearth")
     p, w, d, rng = c.p, c.w, c.d, c.rng
@@ -499,14 +558,18 @@ def living(c: Room) -> None:
     wool = {"floral": ("#6a1a20", CREAM, "#8c2428", CREAM), "rose": ("#e0d8c8", "#7a94b0", "#c08a94", "#8aa08c")}.get(cloth, ("#2a2420", "#c89030", "#a83c24", "#3a6a4a", "#c8bca0", "#34507a"))
     flowers = 80 if cloth in ("floral", "rose", "sage") else 0
 
+    own = layout == "hearth" and c("tale") == "handmade"  # the ranch house of the children: not its neighbour's room with a tent in it
+    if own:
+        c.o["wall"] = "green"
     if layout == "hearth":
-        c.shell("cream", "beige", back=((0.35, 0.95, 1.2, 2.0),))
-        with c.on("back", 0.775):
-            window(p, 0.85, 0.95, 2.0)
-            with at(p, (0, -0.08, 0)):
-                drape(p, -0.68, -0.3, 0.05, 2.2, "curtain", srgb("#b8a888", "curtain"), 4)
-                drape(p, 0.3, 0.68, 0.05, 2.2, "curtain", srgb("#b8a888", "curtain"), 4)
-                rod(p, -0.68, 0.68, 2.21, srgb("#4a3020", "metal"))
+        c.shell("cream", "beige", back=((0.35, 0.95, 1.2, 2.0),) if not own else ())
+        if not own:
+            with c.on("back", 0.775):
+                window(p, 0.85, 0.95, 2.0)
+                with at(p, (0, -0.08, 0)):
+                    drape(p, -0.68, -0.3, 0.05, 2.2, "curtain", srgb("#b8a888", "curtain"), 4)
+                    drape(p, 0.3, 0.68, 0.05, 2.2, "curtain", srgb("#b8a888", "curtain"), 4)
+                    rod(p, -0.68, 0.68, 2.21, srgb("#4a3020", "metal"))
         tx, ty = w * 0.37, d - 1.0
         if kind in ("ceramic", "small"):
             with at(p, (tx, d - 0.45, 0)):
@@ -519,6 +582,13 @@ def living(c: Room) -> None:
             with c.on("back", tx, 1.62):
                 picture(p, 0.72, 0.55, "sea", rng)
             c.gifts([(tx - 0.42, d - 0.95, 2), (tx + 0.1, d - 1.02, 1)], 0.8)
+        elif own:  # broad and not tall, and all that hangs in it was made at the kitchen table
+            tx, ty = w * 0.52, d - 0.93
+            c.xmas(tx, ty, kind, skirt="#d0b070", h=1.92, r=0.9, lean=3.2, balls=34, strands=0, tinsel=3, rope="paper", top="angel", dyes=("#a83a30", "#c89a3a", "#3a6a94", "#6a8a4a"))
+            c.gifts([(tx - 0.72, ty - 0.55, 2), (tx - 0.98, ty - 0.12, 1), (tx - 0.42, ty - 0.78, 1), (tx + 0.8, ty - 0.35, 1), (tx + 1.02, ty + 0.12, 2)], 0.9, 0)
+            made_line(c, w * 0.7, w - 0.1, 1.78)
+            with c.on("left", d * 0.8, 1.5):
+                framed(p, "prints", "stitch_house", 0.4, None, "oak", border=0.03)
         else:
             c.xmas(tx, ty, kind)
             c.gifts([(tx - 0.64, ty - 0.6, 2), (tx - 0.2, ty - 0.88, 1), (tx + 0.24, ty - 0.86, 2), (tx + 0.62, ty - 0.86, 1), (tx + 0.78, ty - 0.5, 2), (tx + 0.98, ty - 0.08, 1)], 1.0, 0)
@@ -527,13 +597,17 @@ def living(c: Room) -> None:
         if w > 5.3:
             with c.on("back", w * 0.545, 1.56):
                 picture(p, 0.7, 0.52, "snow", rng)
-        with at(p, (w * 0.695, d - 0.06, 0), -4):
-            tv_centre(c, 1.3, on=tv)
+        with at(p, (w * 0.695, d - 0.06, 0) if not own else (1.0, d - 0.12, 0), -4 if not own else 13):
+            if own:
+                low_set(c, tv)
+            else:
+                tv_centre(c, 1.3, on=tv)
         with c.on("right", d - 1.42):
-            fireplace(c, 1.4, fire=c("fire", "burning"), stockings=c("stockings", 3))
+            fireplace(c, 1.4, fire=c("fire", "burning" if not own else "embers"), stockings=c("stockings", 3))
         with at(p, (0.52, 1.52, 0), 90):
             sofa(p, rng, cloth, 3, 2.0, style, flowers)
-            afghan(p, -0.38, 0.72, wool)
+            if not own:  # theirs is the roof of a tent
+                cover(p, c.name, -0.38, 0.72, wool)
             with at(p, (0.42, 0.02, 0.45), 14, pitch=-14):
                 pillow(p, 0.42, "plaid", (0.55, 0.3, 0.32, 0))
         with at(p, (0.5, 2.86, 0)):
@@ -557,9 +631,10 @@ def living(c: Room) -> None:
         for x, z, k, what in ((0.3, 1.42, 0.2, "family"), (0.355, 1.32, 0.16, "boy"), (0.41, 1.45, 0.22, "sisters")) if c.has("photos") else ():  # the wall of school photographs
             with c.on("left", d * x, z):
                 picture(p, k, k * 1.25, what, rng, "walnut", border=0.018)
-        with c.on("back", 0.775, 0, 0.05):  # and a string round the far window
-            for i, (x, z) in enumerate([(-0.47, 0.98 + 0.21 * k) for k in range(5)] + [(-0.36 + 0.18 * k, 2.03) for k in range(5)] + [(0.47, 1.82 - 0.21 * k) for k in range(5)]):
-                c.a.bulb("c7", ("red", "green", "amber", "blue", "orange")[i % 5], (x, 0, z), (0, -0.8, -0.6), string=34)
+        if not own:
+            with c.on("back", 0.775, 0, 0.05):  # and a string round the far window
+                for i, (x, z) in enumerate([(-0.47, 0.98 + 0.21 * k) for k in range(5)] + [(-0.36 + 0.18 * k, 2.03) for k in range(5)] + [(0.47, 1.82 - 0.21 * k) for k in range(5)]):
+                    c.a.bulb("c7", ("red", "green", "amber", "blue", "orange")[i % 5], (x, 0, z), (0, -0.8, -0.6), string=34)
 
     elif layout == "window":
         c.shell("rose", "rose")
@@ -571,7 +646,7 @@ def living(c: Room) -> None:
             c.gifts([(tx - 0.7, ty - 0.36, 3), (tx - 0.98, ty + 0.02, 2), (tx - 0.7, ty + 0.46, 2), (tx - 0.3, ty + 0.84, 1), (tx - 1.14, ty + 0.5, 1)], 1.0, 2)
         with at(p, (w * 0.42, d - 0.5, 0)):
             sofa(p, rng, cloth, 3, 2.1, style, flowers)
-            afghan(p, 0.52, 0.66, wool)
+            cover(p, c.name, 0.52, 0.66, wool)
             with at(p, (-0.62, 0.0, 0.45), -12, pitch=-14):
                 pillow(p, 0.42, "floral", (0.75, 0.55, 0.5, 0) if cloth != "brown" else (0.62, 0.52, 0.3, 0))
             with at(p, (-0.2, -0.05, 0.46), 12):  # a book left open on its face
@@ -624,7 +699,7 @@ def living(c: Room) -> None:
         c.gifts([(tx + 0.06, ty - 0.86, 2), (tx + 0.48, ty - 0.72, 1), (tx - 0.4, ty - 0.74, 2), (tx + 0.8, ty - 0.36, 2), (tx + 0.3, ty - 1.14, 1)], 1.0, 4)
         with at(p, (w - 0.52, d * 0.4, 0), -90):
             sofa(p, rng, cloth, 3, 2.0, style, flowers)
-            afghan(p, 0.3, 0.75, wool)
+            cover(p, c.name, 0.3, 0.75, wool)
             with at(p, (-0.62, 0.0, 0.45), 10, pitch=-14):
                 pillow(p, 0.4, "cloth_plain", srgb("#8c2428", "cloth_plain"))
         with at(p, (w - 0.36, d * 0.4 + 1.33, 0)):
@@ -1027,15 +1102,28 @@ def dining(c: Room) -> None:
     for s in (-1, 1):
         for yy in (y0 + 0.15, y1 - 0.15):
             p.lathe([(0.018, 0), (0.028, 0.05), (0.022, 0.1), (0.038, 0.28), (0.026, 0.4), (0.042, 0.47), (0.042, 0.56)], "walnut", 7, (s * (half - 0.1), yy, 0), dark)
-    # The runner, over both ends
-    ry = np.array([y0 - 0.034, y0 - 0.026, y0 - 0.004, y0 + 0.04, y1 - 0.04, y1 + 0.004, y1 + 0.026, y1 + 0.034])
-    rz = np.array([tz - 0.17, tz - 0.06, tz + 0.002, tz + 0.0045, tz + 0.0045, tz + 0.002, tz - 0.06, tz - 0.17])
-    m = len(ry)
-    under = cloth_[np.abs(cloth_[..., 0]) < 0.24]  # it lies on the cloth's own folds
-    for i in (0, 1, m - 2, m - 1):
-        close = under[np.abs(under[:, 2] - rz[i]) < 0.09, 1]
-        ry[i] = min(ry[i], close.min() - 0.006) if i < 4 else max(ry[i], close.max() + 0.006)
-    p.add(np.vstack([np.c_[np.full(m, x_), ry, rz] for x_ in (-0.16, 0.16)]), [(i, m + i, m + i + 1, i + 1) for i in range(m - 1)], "cloth_plain", srgb("#7a1c20" if white else "#c8b890", "cloth_plain"), smooth=True)
+    # The runner, over both ends: it falls as the cloth under it falls, to a point with a tassel
+    wine, gold = srgb("#7a1c20" if white else "#c8b890", "cloth_plain"), srgb("#a8843c" if white else "#7a1c20", "cloth_plain")
+    across, falls = np.array([-0.16, -0.148, -0.136, -0.07, 0.0, 0.07, 0.136, 0.148, 0.16]), np.array([0.0, 0.2, 0.5, 0.82, 0.89, 1.0])
+    n, rows_ = len(across), []
+    for s, y_ in ((-1, y0), (1, y1)):
+        end = []
+        for q in falls:
+            deep = 0.15 + 0.1 * (1 - np.abs(across) / 0.16)
+            zz, yy = tz + 0.002 - q * deep, np.empty(n)
+            for i, x_ in enumerate(across):
+                near = np.hypot((cloth_[..., 0] - x_) / 0.1, (cloth_[..., 2] - zz[i]) / 0.07) < 1
+                out_ = s * (cloth_[..., 1] - y_)
+                out_ = out_[near & (out_ > -0.03)]
+                yy[i] = max(float(out_.max()) if len(out_) else 0.0, 0.004 + 0.02 * math.sqrt(q)) + 0.006
+            yy = (np.r_[yy[:1], yy[:-1]] + 2 * yy + np.r_[yy[1:], yy[-1:]]) / 4 + 0.004
+            end.append(np.c_[across, y_ + s * yy, zz + (0.0025 if q == 0 else 0)])
+        rows_ += [*end[::-1], np.c_[across, np.full(n, y_ - s * 0.04), np.full(n, tz + 0.0045)]] if s < 0 else [np.c_[across, np.full(n, y_ - s * 0.04), np.full(n, tz + 0.0045)], *end]
+        with at(p, (0, float(end[-1][4, 1]) + s * 0.002, float(end[-1][4, 2]) + 0.004)):
+            p.lathe([(0.013, -0.062), (0.011, -0.03), (0.006, -0.018), (0.0085, -0.01), (0.0005, 0.0)], "wool", 7, tint=srgb("#a8843c", "wool"))
+    m = len(rows_)
+    patch(p, np.vstack(rows_), [(j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i) for j in range(m - 1) for i in range(n - 1)], "cloth_plain",
+          [gold if (i in (1, n - 3) and 0 < j < m - 2) or j in (1, m - 3) else wine for j in range(m - 1) for i in range(n - 1)])  # a braid sewn on, a finger inside its edge
     # Ten places. One plate is not empty.
     spots = [(s * (half - 0.17), y0 + (y1 - y0) * (i + 0.5) / 4, 90 * -s) for i in range(4) for s in (-1, 1)] + [(0, y0 + 0.16, 180 - 180), (0, y1 - 0.16, 180)]
     seat = srgb("#7a2a30", "cloth_plain")
@@ -1081,7 +1169,7 @@ def dining(c: Room) -> None:
         for i in range(9):
             q = i * 2.4 + 1
             ball(p, (0.09 * math.cos(q), 0.09 * math.sin(q), 0.07 + 0.03 * (i % 3)), 0.02, "chrome" if i % 3 else "paint", srgb("#a81418", "chrome") if i % 3 else srgb("#c8a020"), 11, 6)
-    with at(p, (0.02, my - 0.95 if my - 0.95 > y0 + 0.4 else my + 0.95, tz + 0.002)):  # a pie, one slice gone
+    with at(p, (0.02, my - 0.95, tz + 0.002) if c("tale") != "grace" else (w * 0.82 + 0.1 - tx, d - 0.27, 0.822)):  # a pie, one slice gone
         k = 14
         an = np.arange(k) / k * 6.283 * 0.86 + 0.5
         p.lathe([(0.1, 0), (0.135, 0.035), (0.142, 0.036)], "metal", 14)
@@ -1101,9 +1189,9 @@ def dining(c: Room) -> None:
     with c.on("back", w * 0.82, out=0.24):
         table(p, 0.8, 0.42, 0.82, "walnut", dark, legs="turned")
     with at(p, (w * 0.82, d - 0.24, 0.82)):
-        with at(p, (-0.16, 0, 0)):
+        with at(p, (-0.16 if c("tale") != "grace" else -0.24, 0, 0)):  # there the pie waits between the two
             ceramic(c.a, c.name, rng, 0.34, snowed=True)
-        with at(p, (0.2, -0.05, 0)):
+        with at(p, (0.2 if c("tale") != "grace" else 0.33, -0.05, 0)):
             p.lathe([(0.06, 0), (0.07, 0.08), (0.03, 0.17), (0.025, 0.25), (0.035, 0.26)], "glass_dark", 9, tint=(1, 0.3, 0.25, 0))
     with c.on("right", d * 0.45, 1.6):
         picture(p, 0.7, 0.9, "old", rng, "walnut", border=0.06)
@@ -1126,6 +1214,10 @@ def goblet(p: Mesh, wine: float) -> None:
         disc(p, (0, 0, 0.12), 0.0335, "glaze", srgb("#6a1220", "glaze"), 14)
         p.lathe([(0.0315, 0.1204), (0.0336, 0.1206)], "chrome", 14, tint=glass)
     glassware(p, bowl, 12, (-1.0, -2.2))
+
+
+CHINA: tuple[tuple[float, int, float] | None, ...] = ((0.12, 1, 1.0), None, None, (0.128, 3, 1.0), (0.1, 0, 1.0), (0.118, 1, 1.32), (0.088, 2, 1.0), (0.106, 1, 1.0), (0.09, 1, 1.0), (0.115, 3, 1.0), (0.09, 1, 1.0), (0.104, 0, 1.0))
+"""What leans on the dresser's shelves, from the lowest and from the left: radius, rim (gold, blue, red, plain), how much longer than high. None: taken out for tonight."""
 
 
 def china(c: Room, wide: float, t: Tint) -> None:
@@ -1153,9 +1245,17 @@ def china(c: Room, wide: float, t: Tint) -> None:
             p.box((-x + 0.05, up + 0.03, z - 0.015), (x - 0.05, -0.02, z), "walnut", t, skip="klr")
         for i in range(4):
             cx = -x + 0.05 + (wide - 0.1) * (i + 0.5) / 4
-            with at(p, (cx, -0.055, z + 0.125), pitch=80):
-                p.lathe([(0.12, 0.016), (0.112, 0.015), (0.074, 0.005)], "glaze", 14, tint=srgb("#5a78a0", "glaze") if (i + j) % 2 else srgb("#a8843c", "glaze"))
-                disc(p, (0, 0, 0.005), 0.075, "glaze", (1, 1, 0.97, 0), 14)
+            one = CHINA[(j * 4 + i) % len(CHINA)]
+            if one:  # leaning in the groove
+                r, blue, oval = one
+                with at(p, (cx, -0.055, z + r * 0.985 + 0.006), pitch=80, scale=(oval, 1, 1)):
+                    p.lathe([(r, 0.016), (r * 0.93, 0.015), (r * 0.62, 0.005)], "glaze", 16, tint=srgb(("#a8843c", "#5a78a0", "#8c3a34", "#e8e0cc")[blue], "glaze"))
+                    disc(p, (0, 0, 0.005), r * 0.625, "glaze", (1, 1, 0.97, 0), 16)
+                    if blue == 3:  # a plain one, with a thin line of gold
+                        p.lathe([(r * 0.93, 0.0162), (r * 0.89, 0.0145)], "glaze", 16, tint=srgb("#a8843c", "glaze"))
+            elif j == 0:  # their place is empty: they are on the table. What was behind them stays: a few saucers
+                for q in range(3 + i):
+                    p.lathe([(0.03, 0.002), (0.066, 0.009), (0.067, 0.011), (0.03, 0.005)], "glaze", 12, (cx, -0.12, z + 0.006 * q), (1, 1, 0.97, 0))
             for s in (-1, 1):
                 with at(p, (cx + s * 0.075, -0.2, z)):
                     if j == 1:
@@ -1655,7 +1755,7 @@ def den(c: Room) -> None:
     cloth = c("sofa", "plaid")
     with at(p, (w * 0.33, d - 0.5, 0)):
         sofa(p, rng, cloth, 3, 2.1, c("sofa_style", "square"))
-        afghan(p, 0.45, 0.8, ("#2a2420", "#c89030", "#a85024", "#c8bca0", "#6a4a2a"))
+        cover(p, c.name, 0.45, 0.8, ("#2a2420", "#c89030", "#a85024", "#c8bca0", "#6a4a2a"))
         with at(p, (-0.62, 0, 0.45), -14, pitch=-14):
             pillow(p, 0.42, "cloth_plain", srgb("#a85024", "cloth_plain"))
     with at(p, (w * 0.33 - 1.32 if w * 0.33 > 1.6 else w * 0.33 + 1.34, d - 0.42, 0)):
@@ -1939,7 +2039,8 @@ def furnish(a: Asset, kind: str, w: float, d: float, h: float, seed: int = 0, **
     o = {"name": kind, **options}
     cx, ww, wh, sill = o.get("window") or (w / 2, 2.4, 1.45, 0.55)
     p, before = a.near, a.near.triangles
-    p.__dict__["house"] = a.name.split("_")[0]  # whose photographs hang here: pictures.choose
+    for m in (a.near, a.far):
+        m.__dict__["house"] = a.name.split("_")[0]  # whose photographs hang here (pictures.choose), and whose parlour one sees past a curtain (sills.slice_of)
     a.rooms.append({"name": o["name"], "kind": kind, "window": [[round(float(v), 3) for v in p.world((cx, 0, sill + wh / 2))], ww, wh, sill]})
     mirror = bool(o.get("mirror"))
     o["window"] = (w - cx if mirror else cx, ww, wh, sill)

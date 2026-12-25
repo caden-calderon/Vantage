@@ -200,7 +200,7 @@ def manhole() -> Asset:
     a = Asset("manhole")
 
     def draw(m: Fine, far: bool) -> None:
-        n = 14 if far else 40
+        n = 14 if far else 72
         t = np.arange(n + 1) / n * 2 * np.pi
         edge = 0.66 + 0.06 * np.sin(2 * t + 1) + 0.035 * np.sin(5 * t) + 0.02 * np.sin(9 * t + 2)
         # Clear of the packed snow, whose own unevenness would come up through it.
@@ -208,10 +208,14 @@ def manhole() -> Asset:
         v = np.vstack([np.stack([r * np.cos(t), r * np.sin(t), np.full(n + 1, z)], -1) for r, z in rings])
         k = n + 1
         m.add(v[k:], [(i, k + i, k + i + 1, i + 1) for i in range(n)], "asphalt", (0.17, 0.17, 0.19, 0), uv=v[k:, :2], smooth=True)
-        # The thawed rim: rounded, thin.
-        rim = [(edge * 0.90, 0.08), (edge * 0.95, 0.106), (edge * 1.08, 0.112), (edge * 1.4, 0.072), (edge * 2.0, -0.03)]
-        w = np.vstack([np.stack([r * np.cos(t), r * np.sin(t), np.full(n + 1, z) * (1 + 0.25 * np.sin(4 * t))], -1) for r, z in (rim if not far else rim[::2])])
-        m.add(w, [(j * k + i, (j + 1) * k + i, (j + 1) * k + i + 1, j * k + i + 1) for j in range(len(w) // k - 1) for i in range(n)], "snow", (0.46, 0.46, 0.5, 0), uv=w[:, :2], smooth=True)
+        # The thawed rim: rounded, thin; toward the iron it is slush, grey with what came off the road, and frays out (the third number of its tint: how far from its end it is).
+        frayed = 0.8 + 0.05 * np.sin(7 * t + 1) + 0.035 * np.sin(13 * t) + 0.02 * np.sin(17 * t + 2)
+        rim = [(edge * frayed, 0.091, (0.24, 0.23, 0.0)), (edge * 0.9, 0.098, (0.3, 0.29, 0.32)), (edge * 0.96, 0.107, (0.4, 0.4, 0.5)), (edge * 1.08, 0.112, (0.46, 0.46, 0.5)), (edge * 1.4, 0.072, (0.46, 0.46, 0.5)), (edge * 2.0, -0.03, (0.46, 0.46, 0.5))]
+        if far:
+            rim = [rim[1], rim[3], rim[5]]
+        w = np.vstack([np.stack([r * np.cos(t), r * np.sin(t), np.full(n + 1, z) * (1 + (0.25 * np.sin(4 * t) if j > 2 or far else 0))], -1) for j, (r, z, _) in enumerate(rim)])
+        ink = np.repeat([(*c, 0) for *_, c in rim], n + 1, 0)
+        m.add(w, [(j * k + i, (j + 1) * k + i, (j + 1) * k + i + 1, j * k + i + 1) for j in range(len(rim) - 1) for i in range(n)], "snow", ink, uv=w[:, :2], smooth=True)
         m.push((0, 0, 0.078))
         iron = plain("#3a3835", "metal")
         m.lathe([(0.33, 0.012), (0.33, 0.022), (0.305, 0.022), (0.305, 0.016), (0.0, 0.016)], "metal", n, tint=iron)

@@ -596,8 +596,8 @@ SEATS: list[tuple[np.ndarray, range]] = []
 """The sofa built last: the frame it stands in and its faces, for whatever is thrown over it."""
 
 
-def afghan(p: Mesh, x: float, wide: float, colours: Sequence[str], deep: float = 0.9, top: float = 0.92, front: float = 0.42, seat: bool = True) -> None:
-    """Granny squares crocheted together, each as broad as a hand, thrown over the back of the sofa that was built last (as `sofa` makes it) at x, and hanging down its front."""
+def afghan(p: Mesh, x: float, wide: float, colours: Sequence[str], deep: float = 0.9, top: float = 0.92, front: float = 0.42, seat: bool = True, kind: str = "granny") -> None:
+    """kind: granny, or knitted otherwise: stripes, plaid, chevron, band (a railway's grey blanket), rib, wine (ribbed too). Granny squares crocheted together, each as broad as a hand, thrown over the back of the sofa that was built last (as `sofa` makes it) at x, and hanging down its front."""
     path = [(deep / 2 + 0.05, top - 0.3), (deep / 2 + 0.05, top + 0.1), (deep / 2 - 0.09, top + 0.15), (deep / 2 - 0.27, top + 0.08), (deep / 2 - 0.42, top - 0.2)]
     path += [(deep / 2 - 0.47, 0.6), (deep / 2 - 0.55 - front * 0.55, 0.56)] if seat else [(deep / 2 - 0.44, top - 0.42)]
     q = np.array(path)
@@ -628,7 +628,27 @@ def afghan(p: Mesh, x: float, wide: float, colours: Sequence[str], deep: float =
             return dye[1] if (i // 4 + j // 4) % 2 else dye[2 + (s + 2) % (len(dye) - 2)]
         return dim(dye[2 + s], 1.0 if (a + b) % 2 else 0.84)
 
-    sheets(p, y, rest, "wool", hue)
+    nv, nu = y.shape[0] - 1, y.shape[1] - 1
+
+    def woven(i: int, j: int) -> Tint:
+        if kind == "stripes":
+            return dim(dye[j // 3 % len(dye)], 1.0 if j % 3 else 0.86)
+        if kind == "chevron":
+            return dim(dye[(j + abs(i % 8 - 4)) // 2 % len(dye)], 1.0 if (i + j) % 2 else 0.92)
+        if kind == "band":
+            return dye[1] if j in (3, 4, nv - 5, nv - 4) else dye[2] if j in (2, 5, nv - 6, nv - 3) else dim(dye[0], 1.0 if (i + j) % 2 else 0.94)
+        if kind in ("rib", "wine"):
+            return dim(dye[0] if i % 4 else dye[1], (1.0, 1.06, 1.0, 0.9)[i % 4])
+        a, b = i % 7, j % 7  # plaid: where two bars cross it is darkest
+        return dye[2] if a == 5 or b == 5 else dim(dye[1] if (a < 2) != (b < 2) else dye[0], 0.62 if a < 2 and b < 2 else 1.0)
+
+    sheets(p, y, rest, "wool", hue if kind == "granny" else woven)
+    if kind in ("plaid", "band", "stripes"):  # its fringe
+        for i in range(nu):
+            a, b = y[-1, i], y[-1, i + 1]
+            way = (y[-1, i] - y[-2, i]) * 0.9 + (0, 0, -0.012)
+            m = a * 0.45 + b * 0.55
+            p.poly([a + (b - a) * 0.12 + way, a + (b - a) * 0.75 + way * 1.1, m + (b - a) * 0.25, m - (b - a) * 0.25], "wool", dim(dye[i % 2 * (len(dye) - 1)], 0.9))
 
 
 def pillow(p: Mesh, size: float, mat: str, tint: Tint, seed: int = 0) -> None:

@@ -7,10 +7,11 @@ Frames: x along the wall, -y out to the street, z up. Used by House.behind in to
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 
 import numpy as np
 from kit import PLAIN, Asset, Mesh, Tint, srgb
+from prints import PRINTS, framed
 from things import at, ball, dim, disc, glow, quad, star_points
 
 Outline = list[tuple[float, float]]
@@ -50,7 +51,7 @@ def cloth(m: Mesh, fine: bool, x0: float, x1: float, z0: float, z1: float, y: fl
         a = wave(u, v)
         x = x0 + u * w + 0.22 * fold * np.cos(a) * np.interp(v, [0, 1], [0.9, 0.35])
         if tie:
-            pull = 1 - keep * np.where(v > hold, np.exp(-(((v - hold) / 0.27) ** 2)), 0.6 + 0.4 * np.exp(-(((v - hold) / 0.09) ** 2)))
+            pull = 1 - keep * np.where(v > hold, np.exp(-((np.abs(v - hold) / 0.36) ** 1.7)), 0.55 + 0.45 * np.exp(-(((v - hold) / 0.15) ** 2)))  # it swings in to the band in one long curve, and out again below it
             x = np.where(tie < 0, x0 + (x - x0) * pull, x1 - (x1 - x) * pull)
         z = z0 + tall * v - sag * np.sin(np.pi * np.clip(u, 0, 1)) * v ** 6 + 0.012 * np.sin(u * 5 + s) * (1 - v) ** 4
         return np.stack([x, y - much * (np.sin(a) + 0.22 * np.sin(2 * a + 0.6)), z], -1)
@@ -66,7 +67,7 @@ def cloth(m: Mesh, fine: bool, x0: float, x1: float, z0: float, z1: float, y: fl
 
     if fine:
         us = np.linspace(0, 1, n * (4 if tie else 5) + 1)
-        vs = np.r_[0, low * 0.97, low * 1.03, hold - 0.1, hold - 0.03, hold + 0.02, hold + 0.1, hold + 0.22, 0.8, 0.94, 1] if tie else np.r_[0, low * 0.97, low * 1.03, 0.5, 0.93, 1]
+        vs = np.r_[0, low * 0.97, low * 1.03, hold - 0.16, hold - 0.07, hold, hold + 0.07, hold + 0.17, hold + 0.3, 0.83, 0.94, 1] if tie else np.r_[0, low * 0.97, low * 1.03, 0.5, 0.93, 1]
         sheet(m, shape, us, vs, mat, shade)
         if tie:  # the band that holds it
             q = shape(np.linspace(0, 1, 9), np.full(9, hold))
@@ -74,7 +75,7 @@ def cloth(m: Mesh, fine: bool, x0: float, x1: float, z0: float, z1: float, y: fl
             e = np.linspace(math.pi, 2 * math.pi, 7)
             m.tube(np.c_[c + wide * np.cos(e), y + (deep * 0.9 + 0.012) * np.sin(e), z0 + tall * hold - 0.012 * np.sin(e) * -1 + 0.012 * np.cos(e) * tie], 0.011, "cloth_plain", 4, dim(tint, 0.9), caps=False)
     else:
-        us, vs = np.linspace(0, 1, max(3, min(10, n)) + 1), np.array([0, low * 1.5, hold, 0.7, 1] if tie else [0, low * 1.5, 1])
+        us, vs = np.linspace(0, 1, max(3, min(10, n)) + 1), np.array([0, low * 1.5, hold - 0.13, hold, hold + 0.13, hold + 0.3, 1] if tie else [0, low * 1.5, 1])
         flat = lambda u, v: np.where(np.array([0, 1, 0], bool), y, shape(u, v))
         sheet(m, flat, us, vs, mat, lambda u, v: np.c_[np.outer((0.82 + 0.13 * np.sin(u * max(3, min(10, n)) * np.pi + s)) * np.interp(v, [0, low, low * 1.5, 1], [0.72, 0.72, 1, 0.95]), tint[:3]), u * 0])
 
@@ -470,6 +471,10 @@ def lampshade(m: Mesh, fine: bool, much: float, tall: float = 0.2, r: float = 0.
         t.append(np.c_[np.tile(c * [1, 0.82 + 0.18 * k, 0.55 + 0.45 * k], (n + 1, 1)), np.clip(much * e * (1 + (0.09 * np.cos(a * n / 2) if fine else 0 * a)) / 8, 0, 1)])
     k = n + 1
     m.add(np.vstack(v), [(j * k + i, j * k + i + 1, (j + 1) * k + i + 1, (j + 1) * k + i) for j in range(len(v) - 1) for i in range(n)], "lit", np.vstack(t), smooth=True)
+    if foot > 0.36:  # no lamp is that tall: it stands on a small round table, of which one sees the top and the post
+        z, low = -tall / 2 - 0.3, -tall / 2 - foot
+        m.lathe([(0.012, low), (0.022, low + (z - low) * 0.5), (0.03, z - 0.04), (0.115, z - 0.022), (0.125, z - 0.016), (0.125, z - 0.004), (0.118, z), (0.0005, z)] if fine else [(0.02, low), (0.125, z - 0.02), (0.0005, z)], "walnut", 14 if fine else 5, tint=(0.62, 0.5, 0.42, 0))
+        foot = 0.3
     if foot:
         z0, z1 = -tall / 2 - foot, -tall / 2 + 0.02
         at_ = lambda q: z0 + (z1 - z0) * q
@@ -487,13 +492,19 @@ def slice_of(m: Mesh, fine: bool, what: str, x0: float, x1: float, y0: float, y1
     edge = x0 if side < 0 else x1
     wood = (0.42, 0.33, 0.26, 0)
 
-    def framed(x: float, z: float, a: float, b: float, dyes: Sequence[str], border: str = "walnut") -> None:
-        """A picture as one makes it out in passing: ground, sky, a dark shape."""
-        quad(m, x - a, z - b, x + a, z + b, border, PLAIN, y1 - 0.012)
-        k = 0.88
-        lo, hi, thing = (srgb(d, "paper") for d in dyes)
-        m.add(np.array([(x - a * k, y1 - 0.014, z - b * k), (x + a * k, y1 - 0.014, z - b * k), (x + a * k, y1 - 0.014, z + b * k), (x - a * k, y1 - 0.014, z + b * k)]), [range(4)], "paper", np.array([lo, lo, hi, hi]))
-        m.poly([(x + u * a, y1 - 0.016, z + v * b) for u, v in ((-0.88, -0.88), (0.88, -0.88), (0.88, -0.3), (0.35, 0.1), (0.0, -0.25), (-0.4, 0.25), (-0.88, -0.1))], "paper", thing)
+    if what == "gallery" and m.__dict__.get("house") == "dinner" and z0 < 2.5:
+        return parlour(m, fine, x0, x1, y1, z0, z1)
+
+    def hung(x: float, z: float, wide: float, i: int, frame: str = "walnut") -> None:
+        """One of the prints on the back wall, and from afar its paper in its frame."""
+        name = HUNG[(seed + i) % len(HUNG)]
+        k = min(1.0, PRINTS[name].aspect)
+        with at(m, (x, y1 - 0.002, z)):
+            if fine:
+                framed(m, "prints", name, wide * (0.72 + 0.28 * k), None, frame, srgb("#a8843c", "metal") if frame == "metal" else PLAIN, 0.018)
+            else:
+                e = wide * (0.36 + 0.14 * k)
+                quad(m, -e, -e / PRINTS[name].aspect, e, e / PRINTS[name].aspect, "paper", srgb("#8a7a5c", "paper"), -0.012)
 
     if what in ("wardrobe", "bedroom"):
         a, b = sorted((edge, edge - side * min(0.62, w * 0.42)))
@@ -508,7 +519,7 @@ def slice_of(m: Mesh, fine: bool, what: str, x0: float, x1: float, y0: float, y1
             m.box((a + 0.04, y1 - 0.36, top), (a + (b - a) * 0.7, y1 - 0.06, top + 0.09), "plastic", srgb("#5a3a28", "plastic"), skip="b")
             with at(m, (xm, y1 - 0.44, z0 + 0.95)):  # a shirt on its hanger, on the door
                 m.poly([(-0.16, 0, -0.62), (0.16, 0, -0.62), (0.15, 0, -0.12), (0.22, 0, -0.34), (0.26, 0, -0.3), (0.17, 0, -0.03), (0.05, 0, 0.02), (-0.05, 0, 0.02), (-0.17, 0, -0.03), (-0.26, 0, -0.3), (-0.22, 0, -0.34), (-0.15, 0, -0.12)], "cloth_plain", srgb(("#8aa0b8", "#c8b8a0", "#7a3a3a")[seed % 3], "cloth_plain"))
-        framed(edge - side * w * 0.7, z0 + 0.75, 0.16, 0.2, ("#c4a8a4", "#44557e", "#33474a"))
+        hung(edge - side * w * 0.7, z0 + 0.75, 0.36, 0)
     elif what == "shelf":  # books, a trophy, boxes of games
         for k, z in enumerate((z0 + 0.35, z0 + 0.72, z0 + 1.08)):
             if z > z1 - 0.2:
@@ -577,10 +588,10 @@ def slice_of(m: Mesh, fine: bool, what: str, x0: float, x1: float, y0: float, y1
         quad(m, x - 0.1, z0 + 0.45, x + 0.1, z0 + 0.8, "paper", (1, 0.97, 0.9, 0), y1 - 0.006)  # the calendar
         quad(m, x - 0.1, z0 + 0.64, x + 0.1, z0 + 0.8, "paper", srgb("#5a7a94", "paper"), y1 - 0.008)
     elif what == "gallery":  # pictures climbing a wall
-        for i in range(5):
-            x, z = x0 + w * (0.12 + 0.19 * i), z0 + 0.55 + 0.09 * i * side * -1 + (0.36 if side > 0 else 0)
-            if z + 0.14 < z1:
-                framed(x, z, 0.075 + 0.02 * (i % 2), 0.1 + 0.02 * (i % 3 == 0), (("#c09070", "#857058", "#24344f"), ("#d8c08c", "#6f8a98", "#3f4424"), ("#c09070", "#6a5a48", "#7a2a2a"))[(i + seed) % 3], ("walnut", "metal")[i % 2])
+        for i in range(4):
+            x, z = x0 + w * (0.16 + 0.235 * i), z0 + 0.55 + 0.11 * i * side * -1 + (0.36 if side > 0 else 0)
+            if z + 0.16 < z1:
+                hung(x, z, 0.24 + 0.05 * (i % 2), i, ("walnut", "metal")[i % 2])
     elif what == "coats":
         m.box((x0 + 0.05, y1 - 0.025, z0 + 0.86), (x1 - 0.05, y1, z0 + 0.95), "oak", wood, skip="k")
         n = max(2, round(w / 0.32))
@@ -622,6 +633,59 @@ def slice_of(m: Mesh, fine: bool, what: str, x0: float, x1: float, y0: float, y1
         for z in (z0 - 0.08, z0 + 0.05):
             m.box((x - 0.17, y1 - 0.495, z), (x + 0.17, y1 - 0.475, z + 0.05), "oak", wood)
 
+
+def parlour(m: Mesh, fine: bool, x0: float, x1: float, y1: float, z0: float, z1: float) -> None:
+    """dinner, beside the dining room: the good sideboard under its long white cloth. Two silver frames, the coffee service set out for afterwards, blue plates on the wall round the one real painting they own."""
+    dark: Tint = (0.95, 0.8, 0.68, 0)
+    a, b, xm, top, front = x0 + 0.1, x1 - 0.1, (x0 + x1) / 2, z0 + 0.2, y1 - 0.38
+    m.box((a, front, z0 - 0.35), (b, y1, top - 0.03), "walnut", dark, skip="kb")
+    gold, silver, white, blue = srgb("#a8843c", "metal"), (0.5, 0.5, 0.52, 0), (1, 1, 0.97, 0), srgb("#3f5f94", "glaze")
+    if not fine:
+        m.box((a - 0.03, front - 0.03, top - 0.03), (b + 0.03, y1, top), "walnut", dark, skip="kb")
+        quad(m, xm - 0.42, z0 + 0.62, xm + 0.42, z0 + 1.22, "metal", gold, y1 - 0.02)
+        quad(m, xm - 0.36, z0 + 0.68, xm + 0.36, z0 + 1.16, "paper", srgb("#8a7a5c", "paper"), y1 - 0.024)
+        for x in (xm - 0.6, xm + 0.6):
+            disc_(m, x, y1 - 0.02, z0 + 0.95, 0.12, "glaze", white, 8)
+        for x, r, h in ((xm - 0.52, 0.09, 0.24), (xm - 0.24, 0.07, 0.2), (xm + 0.18, 0.08, 0.2)):
+            quad(m, x - r, top, x + r, top + h, "paper", srgb("#a89a80", "paper"), y1 - 0.2)
+        return
+    m.bevel_box((a - 0.03, front - 0.03, top - 0.03), (b + 0.03, y1, top), 0.009, "walnut", dark)
+    # the long cloth, in soft folds to below the sill, its hem in points
+    k = 41
+    u = np.linspace(a - xm + 0.05, b - xm - 0.05, k)
+    fold = 0.5 + 0.5 * np.sin(u * 31 + 0.8 * np.sin(u * 9))
+    rows = [(y1 - 0.06, top + 0.002, 0), (front - 0.032, top + 0.003, 0), (front - 0.038, top - 0.012, 0.004), (front - 0.034, top - 0.12, 0.02), (front - 0.034, top - 0.34, 0.036)]
+    v = np.vstack([np.c_[xm + u, y - f_ * fold, np.full(k, z) - (0.02 * np.abs(np.sin(np.arange(k) * math.pi / 2)) if r_ == 4 else 0)] for r_, (y, z, f_) in enumerate(rows)])
+    tone = np.concatenate([np.full(2 * k, 1.0), *(0.84 + 0.2 * fold for _ in range(3))])
+    m.add(v, [(j * k + i, (j + 1) * k + i, (j + 1) * k + i + 1, j * k + i + 1) for j in range(4) for i in range(k - 1)], "plaster", np.c_[np.outer(tone, (0.56, 0.54, 0.49)), np.zeros(5 * k)], smooth=True)
+    with at(m, (xm, y1 - 0.002, z0 + 0.92)):
+        framed(m, "prints", "roses", 0.8, None, "metal", gold, 0.055, thick=0.035)
+    for i, (x, z, r) in enumerate(((xm - 0.58, z0 + 1.1, 0.115), (xm - 0.6, z0 + 0.8, 0.09), (xm + 0.58, z0 + 1.08, 0.115), (xm + 0.61, z0 + 0.79, 0.09))):
+        with at(m, (x, y1 - 0.004, z), pitch=90):
+            m.lathe([(r, 0.016), (r * 0.93, 0.015), (r * 0.62, 0.004)], "glaze", 16, tint=blue)
+            disc(m, (0, 0, 0.0045), r * 0.63, "glaze", white, 16)
+            disc(m, (0, 0, 0.0055), r * 0.26, "glaze", dim(blue, 1.2), 8 + i % 2)
+    with at(m, (xm - 0.5, y1 - 0.2, top), 10):
+        framed(m, "snaps", "golden", 0.2, None, "metal", silver, 0.014, stand=True)
+    with at(m, (xm - 0.24, y1 - 0.14, top), -4):
+        framed(m, "snaps", "threegen", 0.24, None, "metal", gold, 0.014, stand=True)
+    with at(m, (xm + 0.2, y1 - 0.21, top + 0.004)):  # the pot, its spout to the left
+        m.lathe([(0.04, 0), (0.044, 0.008), (0.062, 0.05), (0.066, 0.085), (0.05, 0.135), (0.036, 0.16), (0.04, 0.17), (0.03, 0.185), (0.008, 0.196), (0.011, 0.208), (0.0005, 0.215)], "glaze", 16, tint=white)
+        m.lathe([(0.0665, 0.08), (0.0668, 0.092), (0.0625, 0.104)], "glaze", 16, tint=blue)
+        m.tube([(-0.055, 0, 0.05), (-0.09, 0, 0.09), (-0.105, 0, 0.15)], [0.016, 0.011, 0.008], "glaze", 7, white)
+        m.tube([(0.045, 0, 0.145), (0.09, 0, 0.14), (0.098, 0, 0.09), (0.06, 0, 0.055)], 0.0065, "glaze", 6, white)
+    for i in range(4):  # and cups, upside down in their saucers till they are wanted
+        with at(m, (xm + 0.36 + 0.105 * (i % 2), y1 - 0.27 + 0.11 * (i // 2), top + 0.004)):
+            m.lathe([(0.03, 0.001), (0.058, 0.008), (0.059, 0.01), (0.03, 0.005)], "glaze", 12, tint=blue)
+            m.lathe([(0.04, 0.007), (0.037, 0.03), (0.02, 0.05), (0.02, 0.056), (0.0005, 0.054)], "glaze", 12, tint=white)
+    for s in (-1, 1):  # candlesticks, not lit in here
+        with at(m, (xm + s * 0.62, y1 - 0.12, top)):
+            m.lathe([(0.045, 0), (0.046, 0.006), (0.014, 0.022), (0.011, 0.04), (0.019, 0.06), (0.01, 0.09), (0.021, 0.125), (0.021, 0.132), (0.0005, 0.132)], "chrome", 12, tint=silver)
+            m.tube([(0, 0, 0.13), (0, 0, 0.3)], 0.0105, "plastic", 8, srgb("#c8bca0", "plastic"))
+
+
+HUNG = ("cardinal", "skaters", "botanical", "cottage", "cows", "lighthouse", "express", "ducks")
+"""What hangs in rooms one only gets a glimpse of."""
 
 SLICES = ("wardrobe", "shelf", "poster", "door", "tiles", "cupboards", "gallery", "coats", "sheets", "boxes", "form")
 

@@ -449,33 +449,35 @@ def lightbox() -> Asset:
 
 
 def newspapers() -> Asset:
-    """Five days of them in their bags, the oldest only a swelling in the snow."""
+    """Five days of them, thrown from a bicycle: the last two on top, one still in its bag, the oldest only a swelling in the snow. Snow lies along the backs of all."""
     a = Asset("newspapers")
 
     def draw(m: Fine, far: bool) -> None:
-        rng = np.random.default_rng(8)
-        for i, (x, y, yaw, sunk) in enumerate(((0.02, -0.1, 15, 0.012), (-0.33, 0.12, -40, -0.004), (0.36, 0.2, 70, -0.02), (0.12, 0.42, -12, -0.036), (-0.2, -0.42, 48, -0.05))):
-            m.push((x, y, 0.033 + sunk), yaw=yaw, pitch=rng.uniform(-3, 6))
-            n = 6 if far else 12
-            m.push(pitch=90)
-            if far:
-                m.lathe([(0.0, -0.165), (0.042, -0.165), (0.042, -0.1)], "paper", n, tint=plain("#b4b0a4", "paper"))
-            else:
-                m.push((0, 0, 0.12), pitch=-90, yaw=90 * i)
-                rolled(m, 0.0425, 0.285, n=n, band=False)
+        r, long, n = 0.043, 0.29, 7 if far else 16
+        for i, (x, y, yaw, sunk, thick) in enumerate(((0.02, -0.16, 22, 0.006, 0.012), (-0.36, 0.1, -48, -0.004, 0.02), (0.38, 0.16, 74, -0.02, 0.028), (0.1, 0.4, -14, -0.034, 0.034), (-0.24, -0.46, 52, -0.046, 0.034))):
+            m.push((x, y, r + sunk), yaw=yaw, pitch=(1.5, -2, 3, -1, 2)[i], roll=37 * i)
+            m.push((0, long / 2, 0))
+            rolled(m, r, long, far, n, band=i != 1)
+            m.pop()
+            if i == 1:  # in its bag, twisted shut at one end
+                m.push((0, -long / 2, 0), pitch=-90)
+                m.lathe([(r * 1.07, -0.006), (r * 1.09, 0.1), (r * 1.07, long - 0.03), (r * 0.72, long + 0.02), (0.009, long + 0.05), (0.014, long + 0.07), (0.028, long + 0.1)], "plastic", n, tint=plain("#4a6a96"))
                 m.pop()
-            # The bag, blue or clear, twisted shut at one end, ragged at the other.
-            bag = plain("#4a6a96" if i % 2 else "#c9c39a")
-            rag = lambda t, z, i=i: 0.0022 * np.sin(5 * t + i) * (z < -0.09) + 0.0016 * np.sin(9 * t) * np.exp(-(((z - 0.19) / 0.04) ** 2))
-            if far:
-                m.lathe([(0.0445, -0.1), (0.045, 0.155), (0.009, 0.205), (0.026, 0.25)], "plastic", n, tint=bag)
-            else:
-                turned(m, [(0.0475, -0.112), (0.0462, -0.092), (0.0465, 0.0), (0.0455, 0.13), (0.032, 0.172), (0.0095, 0.202), (0.013, 0.222), (0.027, 0.252)], "plastic", n, lambda t, z, r, c=bag: np.tile(c[:3], (len(t), 1)), rag)
             m.pop()
+            # What has fallen on it since lies along its back, thin at both ends, and slides off at the sides.
+            m.push((x, y, r + sunk), yaw=yaw, pitch=(1.5, -2, 3, -1, 2)[i])
+            nu, nv = (5, 4) if far else (15, 8)
+            u, v = np.meshgrid(np.linspace(-1, 1, nu + 1), np.linspace(-1, 1, nv + 1), indexing="ij")
+            ends = 1 - 0.75 * np.abs(u) ** 5
+            wide = np.radians(48 + 9 * i) * (0.86 + 0.12 * np.sin(u * 5 + i * 2) + 0.06 * np.sin(u * 13 + i)) * (1 - 0.35 * np.abs(u) ** 6)
+            over = r + 0.0015 + thick * ends * np.cos(v * np.pi / 2) ** 0.7 * (1 + 0.16 * np.sin(u * 7 + i))
+            q = np.stack([over * np.sin(v * wide), u * (long / 2 - 0.004 * i), over * np.cos(v * wide)], -1).reshape(-1, 3)
+            rim = 0.5 * np.minimum(1, np.minimum(1 - np.abs(v), (1 - np.abs(u)) * 3.2) / 0.55)
+            k = nv + 1
+            m.add(q, [(c * k + d, c * k + d + 1, (c + 1) * k + d + 1, (c + 1) * k + d) for c in range(nu) for d in range(nv)], "snow", np.stack([np.full(rim.size, 0.47), np.full(rim.size, 0.47), rim.ravel(), np.zeros(rim.size)], -1), smooth=True)
             m.pop()
-            m.push((x, y, 0.0), yaw=yaw)
-            heap(m, (0.004, 0.02 * (i - 1), 0.012 + sunk), (0.062 + 0.012 * i, 0.105 + 0.03 * i), 0.066 + 0.008 * i, far, i + 3)
-            m.pop()
+            if i > 1:  # and the oldest have drifted in
+                heap(m, (x, y, 0.0), (0.09 + 0.03 * i, 0.12 + 0.03 * i), 0.018 + 0.012 * i, far, i + 3)
     both(a, draw)
     return a
 

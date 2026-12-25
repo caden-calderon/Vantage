@@ -354,9 +354,10 @@ def pompom(p: Mesh, c: np.ndarray, way: np.ndarray, r: float, tint: Tint, eye: n
 
 def tree(a: Asset, room: str, rng: np.random.Generator, h: float = 2.05, r: float = 0.68, green: Tint = (0.62, 1.0, 0.66, 0), mat: str = "sprig", fronds: int = 118, lights: str = "multi", minis: int = 52, c7: int = 26,
          balls: int = 56, tinsel: int = 4, top: str = "star", lean: float = 1.6, seen: float = -90, stand: float = 0.13, strands: int = 0, skirt: str = "#8c1c20", dyes: Sequence[str] | None = None,
-         odd: bool = True, string: int = 60, whole: bool = False) -> None:
+         odd: bool = True, string: int = 60, whole: bool = False, rope: str = "tinsel") -> None:
     """At the origin, h high over the floor with its topper. seen: direction (degrees) the viewer is in; its far side is left bare. tinsel: turns of garland. strands: hanging foil icicles.
     lean: degrees off plumb, for no one ever got it straight. top: star, angel, or none. fronds: how thick it is. minis, c7: lights that can be seen.
+    rope: what the garland is of: tinsel, or paper (rings of coloured paper, and every other turn popcorn on a thread).
     whole: one walks round it: green on every side, and half as many lights again at its back (strings string + 2 and + 3). The aluminium one (mat tinsel) has boughs of its own."""
     p, first, burning = a.near, len(a.near.faces), len(a.bulbs)
     view = np.array([math.cos(math.radians(seen)), math.sin(math.radians(seen)), 0])
@@ -486,7 +487,9 @@ def tree(a: Asset, room: str, rng: np.random.Generator, h: float = 2.05, r: floa
             pts = fir.drape(np.c_[(reach(s) * press(np.c_[np.cos(ang), np.sin(ang), ang * 0]))[:, None] * np.c_[np.cos(ang), np.sin(ang)], s * body + 0.05], near)
         cut = np.flatnonzero(np.diff(near.astype(int)))
         for part in np.split(np.arange(len(u)), cut + 1):
-            if len(part) > 3 and near[part[0]]:
+            if rope == "paper" and near[part[0]]:
+                rings_of_paper(p, pts[part], np.c_[np.cos(ang[part]), np.sin(ang[part]), ang[part] * 0], round(float(ang[part].mean()) / (2 * math.pi)) % 2 == 1)
+            elif len(part) > 3 and near[part[0]]:
                 tinsel_rope(p, pts[part], np.c_[np.cos(ang[part]), np.sin(ang[part]), ang[part] * 0], 0.0175 * (1.05 - 0.3 * float(u[part].mean())), silver)
     if strands:
         for s, out in place(strands, 4.1, 0.05, 0.93):  # laid on one by one by somebody patient, thrown by somebody else
@@ -595,6 +598,25 @@ def ceramic(a: Asset, room: str, rng: np.random.Generator, h: float = 0.38, snow
     with at(p, (0, 0, 0.385 * k)):
         star(p, 0.03 * k, "lit", glow("#ffc040", 2.5), 0.008)
     a.lamp("figure", (0, -0.17 * k, 0.16 * k), 0.012, (1, 0.45, 0.15), 0.08, room)
+
+
+def rings_of_paper(p: Mesh, c: np.ndarray, out: np.ndarray, corn: bool) -> None:
+    """Along c, out pointing away from the tree. Links lie flat and stand on edge by turns; or, corn: popcorn sewn on a thread."""
+    if corn:
+        p.tube(c, 0.0015, "cloth_plain", 3, (0.6, 0.56, 0.48, 0), caps=False)
+        for i, q in enumerate(c):
+            ball(p, q + out[i] * 0.004, 0.0105 + 0.002 * math.sin(i * 2.3), "wool", srgb(("#ece2c4", "#e0cc98", "#f0e8d4")[i % 3], "wool"), 5, 3)
+        return
+    for i in range(len(c) - 1):
+        t, q = srgb(("#a82420", "#c8a040", "#2f6a40", "#d8ccb0", "#34609a")[i % 5], "paper"), (c[i] + c[i + 1]) / 2
+        along, up = unit(c[i + 1] - c[i]), np.array([0, 0, 1.0])
+        flat = i % 2 == 0
+        side = up if flat else unit(up * 0.35 + out[i])
+        a = np.linspace(-1, 1, 5)
+        v = np.vstack([q + np.outer(a * 0.025, along) + np.outer(0.016 * (1 - a**2), out[i]) + side * s * (0.0105 if flat else 0.006) for s in (-1, 1)])
+        f = [(k, k + 1, 6 + k, 5 + k) for k in range(4)]
+        n = np.cross(v[1] - v[0], v[5] - v[0])
+        p.add(v, f if n @ out[i] > 0 else [g[::-1] for g in f], "paper", np.c_[np.outer(np.tile([0.65, 0.95, 1.1, 0.95, 0.65], 2), t[:3]).clip(0, 1), np.zeros(10)], smooth=True)
 
 
 def tinsel_rope(p: Mesh, c: np.ndarray, out: np.ndarray, wide: float, tint: Tint) -> None:

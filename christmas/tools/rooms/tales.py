@@ -56,6 +56,7 @@ from clutter import (
     wagon,
     wall_clock,
 )
+from drape import shapes
 from kit import PLAIN, Mesh, Tint, srgb
 from pictures import drawing, paint, poster
 from prints import hang
@@ -675,11 +676,11 @@ def bench(c: Room) -> None:
             u, y = x + wide / 2, -0.014
             shape = tool_shape(kind, x, z, wide, tall)
             for a, b in zip(shape, [*shape[1:], shape[0]]):  # drawn round once with a white pen
-                way = np.array([b[1] - a[1], a[0] - b[0]]) / max(math.hypot(b[0] - a[0], b[1] - a[1]), 1e-6) * 0.0032
+                way = np.array([b[1] - a[1], a[0] - b[0]]) / max(math.hypot(b[0] - a[0], b[1] - a[1]), 1e-6) * 0.0045
                 p.poly([(a[0] + way[0], -0.0136, a[1] + way[1]), (b[0] + way[0], -0.0136, b[1] + way[1]), (b[0] - way[0], -0.0136, b[1] - way[1]), (a[0] - way[0], -0.0136, a[1] - way[1])][::-1], "paint", outline if kind == "gap" else dim(outline, 0.8))
             if kind != "gap":
-                p.tube([(u, -0.012, z - 0.03), (u, y - 0.03, z - 0.03), (u, y - 0.034, z - 0.018)], 0.0025, "chrome", 4)  # its peg
-                with at(p, (0, y, 0)):
+                p.tube([(u, -0.012, z - 0.03), (u, y - 0.062, z - 0.03), (u, y - 0.066, z - 0.012)], 0.003, "chrome", 5)  # its peg
+                with at(p, (0, y - 0.02, 0), scale=(1, 1.5, 1)):  # a finger's breadth off the board, so that each throws a shadow on it
                     tool(p, kind, x, z, wide, tall, i)
             x += wide + 0.055
     # What he is at
@@ -1231,21 +1232,29 @@ def handmade(c: Room) -> None:
     run = np.r_[0, np.cumsum(np.hypot(*np.diff(path, axis=0).T))] / np.hypot(*np.diff(path, axis=0).T).sum()
     start = lambda u, v: np.c_[x + half * (1 - 2 * u), y + np.interp(v, run, path[:, 0]), np.interp(v, run, path[:, 1]) + 0.01 * np.sin(u * 9)]
     pegs = lambda u, v: (np.abs(np.abs(half * (1 - 2 * u)) - 0.55) < half / nu) & (np.interp(v, run, path[:, 1]) > top - 1e-3) & ((np.abs(np.interp(v, run, path[:, 0]) + 0.1) < 0.045) | (np.abs(np.interp(v, run, path[:, 0]) - 0.21) < 0.045))
-    q, rest = over(p, start, nu, nv, chairs, slack=1.025, seed=11, seconds=1.7, stiff=0.14, pins=pegs)
-    for s in (-1, 1):
-        for yy in (-0.1, 0.2):  # clothes pegs
-            with at(p, (x + s * 0.55, y + yy, top + 0.012), 0, roll=8 * s):
-                for e in (-1, 1):
-                    p.box((e * 0.006 - 0.003, -0.005, -0.045), (e * 0.006 + 0.003, 0.005, 0.03), "wood_raw", (0.72, 0.6, 0.42, 0))
+    q, rest = over(p, start, nu, nv, chairs, slack=1.08, seed=11, seconds=2.0, stiff=0.07, pins=pegs)  # old and washed soft: it hangs in a belly between the chairs, and in folds down their backs
+    # Its cells are wider than a chair's posts: over and before those it is drawn out by hand, then evened.
+    posts, _ = shapes(p, chairs)
+    posts = posts[posts[:, 2] > top - 0.25]
+    fore, high = float(posts[:, 1].min()), float(posts[:, 2].max())
+    for turn in range(3):
+        by = np.exp(-(((np.abs(q[..., 0] - x) - 0.57) / 0.13) ** 2))
+        hangs = (q[..., 1] < fore + 0.12) & (q[..., 2] < high - 0.01)
+        q[..., 1] = np.where(hangs, q[..., 1] + by * np.minimum(0, fore - 0.05 - q[..., 1]), q[..., 1])
+        lies = (q[..., 1] > fore - 0.02) & (q[..., 1] < fore + 0.45) & (q[..., 2] > high - 0.12)
+        q[..., 2] = np.where(lies, q[..., 2] + by * np.maximum(0, high + 0.016 - q[..., 2]), q[..., 2])
+        if turn == 2:
+            break
+        q[1:-1, 1:-1] = (4 * q[1:-1, 1:-1] + q[:-2, 1:-1] + q[2:, 1:-1] + q[1:-1, :-2] + q[1:-1, 2:]) / 8
     tone = lambda a, b: dyes[0] if a in (0, nu - 1) or b in (0, nv - 1) else dim(dyes[1 + ((a - 1) // 3 * 2 + (b - 1) // 3 * 3) % 5], 1.0 if ((a - 1) % 3 == 1) == ((b - 1) % 3 == 1) else 0.9)
     sheets(p, q, rest, "curtain", tone)
     way = np.cross(np.gradient(q, axis=1), np.gradient(q, axis=0))
     way /= np.maximum(np.linalg.norm(way, axis=-1, keepdims=True), 1e-9)
-    sheets(p, (q - 0.009 * way)[:, ::-1], rest[:, ::-1], "curtain", dim(dyes[1], 0.8))  # its lining, plain
+    sheets(p, (q - 0.015 * way)[:, ::-1], rest[:, ::-1], "curtain", dim(dyes[1], 0.8))  # its lining, plain
     c.a.lamp("table", (x + 0.12, y + 0.06, 0.36), 0.26, (1, 0.62, 0.25), 0.03, c.name)
     with at(p, (x, y - 0.1, 0)):  # in it: two pillows, a torch still on, a book open on its face, the bear, who was being read to
         for s, px in ((-1, -0.24), (1, 0.2)):
-            with at(p, (px, 0.27, 0.055), 8 * s, pitch=-38):
+            with at(p, (px, 0.19, 0.055), 8 * s, pitch=-26):
                 puff(p, (-0.21, -0.05, 0), (0.21, 0.05, 0.34), 0.05, "plaster", ((0.6, 0.59, 0.56, 0), (0.5, 0.42, 0.36, 0))[s > 0], 0.035, 3, wob=0.012, seed=5 + s)
         with at(p, (-0.24, 0.06, 0.0), 12):
             bear(p, srgb("#a87840", "wool"), 0.95, srgb("#1e4a30", "cloth_plain"))
@@ -1275,9 +1284,10 @@ def trains(c: Room) -> None:
             with at(p, (-0.95 + 0.36 * i, -0.07, 0.0062), scale=1.35):
                 loco(p, 1.0, t, both=False) if i == 0 else wagon(p, t, both=False)
     for i in range(6):  # over the sofa, in a row, each with its label
-        with c.on("back", w * 0.14 + (w * 0.72) * i / 5, z - 0.24):
-            wall_clock(p, 0.095, *((11, 52) if i != 4 else (3, 17)), rim=("#8a7a60", "#3a3a3e")[i % 2])
-            quad(p, -0.05, -0.155, 0.05, -0.128, "paper", (0.95, 0.93, 0.86, 0), -0.006)
+        with c.on("back", w * 0.14 + (w * 0.72) * i / 5, z - 0.27):
+            wall_clock(p, 0.142, *((11, 52) if i != 4 else (3, 17)), rim=("#5a3a20", "#26262a")[i % 2], dial="#a8a08a")  # big enough to be read from the pavement
+            quad(p, -0.075, -0.215, 0.075, -0.175, "paper", (0.7, 0.68, 0.6, 0), -0.006)
+            quad(p, -0.055, -0.2, 0.055 - 0.02 * (i % 3), -0.19, "paper", srgb("#28303a", "paper"), -0.0075)
     with at(p, (w * 0.4 + 0.1, d * 0.5 - 0.1, 0.42), -8):  # the timetable he wrote, and a signal lamp
         level(p, -0.12, -0.08, 0.12, 0.09, 0.004, "paper", (1, 0.97, 0.88, 0))
         for i in range(6):

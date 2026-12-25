@@ -49,6 +49,8 @@ def coat(hex_: str) -> tuple[str, Tint]:
 
 FOOT = 0.22
 """How high the concrete shows below siding."""
+SILLS = {"brick": "#a4604a", "brick_old": "#96604c", "brick_tan": "#c0a077"}
+"""The clay of bricks laid on edge below windows, by the wall's material"""
 WHITE, BLACK = hue("#e9e6dc"), hue("#17181a", "metal")
 ROOM = hue("#e2cfa6", "plaster")
 
@@ -122,6 +124,25 @@ class House:
         if QUICK:
             self.m.poly([(r[0], 0.08, r[1]), (r[2], 0.08, r[1]), (r[2], 0.08, r[3]), (r[0], 0.08, r[3])], "glass_dark")
 
+    def masonry_sill(self, x0: float, x1: float, z: float, tall: float, mat: str, tint: Tint) -> None:
+        """Under a window in a brick wall: bricks set on edge, falling a little outward, or one stone where the wall has it so."""
+        m, out = self.m, 0.068
+        if mat not in SILLS:
+            nosed(m, (x0, -out, z - tall), (x1, 0.05, z), mat, tint, 0.012)
+            return
+        clay = hue(SILLS[mat], "concrete")
+        if not self.fine:
+            m.box((x0, -out, z - tall), (x1, 0.05, z), "concrete", clay, skip="k")
+            return
+        m.box((x0 + 0.003, -out + 0.007, z - tall + 0.003), (x1 - 0.003, 0.05, z - 0.006), "concrete", hue("#b5aea2", "concrete"), skip="k")
+        n, rng = round((x1 - x0) / 0.067), self.rand(f"sill{x0:.2f}{z:.2f}")
+        for k in range(n):
+            a, b = x0 + (x1 - x0) * k / n + 0.0045, x0 + (x1 - x0) * (k + 1) / n - 0.0045
+            y, up = -out + rng.uniform(-0.002, 0.002), rng.uniform(-0.0015, 0.0015)
+            v = np.array([(q, w, t) for t0, t1 in ((z - tall, z - tall), (z - 0.009 + up, z + up)) for q, w, t in ((a, y, t0), (b, y, t0), (b, 0.045, t1), (a, 0.045, t1))])
+            shade = rng.uniform(0.8, 1.18)
+            m.add(v, [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (3, 0, 4, 7)], "concrete", (*(min(1.0, c * shade) for c in clay[:3]), clay[3]))
+
     def quoin(self, end: str, z1: float, skin: tuple[str, Tint], w: float) -> None:
         """Brick on a front is four inches thick and ends round the corner: that end, on a side wall w long, at its left (l) or right."""
         x0, x1 = (-0.004, 0.1) if end == "l" else (w - 0.1, w + 0.004)
@@ -166,7 +187,8 @@ class House:
             m.box((x0, 0.0, spring - 0.03), (x1, 0.06, spring + 0.03), "trim", tint, skip="klr")
             self._sunburst(x, spring + 0.03, w / 2, tint)
         if sill_of:
-            m.box((x0 - 0.05, -0.05, z0 - 0.075), (x1 + 0.05, 0.05, z0 + 0.005), *sill_of, skip="k")
+            wide = trim + (0.008 if shutters else 0.03)  # the casings end on it
+            self.masonry_sill(x0 - wide, x1 + wide, z0 + 0.005, trim + 0.03, *sill_of)
         else:
             board = (x0 - trim - 0.02, -0.06, z0 - 0.04), (x1 + trim + 0.02, 0.05, z0 + 0.004)
             nosed(m, *board, "trim", tint) if fine else m.box(*board, "trim", tint, skip="k")
@@ -249,10 +271,17 @@ class House:
             return
         if not louvre:
             zm = z0 + (z1 - z0) * 0.55
-            self.slab((x0, z0, x1, z1), -0.03, [(x0 + 0.055, z0 + 0.07, x1 - 0.055, zm - 0.035), (x0 + 0.055, zm + 0.035, x1 - 0.055, z1 - 0.07)], *paint, 0.012, edge=0.03)
+            panels = [(x0 + 0.055, z0 + 0.07, x1 - 0.055, zm - 0.035), (x0 + 0.055, zm + 0.035, x1 - 0.055, z1 - 0.07)]
+            self.slab((x0, z0, x1, z1), -0.03, panels, *paint, 0.012, edge=0.03)
+            worn = (paint[0], (*(min(1.0, 1.55 * c) for c in paint[1][:3]), 0.3))
+            for q in (r, *panels):  # where the paint has gone from the edges
+                ring(self.m, q, 0.006, -0.0312, -0.0312, *worn, sides="f", grow=q is not r)
             return
         zm = (z0 + z1) / 2
         ring(self.m, r, 0.045, -0.032, 0.0, *paint, inner=-0.008)
+        worn = (paint[0], (*(min(1.0, 1.55 * c) for c in paint[1][:3]), 0.3))
+        ring(self.m, r, 0.006, -0.0332, -0.0332, *worn, sides="f")  # where the paint has gone from its edges
+        ring(self.m, (x0 + 0.045, z0 + 0.045, x1 - 0.045, z1 - 0.045), 0.004, -0.0332, -0.0332, *worn, sides="f", grow=True)
         self.m.box((x0 + 0.045, -0.032, zm - 0.03), (x1 - 0.045, -0.008, zm + 0.03), *paint, skip="klr")
         for a, b in ((z0 + 0.045, zm - 0.03), (zm + 0.03, z1 - 0.045)):
             n = max(3, round((b - a) / 0.052))
@@ -347,7 +376,9 @@ class House:
             with self.at((xm + sx, y + 0.07, z0)):
                 sills.stand(self.a, m, fine, thing, k, self.next_string)
         if candles == 3:  # an arch of three on one foot
-            m.box((xm - 0.12, y - 0.045, z0 + 0.005), (xm + 0.12, y - 0.015, z0 + 0.03), "plastic", hue("#efe6cf", "plastic"), skip="b")
+            wood = hue("#5a3420", "walnut")
+            m.box((xm - 0.125, y - 0.052, z0 + 0.002), (xm + 0.125, y - 0.008, z0 + 0.024), "walnut", wood, skip="b")
+            m.box((xm - 0.034, y - 0.046, z0 + 0.024), (xm + 0.034, y - 0.014, z0 + 0.078), "walnut", hue("#6a3e26", "walnut"), skip="b")
             for dx, up in ((-0.095, 0.02), (0, 0.075), (0.095, 0.02)):
                 self.candle(xm + dx, z0 + up, y - 0.03, 0.1)
         elif candles:
@@ -533,9 +564,9 @@ class House:
                     m.lathe([(0.007, 0.003), (0, 0.0035)], "glass_dark", 12)
             for q in (0.2, 1.0, 1.8):  # hinges, on the side the knob is not
                 m.box((x - knob * (w / 2 + 0.004) - 0.008, y - 0.012, z + q), (x - knob * (w / 2 + 0.004) + 0.008, y + 0.002, z + q + 0.09), "metal", gold, skip="k")
-            m.box((x0 + 0.03, y - 0.003, z + 0.02), (x1 - 0.03, y, z + 0.17), "metal", (*(v * 0.55 for v in hue("#a58a5a", "metal")[:3]), 0.2), skip="kb")
         if step:
-            m.box((a, -0.04, z - 0.03), (b, 0.09, z + 0.012), "metal", hue("#8a7a58", "metal"), skip="kb")
+            pale = hue("#c4bfb2", "trim")  # a worn board: metal would be a black gap at night
+            nosed(m, (a, -0.055, z - 0.03), (b, 0.062, z + 0.026), "trim", pale, 0.008) if fine else m.box((a, -0.055, z - 0.03), (b, 0.062, z + 0.026), "trim", pale, skip="kb")
         if storm:
             s = (x0 + 0.005, z + 0.012, x1 - 0.005, z1 - 0.005)
             ring(m, s, 0.065, -0.012, 0.012, *storm, inner=0.012)
@@ -596,19 +627,28 @@ class House:
         run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
         if run[-1] < 0.03:
             return
-        n = max(2, round(run[-1] / (seg if self.fine else seg * 5)))
-        s = np.r_[0, 0.25 / n, np.arange(1, n) / n, 1 - 0.25 / n, 1] if self.fine else np.linspace(0, 1, n + 1)
-        q = np.stack([np.interp(s * run[-1], run, p[:, k]) for k in range(3)], -1)
+        long = float(run[-1])
+        # It thins out toward both ends; on a sill the wind has pushed it into one corner, where it is higher and ends sooner.
+        side_, near, far = 1.0 if rng.random() < 0.5 else -1.0, min(0.09 if sag else 0.07, 0.3 * long), min(0.34 if sag else 0.07, 0.45 * long)
+        e0, e1 = (near, far) if side_ < 0 else (far, near)
+        mid = np.linspace(e0, long - e1, max(1, round((long - e0 - e1) / (seg if self.fine else seg * 5))) + 1)
+        rise = np.array([0, 0.06, 0.2, 0.42, 0.7] if self.fine else [0, 0.3])
+        d_ = np.r_[e0 * rise, mid, long - (e1 * rise)[::-1]]
+        s = d_ / long
+        q = np.stack([np.interp(d_, run, p[:, k]) for k in range(3)], -1)
         d = np.gradient(q, axis=0)
         side = np.stack([d[:, 1], -d[:, 0], np.zeros(len(d))], -1)
         side /= np.maximum(np.linalg.norm(side, axis=1, keepdims=True), 1e-9)
-        amp = tall * (1 - sag * np.sin(np.pi * s)) * (1 + 0.22 * np.sin(s * run[-1] * 5.1 + rng.uniform(0, 6)) + rng.uniform(-0.1, 0.1, len(s)))
-        amp[0] = amp[-1] = tall * 0.12
+        full = np.sqrt(np.clip(1 - (1 - np.clip(np.minimum(d_ / e0, (long - d_) / e1), 0, 1)) ** 2, 0, 1))
+        corner = np.exp(-(d_ if side_ < 0 else long - d_) / (0.2 * long + 0.06))
+        amp = tall * (1 - 0.8 * sag + 1.5 * sag * corner) * full * (1 + 0.14 * np.sin(d_ * 5.1 + rng.uniform(0, 6)) + 0.05 * np.sin(d_ * 13 + rng.uniform(0, 6)))
         if gaps:
-            amp *= smooth(-0.15, 0.1, np.sin(s * run[-1] * 2.3 + rng.uniform(0, 6)) + 1 - 2 * gaps)
+            amp = amp * smooth(-0.15, 0.1, np.sin(d_ * 2.3 + rng.uniform(0, 6)) + 1 - 2 * gaps)
+        amp = np.maximum(amp, 0.03 * tall)
+        w_ = (w * (0.3 + 0.7 * full**0.7))[:, None]
         section = [(-0.5, 0, -1), (-0.5, 0.42, -1), (-0.3, 0.88, 0), (0.02, 1, 0), (0.3, 0.86, 0), (0.5, 0.4, 1), (0.5, 0, 1)] if self.fine else [(-0.5, 0, 0), (0, 1, 0), (0.5, 0, 0)]
         k = len(section)
-        v = np.concatenate([q + side * (a * w + o * over) + np.stack([0 * s, 0 * s, amp * b - (0.004 if b == 0 else 0)], -1) for a, b, o in section])
+        v = np.concatenate([q + side * (a * w_ + o * over) + np.stack([0 * s, 0 * s, amp * b - (0.004 if b == 0 else 0)], -1) for a, b, o in section])
         r = len(s)
         first = len(self.m.faces)
         self.m.add(v, [(c * r + i, (c + 1) * r + i, (c + 1) * r + i + 1, c * r + i + 1) for c in range(k - 1) for i in range(r - 1)], "snow", PLAIN, smooth=True)
