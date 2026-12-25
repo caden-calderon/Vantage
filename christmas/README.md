@@ -44,3 +44,13 @@ node scripts/parts.mjs hero                                 # what each part of 
 node scripts/smoke.mjs                                      # the page as a visitor gets it: walking, every key
 node scripts/listen.mjs                                     # the sound, as WAVs and spectrograms
 ```
+
+## Film and photograph
+Takes are written down in `film/takes.mjs` (where one stands, walks, looks and zooms, by the second), films in `film/cuts.mjs`. Both are drawn offscreen, every field of the tape, with the sound that belongs to it.
+```sh
+DRAFT=1 node scripts/film.mjs out/film/draft wide lamp pond     # small and quick, with a sheet of pictures; shapes are wide, tape (4:3) and tall
+node scripts/film.mjs out/film/final/wide wide lamp pond        # 1440 lines, 60 fields a second
+JOBS=2 node scripts/film.mjs out/film/photos tape still         # the photographs, 4K; still:pond for one
+node scripts/listen.mjs out/film/music tune-tree                # the tune; copy it to out/film/final/tune.wav
+node scripts/cut.mjs out/film/final out/film/done               # the films, ready to post
+```

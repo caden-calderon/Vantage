@@ -24,12 +24,13 @@ parts fit together, README.md how to run, build and look.
 | Eyes; the camcorder; exposure, breath | `lens.ts`, `camcorder.ts`, `optics.ts`, `breath.ts` |
 | Where a body cannot go | `obstacles.ts` |
 | Floors indoors; the zoom; the date on the tape | `floors.ts`, `zoom.ts`, `stamp.ts` |
+| Films and photographs | `src/core/film.ts`, `src/audio/film.ts`, `scripts/film.mjs`, `scripts/cut.mjs`, `film/` |
 | Sound | `src/audio/`; who hears what in which house: `stories.ts` |
 
 ## The little stories
 Prints lead to the ladder and none lead away. Someone came down the couple's walk, looked at the street and went in. One line of prints comes out of the trees behind the blue house and ends at the swing
 that is still moving. Another stops in the middle of the grandmother's lawn beside a paperboy's bag. A child's red bicycle stands under a tarp at the den house. The dark house has its papers piled up.
-When the street goes dark, the pond still shows the lights. The snowman in the park looks at the houses.
+The snowman in the park looks at the houses.
 
 ## Speed (T550, 1680x945, walking, at a fixed 1650 MHz)
 Through the camcorder, as it is seen by default, 3.7 ms on the street and 3.4 in the woods, 5.5 at the 95th percentile. By eye 7.2 and 8.0, 9.6 and up to 13.8. A frame at 60 a second has 16.7.
@@ -81,3 +82,4 @@ First of all what Caden marks after his walk. Then the weak spots above; a secon
 - Shadow rays do not pass curtains. Drawn windows have a lamp of kind `window` outside, meant for ground and air only.
 - Eyes adapt, so a bulb of fixed brightness sinks into a bright wall: `keen()` holds it above.
 - Keep links and scratch files out of vite's sight: it followed a loop under `out/` until it ran out of memory.
+- What dissolves does so by a pattern fixed to the pixels, and at 4K it shows as hatching. Photographs move the grid by whole pixels from pass to pass and move it back (`still` in film.ts).

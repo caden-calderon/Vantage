@@ -29,12 +29,13 @@ export class Power {
   onBack: (circuit: number) => void = () => {};
   /** Some seconds into the dark, on the scene's own clock: when one might look up. */
   onLull: () => void = () => {};
-  /** Lamps that burn on in the ice while the street is dark. */
+  /** How many circuits are houses. */
   readonly houses: number;
   private park: number;
   private shares: Uint8Array;
   private since = -1;
-  private timer = 0;
+  /** Where the bulb on the timer is in its round. */
+  timer = 0;
   private readonly timed: number;
   private back = new Float32Array(MOST);
   private waver = new Float32Array(MOST);
@@ -56,8 +57,8 @@ export class Power {
 
   get dark(): boolean { return this.since >= 0; }
 
-  /** The whole street at once, and back house by house: one alone at first, then a few together, the great tree among the last. */
-  cut(seed = 0): void {
+  /** The whole street at once, and back house by house: one alone at first, then a few together, the great tree among the last. `haste` below 1 brings them sooner. */
+  cut(seed = 0, haste = 1): void {
     if (this.since >= 0) return;
     this.since = 0;
     this.told.clear();
@@ -68,6 +69,7 @@ export class Power {
     // The street lamps hang on one feed, and strike together.
     for (let c = this.park + 1; c < MOST; c++) this.back[c] = this.back[order[5]];
     this.back[0] = 0;
+    for (let c = 1; c < MOST; c++) this.back[c] *= haste;
     this.onCut();
   }
 

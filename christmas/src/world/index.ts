@@ -1,4 +1,4 @@
-import { BufferGeometry, Float32BufferAttribute, Frustum, Matrix4, Mesh, NodeMaterial, PerspectiveCamera, RenderPipeline, Scene, type Vector3, type WebGPURenderer } from 'three/webgpu';
+import { BufferGeometry, Float32BufferAttribute, Frustum, Matrix4, Mesh, NodeMaterial, PerspectiveCamera, RenderPipeline, Scene, Vector2, type Vector3, type WebGPURenderer } from 'three/webgpu';
 import { pass, positionGeometry, rtt, sampler, screenCoordinate, screenUV, texture, texture3D, vec4 } from 'three/tsl';
 import type { Look } from '../core/gaze';
 import { Glow, deviceOf } from '../core/glow';
@@ -56,7 +56,7 @@ export class Christmas {
   inside = 0;
   private light;
   private pipeline: RenderPipeline;
-  private tape!: Camcorder;
+  tape!: Camcorder;
   private solidPass!: Scaled;
   private drawnPass!: Scaled;
   private fogPass!: Scaled;
@@ -123,11 +123,16 @@ export class Christmas {
     return pipeline;
   }
 
+  /** How many times finer than needed the scene is drawn for the tape: for films, which have the time. */
+  fine = 1;
+  /** By how much of the page, across and down, the camera's grid was moved for a photograph: what is worked out along rays has to go with it. */
+  readonly nudge = new Vector2();
+
   resize(aspect: number): void {
     const video = this.optics.look.value > 0.5, { camera, view, optics } = this;
     camera.aspect = aspect; camera.fov = video ? tallness(aspect, optics.zoom.times) : 62; camera.updateProjectionMatrix();
     // For the tape a good third of the pixels is enough; what that saves goes into what there is to see.
-    const tall = this.renderer.getDrawingBufferSize(view.page.value).y || 945, k = video ? Math.min(1, DRAWN / tall) : 1;
+    const tall = this.renderer.getDrawingBufferSize(view.page.value).y || 945, k = video ? Math.min(1, (DRAWN * this.fine) / tall) : 1;
     if (k !== this.sharp) { this.sharp = k; this.solidPass.setResolutionScale(k); this.drawnPass.setResolutionScale(k); this.fogPass.setResolutionScale(k * this.fogScale); }
     view.pixels.value.copy(view.page.value).multiplyScalar(0.5 * k); view.page.value.multiplyScalar(0.5);
     view.tele.value = (Math.tan((31 * Math.PI) / 180) / Math.tan((camera.fov * Math.PI) / 360)) * ((tall * k) / 945);
@@ -161,6 +166,7 @@ export class Christmas {
     c.updateMatrixWorld();
     c.matrixWorld.extractBasis(v.right.value, v.up.value, v.ahead.value);
     v.ahead.value.negate();
+    if (this.nudge.x || this.nudge.y) { const t = 2 * Math.tan((c.fov * Math.PI) / 360); v.ahead.value.addScaledVector(v.right.value, this.nudge.x * t * c.aspect).addScaledVector(v.up.value, -this.nudge.y * t); }
     v.eye.value.setFromMatrixPosition(c.matrixWorld);
     v.clock.value = v.time.value = now % 36000;
     this.power.update(dt > 0 && dt < 0.5 ? dt : 0);

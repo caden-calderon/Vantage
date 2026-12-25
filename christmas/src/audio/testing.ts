@@ -274,7 +274,14 @@ export async function listen(name: string, seed = 5, fps = 60): Promise<{ wav: s
   for (let i = 1; i < s.seconds * fps; i++) void ctx.suspend(i / fps).then(() => { const t0 = performance.now(); try { frame(i / fps); } catch (e) { console.error(e); } busy += performance.now() - t0; return ctx.resume(); });
   const t0 = performance.now(), sound = await ctx.startRendering(), spent = performance.now() - t0;
   walker.dispose();
-  const l = sound.getChannelData(0), r = sound.getChannelData(1), pcm = new Int16Array(l.length * 2);
+  const { wav: file, bad } = await wav(sound);
+  console.info(`${name}: script ${(busy / s.seconds / 10).toFixed(2)} %`);
+  return { wav: file, share: spent / 10 / s.seconds, steps, bad };
+}
+
+/** 16 bits, two channels, in base64, from so many seconds in; and how many samples were too loud for it. */
+export async function wav(sound: AudioBuffer, from = 0): Promise<{ wav: string; bad: number }> {
+  const skip = Math.round(from * sound.sampleRate), rate = sound.sampleRate, l = sound.getChannelData(0).subarray(skip), r = sound.getChannelData(1).subarray(skip), pcm = new Int16Array(l.length * 2);
   let bad = 0;
   for (let i = 0; i < l.length; i++) {
     if (!(Math.abs(l[i]) < 1 && Math.abs(r[i]) < 1)) bad++;
@@ -284,6 +291,5 @@ export async function listen(name: string, seed = 5, fps = 60): Promise<{ wav: s
   text(0, 'RIFF'); head.setUint32(4, 36 + pcm.byteLength, true); text(8, 'WAVEfmt '); head.setUint32(16, 16, true); head.setUint16(20, 1, true); head.setUint16(22, 2, true);
   head.setUint32(24, rate, true); head.setUint32(28, rate * 4, true); head.setUint16(32, 4, true); head.setUint16(34, 16, true); text(36, 'data'); head.setUint32(40, pcm.byteLength, true);
   const url = await new Promise<string>((done) => { const f = new FileReader(); f.onload = () => done(f.result as string); f.readAsDataURL(new Blob([head.buffer as ArrayBuffer, pcm])); });
-  console.info(`${name}: script ${(busy / s.seconds / 10).toFixed(2)} %`);
-  return { wav: url.slice(url.indexOf(',') + 1), share: spent / 10 / s.seconds, steps, bad };
+  return { wav: url.slice(url.indexOf(',') + 1), bad };
 }

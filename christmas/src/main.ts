@@ -8,7 +8,7 @@ import { loadWorld } from './world/data';
 
 declare global { interface Window { vantage?: Record<string, unknown> } }
 
-/** ?px= megapixels drawn, ?flakes= ?fog= ?steps= ?msaa= quality, ?look=eyes|video|wide (V and Shift+V switch; what was last chosen is kept), ?zoom= 0 to 1 for pictures, ?at= a named view to start from, ?test hands the page to scripts/shoot.mjs. */
+/** ?px= megapixels drawn, ?flakes= ?fog= ?steps= ?msaa= quality, ?look=eyes|video|wide (V and Shift+V switch; what was last chosen is kept), ?zoom= 0 to 1 for pictures, ?at= a named view to start from, ?test hands the page to scripts/shoot.mjs, ?film to scripts/film.mjs. */
 const query = new URLSearchParams(location.search);
 const num = (k: string, d: number) => (query.has(k) ? Number(query.get(k)) : d);
 
@@ -37,12 +37,17 @@ async function main(): Promise<void> {
   const quality: Quality = { flakes: num('flakes', 300000), fogScale: num('fog', 0.5), fogSteps: num('steps', 20), samples: num('msaa', 4) };
   const scene = new Christmas(renderer, quality, world);
   // The camcorder, over the whole page, unless the address or the last visit says otherwise.
-  const KEPT = 'vantage-christmas-look', asked = query.get('look') ?? (query.has('test') ? 'eyes' : localStorage.getItem(KEPT) ?? 'wide');
+  const KEPT = 'vantage-christmas-look', asked = query.get('look') ?? (query.has('test') || query.has('film') ? 'eyes' : localStorage.getItem(KEPT) ?? 'wide');
   let look: Look = asked === 'eyes' ? 'eyes' : 'video', wide = asked !== 'video';
   scene.wide = wide;
   if (query.has('age')) scene.optics.age.value = num('age', 99);
   if (query.has('zoom')) scene.optics.zoom.at = num('zoom', 0);
   scene.look = look;
+  if (query.has('film')) {
+    const { rig } = await import('./core/film');
+    window.vantage = rig(renderer, scene, world, adapter.info.vendor);
+    return;
+  }
   if (query.has('test')) {
     const { expose } = await import('./core/testing');
     window.vantage = expose(renderer, scene, SHOTS, adapter.info.vendor, look);

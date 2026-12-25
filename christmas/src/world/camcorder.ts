@@ -1,4 +1,4 @@
-import { HalfFloatType, LinearFilter, Node, NodeMaterial, NodeUpdateType, QuadMesh, RenderTarget, RendererUtils, type NodeFrame, type PassNode, type TextureNode, type WebGPURenderer } from 'three/webgpu';
+import { HalfFloatType, LinearFilter, Node, NodeMaterial, NodeUpdateType, QuadMesh, RenderTarget, RendererUtils, Vector4, type NodeFrame, type PassNode, type TextureNode, type WebGPURenderer } from 'three/webgpu';
 import { passTexture, sampler, screenCoordinate, texture, uniform } from 'three/tsl';
 import { shader } from '../core/shader';
 import { mist } from './breath';
@@ -154,7 +154,7 @@ fn clouds(at: vec2f, time: f32) -> vec2f {
 
 /** Tape: brightness of some 400 lines, colour of some 50, late, and all that comes off a tape with them. */
 const record = shader(`
-fn record(pixel: vec2f, cells: texture_2d<f32>, smp: sampler, state: texture_2d<f32>, odd: f32, frame: f32, age: f32, burnt: texture_2d<f32>) -> vec4f {
+fn record(pixel: vec2f, cells: texture_2d<f32>, smp: sampler, state: texture_2d<f32>, odd: f32, frame: f32, age: f32, burnt: texture_2d<f32>, mark: vec4f) -> vec4f {
   let row = floor(pixel.y); let line = (row + 0.5) / ${ROWS}.0; let gain = exp(textureLoad(state, vec2i(0, 0), 0).x);
   let luck = dice(vec3f(row, odd + 7.0, frame));
   // Every line starts a hair early or late. In the last ones the other head takes over, and has not found its place yet.
@@ -205,7 +205,7 @@ fn record(pixel: vec2f, cells: texture_2d<f32>, smp: sampler, state: texture_2d<
   // The date goes on the tape with everything else, and off again after a while.
   let write = (1.0 - smoothstep(9.0, 9.3, age)) * step(0.7, age);
   if (write > 0.0) {
-    let at = (vec2f(x, row) - vec2f(${WIDE - STAMP.wide - 6}.0, ${ROWS - STAMP.tall - 14}.0)) / vec2f(${STAMP.wide}.0, ${STAMP.tall}.0);
+    let at = (vec2f(x, row) - mark.xy) / mark.zw;
     if (at.x > 0.0 && at.x < 1.0 && at.y > 0.0 && at.y < 1.0) {
       let ink = textureSampleLevel(burnt, smp, at, 0.0).r; let dark_ = smoothstep(0.2, 0.5, ink) * write; let light_ = smoothstep(0.6, 0.95, ink) * write;
       y = mix(mix(y, y * 0.35, dark_), 0.86, light_); hue *= 1.0 - light_;
@@ -250,6 +250,8 @@ export class Camcorder extends Node {
   private odd = uniform(0);
   private count = uniform(0);
   private burnt = stamp();
+  /** Where the date stands on the tape, in samples and lines of a field: its corner, and how wide and tall. */
+  readonly mark = uniform(new Vector4(WIDE - STAMP.wide - 6, ROWS - STAMP.tall - 14, STAMP.wide, STAMP.tall));
   private chain: [QuadMesh, () => RenderTarget][];
   /** Once at the start whatever the look, or its shaders would be built in the middle of a walk. */
   private warm = false;
@@ -263,7 +265,7 @@ export class Camcorder extends Node {
     this.chain = [
       [quad(sense({ pixel, columns, odd, frame, state: o.state, moved: o.moved, right0: o.right, up0: o.up, ahead0: o.ahead, feet: o.feet, wide: o.wide, dim: o.zoom.dim, ...light })), () => this.cells],
       [quad(drain({ pixel, cells })), () => this.columns],
-      [quad(record({ pixel, cells, smp: sampler(cells), state: o.state, odd, frame, age: o.age, burnt: texture(this.burnt) })), () => this.fields[this.odd.value]],
+      [quad(record({ pixel, cells, smp: sampler(cells), state: o.state, odd, frame, age: o.age, burnt: texture(this.burnt), mark: this.mark })), () => this.fields[this.odd.value]],
     ];
     // Read as a pass is, so that whoever reads them has them drawn first.
     const [even, uneven] = this.fields.map((f) => passTexture(this as unknown as PassNode, f.texture)) as unknown as TextureNode[];

@@ -25,5 +25,5 @@ Told since in the yards: a lawn chair with the last string still lit in a knot (
 (`engineer`); twenty pairs of boots (`party`); mittens on a line, the last pair with only one, and a sled half painted in the open workshop (`grandmother`); a child's suitcase and a bear, packed and waiting (`den`); a steaming pot
 and two pies on the step (`dinner`); an empty tripod aimed at the ladder (`ladder`). On the street a bus shelter with a drawing scratched into it, a notice for a lost cat, a noticeboard that has dropped a letter.
 
-Yard stories already told: prints to the ladder; the couple's walk; the swing that still moves; the grandmother's lawn; the bicycle under a tarp; the papers at the dark house; the pond that remembers the lights;
+Yard stories already told: prints to the ladder; the couple's walk; the swing that still moves; the grandmother's lawn; the bicycle under a tarp; the papers at the dark house;
 the snowman in the park that looks at the houses.

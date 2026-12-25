@@ -164,7 +164,6 @@ fn drawGlass(seen: vec4f, form: vec4f, inside: vec3f, right: vec3f, up: vec3f, a
     this.glass.frustumCulled = false;
 
     // --- In the ice: each bulb once more, at the spot of the pond where the eye meets it, a streak lying in the ice itself, so that banks and benches hide it as they should.
-    // It does not ask the mains: when the street goes dark, the ice remembers.
     const { pond } = head, pick: number[] = [];
     for (let i = 0; i < n; i++) if (Math.hypot(at[i * 3] - pond.x, at[i * 3 + 2] - pond.z) < 78 && at[i * 3 + 1] > pond.y + 0.3 && d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2] > 0) pick.push(i);
     const streaks = new InstancedBufferGeometry(), take = (from: Float32Array) => { const x = new Float32Array(pick.length * 4); pick.forEach((i, k) => x.set(from.subarray(i * 4, i * 4 + 4), k * 4)); return new InstancedBufferAttribute(x, 4); };
@@ -172,7 +171,7 @@ fn drawGlass(seen: vec4f, form: vec4f, inside: vec3f, right: vec3f, up: vec3f, a
     streaks.setAttribute('bAt', take(a)); streaks.setAttribute('bWay', take(b)); streaks.setAttribute('bKind', take(c)); streaks.setAttribute('bHue', take(d));
     streaks.instanceCount = pick.length;
     const streak = shader<'mat4'>(`
-fn streak(corner: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: vec3f, view: mat4x4f, proj: mat4x4f, pixels: vec2f, t: f32) -> mat4x4f {
+fn streak(corner: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: vec3f, view: mat4x4f, proj: mat4x4f, pixels: vec2f, t: f32, circuits: texture_2d<f32>) -> mat4x4f {
   const ICE = ${(pond.y + 0.012).toFixed(4)};
   let gone = mat4x4f(vec4f(0.0, 0.0, -2.0, 1.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
   // Not across the edge of the world: the pond is in the middle of it.
@@ -188,9 +187,9 @@ fn streak(corner: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: ve
   let size = 2.0 * kind.x * way.w * 0.72;
   // The same light spread over a longer patch, as much as the eye would see of it there.
   let spread = size / max(half * long * 4.0 * clamp(-v.y, 0.05, 1.0), 1e-5) * (near_ * near_) / (d * d);
-  return mat4x4f(proj * view * vec4f(q.x, ICE, q.y, 1.0), vec4f(hue.rgb * ${(0.5 / SHOWN).toFixed(2)} * alive(at.w, kind.w, kind.z, t) * f0 * min(spread, 1.0) * smoothstep(55.0, 44.0, far), d), vec4f(corner.xy, q), vec4f(near_, 0.0, 0.0, 0.0));
+  return mat4x4f(proj * view * vec4f(q.x, ICE, q.y, 1.0), vec4f(hue.rgb * textureLoad(circuits, vec2i(i32(kind.y), 0), 0).rgb * ${(0.5 / SHOWN).toFixed(2)} * alive(at.w, kind.w, kind.z, t) * f0 * min(spread, 1.0) * smoothstep(55.0, 44.0, far), d), vec4f(corner.xy, q), vec4f(near_, 0.0, 0.0, 0.0));
 }`, [alive]);
-    const mm = new NodeMaterial(), k = streak({ corner: positionGeometry, ...all, eye: cameraPosition, view: cameraViewMatrix, proj: cameraProjectionMatrix, pixels: v.pixels, t: v.clock }).toVar() as never as { element(i: number): never };
+    const mm = new NodeMaterial(), k = streak({ corner: positionGeometry, ...all, eye: cameraPosition, view: cameraViewMatrix, proj: cameraProjectionMatrix, pixels: v.pixels, t: v.clock, circuits }).toVar() as never as { element(i: number): never };
     mm.vertexNode = Fn(() => { seen.assign(k.element(1)); form.assign(k.element(2)); return k.element(0); })();
     mm.fragmentNode = shader(`
 fn drawStreak(seen: vec4f, form: vec4f, air: vec3f, kind: texture_2d<f32>, kindS: sampler, broad: texture_2d<f32>, tile: sampler) -> vec4f {

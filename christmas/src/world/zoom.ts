@@ -18,6 +18,8 @@ export class Zoom {
   speed = 0;
   /** What the lens loses of its light on the way out: some two thirds of a stop short of two. */
   readonly dim = uniform(1);
+  /** Share of the motor's speed: some cameras had a rocker that felt how hard it was pressed. */
+  pace = 1;
   onEnd: ((which: -1 | 1) => void) | null = null;
   private held = 0;
 
@@ -28,6 +30,9 @@ export class Zoom {
     this.held = way * Math.min(WAITING, Math.abs(this.held) + Math.min(3, Math.abs(notches)) * NOTCH);
   }
 
+  /** The rocker kept down for this frame, as a finger does it. */
+  hold(way: number): void { this.held = way * 0.02; }
+
   update(dt: number): void {
     const way = Math.sign(this.held), stuck = (way > 0 && this.at >= 1) || (way < 0 && this.at <= 0);
     if (stuck) this.held = 0;
@@ -35,7 +40,7 @@ export class Zoom {
     if (!this.held && Math.abs(this.speed) < 0.01) this.speed = 0;
     this.held = way * Math.max(0, Math.abs(this.held) - dt);
     const was = this.at;
-    this.at = Math.min(1, Math.max(0, this.at + (this.speed * dt) / WHOLE));
+    this.at = Math.min(1, Math.max(0, this.at + (this.speed * this.pace * dt) / WHOLE));
     if (this.at !== was && (this.at === 0 || this.at === 1)) { this.onEnd?.(this.at ? 1 : -1); this.speed = this.held = 0; }
     this.dim.value = 1 - 0.52 * this.at * this.at;
   }
