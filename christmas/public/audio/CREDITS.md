@@ -65,8 +65,30 @@ Each was recorded before 1923, so the recordings have been in the public domain 
 | The First Nowell (traditional) | Lyric Quartet | 24 July 1914, Victor 17647 | [National Jukebox 10792](https://archive.org/details/loc-jukebox-10792-the-first-nowell), Library of Congress |
 | It Came Upon the Midnight Clear (Willis, 1850) | Victor Orchestra, Walter B. Rogers | 20 October 1915, Victor 18086 | [National Jukebox 15242](https://archive.org/details/loc-jukebox-15242-it-came-upon-the-midnight-clear), Library of Congress |
 
+## What passes over, and the woods
+
+| File | Recording | By | Licence |
+| --- | --- | --- | --- |
+| `call.ogg` | [Ho ho hooo ,Merry Christmas.wav](https://freesound.org/people/sovy/sounds/172302/), only its first three words, slower | sovy | CC0 |
+| `dog.ogg` | [Dog Barking in Neighborhood](https://freesound.org/people/Kinoton/sounds/516904/) | Kinoton | CC0 |
+| `bell.ogg` | [Old Rotary Phone Ringing - Western Electric Bell 500 phone](https://freesound.org/people/mycompasstv/sounds/456433/) | mycompasstv | CC0 |
+| `piano.ogg` (the blows; its strings are made here, after the same piano) | [VCSL: Upright Piano, Knight](https://github.com/sgossner/VCSL/tree/master/Chordophones/Zithers/Upright%20Piano%2C%20Knight) | Simon Dalzell, Ivy Audio; Versilian Studios | CC0 |
+| `toll.ogg` | [church bells strike 12 midday](https://freesound.org/people/Astounded/sounds/481969/) (Eglisau, Switzerland), its last stroke | Astounded | CC0 |
+| `frost.ogg` | [Crack of branch 3.wav](https://freesound.org/people/deleted_user_2104797/sounds/164472/) | deleted_user_2104797 | CC0 |
+| `frost.ogg` | [Wood crack  Record.wav](https://freesound.org/people/thatjoelthere/sounds/221174/) | thatjoelthere | CC0 |
+
+## The grandmother's house
+
+| File | Recording | By | Licence |
+| --- | --- | --- | --- |
+| `steam.ogg` | [Radiator - Steam](https://freesound.org/people/flood-mix/sounds/413475/) | flood-mix | CC0 |
+| `knock.ogg` | [Metal Radiator Tapped](https://freesound.org/people/RutgerMuller/sounds/104370/) | RutgerMuller | CC0 |
+| `icebox.ogg` | [sovietKitchenRefrigerator](https://freesound.org/people/Zabuhailo/sounds/144267/) | Zabuhailo | CC0 |
+| `kettle.ogg` | [tea_kettle_heating_whistle](https://freesound.org/people/leo153/sounds/500545/) | leo153 | CC0 |
+| `ember.ogg` | [embers 2](https://freesound.org/people/AuDRoger/sounds/471160/), [Embers in a bread oven](https://freesound.org/people/Sacha.Julien/sounds/727387/) | AuDRoger, Sacha.Julien | CC0 |
+
 ## Made here
 
 The televisions (`talk.ogg`, `laugh.ogg`, `sting.ogg`: voices worked out from formants, saying nothing in no language), the flakes on the hood (`flakes.ogg`), the toy train's wheels, the transformer's thump,
-the sheet metal in the walls (`duct.ogg`), the lens striking its stop (in `gear.ogg`) and the music at the party (`party.ogg`: Jingle Bells, James Lord Pierpont, 1857, arranged and played by us) come from `tools/audio/made.py`; the hum of lamps and mains, the telephone's bell, the hall and the music from the code in `src/audio`. The music remembers five carols, all free everywhere: Silent Night (Gruber, 1818),
+the sheet metal in the walls (`duct.ogg`), the open telephone line (`line.ogg`), the lens striking its stop (in `gear.ogg`), glass balls that touch and flakes on a warm bulb (`glass.ogg`) and the music at the party (`party.ogg`: Jingle Bells, James Lord Pierpont, 1857, arranged and played by us) come from `tools/audio/made.py`; the hum of lamps and mains, the telephone's bell, the hall and the music from the code in `src/audio`. The music remembers five carols, all free everywhere: Silent Night (Gruber, 1818),
 O Tannenbaum (folk tune, in print by 1799), What Child Is This ("Greensleeves", about 1580), It Came Upon the Midnight Clear (Willis, 1850) and In the Bleak Midwinter (Holst, "Cranham", The English Hymnal, 1906; he died in 1934).

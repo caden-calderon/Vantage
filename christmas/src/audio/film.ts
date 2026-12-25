@@ -34,6 +34,7 @@ export async function score(trace: Trace, place: World, music = false, seed = 5)
       if (what === 'bells') { const [from, long] = value as [{ x: number; z: number }, number]; scape.bells(from, long, m); }
       if (what === 'end' && !music) scape.camcorder.zoomEnd(value as -1 | 1);
       if (what === 'horn') scape.train();
+      if (what === 'twelve') scape.twelve(value as number | undefined);
     }
     if (!music) { scape.camcorder.zoom(m.zoom); scape.camcorder.focus(m.focus); }
     scape.update(m, { gust: m.gust, underfoot: m.under, cover: m.cover, volts: (c) => up[c] ?? 1 });

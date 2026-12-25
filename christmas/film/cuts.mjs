@@ -5,6 +5,7 @@ export const cuts = {
   'power-cut': { shape: 'wide', shots: [['power', 0, 42]] },
   // 4:3, as it was.
   'nobody-home': { shape: 'tape', shots: [['home', 0, 52.5]] },
+  'waiting-up': { shape: 'tape', shots: [['visit', 0, 57.5]] },
   windows: { shape: 'tape', shots: [['w_kids', 0, 6.6], ['w_couple', 0.5, 6.3], ['w_blue', 0, 6.4], ['w_party', 1, 6.4], ['w_icicles', 1, 7], ['w_dinner', 1.5, 7.2], ['w_dark', 1, 12]] },
   // For a phone, all of its screen.
   'christmas-eve-vertical': { shape: 'tall', music: 0, shots: [['lamp', 0, 6], ['figures', 0, 4.8], ['tree', 0.6, 6.8], ['w_kids', 1.5, 6.3], ['pond', 1, 6.5], ['door', 3, 12.5]] },

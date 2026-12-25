@@ -1,15 +1,21 @@
 import { Dial, clamp, smooth } from './shelf';
 import type { Listener } from './soundscape';
 
-export type Kind = 'tv' | 'music' | 'furnace' | 'hum' | 'clock' | 'creak' | 'train' | 'payphone'
+export type Kind = 'tv' | 'music' | 'furnace' | 'hum' | 'clock' | 'creak' | 'train' | 'payphone' | 'hinge' | 'spruce'
   // Behind other people's windows (stories.ts).
   | 'party' | 'runout' | 'railway' | 'mantel' | 'fire' | 'static'
   // In the house one can walk into (home.ts).
-  | 'fridge' | 'duct' | 'monitor' | 'strings' | 'draft' | 'feed';
+  | 'fridge' | 'duct' | 'monitor' | 'strings' | 'draft' | 'feed'
+  // In the grandmother's (widow.ts).
+  | 'radiator' | 'icebox' | 'kettle' | 'embers' | 'pane' | 'line' | 'alarm' | 'eaves'
+  // In the quiet man's (quiet.ts, tuner.ts).
+  | 'baseboard' | 'piano' | 'shelfclock';
 /** What a television has on, where a house knows it. */
 export type Show = 'comedy' | 'film' | 'weather';
 /** Something that sounds, in the world's metres, and the circuit it hangs on. */
-export interface Source { kind: Kind; x: number; y: number; z: number; circuit: number; show?: Show }
+export interface Source { kind: Kind; x: number; y: number; z: number; circuit: number; show?: Show;
+  /** How much louder than others of its kind, decibels; and whether it hangs on the mains though its kind does not, as a fire on a television does. */
+  more?: number; wired?: boolean }
 
 /** Where something lies from the ears: metres off, metres over the ground, and how far to the right and ahead, each -1 to 1. */
 export interface Bearing { d: number; flat: number; right: number; ahead: number }
@@ -37,12 +43,13 @@ export interface Air { now: number; at: Bearing; up: number;
   through: number;
   /** The wind against its mean. */
   gust: number;
-  /** For what stands in the house one can walk into. */
+  /** For what stands in a house one can walk into. */
   home: Threshold | null;
 }
 
-/** Where the ears are against the house one can walk into: `within` 0 outside to 1 inside, `ajar` how much comes out to them by its open front door, `apart` how many of its own walls lie between. */
-export interface Threshold { within: number; ajar: number; apart: number }
+/** Where the ears are against a house one can walk into: `within` 0 outside to 1 inside, `ajar` how much comes out to them by its open front door, `apart` how many of its own walls lie between,
+ * and `far` how many metres it is round them, where that is known. */
+export interface Threshold { within: number; ajar: number; apart: number; far?: number }
 
 /**
  * One thing sounding somewhere: whatever goes into `input` is dulled, set to its loudness, cut off with the mains and placed to the left or right.
@@ -57,6 +64,8 @@ export abstract class Place {
   private pan: StereoPannerNode;
   private dials: { near: Dial; far: Dial; loud: Dial; pan: Dial };
   private wasUp = -1;
+  /** What the mains gives, for what does not simply stop without it. */
+  protected volts = 1;
 
   constructor(protected ctx: BaseAudioContext, out: AudioNode, readonly source: Source, readonly reach: number) {
     const lowpass = (q: number) => { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = q; return f; };
@@ -73,11 +82,14 @@ export abstract class Place {
   protected abstract run(air: Air): void;
   /** Seconds in which it comes up with the mains. */
   protected rise = 0.12;
+  /** And in which it is gone with them: a voice at once, a fan when it has run down. */
+  protected ends = 0.055;
   /** For what is wound up, or swings by itself. */
   protected mains = true;
 
   update(air: Air): void {
     const { now, at } = air, { loud, near, far } = this.heard(air), up = this.mains ? air.up : 1;
+    this.volts = air.up;
     this.dials.near.set(near, now); this.dials.far.set(far, now);
     this.dials.loud.set(loud * smooth(this.reach, this.reach * 0.62, at.d), now);
     // Close by, something fills both ears.
@@ -85,7 +97,7 @@ export abstract class Place {
     const power = this.power(up, now);
     if (Math.abs(power - this.wasUp) > 0.01 || (power === 0 && this.wasUp !== 0)) {
       const first = this.wasUp < 0;
-      if (first) this.juice.gain.setValueAtTime(power, now); else this.juice.gain.setTargetAtTime(power, now, power > this.wasUp ? this.rise : 0.06);
+      if (first) this.juice.gain.setValueAtTime(power, now); else this.juice.gain.setTargetAtTime(power, now, power > this.wasUp ? this.rise : this.ends);
       this.wasUp = power;
     }
     this.run({ ...air, up: power });
@@ -98,7 +110,7 @@ export abstract class Place {
   cut(now: number): void {
     if (!this.mains) return;
     this.juice.gain.cancelAndHoldAtTime?.(now);
-    this.juice.gain.setTargetAtTime(0, now, 0.055);
+    this.juice.gain.setTargetAtTime(0, now, this.ends);
     this.wasUp = 0;
   }
 

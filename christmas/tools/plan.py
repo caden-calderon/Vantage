@@ -11,6 +11,7 @@ its own (x, z) lands on (x cos + z sin, -x sin + z cos). The whole plan is one t
 """
 
 import json
+import math
 from itertools import pairwise
 from pathlib import Path
 
@@ -19,8 +20,10 @@ from PIL import Image, ImageDraw
 from scipy import ndimage
 
 ROOT = Path(__file__).resolve().parents[1]
-W, D = 256.0, 224.0
-"""The tile. The ground's pictures have whole texels in a metre."""
+W, D = 320.0, 288.0
+"""The tile. The ground's pictures have whole texels in a metre; flakes repeat every 32, 16 and 6.4 m, so both divide by all of these. src/world/layout.ts says the same."""
+W0, D0 = 256.0, 224.0
+"""What it was until round four. Everything inside still lies where it lay then; what came round it is only woods."""
 FINE = 4
 """Cells of the ground's height in a metre."""
 A, B, POWER, BEND = 58.0, 36.0, 2.35, 5.0
@@ -140,9 +143,15 @@ def smooth(a: float, b: float, x: np.ndarray) -> np.ndarray:
 
 def noise(size: float, seed: int) -> np.ndarray:
     """Soft lumps about `size` metres across, spread of one, repeating with the tile."""
-    r = np.random.default_rng(seed).standard_normal((nz, nx))
-    n = ndimage.gaussian_filter(r, size * FINE / 2.5, mode="wrap")
-    return n / n.std()
+    def lumps(rows: int, columns: int, seed_: int) -> np.ndarray:
+        n = ndimage.gaussian_filter(np.random.default_rng(seed_).standard_normal((rows, columns)), size * FINE / 2.5, mode="wrap")
+        return n / n.std()
+    # The old tile's own lumps in the middle, going over into new ones among the trees.
+    far, old = lumps(nz, nx, seed + 1000), lumps(int(D0 * FINE), int(W0 * FINE), seed)
+    a, b = (nz - old.shape[0]) // 2, (nx - old.shape[1]) // 2
+    k = np.minimum(1 - smooth(W0 / 2 - 14, W0 / 2 - 2, np.abs(gx)), 1 - smooth(D0 / 2 - 14, D0 / 2 - 2, np.abs(gz)))
+    mixed = np.pad(old, ((a, a), (b, b))) * k + far * (1 - k)
+    return mixed / np.sqrt(k**2 + (1 - k) ** 2)
 
 
 # Distance to the road's middle, outside it positive.
@@ -160,11 +169,13 @@ wobble = 1 + 0.09 * np.sin(3 * np.arctan2(gz - pz, gx - px) + 0.6) + 0.05 * np.s
 pond = np.hypot((gx - px) / pa, (gz - pz) / pb) / wobble
 spine = np.stack([np.interp(np.linspace(0, len(RIDGE) - 1, 160), np.arange(len(RIDGE)), RIDGE[:, k]) for k in range(3)], -1)
 spine = np.stack([ndimage.gaussian_filter1d(spine[:, k], 5, mode="nearest") for k in range(3)], -1)
+PARK = (slice(int((D / 2 - 56) * FINE), int((D / 2 + 56) * FINE)), slice(int((W / 2 - 70) * FINE), int((W / 2 + 70) * FINE)))
+"""All there is of the hill and of the sleds' troughs lies within this."""
 hill = np.zeros_like(gx)  # blurred below: the gap must not be a cliff
 for x, z, tall in spine:
     # Steeper toward the pond, a long run-out for sleds on the other side.
-    wide = np.where(gz > z, 5.2, 7.5)
-    hill = np.maximum(hill, tall * np.exp(-(((gx - x) / 5.0) ** 2 + ((gz - z) / wide) ** 2)))
+    wide = np.where(gz[PARK] > z, 5.2, 7.5)
+    hill[PARK] = np.maximum(hill[PARK], tall * np.exp(-(((gx[PARK] - x) / 5.0) ** 2 + ((gz[PARK] - z) / wide) ** 2)))
 hill = ndimage.gaussian_filter(hill, 1.8 * FINE)
 
 height = 0.16 * noise(26, 1) + 0.06 * noise(9, 2)
@@ -251,9 +262,9 @@ SLED = [[(9.0, -8.6), (8.1, -11.5), (6.6, -15.0), (5.6, -18.5), (5.9, -21.5)], [
 sled = np.zeros_like(height)
 for run in SLED:
     q = even(np.array([*run, *run[::-1]]), 160)[:80]
-    d = np.min([np.hypot(gx - x, gz - z) for x, z in q], 0)
-    sled = np.maximum(sled, smooth(0.42, 0.12, d))
-    height += 0.035 * np.exp(-(((d - 0.5) / 0.13) ** 2))
+    d = np.min([np.hypot(gx[PARK] - x, gz[PARK] - z) for x, z in q], 0)
+    sled[PARK] = np.maximum(sled[PARK], smooth(0.42, 0.12, d))
+    height[PARK] += 0.035 * np.exp(-(((d - 0.5) / 0.13) ** 2))
 height -= 0.10 * sled
 
 # What lies on the ground: red how trodden (0 fresh, 1 the road's packed snow), green ice, blue how deep fresh snow is (1 is 16 cm).
@@ -268,11 +279,48 @@ kind = np.stack([packed, swept, deep * (1 - swept)], -1)
 wall = Image.new("L", (nx * 2, nz * 2))
 for lot in lots:
     kit = ROOT / f"out/kit/{lot['name']}.json"
-    for s in json.loads(kit.read_text())["solids"] if kit.exists() else []:
+    # A house one can walk into has its walls in its inside; there the snow is kept out of its rooms by filling its whole outline.
+    inner = ROOT / f"out/kit/{lot['name']}_in.json"
+    walls_ = json.loads(kit.read_text())["solids"] if kit.exists() else []
+    if inner.exists() and (flat_ := np.array([q for s in json.loads(inner.read_text())["solids"] for q in s.get("poly", [])])).size:
+        (x0, y0), (x1, y1) = flat_.min(0), flat_.max(0)
+        walls_ = [*walls_, {"poly": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], "top": 9}]
+    for s in walls_:
         if "poly" in s and s.get("top", 9) > 2.5:
             ImageDraw.Draw(wall).polygon([tuple((v + o) * FINE * 2 for v, o in zip(place(lot["x"], lot["z"], lot["yaw"], q[0], -q[1]), (W / 2, D / 2))) for q in s["poly"]], fill=1)
 gap = ndimage.distance_transform_edt(np.asarray(wall) == 0)[::2, ::2] / FINE / 2
 height += 0.2 * np.exp(-((gap / 0.5) ** 2)) * np.clip(0.65 + 0.4 * noise(3.0, 8), 0.1, 1.4) * (1 - drive) * (1 - 0.8 * walk) * (gap > 0)
+
+# No lawn is a sheet. The wind lays snow in low drifts across its way, steeper in the lee; and under it lie the things of last summer: a flower bed's edge, a hose, a stump, clumps of grass.
+# Its own generator, so that nothing after it moves.
+lawn = smooth(ROAD + 1.2, ROAD + 2.4, off) * smooth(0.7, 2.2, gap) * (1 - drive) * (1 - walk) * (1 - packed) * smooth(1.02, 1.2, pond)
+_bend = 0.9 * noise(9, 41) + 0.35 * noise(3.5, 42)
+
+
+def drifts(metres: float, seed: int) -> np.ndarray:
+    """Rows of low drifts so many metres apart, broken and wandering; whole numbers of them to the tile either way, or its seam would show."""
+    turns = 2 * np.pi * (round(0.81 * W / metres) * gx / W - round(0.58 * D / metres) * gz / D)
+    return (np.sin(turns + 2.1 * _bend) + 0.35 * np.sin(2 * (turns + 2.1 * _bend) + 0.9)) * np.clip(0.55 + 0.6 * noise(7, seed), 0, 1.6)
+
+
+height += lawn * (0.030 * drifts(3.6, 43) + 0.013 * drifts(1.5, 44) + 0.022 * noise(1.9, 45))
+_low = np.random.default_rng(4242)
+for _n in range(330):
+    # The first 210 where they always were, the rest in what came round it.
+    x, z = (_low.uniform(-W0 / 2, W0 / 2), _low.uniform(-D0 / 2, D0 / 2)) if _n < 210 else (_low.uniform(-W / 2, W / 2), _low.uniform(-D / 2, D / 2))
+    if _n >= 210 and abs(x) < W0 / 2 and abs(z) < D0 / 2:
+        continue
+    i, j = int((z + D / 2) * FINE) % nz, int((x + W / 2) * FINE) % nx
+    if lawn[i, j] < 0.6:
+        continue
+    r, long, turn, tall = _low.uniform(0.16, 0.42), _low.uniform(1, 2.6), _low.uniform(0, np.pi), _low.uniform(0.05, 0.15)
+    # Only the cells round it: past six of its radii there is nothing left of it.
+    n = min(int(6 * r * long * FINE) + 2, min(nx, nz) // 2 - 1)
+    ii, jj = np.ix_(np.arange(i - n, i + n + 1), np.arange(j - n, j + n + 1))
+    dx, dz = (jj + 0.5) / FINE - W / 2 - x, (ii + 0.5) / FINE - D / 2 - z
+    u, v = (dx * np.cos(turn) + dz * np.sin(turn)) / long, -dx * np.sin(turn) + dz * np.cos(turn)
+    here = (ii % nz, jj % nx)
+    height[here] += lawn[here] * tall * np.exp(-((np.hypot(u, v) / r) ** 1.7))
 
 # --- Things. Everything named here is an asset in out/kit, or a tree.
 things: list[dict] = []
@@ -329,11 +377,22 @@ for name, asset, lx, lz, yaw in (("den", "bicycle", 10.4, -1.2, 1.7), ("couple",
 # Trees: kept off houses, drives, the road, the pond and one another. Woods fill whatever the neighborhood leaves.
 taken = [(t["x"], t["z"], {"streetlamp": 2.0, "hut": 5.0, "great_spruce": 9.0, "swings": 4.0}.get(t["asset"], 1.8)) for t in things]
 trees: list[dict] = []
+CELL = 8.0
+shelf: dict[tuple[int, int], list[tuple[float, float, float]]] = {}
+
+
+def take(x: float, z: float, r: float) -> None:
+    """No two of these reach further than 16 m together: two squares either way."""
+    shelf.setdefault((int((x + W / 2) // CELL) % int(W / CELL), int((z + D / 2) // CELL) % int(D / CELL)), []).append((x, z, r))
+
+
+for spot in taken:
+    take(*spot)
 
 
 def free(x: float, z: float, r: float) -> bool:
     for lot in lots:
-        c, s = np.cos(lot["yaw"]), np.sin(lot["yaw"])
+        c, s = math.cos(lot["yaw"]), math.sin(lot["yaw"])
         dx, dz = x - lot["x"], z - lot["z"]
         lx, lz = dx * c - dz * s, dx * s + dz * c
         if abs(lx) < 11 + r and -12 - r < lz < 1.5 + r * 0.6 or abs(lx - lot["drive"]) < lot["wide"] / 2 + 0.6 + r * 0.4 and -1 < lz < SETBACK:
@@ -346,17 +405,21 @@ def free(x: float, z: float, r: float) -> bool:
         return False
     if np.hypot((x - px) / (pa + 2.5), (z - pz) / (pb + 2.5)) < 1.1:
         return False
-    for tx, tz, tr in taken:
-        ax, az = abs(tx - x), abs(tz - z)
-        if np.hypot(min(ax, W - ax), min(az, D - az)) < tr + r:
-            return False
+    # Looked up by squares of ground, or every new tree would ask all others.
+    i, j = int((x + W / 2) // CELL), int((z + D / 2) // CELL)
+    for a in range(-2, 3):
+        for b in range(-2, 3):
+            for tx, tz, tr in shelf.get(((i + a) % int(W / CELL), (j + b) % int(D / CELL)), ()):
+                ax, az = abs(tx - x), abs(tz - z)
+                if math.hypot(min(ax, W - ax), min(az, D - az)) < tr + r:
+                    return False
     return True
 
 
 def grow(kind_: str, x: float, z: float, r: float, scale: float, where: str) -> bool:
     if not free(x, z, r):
         return False
-    taken.append((x, z, r))
+    take(x, z, r)
     trees.append({"kind": kind_, "x": round(x, 2), "z": round(z, 2), "yaw": round(float(rng.uniform(0, 6.28)), 3), "scale": round(scale, 3), "where": where})
     return True
 
@@ -385,29 +448,41 @@ for _ in range(400):
         sort = rng.choice(["maple", "spruce", "birch"])
         grow(f"{sort}_{rng.integers(1, 5 if sort != 'birch' else 3)}", x, z, 5.0, rng.uniform(0.7, 1.15), "park")
 for _ in range(9000):
-    x, z = rng.uniform(-W / 2, W / 2), rng.uniform(-D / 2, D / 2)
+    x, z = rng.uniform(-W0 / 2, W0 / 2), rng.uniform(-D0 / 2, D0 / 2)
     o = from_road[int((z + D / 2) * FINE) % nz, int((x + W / 2) * FINE) % nx]
     # Thin at the gardens' ends, thick farther in, with a wandering way left open through it here and there.
     if o < 33 or rng.uniform() > smooth(32, 42, np.float64(o)):
         continue
     sort = rng.choice(["maple", "spruce", "spruce", "birch", "snag"], p=[0.3, 0.3, 0.2, 0.08, 0.12])
     grow(f"{sort}_{rng.integers(1, {'maple': 5, 'spruce': 5}.get(sort, 3))}", x, z, rng.uniform(1.5, 2.6), rng.uniform(0.7, 1.35), "woods")
+# The heart of the woods, that came with round four: older, darker, more spruces, and between them young ones with boughs to the ground, so that from its middle no lit window is seen on either side.
+rng = np.random.default_rng(2612)
+for _ in range(16000):
+    x, z = rng.uniform(-W / 2, W / 2), rng.uniform(-D / 2, D / 2)
+    if abs(x) < W0 / 2 - 6 and abs(z) < D0 / 2 - 6:
+        continue
+    sort = rng.choice(["spruce", "maple", "birch", "snag"], p=[0.62, 0.22, 0.05, 0.11])
+    young = sort == "spruce" and rng.uniform() < 0.45
+    grow(f"{sort}_{rng.integers(1, {'maple': 5, 'spruce': 5}.get(sort, 3))}", x, z, rng.uniform(1.0, 1.4) if young else rng.uniform(1.4, 2.3), rng.uniform(0.36, 0.6) if young else rng.uniform(0.85, 1.45), "woods")
 
 # Two ways through the woods, as someone before you found them. Whatever grew in them is taken out, so that all other trees keep their places.
-TRAILS = [[(86, 6), (100, 9), (114, 3), (128, 7), (142, 5), (156, 9), (166, 5)], [(-20, 82), (-15, 94), (-22, 106), (-16, 118), (-21, 130), (-17, 140)]]
+# They wind, so that one never looks along a whole one.
+TRAILS = [[(86, 6), (100, 9), (114, 3), (126, -5), (138, -8), (150, 0), (160, 11), (171, 14), (183, 6), (196, -3), (208, 1), (220, 9), (230, 5)],
+          [(-20, 82), (-15, 94), (-22, 106), (-33, 116), (-35, 128), (-24, 139), (-11, 147), (-8, 158), (-17, 169), (-27, 180), (-23, 193), (-17, 204)]]
+
+
+_steps = np.array([[ax + (bx - ax) * u, az + (bz - az) * u] for trail in TRAILS for (ax, az), (bx, bz) in pairwise(trail) for u in np.linspace(0, 1, 12)])
 
 
 def off_trail(t: dict) -> bool:
-    for trail in TRAILS:
-        for (ax, az), (bx, bz) in pairwise(trail):
-            for u in np.linspace(0, 1, 12):
-                dx, dz = abs(ax + (bx - ax) * u - t["x"]) % W, abs(az + (bz - az) * u - t["z"]) % D
-                if np.hypot(min(dx, W - dx), min(dz, D - dz)) < (1.0 + 1.5 * t["scale"] if "spruce" in t["kind"] else 1.3):
-                    return False
-    return True
+    dx, dz = np.abs(_steps[:, 0] - t["x"]) % W, np.abs(_steps[:, 1] - t["z"]) % D
+    return bool(np.hypot(np.minimum(dx, W - dx), np.minimum(dz, D - dz)).min() >= (1.0 + 1.5 * t["scale"] if "spruce" in t["kind"] else 1.3))
 
 
-trees = [t for t in trees if off_trail(t)]
+LITTLE = (-157.0, -6.0)
+"""A small spruce in the heart of the woods that somebody hung with lights, thirteen metres off the way: a glow between the trunks, for whoever leaves it."""
+round_little = lambda t: math.hypot((t["x"] - LITTLE[0] + W / 2) % W - W / 2, (t["z"] - LITTLE[1] + D / 2) % D - D / 2)
+trees = [t for t in trees if off_trail(t) and round_little(t) > (3.0 if "spruce" in t["kind"] else 2.4)]
 # In the woods maples stand close and go up for the light; the broad ones are for the open. A few old oaks where there is room. (A generator of its own: nothing else moves.)
 wood = np.random.default_rng(5)
 for t in trees:
@@ -417,23 +492,41 @@ for t in trees:
         elif (round(t["x"]), round(t["z"])) in ((10, -17), (-47, 9), (81, 47), (-97, 4)):
             t["kind"] = "oak_1"
 
+# Moved a little since: tools/stands.py found them in steps, walls, bushes and one another. After the trees, for these grew round where the things stood before. House, asset, which of them, and by how much in the lot's own metres.
+for name, asset, k_, dx_, dz_ in (("show", "figure_candle", 0, -0.2, 0.15), ("show", "figure_candle", 1, 0.25, 0.15), ("show", "figure_deer", 1, 0.4, 0.25), ("party", "cooler", 0, 0.45, 0), ("party", "trashcan", 0, 0.35, 0.35),
+                                  ("party", "trashcan", 1, 0.65, 0.2), ("kids", "trashcan", 0, 0.25, 0), ("couple", "firewood", 0, -0.35, 0), ("ladder", "firewood", 0, 0.3, 0), ("ladder", "lightbox", 0, 0.3, 0.15), ("dark", "newspapers", 0, -0.35, 0.3)):
+    t = [t for t in things if t["asset"] == asset and t.get("lot") == name][k_]
+    lot = by[name]
+    ox, oz = place(0, 0, lot["yaw"], dx_, dz_)
+    t["x"], t["z"] = round(t["x"] + ox, 3), round(t["z"] + oz, 3)
+
 # What somebody put down a minute ago. After the trees, so that these all keep their places. A name ending in _step, _porch or _line is built in its house's axes and goes to 0, -0.5.
 for name, asset, lx, lz, yaw in (
-    ("show", "show_chair", -0.9, 3.9, -0.3), ("show", "figure_boxes", 7.9, 0.85, 0.0), ("couple", "couple_step", 0, -0.5, 0), ("icicles", "icicles_step", 0, -0.5, 0), ("candles", "candles_porch", 0, -0.5, 0),
+    ("show", "show_chair", -0.9, 3.9, -0.3), ("show", "figure_boxes", 7.9, 1.25, 0.0), ("couple", "couple_step", 0, -0.5, 0), ("icicles", "icicles_step", 0, -0.5, 0), ("candles", "candles_porch", 0, -0.5, 0),
     ("kids", "kids_treat", 2.3, 3.4, 0.25), ("kids", "tricycle", -2.6, 4.2, 0.9), ("blue", "blue_step", 0, -0.5, 0), ("blue", "shovel_left", 3.0, 2.2, 0.1), ("engineer", "engineer_signal", 9.3, 3.2, 0.12),
     ("party", "party_step", 0, -0.5, 0), ("grandmother", "grandmother_line", 0, -0.5, 0), ("grandmother", "workshop", -14.4, -2.0, 0.12), ("den", "den_step", 0, -0.5, 0), ("dinner", "dinner_step", 0, -0.5, 0),
     ("ladder", "tripod_stool", -1.9, 6.2, -2.85), ("den", "trash_bags", 1.0, 9.2, 0.1),
 ):
     lot_put(by[name], asset, lx, lz, yaw)
+# What breaks a lawn: grass that stands through the snow, leaves that blew off late, the edge of a bed, a toy nobody missed.
+for name, asset, lx, lz, yaw, scale in (
+    ("grandmother", "lawn_border", -3.98, 1.75, 0.02, 1), ("grandmother", "lawn_border", -2.3, 1.4, 0.03, 1), ("couple", "lawn_border", 2.25, 1.5, 0, 1), ("couple", "lawn_border", 3.92, 1.45, -0.03, 1), ("den", "lawn_toy", -2.4, 7.4, 0.7, 1),
+    ("ladder", "lawn_tuft", -6.4, 9.3, 0.3, 1.1), ("ladder", "lawn_tuft", -6.9, 9.0, 1.9, 0.8), ("ladder", "lawn_tuft", 1.4, 8.6, 2.2, 0.9), ("show", "lawn_tuft", 2.6, 8.4, 1.0, 1), ("show", "lawn_tuft", 3.0, 8.8, 2.4, 0.75),
+    ("kids", "lawn_tuft", 7.8, 8.2, 0.4, 1.1), ("dark", "lawn_tuft", -3.1, 6.4, 0.2, 1.25), ("dark", "lawn_tuft", -3.8, 6.0, 1.4, 1), ("dark", "lawn_tuft", 1.6, 7.6, 2.7, 1.15), ("dark", "lawn_tuft", 2.1, 7.1, 0.9, 0.85), ("dark", "lawn_leaves", 1.2, 1.9, 0.4, 1),
+    ("blue", "lawn_tuft", -5.0, 7.4, 0.6, 1), ("candles", "lawn_tuft", -5.6, 8.8, 1.2, 0.95), ("party", "lawn_tuft", 2.2, 8.4, 2.0, 1), ("dinner", "lawn_tuft", 4.6, 8.2, 0.1, 1.05), ("icicles", "lawn_leaves", -2.4, 7.0, 1.3, 1)):
+    lot_put(by[name], asset, lx, lz, yaw, scale)
+for k_, t_ in enumerate([t for t in trees if t["where"] == "street" and t["kind"].startswith(("maple", "oak"))][:9]):
+    put("lawn_leaves", t_["x"] + 1.3 * float(np.cos(k_ * 2.4)), t_["z"] + 1.3 * float(np.sin(k_ * 2.4)), k_ * 1.1, 0.9 + 0.05 * (k_ % 4))
 for name in ("ladder", "kids", "engineer", "dinner"):
     lot, way = by[name], 1 if by[name]["drive"] > 0 else -1
-    lot_put(lot, "news_tube", lot["drive"] + way * (lot["wide"] / 2 + 1.15), SETBACK - ROAD - 0.72, 0.06 * way)
+    lot_put(lot, "news_tube", lot["drive"] + way * (lot["wide"] / 2 + (1.62 if lot["type"] in ("colonial-brick", "ranch-brick", "front-gable") else 1.28)), SETBACK - ROAD - 0.72, 0.06 * way)
 put("bus_shelter", *SHELTER)
 put("cat_notice", *beside(4.8, 38.7, 1.9, ROAD + 1.6))
 _x, _z, _yaw = beside(-41.0, 35.0, -8.0, -ROAD - 1.8)
 put("noticeboard", _x, _z, _yaw + float(np.pi))
 put("sled_plastic", 15.6, -17.8, 0.76)
 put("manhole", *beside(-43.5, -32.5, 6.5, 0.9))
+put("little_spruce", *LITTLE, 2.2)
 def heap(x: float, z: float, r: float, tall: float) -> None:
     """Snow drifted up against something: the ground itself, higher on one side."""
     n = int((r * 2.6) * FINE) + 1
@@ -454,11 +547,13 @@ for t in trees:
 for t in things:
     if t["asset"] in ("mailbox", "mailbox_brick", "streetlamp", "hydrant", "birdbath", "payphone", "hoop", "bench_log", "bench_skates") or t["asset"].startswith(("snowman", "trashcan")):
         heap(t["x"], t["z"], 0.5, 0.13)
+    elif t["asset"] == "little_spruce":
+        heap(t["x"], t["z"], 0.7, 0.2)
     elif t["asset"] in ("figure_deer", "figure_cane", "figure_candle", "figure_santa", "figure_snowman", "figure_nativity"):
         heap(t["x"], t["z"], 0.6, 0.05)
 for t in [*things, *trees]:
     # Trees stand a little into the snow, or the heaps at their feet lie on it like plates.
-    t["y"] = round(stand[id(t)] - (0.2 * t["scale"] + 0.8 * fall[id(t)] if "kind" in t else 0.045 if t["asset"] in CARS else 0), 3)
+    t["y"] = round(stand[id(t)] - (0.2 * t["scale"] + 0.8 * fall[id(t)] if "kind" in t else 0.045 if t["asset"] in CARS else 0.2 if t["asset"] == "little_spruce" else 0), 3)
 # What grows and lies under them: logs and brambles in the thick of it, brush in patches, dry weeds along the edge.
 under = np.random.default_rng(77)
 _t = np.array([[t["x"], t["z"], t["scale"], t["where"] == "woods", "spruce" in t["kind"]] for t in trees], float)
@@ -472,9 +567,9 @@ def afar(xz: np.ndarray, x: float, z: float) -> np.ndarray:
     return np.hypot((xz[:, 0] - x + W / 2) % W - W / 2, (xz[:, 1] - z + D / 2) % D - D / 2)
 
 
-for sorts, many, own, cloud, edge in ((["log_1"], 26, 1.9, 0.2, 0), (["bramble_1"], 90, 1.2, 0.6, 0), (["brush_1", "brush_2"], 230, 0.7, 0.5, 0), (["weeds_1", "weeds_2"], 330, 0.6, -0.6, 1)):
+for sorts, many, own, cloud, edge in ((["log_1"], 58, 1.9, 0.2, 0), (["bramble_1"], 190, 1.2, 0.6, 0), (["brush_1", "brush_2"], 470, 0.7, 0.5, 0), (["weeds_1", "weeds_2"], 400, 0.6, -0.6, 1)):
     done = 0
-    for _ in range(60000):
+    for _ in range(90000):
         if done >= many:
             break
         x, z = under.uniform(-W / 2, W / 2), under.uniform(-D / 2, D / 2)

@@ -181,10 +181,16 @@ class Slivers:
         self.n.append(n)
         self.c.append(colour)
 
-    def put(self, h: Heap, mat: str) -> None:
+    def put(self, h: Heap, mat: str, both: bool = False) -> None:
+        """both: with a back to each, for what is drawn from its front only."""
         if not self.v:
             return
         v = np.array(self.v).reshape(-1, 3)
         k = len(self.v)
         uv = v[:, :2] * 0.7 + v[:, 2:] * [0.3, 0.9]
         h.put(v, np.arange(k * 3).reshape(-1, 3), mat, np.repeat(tint(mat, np.array(self.c)), 3, 0) if mat != "snow" else 0.5, uv if mat != "snow" else None, np.repeat(np.array(self.n), 3, 0), np.ones(k * 3) if mat == "snow" else None)
+        if both:
+            f = np.arange(k * 3).reshape(-1, 3)
+            c = (np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]) * np.array(self.n)).sum(1) < 0
+            back = np.where(c[:, None], f, f[:, ::-1])
+            h.put(v, back, mat, np.repeat(tint(mat, np.array(self.c)), 3, 0) if mat != "snow" else 0.5, uv if mat != "snow" else None, np.repeat(np.array(self.n), 3, 0), np.ones(k * 3) if mat == "snow" else None, wound=True)

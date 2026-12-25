@@ -16,9 +16,13 @@ from pathlib import Path
 # numpy would wake every core for each tiny product.
 os.environ.update(OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / "kit")]
+import kit
 from kit import fresh
 
-FILES = ("figures", "snowmen", "cars", "park", "street", "sky", "yards", "yards2", "kerb")
+if "PROPS_OUT" in os.environ:  # to try something without touching what others are using
+    kit.KIT = Path(os.environ["PROPS_OUT"])
+
+FILES = ("figures", "snowmen", "cars", "park", "street", "sky", "yards", "yards2", "kerb", "lawn")
 MADE = {fn.__name__: fn for name in FILES if (Path(__file__).parent / f"{name}.py").exists() for fn in importlib.import_module(name).ASSETS}
 
 words = sys.argv[sys.argv.index("--") + 1 :]

@@ -23,7 +23,7 @@ from palette import PALETTE, SIZE, strength
 
 NAMES = list(PALETTE)
 KIND = [s.kind for s in PALETTE.values()]
-W, D = 256.0, 224.0
+W, D = map(float, json.loads((ROOT / "plan/plan.json").read_text())["tile"])
 NIGHT = 26.0 / math.pi
 """Radiance in night.py of a white surface that gets one unit of light: 26 W a lamp, over pi."""
 SKY = np.array([0.13, 0.24, 0.62]) * 0.028 * math.pi / 26
@@ -235,6 +235,11 @@ def indoors(placed: list[Placed], per: int) -> np.ndarray:
             if s["kind"] != "snow":
                 q = o.put(np.array([[*v, 0] for v in s["poly"]], float))
                 draw.polygon([((x + W / 2) * per - 0.5, (z + D / 2) * per - 0.5) for x, _, z in q], fill=1)
+        if o.asset.endswith("_in"):  # stairs, closets and the thickness of walls have no floor of their own, and are indoors all the same
+            v = np.array([q for s in o.info["solids"] for q in s.get("poly", [])], float)
+            (x0, y0), (x1, y1) = v.min(0), v.max(0)
+            q = o.put(np.array([[x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0]], float))
+            draw.polygon([((x + W / 2) * per - 0.5, (z + D / 2) * per - 0.5) for x, _, z in q], fill=1)
         if o.asset in lots or o.info.get("house") or o.asset == "hut":
             for s in o.info["solids"]:
                 if "poly" in s and s.get("top", 9) > 2:

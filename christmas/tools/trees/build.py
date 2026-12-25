@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bare
 import brush
 import heap
+import hung
 import kit
 import spruce
 from heap import Heap, save
@@ -40,17 +41,22 @@ def small(name: str) -> tuple[Asset, Heap]:
 
 def spruce_tree(name: str) -> tuple[Asset, Heap | None]:
     great = name == "great_spruce"
-    a, speck = Asset(name), None if great else Heap()
+    a, speck = Asset(name), None if great or name == "little_spruce" else Heap()
     a.near, a.far = Heap(), Heap()
     s = spruce.SHAPES[name]
     if great:
         a.near.crumble = a.far.crumble = 0.06
-    spruce.build(s, a.near, a.far, speck, json.loads(spruce.STRUNG.read_text()) if great and spruce.STRUNG.exists() else ())
+    if s.little:
+        a.near.crumble = a.far.crumble = 0.02
+    many = spruce.build(s, a.near, a.far, speck, json.loads(spruce.STRUNG.read_text()) if great and spruce.STRUNG.exists() else ())
     if great:
         spruce.wind(s, a)
         spruce.star(s, a, a.far)
+        hung.hang(a, a.far, spruce.tips(many, 6.5), s.seed + 60)
+    if name == "little_spruce":
+        spruce.little(s, a)
     # Low boughs can be brushed past, not walked through.
-    a.solid_circle((0, 0), 0.8 if s.first < 1.5 else round(s.trunk * 1.6 + 0.12, 2))
+    a.solid_circle((0, 0), 0.3 if name == "little_spruce" else 0.8 if s.first < 1.5 else round(s.trunk * 1.6 + 0.12, 2))
     return a, speck
 
 
@@ -65,7 +71,8 @@ def main() -> None:
     for name in names:
         fresh()
         a, speck = (spruce_tree if name in spruce.SHAPES else small if name in brush.MADE else bare_tree)(name)
-        save(a, speck, 6 if rough else 28)
+        # Light on the great spruce is worked out corner by corner (tools/light/things.py): the page never asks how open it is.
+        save(a, speck, 4 if name == "great_spruce" else 6 if rough else 28)
 
 
 main()

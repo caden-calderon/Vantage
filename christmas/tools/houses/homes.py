@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 
 from extras import (
+    attic,
     back_stoop,
     cooler,
     iron_post,
@@ -18,7 +19,7 @@ from extras import (
     tap,
     vents,
 )
-from green import bush, garland, little_tree, wreath
+from green import bush, garland, wreath
 from kit import PLAIN
 from lights import (
     EAVE,
@@ -38,9 +39,11 @@ from roof import (
     chimney,
     dish,
     downspout,
+    drain,
     gable_front,
     heap,
     icicles,
+    outdoors,
     peak,
     pipe,
     rake_line,
@@ -80,6 +83,40 @@ def bay(h: House, x: float, middle: float, side: float, z0: float, tall: float, 
     return a, z0, b, z0 + tall
 
 
+def deck(h: House, x0: float, x1: float, wall: float, out: float, z: float) -> None:
+    """A deck nobody has swept: joists on posts, a rail on three sides, stairs down at its right end (x1)."""
+    m, wood, y1, dim = h.m, "planks", wall + out, (0.4, 0.4, 0.4, 0.1)
+    m.box((x0, wall, z - 0.03), (x1, y1, z), wood)
+    m.box((x0 + 0.04, wall, z - 0.24), (x1 - 0.04, y1 - 0.04, z - 0.03), wood, dim, skip="tf")
+    heap(h, x0, x1, wall + 0.02, y1, z, 0.17, 0.03, 0.6)
+    s0, s1 = y1 - 1.0, y1 - 0.06  # the stairs' width
+    for x in (x0 + 0.05, (x0 + x1) / 2, x1 - 0.05):
+        m.box((x - 0.045, y1 - 0.09, -0.3), (x + 0.045, y1, z + 0.95), wood, skip="b")
+    for x in (x0 + 0.05, x1 - 0.05):
+        m.box((x - 0.045, wall + 0.001, z - 0.1), (x + 0.045, wall + 0.09, z + 0.95), wood, skip="bf")
+    m.box((x1 - 0.095, s0 - 0.09, z - 0.1), (x1 - 0.005, s0, z + 0.95), wood, skip="b")
+    for (ax, ay), (bx, by) in (((x0 + 0.05, wall + 0.06), (x0 + 0.05, y1 - 0.05)), ((x0 + 0.05, y1 - 0.05), (x1 - 0.05, y1 - 0.05)), ((x1 - 0.05, wall + 0.06), (x1 - 0.05, s0 - 0.05))):
+        rail(h, [(ax, ay, z), (bx, by, z)], 0.92, kind="wood", tint=(0.42, 0.4, 0.37, 0.2), posts=False, snow=0.07, solid=False)
+    # Down, eight risers.
+    n, tread = 8, 0.26
+    rise = z / n
+    for k in range(1, n):
+        a, t = x1 + (k - 1) * tread, z - k * rise
+        m.box((a - 0.02, s0 + 0.012, t - 0.04), (a + tread, s1 - 0.012, t), wood)
+        heap(h, a, a + tread - 0.005, s0 + 0.02, s1 - 0.02, t, 0.12, 0.012, 0.4, coarse=True, seed=k * 0.7)
+    end = x1 + (n - 1) * tread
+    for y in (s0, s1 - 0.04):  # what carries them
+        v = [(x1, y, z - 0.03), (x1, y, z - 0.3), (end, y, -0.1), (end, y, rise - 0.06)]
+        w = [(a, b + 0.04, c) for a, b, c in v]
+        m.add([*v, *w], [(0, 1, 2, 3), (7, 6, 5, 4), (0, 3, 7, 4), (1, 5, 6, 2), (3, 2, 6, 7)], wood)
+        q = y + 0.02
+        m.box((end - 0.085, q - 0.045, -0.3), (end + 0.005, q + 0.045, 1.0), wood, skip="b")
+        rail(h, [(x1 - 0.05, q, z), (end - 0.04, q, 0.06)], 0.92, kind="wood", tint=(0.42, 0.4, 0.37, 0.2), posts=False, snow=0.06, solid=False)
+    if h.fine:
+        h.a.solid_box(x0, wall, x1, y1)
+        h.a.solid_box(x1, s0, end, s1)
+
+
 def show(h: House) -> None:
     """A raised ranch of 1974 whose family owns every light the hardware shop ever had, and forgets no bush."""
     m, a = h.m, h.a
@@ -88,7 +125,7 @@ def show(h: House) -> None:
     L, R, D = -7.4, 7.9, 8.2
     low, up = 0.3, 2.4  # the lower storey stands back, the upper juts out over it
     # Roof: five hand's widths over the front, gutters, a chimney up the left gable.
-    r = roof(h, L - 0.3, R + 0.3, -0.5, D + 0.5, 5.02, 0.36, walls=(L, R, low, D), slides=[(5.9, 1.7, 0.55)])
+    r = roof(h, L - 0.3, R + 0.3, -0.5, D + 0.5, 5.02, 0.36, walls=(L, R, 0, D), slides=[(5.9, 1.7, 0.55)])
     top = r.front
     # Lower storey: brick, the family room's window on the left, two garage doors on the right.
     with h.wall((L, low, 0), 0, -1.05 - L, -0.3, up, brick):
@@ -99,7 +136,8 @@ def show(h: House) -> None:
         h.door(1.05, 1.12, coat("#5a1a16"), style="six", storm=coat("#d9d6cc"), sides=(-1, 1), side=0.26, hall=0.22, knob=1)
         wreath(h, 1.05, 2.68, -0.035, 0.25, lights={"n": 16, "colors": FACTORY})
         lantern(h, 1.05, 3.86, tint=hue("#9a6c28", "metal"), much=0.9)
-        number(h, "1624", 1.75, 2.95)
+        number(h, "1624", 0.9, 3.46)
+        h.bell(1.95, 2.3)
         door = [(0.02, -0.06, 1.2), (0.02, -0.06, 3.32), (2.08, -0.06, 3.32), (2.08, -0.06, 1.2)]
         garland(h, door, 0.05, tag="door")
         string(h, [(p[0], -0.11, p[2]) for p in door], "c7", 0.3, neat=0.45, way=(0, -0.8, -0.5), tag="door", tail=0.2, slump=0.03)
@@ -110,6 +148,7 @@ def show(h: House) -> None:
     # The upper storey's underside, its walls, and what faces the porch on either side of the brick.
     for x0, x1 in ((L, -1.05), (1.05, R)):
         m.poly([(x0, 0, up), (x0, low, up), (x1, low, up), (x1, 0, up)], "trim", WHITE)
+    m.box((-1.05, 0.0, top - 0.115), (1.05, low, top - 0.015), "trim", WHITE, skip="ktlrf")  # over the door the eave reaches back to the brick
     skin = ("siding", cream)
     with h.wall((L, 0, 0), 0, -1.05 - L, up, top, skin, corners=WHITE, corner_from=up):
         big = h.window(3.0, 3.12, 2.9, 1.42, (("dh", 1), ("fix", 2.1), ("dh", 1)), shutters=brown, behind="room", trim=0.075)
@@ -120,14 +159,14 @@ def show(h: House) -> None:
         h.window(2.35, 3.42, 1.28, 1.08, (("slide", 1),), shutters=brown, behind="curtain", much=0.13, look="aside", thing="bear", part="poster", paper="blue", cloth=hue("#c8d0d8", "curtain"))
         h.window(5.15, 3.42, 1.28, 1.08, (("slide", 1),), shutters=brown, behind="curtain", much=0.09, candles=3)
         # A string over the garage doors, held by nails.
-        string(h, [(0.55, 0.08, up - 0.08), (6.8, 0.08, up - 0.08)], "c9", 0.38, neat=0.3, tag="garage", tail=0.6, count=15)
+        string(h, [(0.55, 0.08, up - 0.022), (6.8, 0.08, up - 0.022)], "c9", 0.38, neat=0.3, tag="garage", tail=0.6, count=15)
     for x, yaw in ((-1.05, 90), (1.05, -90)):
         with h.wall((x, 0 if yaw > 0 else low, 0), yaw, low, up, top, skin):
             pass
     # Sides and back.
     with h.wall((R, 0, 0), 90, D, up, top, skin, tops=r.gable(D), corners=WHITE, corner_from=up):
         h.window(5.4, 3.3, 0.86, 1.3, behind="curtain", much=0.1)
-        m.box((D / 2 - 0.25, -0.03, 5.35), (D / 2 + 0.25, 0, 5.75), "trim", WHITE, skip="k")
+        attic(h, r, D / 2, 0.55, 0.45)
     with h.wall((R, low, 0), 90, D - low, -0.3, up, brick):
         meter(h, 5.6)
         vents(h, 3.4)
@@ -150,8 +189,9 @@ def show(h: House) -> None:
     pipe(h, r, 4.6, 5.0, 0.12, 0.11, cap=True, warm=False)
     chimney(h, L - 0.62, L + 0.02, 3.2, 4.7, -0.3, 7.55, flues=1, smoke=True)
     a.solid_box(L - 0.62, 3.2, L, 4.7) if h.fine else None
-    downspout(h, L + 0.12, -0.56, 4.92, 0.0, foot=up + 0.1)
-    downspout(h, R - 0.12, -0.56, 4.92, 0.0, foot=up + 0.1)
+    for x in (L + 0.12, R - 0.12):
+        downspout(h, x, -0.56, 4.92, 0.0, step=(up - 0.02, low))
+        drain(h, r, x)
     icicles(h, [(4.9, 6.9), (-1.6, -0.9)], -0.61, 4.93, "a", 0.28)
     string(h, eave(r, L - 0.25, R + 0.25), "c9", 0.38, neat=0.3, count=39, tag="eave", tail=0.55)
     # Steps up to the landing between the floors.
@@ -180,7 +220,7 @@ def couple(h: House) -> None:
     m, a = h.m, h.a
     L, R, D, floor = -9.4, 6.9, 7.8, 0.52
     r = roof(h, L - 0.6, R + 0.6, -0.6, D + 0.6, 3.12, 0.3, hips=(True, True), walls=(L, R, 0, D))
-    c = roof(h, R - 1.2, 10.35, 0.5, 6.9, 2.92, 0.24, hips=(False, True), walls=(R, 10.2, 0.62, 6.8), rakes=(False, False), gutters=[(R + 0.62, 10.35)])
+    c = roof(h, R - 1.2, 10.35, 0.5, 6.9, 2.92, 0.24, hips=(False, True), walls=(R, 10.2, 0.62, 6.8), rakes=(False, False), gutters=[(R + 0.62, 10.35)], frieze=0)
     top = r.front
     white = coat("#e4e0d4")
     with h.wall((L, 0, 0), 0, R - L, -0.3, top, TAN):
@@ -191,6 +231,7 @@ def couple(h: House) -> None:
         wreath(h, 9.4, floor + 1.52, -0.02, 0.23)
         lantern(h, 10.22, floor + 1.62, much=0.75, tint=BLACK)
         number(h, "1608", 10.12, floor + 1.98, 0.085)
+        h.bell(9.02 - 0.2, floor + 1.15)
         w = bay(h, 13.45, 1.75, 0.8, floor + 0.55, 1.45, TAN, TAN, candles=3)
         h.room("nest", 10.9, 15.3, 4.2, floor, floor + 2.44, [w], seed=12, name="living", tv="fire")
     for x0, y0, yaw, w in ((R, 0, 90, D), (L, D, -90, D), (R, D, 180, R - L)):
@@ -211,7 +252,8 @@ def couple(h: House) -> None:
     stoop(h, R, R + 0.95, 5.9, 1.0, floor, 3, 0.25, mat="concrete", closed=True)
     # The carport stands on wrought iron.
     m.box((10.0, 0.68, 2.62), (10.12, 6.75, 2.86), "trim", WHITE)
-    m.box((R, 0.68, 2.62), (10.0, 0.8, 2.86), "trim", WHITE, skip="r")
+    for y in (0.68, 6.63):
+        m.box((R, y, 2.62), (10.0, y + 0.12, 2.86), "trim", WHITE, skip="r")
     m.poly([(R, 6.8, 2.8), (10.12, 6.8, 2.8), (10.12, 0.7, 2.8), (R, 0.7, 2.8)], "trim", WHITE)
     for y in (0.75, 3.7, 6.65):
         iron_post(h, 10.06, y, -0.1, 2.62, turn=90)
@@ -221,16 +263,18 @@ def couple(h: House) -> None:
     mat(h, 0, -0.35, floor + 0.03, tint=hue("#3c4a30", "wool"), under=True)
     for x in (-1.12, 1.12):
         iron_post(h, x, -0.5, floor, 2.98)
-        rail(h, [(x, -0.62, floor), (x, noses[0][0] + 0.05, floor), (x, noses[-1][0] + 0.05, noses[-1][1])], 0.8)
+        rail(h, [(x, -0.5, floor), (x, noses[0][0] + 0.05, floor), (x, noses[-1][0] + 0.05, noses[-1][1])], 0.8)
     string(h, eave(r, L - 0.5, R + 0.52), "c7", EAVE, ("red", "green"), neat=1, wrong=0, dead=0, tag="eave", tail=0)
     string(h, eave(c, R + 0.75, 10.3), "c7", EAVE, ("red", "green"), neat=1, wrong=0, dead=0, tag="port", tail=0)
-    for k, (x, w, t) in enumerate(((-9.0, 1.15, 0.95), (-7.75, 0.95, 0.75), (-5.2, 1.0, 0.9), (-2.2, 1.1, 0.85), (1.85, 0.85, 0.75))):
+    for k, (x, w, t) in enumerate(((-8.72, 1.0, 0.95), (-7.7, 0.95, 0.75), (-5.2, 1.0, 0.9), (-2.2, 1.1, 0.85), (1.85, 0.85, 0.75))):
         bush(h, x, -0.62, w, w * 0.95, t, 2.3, seed=k, shoots=0.8)
     bush(h, 6.45, -0.6, 0.95, 0.9, 0.85, 2.3, seed=9, shoots=0.8)
     chimney(h, R - 1.6, R - 0.8, 4.0, 4.8, 3.8, 5.7, "brick_tan", smoke=True)
     pipe(h, r, -4.0, 5.2)
     pipe(h, r, 1.6, 5.4, 0.3, 0.06, cap=True)
     downspout(h, L + 0.1, -0.66, 3.02, 0.0)
+    for x in (L + 0.1, R - 0.1):
+        drain(h, r, x)
     if h.fine:
         a.solid_box(L, 0, R, D)
         a.sound("clock", (4.0, 1.5, 1.6))
@@ -245,7 +289,8 @@ def icicles_house(h: House) -> None:
     maroon = coat("#3d1c1c")
     r = roof(h, L - 0.3, R + 0.3, -0.35, D + 0.35, 5.95, 0.62, walls=(L, R, 0, D), gutters=[(L - 0.3, -2.25), (2.25, R + 0.3)])
     top = r.front
-    g = gable_front(h, -2.2, 2.2, -0.85, 4.2, 5.95, 0.92, (-1.9, 1.9, -0.55, 4), gutters=(False, False), rakes=(True, False))
+    g = gable_front(h, -2.2, 2.2, -0.85, 4.2, 5.95, 0.92, (-1.9, 1.9, -0.55, 4), gutters=(False, False), rakes=(True, False), clear=0.04)
+    g.walls = (-0.95, *g.walls[1:])
     p = roof(h, R - 0.05, 10.3, -1.35, 5.6, 3.02, 0.5, walls=(R, 10.05, -1.0, 5.3))
     # Brick to the first floor's ceiling, vinyl above, and the brick stops dead at the corner.
     band = 3.1
@@ -262,6 +307,7 @@ def icicles_house(h: House) -> None:
     with h.wall((-1.9, -0.55, 0), 0, 3.8, -0.3, 6, BRICK, tops=peak(g, 3.8)):
         h.door(1.9, floor + 0.02, coat("#4c1218"), sides=(-1, 1), side=0.34, trim=0.11, hall=0.3)
         wreath(h, 1.9, floor + 1.55, 0.02, 0.25, lights={"n": 18, "colors": ("white",)})
+        h.bell(2.96, floor + 1.15)
         for x in (0.62, 3.18):
             lantern(h, x, floor + 1.75, much=0.7, tint=hue("#8a6a30", "metal"))
         h.window(1.9, 3.35, 1.7, 2.15, (("fix", 1),), (4, 3), trim=0.09, arch=True, fill=BRICK, behind="room")
@@ -274,19 +320,23 @@ def icicles_house(h: House) -> None:
     # Garage: a step forward, 32 pressed panels.
     with h.wall((R, -1.0, 0), 0, 10.05 - R, -0.3, p.front, vinyl, patches=[(0, -0.3, 5.45, 2.35, *BRICK)], corners=WHITE, corner_from=2.35):
         h.garage(7.4 - R, 4.88, 2.13, cols=8, paint=coat("#d9d2c0"))
-        for x in (0.17, 5.28):
-            lantern(h, x, 1.75, much=0, tint=BLACK, tall=0.3)
+        lantern(h, 0.16, 1.75, much=0, tint=BLACK, tall=0.3)  # to the right of the door there is no room for a second
     with h.wall((R, 0, 0), -90, 1.0, -0.3, 3, BRICK, tops=p.gable(1.0, -1.0, turn=True)):
         outlet(h, 0.5, 0.4)
     with h.wall((10.05, -1.0, 0), 90, 6.3, -0.3, 3, vinyl, tops=p.gable(6.3, -1.0), corners=WHITE):
         meter(h, 4.0)
+        tap(h, 1.2)
+        attic(h, p, 3.125, 0.45, 0.5)
+        h.quoin("l", 2.35, BRICK, 6.3)
     with h.wall((10.05, 5.3, 0), 180, 10.05 - R, -0.3, p.front, vinyl, corners=WHITE, ends="l"):
         h.door(3.6, 0.05, coat("#d8d4c8"), style="six", hall=0)
     with h.wall((R, 0, 0), 90, D, -0.3, top, vinyl, tops=r.gable(D), corners=WHITE):
         h.window(6.9, 4.2, 0.9, 1.3, behind="curtain", much=0.08)
+        attic(h, r, D / 2)
     with h.wall((L, D, 0), -90, D, -0.3, top, vinyl, tops=r.gable(D, turn=True), corners=WHITE):
         h.window(2.2, 4.2, 0.9, 1.3, behind="curtain", much=0.1)
         vents(h, 1.4)
+        h.quoin("r", band, BRICK, D)
     with h.wall((R, D, 0), 180, R - L, -0.3, top, vinyl, corners=WHITE):
         h.window(2.0, floor + 0.9, 1.5, 1.1, DH2, behind="curtain", much=0.1, cloth=hue("#f0e0b0", "curtain"))
         h.door(5.2, floor + 0.02, coat("#d8d4c8"), style="fan", hall=0.12)
@@ -305,8 +355,8 @@ def icicles_house(h: House) -> None:
     for k, (x0, x1) in enumerate(((-6.6, -1.3), (1.3, 4.3))):  # big bulbs on stakes along the bed
         string(h, [(x0, -1.35, 0.075), ((x0 + x1) / 2, -1.5, 0.07), (x1, -1.35, 0.075)], "c9", 0.6, neat=0.7, way=(0, 0, 1), tag=f"bed{k}", slump=0.02, tail=0, wrong=0.05)
     mini = {"kind": "mini", "space": 0.12, "colors": ("white",), "n": 32, "wrong": 0}
-    bush(h, -6.3, -0.55, 1.2, 0.95, 0.85, 3, seed=1)
-    bush(h, -4.9, -0.55, 1.35, 0.95, 0.6, 3.5, seed=2)
+    bush(h, -6.2, -0.55, 1.05, 0.95, 0.85, 3, seed=1)
+    bush(h, -4.95, -0.55, 1.3, 0.95, 0.6, 3.5, seed=2)
     bush(h, -2.55, -0.62, 1.15, 1.0, 1.05, 2.8, lights=mini, seed=3)
     bush(h, 1.62, -1.0, 0.95, 0.9, 1.0, 2.8, lights=mini, seed=4)
     bush(h, 3.2, -0.55, 1.4, 0.95, 0.6, 3.5, seed=5)
@@ -318,7 +368,10 @@ def icicles_house(h: House) -> None:
     pipe(h, r, 3.2, 5.4, 0.45, 0.06, cap=True)
     dish(h, (8.6, 3.2, float(p.deck(8.6, 3.2))))
     downspout(h, L + 0.1, -0.41, 5.85, 0.0)
-    downspout(h, 9.93, -1.41, 2.92, -1.0)
+    downspout(h, 9.997, -1.41, 2.92, -1.0)
+    drain(h, r, L + 0.1)
+    drain(h, r, R - 0.1)
+    drain(h, p, 9.93)
     if h.fine:
         a.solid_box(L, 0, R, D)
         a.solid_box(-1.9, -0.55, 1.9, 0)
@@ -348,11 +401,14 @@ def dark(h: House) -> None:
         h.blind(k, 0.3, tint=trim, tilt=30, lean=0.05)
         h.garage(6.2 - L, 2.74, 2.13, cols=4, paint=coat("#c4c1b2"), trim=trim, flush=False, windows=True)
         number(h, "1532", 7.6, floor + 1.95, 0.09, tint=BLACK)
+        h.bell(7.62, floor + 1.18)
     with h.wall((R, 0, 0), 90, D, -0.3, top, old, tops=r.gable(D), corners=trim):
         meter(h, 3.0)
+        attic(h, r, D / 2 + 0.025, 0.55, 0.42)
         h.window(5.5, 1.4, 0.8, 0.7, SLIDE, tint=trim, behind="dark", much=0)
     with h.wall((L, D, 0), -90, D, -0.3, top, old, tops=r.gable(D, turn=True), corners=trim):
         h.window(3.2, floor + 0.95, 0.9, 1.2, tint=trim, behind="curtain", much=0)
+        attic(h, r, D / 2 - 0.025, 0.55, 0.42)
     with h.wall((R, D, 0), 180, R - L, -0.3, top, old, patches=base, corners=trim):
         h.door(6.4, floor + 0.02, coat("#4b3a2c"), style="lights", hall=0)
         for x in (4.2, 9.6, 13.0):
@@ -370,6 +426,8 @@ def dark(h: House) -> None:
     pipe(h, r, 1.0, 4.6, 0.4, 0.06, cap=True, warm=False)
     chimney(h, -4.6, -3.9, 3.9, 4.6, 3.8, 5.0, "brick_old")
     downspout(h, R - 0.1, -0.61, 2.88, 0.0, tint=trim)
+    for x in (L + 0.1, R - 0.1):
+        drain(h, r, x, tint=trim)
     if h.fine:
         a.solid_box(L, 0, R, D)
         a.sound("creak", (0, -0.1, 1.3))
@@ -377,15 +435,16 @@ def dark(h: House) -> None:
 
 def candles(h: House) -> None:
     """Pale blue, five windows wide. Somebody goes round at dusk and turns each candle in its socket until it lights; the porch rail is the only other extravagance."""
-    m, a = h.m, h.a
+    _m, a = h.m, h.a
     L, R, D, floor = -6.4, 6.6, 8.0, 0.75
     blue = ("siding", hue("#afbcc3", "siding"))
     navy = coat("#1a2330")
     r = roof(h, L - 0.2, R + 0.2, -0.32, D + 0.32, 6.08, 0.52, walls=(L, R, 0, D), fascia=0.19)
     top = r.front
     g = roof(h, R - 0.05, 10.3, 1.1, 7.8, 3.0, 0.52, walls=(R, 10.1, 1.4, 7.5))
-    shed_porch(h, -4.15, 4.15, -2.0, 0, 3.55, 0.25)
-    n = gable_front(h, -1.6, 1.6, -2.12, -0.2, 3.62, 0.42, (-1.35, 1.35, -1.8, -0.3), gutters=(False, False), rakes=(True, False), thick=0.14)
+    shed_porch(h, -4.15, 4.15, -2.0, 0, 3.55, 0.21, thick=0.15, gutters=[(-4.15, -1.6), (1.6, 4.15)])
+    n = gable_front(h, -1.6, 1.6, -2.3, -0.2, 3.56, 0.34, (-1.35, 1.35, -2.02, -0.3), gutters=(False, False), rakes=(True, False), thick=0.14, frieze=0, clear=0.04)
+    n.walls = (-2.5, *n.walls[1:])  # no snow of the porch's own before it
     xs = (1.35, 3.85, 6.5, 9.15, 11.65)
     lace = hue("#f2ead6", "curtain")
     with h.wall((L, 0, 0), 0, R - L, -0.3, top, blue, patches=[(0, -0.3, R - L, 0.42, *OLD)], corners=WHITE, corner_from=0.42):
@@ -404,6 +463,7 @@ def candles(h: House) -> None:
         for x in (5.12, 7.68):
             lantern(h, x, floor + 1.65, much=0.6, tint=hue("#a8772c", "metal"), snow=False)
         number(h, "1540", 7.52, floor + 2.02, 0.085)
+        h.bell(7.45, floor + 1.2)
     for x0, y0, yaw, w in ((R, 0, 90, D), (L, D, -90, D), (R, D, 180, R - L)):
         tops = None if yaw == 180 else r.gable(D, turn=yaw < 0)
         with h.wall((x0, y0, 0), yaw, w, -0.3, top, blue, patches=[(0, -0.3, w, 0.42, *OLD)], tops=tops, corners=WHITE, corner_from=0.42):
@@ -416,22 +476,23 @@ def candles(h: House) -> None:
                 vents(h, 7.2)
             else:
                 h.window(5.8 if yaw > 0 else 2.4, 4.22, 0.86, 1.4, grid=(3, 2), shutters=navy, behind="tied", much=0.06, candles=1, cloth=lace)
-                m.box((w / 2 - 0.22, -0.02, 6.9), (w / 2 + 0.22, 0, 7.4), "trim", WHITE, skip="k")
+                attic(h, r, w / 2, 0.5, 0.7)
     # One-car garage, set back.
     with h.wall((R, 1.4, 0), 0, 3.5, -0.3, g.front, blue, corners=WHITE, ends="r"):
         h.garage(8.8 - R, 2.5, 2.13, cols=4, paint=coat("#dcdad0"))
         lantern(h, 0.5, 1.75, much=0, tint=BLACK, tall=0.3)
     with h.wall((10.1, 1.4, 0), 90, 6.1, -0.3, 3, blue, tops=g.gable(6.1, 1.4), corners=WHITE):
         h.window(3.0, 1.1, 0.8, 1.0, grid=(2, 2), behind="dark", much=0)
+        attic(h, g, 3.05, 0.45, 0.5)
     with h.wall((10.1, 7.5, 0), 180, 3.5, -0.3, g.front, blue, corners=WHITE, ends="l"):
         meter(h, 2.6)
-    back_stoop(h, R - 5.6, R - 4.4, D, floor, 4)
+    back_stoop(h, R - 5.6, R - 4.4, D, floor, 4, rails=(1,))
     # The porch: boards on brick, square posts, a white rail with minis looped along it.
     noses = stoop(h, -4.0, 4.0, 0, 1.75, floor, 4, 0.27, steps=(-1.05, 1.05), mat="brick_old", top="planks", top_tint=(0.75, 0.76, 0.78, 0), snow=0.035)
     mat(h, 0, -0.4, floor + 0.03, tint=hue("#4a4438", "wool"))
     for x in (-3.9, -1.2, 1.2, 3.9):
         post(h, x, -1.66, floor, 3.2, 0.17, round_=True)
-    with h.wall((-1.35, -1.8, 0), 0, 2.7, 3.35, 4, blue, tops=peak(n, 2.7)):
+    with h.wall((-1.35, -2.02, 0), 0, 2.7, 3.38, 4, blue, tops=peak(n, 2.7)):
         pass
     for s in (-1, 1):
         rail(h, [(s * 3.82, -1.66, floor), (s * 1.3, -1.66, floor)], kind="wood", posts=False, snow=0.055)
@@ -453,6 +514,9 @@ def candles(h: House) -> None:
     pipe(h, r, 2.4, 5.7)
     downspout(h, L + 0.08, -0.38, 5.98, 0.0)
     downspout(h, R - 0.08, -0.38, 5.98, 0.0)
+    for x in (L + 0.08, R - 0.08):
+        drain(h, r, x)
+    drain(h, g, 10.0)
     if h.fine:
         a.solid_box(L, 0, R, D)
         a.solid_box(R, 1.4, 10.1, 7.5)
@@ -476,7 +540,7 @@ def flake(h: House, x: float, z: float, size: float, turn: float, y: float = 0.0
 
 def kids(h: House) -> None:
     """Three children and one box of lights each. They were allowed as high as they could reach."""
-    m, a = h.m, h.a
+    _m, a = h.m, h.a
     L, S, R, D, floor = -9.4, -3.35, 9.4, 7.9, 0.4
     almond, green = ("siding_wide", hue("#dccf9f", "siding_wide")), coat("#2c4433")
     r = roof(h, S - 0.05, R + 0.3, -0.5, D + 0.5, 3.12, 0.34, walls=(S, R, 0, D), slides=[(6.7, 1.2, 0.5)])
@@ -492,11 +556,11 @@ def kids(h: House) -> None:
             q = h.window(x, 3.42, 1.3, 1.12, SLIDE, shutters=green, behind="curtain", much=(0.12, 0.07)[k], cloth=hue(("#9db4d6", "#eec3b4")[k], "curtain"), look=("parted", "aside")[k], thing=("bear", "bowl")[k], part=("poster", "gallery")[k], paper=("blue", "cream")[k], gap=(0.3, 0.0)[k])
             for i in range(4):
                 flake(h, q[0] + (q[2] - q[0]) * (0.16 + 0.23 * i), q[1] + 0.3 + 0.5 * ((i * 0.618 + 0.3 * k) % 1), 0.1 + 0.05 * (i % 2), i * 0.7)
-        with h.at((3.02, 0, 5.35)):
-            m.box((-0.28, -0.02, -0.2), (0.28, 0, 0.2), "trim", WHITE, skip="k")
+        attic(h, g, (S - L) / 2, 0.55, 0.42)
     with h.wall((S, D, 0), 180, S - L, -0.3, 6, almond, patches=[(0, -0.3, S - L, band, *OLD)], tops=peak(g, S - L), corners=WHITE, corner_from=band):
         h.window(1.6, 3.42, 1.3, 1.12, SLIDE, behind="curtain", much=0.1)
         h.window(4.5, 1.1, 1.0, 0.7, SLIDE, behind="dark", much=0)
+        attic(h, g, (S - L) / 2, 0.55, 0.42)
     side = g.z - g.fascia + 0.03
     with h.wall((L, D, 0), -90, D + 0.35, -0.3, side, almond, patches=[(0, -0.3, D + 0.35, band, *OLD)], corners=WHITE, corner_from=band):
         h.window(3.0, 3.42, 1.0, 1.1, SLIDE, behind="curtain", much=0.1, cloth=hue("#9db4d6", "curtain"))
@@ -513,6 +577,7 @@ def kids(h: House) -> None:
         h.door(3.35, floor + 0.02, coat("#8e2a1c"), style="lights", storm=coat("#d8d5ca"), hall=0.2)
         wreath(h, 3.35, floor + 1.34, -0.02, 0.2, lights={"n": 10, "colors": FACTORY})  # hung at the height of the one who hung it
         lantern(h, 4.18, floor + 1.62, much=0.7, tint=BLACK)
+        h.bell(3.96, floor + 1.15)
         w = h.window(7.0, floor + 0.55, 2.5, 1.45, PICTURE, shutters=green, behind="room")
         h.room("living", 4.35, 9.35, 4.3, floor, floor + 2.44, [w], seed=17, name="living", sofa="plaid_blue", sofa_style="square", tv="snowman", wall="cream", carpet="rust", curtains="drapes", drape="#8a6a3a", stockings=5, tale="handmade", without=("cards", "photos"))
         for i, (x, z, q) in enumerate(((0.12, 0.9, 0.12), (0.36, 1.18, 0.1), (0.84, 1.12, 0.14), (0.9, 0.3, 0.1), (0.1, 0.35, 0.1))):
@@ -524,6 +589,8 @@ def kids(h: House) -> None:
     with h.wall((R, 0, 0), 90, D, -0.3, top, almond, tops=r.gable(D), corners=WHITE):
         h.window(5.6, floor + 0.95, 1.0, 1.0, SLIDE, behind="curtain", much=0.09)
         vents(h, 2.0)
+        attic(h, r, D / 2, 0.55, 0.42)
+        h.quoin("l", 0.86, OLD, D)
     with h.wall((R, D, 0), 180, R - S, -0.3, top, almond, corners=WHITE, ends="l"):
         h.window(2.0, floor + 0.95, 1.2, 1.0, SLIDE, behind="curtain", much=0.02)
         h.window(5.4, floor + 1.1, 1.1, 0.95, behind="curtain", much=0.13, cloth=hue("#f0dca0", "curtain"))
@@ -550,6 +617,8 @@ def kids(h: House) -> None:
     pipe(h, r, 6.0, 5.2, 0.45, 0.06, cap=True)
     chimney(h, S + 0.05, S + 0.8, 4.6, 5.5, 4.0, 6.6, "brick_old", smoke=True)
     downspout(h, R - 0.1, -0.56, 3.02, 0.0)
+    drain(h, r, R - 0.1)
+    drain(h, g, D - 0.12)
     icicles(h, [(5.9, 7.5)], -0.615, 3.03, "k", 0.3)
     if h.fine:
         a.solid_box(L, -0.35, S, D)
@@ -558,71 +627,105 @@ def kids(h: House) -> None:
 
 
 def blue(h: House) -> None:
-    """One colour, bought for one house: deep blue, nothing else, and behind the curtains a few lamps low."""
-    _m, a = h.m, h.a
+    """One colour, bought for one house: deep blue, nothing else, and behind the curtains a few lamps low.
+    Below the roof only the outside: what stands behind the ground floor's windows and the open door is `blue_in`, built by tools/blue/, whose bplan.py holds the same openings."""
+    m, a = h.m, h.a
     L, R, D, floor = -4.9, 4.8, 7.3, 0.45
     grey = ("siding_wide", hue("#b9bcb8", "siding_wide"))
     dim = coat("#262f3a")
     r = roof(h, L - 0.12, R + 0.12, -0.28, D + 0.28, 3.06, 0.95, walls=(L, R, 0, D))
     g = gable_front(h, 5.65, 9.15, 1.7, 7.6, 2.62, 0.6, (5.85, 8.95, 2.0, 7.4), rakes=(True, True))
     top = r.front
+
+    def bare(*where: float, **more: object) -> Rect:
+        """A window of the ground floor. It counts as those with a box behind them do, or the windows upstairs would all be furnished anew."""
+        h.windows += 1
+        return h.window(*where, behind="room", **more)  # type: ignore[arg-type]
+
     with h.wall((L, 0, 0), 0, R - L, -0.3, top, grey, patches=[(0, -0.3, R - L, 0.3, "concrete", PLAIN)], corners=WHITE, corner_from=0.3):
-        h.window(1.35, floor + 0.7, 0.92, 1.4, grid=(3, 2), trim=0.085, shutters=dim, behind="shade", much=0.07, down=0.7, thing="frames", part="wardrobe", cloth=hue("#d8ccae", "curtain"))
-        h.window(3.25, floor + 0.7, 0.92, 1.4, grid=(3, 2), trim=0.085, shutters=dim, behind="curtain", much=0.1, look="sheer", thing="amaryllis", part="gallery", cloth=hue("#8a9ab8", "curtain"))
-        h.door(4.9, floor + 0.02, coat("#1c2c4c"), trim=0.12, hall=0)
-        wreath(h, 4.9, floor + 1.5, 0.02, 0.24, bow=None, lights={"n": 24, "colors": ("blue",)})
+        bare(1.35, floor + 0.7, 0.92, 1.4, grid=(3, 2), trim=0.085, shutters=dim)
+        bare(3.25, floor + 0.7, 0.92, 1.4, grid=(3, 2), trim=0.085, shutters=dim)
+        # The front door stands open: a frame, a sill, and the hole.
+        way = (4.9 - 0.455, floor, 4.9 + 0.455, floor + 2.05)
+        h.way(way)
+        ring(m, way, 0.12, -0.03, 0.0, "trim", WHITE, inner=0.09, grow=True)
+        m.box((way[0], -0.04, floor - 0.03), (way[2], 0.09, floor + 0.012), "metal", hue("#8a7a58", "metal"), skip="kb")
         lantern(h, 5.72, floor + 1.6, much=0, tint=BLACK)
-        # The one he sits in: curtains pushed aside no further than one needs to see the walk.
-        w = h.window(7.55, floor + 0.7, 1.7, 1.4, DH2, (3, 2), trim=0.085, shutters=dim, behind="room")
-        h.room("alone", 5.9, 9.4, 3.9, floor, floor + 2.44, [w], seed=97, name="living")
-        for x0, x1 in ((w[0] - 0.1, w[0] + 0.4), (w[2] - 0.36, w[2] + 0.1)):
-            h.drape(x0, x1, w[1] - 0.08, w[3] + 0.05, 0.27, hue("#a8b0c0", "curtain"))
-        number(h, "1528", 5.5, floor + 1.95, 0.085, tint=BLACK)
+        # The one he sits in.
+        h.window(7.55, floor + 0.7, 1.7, 1.4, DH2, (3, 2), trim=0.085, shutters=dim, behind="room")
+        h.strings = 137  # what hung in his room went in with it; the strings outside keep their numbers
+        number(h, "1528", 5.56, floor + 1.95, 0.085, tint=BLACK)
+        h.bell(5.6, floor + 1.15)
     for x0, y0, yaw, w in ((R, 0, 90, D), (L, D, -90, D), (R, D, 180, R - L)):
         with h.wall((x0, y0, 0), yaw, w, -0.3, top, grey, tops=None if yaw == 180 else r.gable(D, turn=yaw < 0), corners=WHITE):
             if yaw == 180:
-                for x in (1.6, 7.6):
-                    h.window(x, floor + 0.8, 0.9, 1.25, grid=(3, 2), behind="curtain", much=0.12 if x < 3 else 0)
-                h.door(4.6, floor + 0.02, coat("#3a4048"), hall=0)
+                bare(2.8, floor + 1.05, 0.9, 1.0, grid=(3, 1))  # over the sink, over the tub, the bedroom's
+                h.window(5.98, floor + 1.3, 0.6, 0.7, behind="room")
+                bare(7.6, floor + 0.8, 0.9, 1.25, grid=(3, 2))
+                h.door(4.6, floor + 0.02, coat("#c2c4c4"), hall=0)
             else:
+                attic(h, r, w / 2, 0.45, 0.6)
                 h.window(w / 2, 3.75, 0.8, 1.15, grid=(3, 2), shutters=dim, behind="curtain", much=0.08 if yaw > 0 else 0)
-                h.window(w / 2 + 1.4, floor + 0.8, 0.8, 1.2, grid=(3, 2), behind="curtain", much=0 if yaw > 0 else 0.09)
+                bare(w / 2 + 1.4, floor + 0.8, 0.8, 1.2, grid=(3, 2))
                 if yaw < 0:
                     meter(h, 1.6)
                     vents(h, 5.6)
+                    tap(h, 6.6)
     with h.wall((5.85, 2.0, 0), 0, 3.1, -0.3, 4, grey, tops=peak(g, 3.1), corners=WHITE):
         h.garage(1.55, 2.5, 2.05, cols=4, paint=coat("#c9ccc8"), windows=True)
+        attic(h, g, 1.55, 0.36, 0.36)
     for x0, y0, yaw, w in ((8.95, 2.0, 90, 5.4), (5.85, 7.4, -90, 5.4)):
         with h.wall((x0, y0, 0), yaw, w, -0.3, g.z - g.fascia + 0.03, grey, corners=WHITE):
             pass
     with h.wall((8.95, 7.4, 0), 180, 3.1, -0.3, 4, grey, tops=peak(g, 3.1), corners=WHITE):
-        pass
+        attic(h, g, 1.55, 0.36, 0.36)
     back_stoop(h, R - 5.2, R - 4.0, D, floor, 2)
-    stoop(h, -0.9, 0.9, 0, 1.1, floor, 3, 0.29)
+    stoop(h, -0.9, 0.9, 0, 1.1, floor, 3, 0.29, solid=False)  # one walks up it
     mat(h, 0, -0.35, floor + 0.03, tint=hue("#30343a", "wool"), under=True)
     for x in (-0.84, 0.84):
-        rail(h, [(x, -0.04, floor), (x, -1.06, floor), (x, -1.6, 0.15)])
+        rail(h, [(x, -0.08, floor), (x, -1.06, floor), (x, -1.6, 0.15)])
     only = {"colors": ("blue",), "wrong": 0}
     string(h, eave(r, L - 0.05, R + 0.05), "c9", EAVE, neat=0.6, tag="eave", dead=0.05, tail=0.3, **only)
     string(h, [(-0.62, -0.09, floor + 0.1), (-0.62, -0.09, floor + 2.2), (0.62, -0.09, floor + 2.2), (0.62, -0.09, floor + 0.1)], "c9", 0.3, neat=0.6, tag="door", way=(0, -0.8, -0.5), tail=0.1, slump=0.03, **only)
     string(h, rake_line(g, 5.65, 9.15, 1.64), "c9", EAVE, neat=0.55, tag="garage", tail=0.4, slump=0.08, **only)
     for x in (-0.84, 0.84):
         spiral(h, (x, -0.04, floor + 0.86), (x, -1.06, floor + 0.86), 0.045, 0.16, "c7", 0.2, ("blue",), tag=f"{x}")
+    # The storm door, held back on its chain; the wreath hangs on the blue door behind it, which stands open into the hall (tools/blue/bwalls.py, `leaf`).
+    storm = coat("#c9ccc8")
+    with h.at((0.44, -0.03, 0), -79):
+        z0, z1, mid, wide = floor + 0.03, floor + 2.02, floor + 0.87, 0.88
+        for q in ((0, z0, 0.065, z1), (wide - 0.065, z0, wide, z1), (0.065, z1 - 0.065, wide - 0.065, z1), (0.065, mid - 0.03, wide - 0.065, mid + 0.03), (0.065, z0, wide - 0.065, z0 + 0.3)):
+            m.box((q[0], -0.012, q[1]), (q[2], 0.012, q[3]), *storm)
+        if h.fine:
+            for u, v in ((z0 + 0.3, mid - 0.03), (mid + 0.03, z1 - 0.065)):
+                a.pane.poly([(0.065, 0, u), (wide - 0.065, 0, u), (wide - 0.065, 0, v), (0.065, 0, v)], "glass_dark")
+            for y in (-0.05, 0.012):
+                m.box((wide - 0.047, y, floor + 0.93), (wide - 0.023, y + 0.038, floor + 1.07), "metal", BLACK)
+            a.solid_box(0, -0.03, wide, 0.03)
+    with h.at((0.433, 0.158, 0), 83), h.at((0.44, 0.004, 0), 180):
+        n, h.strings = h.strings, 0
+        wreath(h, 0, floor + 1.42, -0.05, 0.2, bow=None, lights={"n": 18, "colors": ("blue",)})
+        h.strings = n
     for k, (x, w, t) in enumerate(((-4.2, 1.15, 0.95), (-2.6, 1.1, 0.8), (1.75, 1.0, 0.85), (3.6, 1.2, 0.7))):
         bush(h, x, -0.62, w, w * 0.85, t, 2.4, lights={"n": (20, 16, 17, 14)[k], "colors": ("blue",), "wrong": 0, "low": -8}, seed=60 + k)
-    chimney(h, -0.35, 0.45, 3.35, 3.95, 5.8, 7.5, "brick_old", smoke=True)
+    chimney(h, 0.15, 0.95, 3.35, 3.95, 5.8, 7.5, "brick_old", smoke=True)  # it comes down between the passage and the living room
     pipe(h, r, 2.4, 5.4)
     downspout(h, L + 0.08, -0.34, 2.96, 0.0)
+    for x in (L + 0.08, R - 0.08):
+        drain(h, r, x)
+    drain(h, g, 7.28)
+    drain(h, g, 7.28, front=True)
     icicles(h, [(1.6, 3.4)], -0.395, 2.97, "b", 0.22)
     if h.fine:
-        a.solid_box(L, 0, R, D)
+        for z, y0, y1 in ((floor, -1.1, 0.0), (floor * 2 / 3, -1.39, -1.1), (floor / 3, -1.68, -1.39)):
+            a.floor([(-0.9, y0), (0.9, y0), (0.9, y1), (-0.9, y1)], z + 0.02, "snow")
         a.solid_box(5.85, 2.0, 8.95, 7.4)
         a.sound("hum", (0.7, -0.2, 0.6))
 
 
 def engineer(h: House) -> None:
     """He drew it first. Every edge the house has, a bulb every fifteen inches, sockets all the same way; the string on the garage goes by a flasher of his own."""
-    m, a = h.m, h.a
+    _m, a = h.m, h.a
     L, R, D, floor = -3.9, 8.6, 8.2, 0.45
     tan = ("siding", hue("#c6bfae", "siding"))
     slate = coat("#39424a")
@@ -637,13 +740,16 @@ def engineer(h: House) -> None:
         h.room("bench", 0.2, 3.25, 3.4, floor, floor + 2.44, [k], seed=98, name="bench", far=2200)
         h.door(3.9, floor + 0.02, coat("#23303c"), sides=(1,), side=0.32, hall=0.25)
         lantern(h, 3.1, floor + 1.7, much=0.7, tint=BLACK)
-        number(h, "1516", 2.98, floor + 2.12, 0.1, tint=BLACK)
+        number(h, "1516", 2.94, floor + 2.12, 0.1, tint=BLACK)
+        h.bell(4.92, floor + 1.15)
         w = h.window(8.6, floor + 0.55, 2.7, 1.55, PICTURE, (2, 2), shutters=slate, louvre=False, behind="room")
         h.room("living", 6.1, 11.1, 4.3, floor, floor + 2.44, [w], preset="silver", name="living", tale="trains", without=("cards", "art"))
         for x, w_ in ((1.6, 1.0), (4.3, 1.0), (7.4, 1.0), (10.4, 1.0)):
             h.window(x, 4.15, w_, 1.35, grid=(3, 2), shutters=slate, louvre=False, behind="blind" if x == 7.4 else "curtain", much={1.6: 0.09, 4.3: 0.08, 7.4: 0.12, 10.4: 0.0}[x], down=1.0, thing={1.6: "ship", 4.3: "clock"}.get(x))
     for x0, y0, yaw, w in ((R, 0, 90, D), (L, D, -90, D), (R, D, 180, R - L)):
         with h.wall((x0, y0, 0), yaw, w, -0.3, top, tan, tops=None if yaw == 180 else r.gable(D, turn=yaw < 0), corners=WHITE):
+            if yaw < 0:
+                attic(h, r, w / 2, 0.5, 0.7)
             if yaw == 180:
                 for x in (2.0, 6.2, 10.4):
                     h.window(x, 4.15, 1.0, 1.35, grid=(3, 2), behind="curtain", much={2.0: 0.09, 6.2: 0.0, 10.4: 0.1}[x])
@@ -651,17 +757,19 @@ def engineer(h: House) -> None:
                 h.door(6.4, floor + 0.02, coat("#d8d4c8"), style="fan", hall=0.1)
             elif yaw == 90:
                 h.window(5.8, 4.15, 0.9, 1.3, behind="curtain", much=0.08)
-                meter(h, 5.2)
-                vents(h, 6.4)
+                h.quoin("l", band, OLD, D)
+                meter(h, 5.75)
+                vents(h, 6.7)
     with h.wall((-9.45, -1.2, 0), 0, 5.6, -0.3, 5, tan, patches=[(0, -0.3, 5.6, 1.0, *OLD)], tops=peak(g, 5.6), corners=WHITE, corner_from=1.0):
         h.garage(-6.6 + 9.45, 4.88, 2.13, cols=8, paint=coat("#d6d2c6"))
-        outlet(h, 5.42, 0.55)
-        m.box((2.8 - 0.3, -0.02, 3.6), (2.8 + 0.3, 0, 4.0), "trim", WHITE, skip="k")
+        outlet(h, 5.47, 0.55)
+        attic(h, g, 2.8, 0.55, 0.55)
     for x0, y0, yaw, w in ((-3.85, -1.2, 90, 7.2), (-9.45, 6.0, -90, 7.2)):
         with h.wall((x0, y0, 0), yaw, w, -0.3, g.z - g.fascia + 0.03, tan, patches=[(0, -0.3, w, 1.0, *OLD)], corners=WHITE, corner_from=1.0):
             pass
     with h.wall((-3.85, 6.0, 0), 180, 5.6, -0.3, 5, tan, tops=peak(g, 5.6), corners=WHITE):
         h.door(1.4, 0.05, coat("#d8d4c8"), hall=0)
+        attic(h, g, 2.8, 0.55, 0.55)
     p = shed_porch(h, -1.7, 2.1, -1.75, 0, 3.12, 0.3, thick=0.14)
     stoop(h, -1.55, 1.95, 0, 1.5, floor, 3, 0.3, steps=(-0.75, 0.85), mat="brick_old", snow=0.03)
     mat(h, 0, -0.35, floor + 0.03, tint=hue("#2a2c30", "wool"))
@@ -687,6 +795,9 @@ def engineer(h: House) -> None:
     dish(h, (7.6, D / 2 + 1.4, float(r.deck(7.6, D / 2 + 1.4))))
     chimney(h, R - 0.02, R + 0.6, 3.6, 5.0, -0.3, 9.1, "brick_old", smoke=True)
     downspout(h, R - 0.2, -0.41, 5.85, 0.0)
+    for x in (L + 0.1, R - 0.1):
+        drain(h, r, x)
+    drain(h, g, 5.88)
     if h.fine:
         a.solid_box(L, 0, R, D)
         a.solid_box(-9.45, -1.2, -3.85, 6.0)
@@ -709,7 +820,8 @@ def party(h: House) -> None:
         h.room("kitchen", G - L + 0.15, G - L + 4.05, 3.8, floor, floor + 2.44, [k], preset="oak", name="kitchen", tale="dishes")
         h.door(-L, floor + 0.02, coat("#1f3c34"), style="oval", storm=coat("#dcd8cc"), sides=(1,), hall=0.4, knob=-1)
         lantern(h, -0.78 - L, floor + 1.62, much=0.9)
-        number(h, "1600", 1.12 - L, floor + 1.75, 0.09)
+        number(h, "1600", 1.02 - L, floor + 1.75, 0.09)
+        h.bell(-0.62 - L, floor + 1.15)
         w = h.window(3.95 - L, floor + 0.5, 2.7, 1.5, PICTURE, shutters=white, sill_of=BRICK, behind="room")
         h.room("living", 1.45 - L, 6.55 - L, 4.4, floor, floor + 2.44, [w], seed=23, name="living", layout="chimney", wall="mustard", carpet="beige", sofa="green", tv="film", curtains="tied", stockings=4, tale="glasses", without=("coffee",))
         b = h.window(8.0 - L, floor + 1.0, 1.4, 1.0, SLIDE, shutters=white, sill_of=BRICK, behind="room")
@@ -721,10 +833,13 @@ def party(h: House) -> None:
                 h.window(6.0, floor + 0.5, 2.0, 1.45, DH2, sill_of=BRICK, behind="curtain", much=0.14)
                 h.door(10.2, floor + 0.02, coat("#d8d4c8"), style="fan", hall=0.3)
                 h.window(13.4, floor + 1.0, 1.4, 1.0, SLIDE, sill_of=BRICK, behind="curtain", much=0.16, cloth=hue("#f4e6b8", "curtain"))
-            elif yaw == 90:
+            else:
+                attic(h, r, w / 2 + (0.075 if yaw < 0 else -0.075), 0.55, 0.42)
+            if yaw == 90:
                 h.window(5.4, floor + 1.0, 1.0, 1.0, SLIDE, sill_of=BRICK, behind="curtain", much=0.11)
                 meter(h, 2.6)
                 vents(h, 3.6)
+                tap(h, 1.1)
     back_stoop(h, R - 10.9, R - 9.5, D, floor, 2)
     stoop(h, -1.35, 1.45, 0, 1.5, floor, 2, 0.32, mat="brick", snow=0.022)
     mat(h, 0, -0.35, floor + 0.01, tint=hue("#8a2018", "wool"))
@@ -735,7 +850,7 @@ def party(h: House) -> None:
     y, z = r.y0 - 0.18, r.z - 0.115
     string(h, [(L - 0.2, y, z), (-3.7, y, z)], "c9", EAVE, neat=0.35, tag="left", tail=0)
     fallen(h, [(-3.7, y, z), (-3.35, y, 2.45), (-3.0, y - 0.02, 1.7), (-2.75, y - 0.03, 0.95), (-2.62, y - 0.1, 0.35), (-2.45, y - 0.3, 0.06), (-1.9, y - 0.75, 0.04), (-2.3, y - 1.25, 0.05), (-3.2, y - 1.2, 0.04), (-3.7, y - 0.8, 0.05)], tag="down")
-    for k, (x, w, t) in enumerate(((-6.0, 1.1, 0.75), (-3.0, 1.0, 0.7), (2.35, 1.3, 0.8), (5.55, 1.35, 0.8), (7.35, 1.15, 0.95), (8.9, 1.1, 0.85))):
+    for k, (x, w, t) in enumerate(((-6.0, 1.1, 0.75), (-3.0, 1.0, 0.7), (2.35, 1.3, 0.8), (5.55, 1.35, 0.8), (7.35, 1.15, 0.95), (8.65, 1.0, 0.85))):
         lit = {"kind": "mini", "n": 50, "space": 0.11, "colors": ("red", "green", "amber", "blue")} if k in (2, 3) else None
         bush(h, x, -0.62, w, w * 0.8, t, 2.4, lights=lit, seed=80 + k)
     chimney(h, 6.6, 7.4, 3.6, 4.5, 3.8, 5.4, smoke=True)
@@ -744,6 +859,8 @@ def party(h: House) -> None:
     pipe(h, r, 4.0, 5.2, 0.1, 0.1, cap=True, warm=False)
     downspout(h, L + 0.1, -0.71, 2.86, 0.0)
     downspout(h, R - 0.1, -0.71, 2.86, 0.0)
+    for x in (L + 0.1, R - 0.1):
+        drain(h, r, x)
     icicles(h, [(-1.4, 0.9)], -0.765, 2.87, "p", 0.25)
     if h.fine:
         a.solid_box(L, 0, R, D)
@@ -751,49 +868,61 @@ def party(h: House) -> None:
 
 
 def grandmother(h: House) -> None:
-    """A white cape with green shutters. The tree came out of its box for the thirtieth time; its bubble lights still work. Upstairs lamps are on in both the rooms that are kept ready."""
+    """A white cape with green shutters. The tree came out of its box for the thirtieth time; its bubble lights still work. Upstairs lamps are on in both the rooms that are kept ready.
+    Only the outside: what stands behind its windows and the open door, upstairs too, is `grandmother_in`, built by tools/gran/, whose gplan.py and gup.py hold the same openings."""
     m, a = h.m, h.a
     L, R, D, floor = -4.7, 5.1, 7.3, 0.48
     white, green = ("siding", hue("#e6e3d8", "siding")), coat("#23452f")
-    r = roof(h, L - 0.14, R + 0.14, -0.3, D + 0.3, 3.05, 0.92, walls=(L, R, 0, D))
+    r = roof(h, L - 0.14, R + 0.14, -0.3, D + 0.3, 3.05, 0.92, walls=(L, R, 0, D), cut=[(x - 0.6, x + 0.6, 0.72, 2.32) for x in (-2.35, 2.75)])  # one looks out through the dormers
     top = r.front
     g = gable_front(h, -9.25, -5.95, 2.3, 8.0, 2.6, 0.62, (-9.05, -6.15, 2.6, 7.8), rakes=(True, True))
-    lace = hue("#f3ecda", "curtain")
+
+    def bare(*where: float, **more: object) -> None:
+        """A window with a room of `grandmother_in` behind it."""
+        h.window(*where, behind="room", **more)  # type: ignore[arg-type]
+        h.windows += 1
+
     with h.wall((L, 0, 0), 0, R - L, -0.3, top, white, patches=[(0, -0.3, R - L, 0.32, *OLD)], corners=WHITE, corner_from=0.32):
-        w = h.window(7.6, floor + 0.55, 1.9, 1.5, DH2, (3, 2), trim=0.085, shutters=green, behind="room")
-        h.room("living", 5.35, 9.6, 3.9, floor, floor + 2.44, [w], preset="widow", name="living", window=(2.25, 1.9, 1.5, 0.55), tv="carols", tale="vigil", without=("cards", "photos"))
-        with h.at((7.35, 0.62, floor)):  # the tree stands on a small round table right behind the glass
-            m.lathe([(0.16, 0), (0.03, 0.05), (0.03, 0.5), (0.3, 0.52), (0.3, 0.55), (0, 0.551)], "walnut", 14 if h.fine else 6)
-            m.lathe([(0.34, 0.4), (0.31, 0.553), (0, 0.556)], "cloth_plain", 14 if h.fine else 6, tint=hue("#a01c1c", "cloth_plain"))
-            little_tree(h, 0, 0, 0.55, 0.85, [("bubble", 9, ("red", "amber", "green")), ("c7", 14, ("red", "green", "amber", "blue"))])
-        h.window(1.25, floor + 0.7, 0.92, 1.4, grid=(3, 2), trim=0.085, shutters=green, shutter=0.28, behind="tied", much=0.09, cloth=lace, thing="violet", part="form", paper="rose")
-        h.window(3.2, floor + 0.7, 0.92, 1.4, grid=(3, 2), trim=0.085, shutters=green, shutter=0.28, behind="tied", much=0.1, cloth=lace, thing="cat", part="gallery", paper="sage")
-        h.door(4.7, floor + 0.02, coat("#7c1a18"), style="fan", storm=coat("#dedacd"), hall=0.18, trim=0.12)
+        h.window(7.6, floor + 0.55, 1.9, 1.5, DH2, (3, 2), trim=0.085, shutters=green, behind="room")
+        h.strings = 174  # the living room's and the tree's went in with them; the strings outside keep their numbers
+        bare(1.25, floor + 0.7, 0.92, 1.4, grid=(3, 2), trim=0.085, shutters=green, shutter=0.28)
+        bare(3.2, floor + 0.7, 0.92, 1.4, grid=(3, 2), trim=0.085, shutters=green, shutter=0.28)
+        # The front door stands open: a frame, a sill, and the hole.
+        way = (4.7 - 0.455, floor, 4.7 + 0.455, floor + 2.05)
+        h.way(way)
+        ring(m, way, 0.12, -0.03, 0.0, "trim", WHITE, inner=0.09, grow=True)
+        m.box((way[0], -0.04, floor - 0.03), (way[2], 0.09, floor + 0.012), "metal", hue("#8a7a58", "metal"), skip="kb")
         lantern(h, 5.5, floor + 1.62, much=0.6)
-        number(h, "1488", 5.38, floor + 2.0, 0.08)
+        number(h, "1476", 5.38, floor + 2.0, 0.08)
+        h.bell(5.33, floor + 1.15)
         newspaper_box(h, 5.66, floor + 0.98)
     for x0, y0, yaw, w_ in ((R, 0, 90, D), (L, D, -90, D), (R, D, 180, R - L)):
-        with h.wall((x0, y0, 0), yaw, w_, -0.3, top, white, tops=None if yaw == 180 else r.gable(D, turn=yaw < 0), corners=WHITE):
+        with h.wall((x0, y0, 0), yaw, w_, -0.3, top, white, patches=[(0, -0.3, w_, 0.32, *OLD)], tops=None if yaw == 180 else r.gable(D, turn=yaw < 0), corners=WHITE):
             if yaw == 180:
-                h.window(2.0, floor + 0.8, 0.9, 1.25, grid=(3, 2), behind="tied", much=0.09, cloth=lace)
-                h.window(7.4, floor + 1.05, 1.0, 1.0, grid=(3, 1), behind="tied", much=0.09, cloth=hue("#f3e2b2", "curtain"))
-                h.door(4.8, floor + 0.02, coat("#23452f"), style="lights", hall=0.05)
+                bare(2.0, floor + 0.8, 0.9, 1.25, grid=(3, 2))
+                bare(7.4, floor + 1.05, 1.0, 1.0, grid=(3, 1))
+                h.door(4.8, floor + 0.02, coat("#cfc9b8"), style="lights", hall=0.05)
             else:
-                h.window(w_ / 2, 3.8, 0.8, 1.1, grid=(3, 2), shutters=green, behind="tied", much=0.0 if yaw > 0 else 0.1, cloth=lace)
-                h.window(w_ / 2 + (1.5 if yaw > 0 else -1.5), floor + 0.8, 0.85, 1.25, grid=(3, 2), behind="tied", much=0.09, cloth=lace)
                 if yaw < 0:
+                    bare(w_ / 2, 3.8, 0.8, 1.1, grid=(3, 2), shutters=green)
+                    h.strings += 1  # one hung in the box behind it; the strings outside keep their numbers
+                bare(w_ / 2 + (1.5 if yaw > 0 else -1.5), floor + 0.8, 0.85, 1.25, grid=(3, 2))
+                if yaw < 0:
+                    attic(h, r, w_ / 2, 0.45, 0.6)
                     meter(h, 6.0)
                     vents(h, 4.6)
+                    tap(h, 1.0)
     # Two dormers, both lit; the right one more.
-    for k, x in enumerate((-2.35, 2.75)):
+    for x in (-2.35, 2.75):
         half, _zf, zt = 0.68, 3.95, 5.1
-        y0 = 0.7
+        y0, first = 0.7, len(m.faces)
         d = gable_front(h, x - half - 0.16, x + half + 0.16, y0 - 0.16, 4.0, zt + 0.12, 0.75, (x - half, x + half, y0, 3.5), gutters=(False, False), rakes=(True, False), thick=0.13, fascia=0.11)
         with h.wall((x - half, y0, 0), 0, 2 * half, 3.4, 6, white, tops=peak(d, 2 * half), corners=WHITE, corner_from=3.4):
-            h.window(half, 4.02, 0.78, 1.02, grid=(3, 2), trim=0.075, behind="tied", much=0.24 if k else 0.17, cloth=lace, depth=0.8, high=0.42, thing="bear" if k else "globe", part="gallery" if k else "wardrobe")
+            bare(half, 4.02, 0.78, 1.02, grid=(3, 2), trim=0.075)
         for s in (-1, 1):
             with h.wall((x + s * half, y0 if s > 0 else 3.4, 0), 90 * s, 2.7, 3.4, zt + 0.1, white):
                 pass
+        outdoors(m, first, r)
     # A small porch roof on two posts.
     n = gable_front(h, -1.05, 1.05, -1.35, 0.6, 2.98, 0.5, (-0.9, 0.9, -1.15, 0.4), gutters=(False, False), rakes=(True, False), thick=0.13)
     with h.wall((-0.9, -1.15, 0), 0, 1.8, 2.72, 4, white, tops=peak(n, 1.8)):
@@ -803,18 +932,19 @@ def grandmother(h: House) -> None:
         m.box((x, -1.14, 2.72), (x + 0.1, 0, 3.1), "trim", WHITE, skip="t")
     for x in (-0.84, 0.84):
         post(h, x, -1.08, floor, 2.73, 0.11)
-    noses = stoop(h, -1.0, 1.0, 0, 1.2, floor, 3, 0.29)
+    noses = stoop(h, -1.0, 1.0, 0, 1.2, floor, 3, 0.29, solid=False)  # one walks up it
     mat(h, 0, -0.35, floor + 0.03, tint=hue("#4c3a24", "wool"))
     for x in (-0.92, 0.92):
         rail(h, [(x, noses[0][0] + 0.06, floor), (x, noses[-1][0] + 0.08, noses[-1][1])], 0.8, posts=True)
     # A one-car garage at the back of the drive, shut since the car was sold.
     with h.wall((-9.05, 2.6, 0), 0, 2.9, -0.3, 4, white, tops=peak(g, 2.9), corners=WHITE):
         h.garage(1.45, 2.4, 2.02, cols=4, rows=4, paint=coat("#d5d1c4"), windows=True)
+        attic(h, g, 1.45, 0.36, 0.36)
     for x0, y0, yaw in ((-6.15, 2.6, 90), (-9.05, 7.8, -90)):
         with h.wall((x0, y0, 0), yaw, 5.2, -0.3, g.z - g.fascia + 0.03, white, corners=WHITE):
             pass
     with h.wall((-6.15, 7.8, 0), 180, 2.9, -0.3, 4, white, tops=peak(g, 2.9), corners=WHITE):
-        pass
+        attic(h, g, 1.45, 0.36, 0.36)
     back_stoop(h, R - 5.4, R - 4.2, D, floor, 2)
     faded = ("red", "green", "amber", "orange", "white")
     string(h, eave(r, L, -1.15), "c7", EAVE, faded, neat=0.55, tag="left", dead=0.05, wrong=0.2, tail=0.25)
@@ -822,16 +952,34 @@ def grandmother(h: House) -> None:
     string(h, rake_line(n, -1.05, 1.05, -1.42), "c7", 0.42, faded, neat=0.5, tag="porch", wrong=0.1, tail=0.2, slump=0.03)
     for x in (-0.84, 0.84):
         garland(h, [(x + 0.075 * math.cos(t * 1.05), -1.08 + 0.075 * math.sin(t * 1.05), floor + 0.15 + t * 0.07) for t in range(30)], 0.03, tag=f"post{x}")
-    wreath(h, 0, floor + 1.18, -0.05, 0.2)
+    # The storm door, held back on its chain; the wreath hangs on the red door behind it, which stands open into the hall (tools/gran/gwalls.py, `front`).
+    storm = coat("#dedacd")
+    with h.at((-0.44, -0.03, 0), -101):
+        z0, z1, mid, wide = floor + 0.03, floor + 2.02, floor + 0.87, 0.88
+        for q in ((0, z0, 0.065, z1), (wide - 0.065, z0, wide, z1), (0.065, z1 - 0.065, wide - 0.065, z1), (0.065, mid - 0.03, wide - 0.065, mid + 0.03), (0.065, z0, wide - 0.065, z0 + 0.4)):
+            m.box((q[0], -0.012, q[1]), (q[2], 0.012, q[3]), *storm)
+        if h.fine:
+            for u, v in ((z0 + 0.4, mid - 0.03), (mid + 0.03, z1 - 0.065)):
+                a.pane.poly([(0.065, 0, u), (wide - 0.065, 0, u), (wide - 0.065, 0, v), (0.065, 0, v)], "glass_dark")
+            for y in (-0.05, 0.012):
+                m.box((wide - 0.047, y, floor + 0.93), (wide - 0.023, y + 0.038, floor + 1.07), "metal", BLACK)
+            a.solid_box(0, -0.03, wide, 0.03)
+    with h.at((-0.433, 0.158, 0), 97), h.at((0.44, -0.004, 0)):
+        wreath(h, 0, floor + 1.18, -0.05, 0.2)
     for k, (x, w_, t) in enumerate(((-4.15, 1.05, 1.0), (-2.7, 1.1, 0.75), (-1.45, 0.75, 0.65), (1.5, 0.75, 0.62), (4.75, 0.95, 0.95))):
         lit = {"kind": "c7", "n": 15, "colors": faded, "low": -5} if k in (0, 4) else None
         bush(h, x, -0.6, w_, w_ * 0.85, t, 2.3, lights=lit, seed=90 + k)
     chimney(h, R - 0.02, R + 0.55, 3.0, 4.3, -0.3, 7.7, "brick_old", smoke=True)
     pipe(h, r, 0.2, 5.4)
     downspout(h, L + 0.08, -0.36, 2.95, 0.0)
+    for x in (L + 0.08, R - 0.08):
+        drain(h, r, x)
+    drain(h, g, 7.68)
+    drain(h, g, 7.68, front=True)
     icicles(h, [(-3.6, -2.0)], -0.415, 2.96, "g", 0.2)
     if h.fine:
-        a.solid_box(L, 0, R, D)
+        for z, y0, y1 in ((floor, -1.2, 0.0), (floor * 2 / 3, -1.49, -1.2), (floor / 3, -1.78, -1.49)):
+            a.floor([(-1.0, y0), (1.0, y0), (1.0, y1), (-1.0, y1)], z + 0.02, "snow")
         a.solid_box(-9.05, 2.6, -6.15, 7.8)
         a.solid_box(R, 3.0, R + 0.55, 4.3)
         a.sound("clock", (3.0, 1.0, 1.6))
@@ -839,7 +987,7 @@ def grandmother(h: House) -> None:
 
 def den(h: House) -> None:
     """He pulled the plug on the gutter at midnight and went down to the film. It has run out, the set is still on; upstairs she left two lamps low."""
-    m, a = h.m, h.a
+    _m, a = h.m, h.a
     L, S, R, D = -8.7, 1.85, 8.1, 7.9
     brown = ("siding_wide", hue("#8c7a60", "siding_wide", 0.2))
     trim, dark_ = hue("#b9ab90"), coat("#33261c")
@@ -864,43 +1012,45 @@ def den(h: House) -> None:
         h.window(6.35, floor + 0.85, 1.2, 1.1, SLIDE, tint=trim, shutters=dark_, behind="blind", much=0.08, tilt=52, down=0.7, thing="bear", part="poster", paper="blue")
         h.door(8.7, 0.32, coat("#8a4a1c"), style="six", sides=(1,), side=0.34, transom=0.4, trim_tint=trim, hall=0)
         lantern(h, 7.98, 2.0, much=0, tint=BLACK)
-        number(h, "1472", 7.86, 2.42, 0.1, tint=BLACK)
+        number(h, "1472", 7.72, 2.42, 0.1, tint=BLACK)
+        h.bell(8.06, 1.42)
     with h.wall((S, 0.5, 0), 0, R - S, -0.3, g.front, brown, patches=[(0, -0.3, R - S, 0.55, *OLD)], corners=trim, corner_from=0.55, ends="r"):
         h.garage(5.0 - S, 4.88, 2.13, cols=8, paint=coat("#a3937a"), trim=trim)
-        lantern(h, 6.0, 1.75, much=0, tint=BLACK, tall=0.3)
+        lantern(h, 5.88, 1.75, much=0, tint=BLACK, tall=0.3)
     with h.wall((R, 0.5, 0), 90, 6.2, -0.3, 3, brown, tops=g.gable(6.2, 0.5), corners=trim):
         meter(h, 3.2)
+        attic(h, g, 3.075, 0.5, 0.45)
+        h.quoin("l", 0.55, OLD, 6.2)
     with h.wall((R, 6.7, 0), 180, R - S, -0.3, g.front, brown, corners=trim, ends="l"):
         h.door(4.6, 0.05, coat("#a3937a"), hall=0)
     for x0, y0, yaw, w_ in ((S, 0, 90, D), (L, D, -90, D), (S, D, 180, S - L)):
         with h.wall((x0, y0, 0), yaw, w_, -0.3, top, brown, patches=[(0, -0.3, w_, up, *OLD)], tops=None if yaw == 180 else r.gable(D, turn=yaw < 0), corners=trim, corner_from=up):
             if yaw == 180:
                 h.window(2.2, floor + 0.85, 1.2, 1.1, SLIDE, tint=trim, **shut)
-                h.window(5.6, floor + 0.3, 1.9, 1.75, SLIDE, tint=trim, behind="curtain", much=0.09)
+                h.window(5.6, floor + 0.03, 1.9, 2.02, SLIDE, tint=trim, snow=0, behind="curtain", much=0.09)  # the glass door to the deck
                 h.window(8.8, floor + 0.85, 1.2, 1.1, SLIDE, tint=trim, **shut)
                 vents(h, 3.6, 0.6)
-            elif yaw < 0:
-                h.window(3.0, floor + 0.85, 1.0, 1.1, SLIDE, tint=trim, behind="curtain", much=0.08)
-                h.window(2.6, 0.5, 1.0, 0.6, SLIDE, tint=trim, trim=0.05, behind="dark", much=0)
-    # A deck nobody has swept.
-    m.box((-5.6, D, floor - 0.2), (-1.8, D + 1.9, floor - 0.05), "planks", skip="f")
-    heap(h, -5.6, -1.8, D + 0.02, D + 1.9, floor - 0.05, 0.17, 0.03, 0.6)
-    for x in (-5.5, -1.9):
-        m.box((x - 0.05, D + 1.75, -0.3), (x + 0.05, D + 1.85, floor + 0.8), "planks")
-    if h.fine:
-        a.solid_box(-5.6, D, -1.8, D + 1.9)
+            elif yaw > 0:
+                attic(h, r, w_ / 2, 0.55, 0.42)
+            else:
+                h.window(2.4, floor + 0.85, 1.0, 1.1, SLIDE, tint=trim, behind="curtain", much=0.08)
+                h.window(2.4, 0.5, 1.0, 0.6, SLIDE, tint=trim, trim=0.05, behind="dark", much=0)
+    deck(h, -5.6, -1.8, D, 1.9, floor - 0.05)
     stoop(h, -0.95, 1.15, 0, 1.2, 0.3, 2, 0.3, mat="brick_old", snow=0.07)
     rail(h, [(-0.88, -0.05, 0.3), (-0.88, -1.15, 0.3)], tint=dark_[1])
     # The lights are up, and off: he pulled the plug at midnight and went down to the film.
     string(h, eave(r, L - 0.25, S + 0.3), "c9", EAVE, neat=0.45, dead=1.0, tag="eave", tail=0.6)
     string(h, eave(g, S + 0.4, R + 0.3), "c9", EAVE, neat=0.45, dead=1.0, tag="garage", tail=0.3)
-    for k, (x, w_, d_, t) in enumerate(((-8.2, 1.15, 0.95, 1.0), (-4.05, 0.85, 0.75, 0.62), (-2.35, 1.5, 1.0, 1.15), (-1.35, 0.75, 0.7, 0.6))):
+    for k, (x, w_, d_, t) in enumerate(((-7.9, 1.15, 0.95, 1.0), (-4.05, 0.85, 0.75, 0.62), (-2.35, 1.5, 1.0, 1.15), (-1.3, 0.6, 0.65, 0.55))):
         bush(h, x, -0.62, w_, d_, t, 2.2, lights={"n": 18, "dead": 1.0, "low": -5} if k == 2 else None, seed=100 + k)
     chimney(h, L - 0.55, L + 0.02, 2.9, 4.2, -0.3, 7.25, "brick_old", smoke=False)
     pipe(h, r, -3.0, 5.6)
     pipe(h, r, -0.5, 5.2, 0.45, 0.065, cap=True)
     downspout(h, L + 0.1, -0.61, 4.25, 0.0, tint=trim)
     downspout(h, R - 0.1, -0.01, 2.88, 0.5, tint=trim)
+    for x in (L + 0.1, S - 0.1):
+        drain(h, r, x, tint=trim)
+    drain(h, g, R - 0.1, tint=trim)
     icicles(h, [(-6.2, -3.6)], -0.665, 4.26, "d", 0.34)
     antenna(h, (-3.4, D / 2, r.ridge), 1.6)
     if h.fine:
@@ -915,7 +1065,7 @@ def dinner(h: House) -> None:
     m, a = h.m, h.a
     L, R, D, floor = -6.7, 7.0, 8.4, 0.72
     black = coat("#15181a")
-    r = roof(h, L - 0.4, R + 0.4, -0.45, D + 0.45, 6.15, 0.55, hips=(True, True), walls=(L, R, 0, D), fascia=0.2)
+    r = roof(h, L - 0.4, R + 0.4, -0.45, D + 0.45, 6.35, 0.55, hips=(True, True), walls=(L, R, 0, D), fascia=0.2)
     top = r.front
     xs = (1.45, 3.95, 6.85, 9.75, 12.25)
     lace = hue("#efe6cf", "curtain")
@@ -936,9 +1086,10 @@ def dinner(h: House) -> None:
                 m.box((x - 0.62, -0.025, z0 + 0.09), (x + 0.62, 0, z0 + 0.31), "brick", (0.44, 0.42, 0.42, 0), skip="k")
                 m.box((x - 0.07, -0.045, z0 + 0.07), (x + 0.07, 0, z0 + 0.35), "concrete", (0.85, 0.83, 0.78, 0), skip="k")
             if x != xs[2]:
-                wreath(h, x, floor + 1.55, 0.0, 0.17, thick=0.042)
+                wreath(h, x, floor + 1.55, 0.0, 0.17, thick=0.042, hang=floor + 2.26)
         h.door(6.7, floor + 0.02, coat("#101614"), sides=(-1, 1), side=0.32, transom=0.36, trim=0.13, hall=0.32)
         wreath(h, 6.7, floor + 1.52, 0.02, 0.26, lights={"n": 24, "colors": ("white",)})
+        h.bell(7.72, floor + 1.2)
         for x in (5.02, 8.38):
             lantern(h, x, floor + 1.75, much=0.65, tint=hue("#9a742f", "metal"), tall=0.42)
         # Dentils under the cornice.
@@ -982,14 +1133,18 @@ def dinner(h: House) -> None:
         bush(h, x, -1.95, 0.8, 0.8, 1.75, 1.5, lights=white, seed=110 + k)
     for k, (x, w_) in enumerate(((-6.0, 1.45), (-4.35, 1.5), (4.35, 1.5), (6.0, 1.45))):  # box, clipped square
         bush(h, x, -0.6, w_, 0.85, 0.72, 5, seed=115 + k, shoots=0.6)
-    back_stoop(h, R - 7.0, R - 5.8, D, floor, 4)
+    back_stoop(h, R - 7.0, R - 5.8, D, floor, 4, rails=(-1, 1))
     with h.at((L, D - 2.0, 0), -90):
-        stoop(h, -0.7, 0.7, 0, 0.95, floor, 4, 0.26)
+        noses = stoop(h, -0.7, 0.7, 0, 0.95, floor, 4, 0.26)
+        for x in (-0.64, 0.64):
+            rail(h, [(x, -0.03, floor), (x, noses[0][0] + 0.04, floor), (x, noses[-1][0] + 0.06, noses[-1][1])])
     for x0 in (L + 0.5, R - 1.5):
         chimney(h, x0, x0 + 1.0, 4.0, 4.7, 6.6, 9.4, flues=2, smoke=x0 < 0)
     pipe(h, r, 1.0, 6.4)
-    downspout(h, L + 0.1, -0.51, 6.05, 0.0)
-    downspout(h, R - 0.1, -0.51, 6.05, 0.0)
+    downspout(h, L + 0.1, -0.51, 6.25, 0.0)
+    downspout(h, R - 0.1, -0.51, 6.25, 0.0)
+    for x in (L + 0.1, R - 0.1):
+        drain(h, r, x)
     if h.fine:
         a.solid_box(L, 0, R, D)
         a.sound("clock", (-4.0, 2.0, 1.9))
@@ -1002,8 +1157,10 @@ def ladder(h: House) -> None:
     L, S, R, D, floor = -9.0, 3.9, 9.6, 7.6, 0.38
     sage = ("siding", hue("#b7c0a6", "siding"))
     plum = coat("#46262a")
-    r = roof(h, L - 0.3, S + 1.5, -0.55, D + 0.5, 2.98, 0.33, walls=(L, S, 0, D), rakes=(True, False), gutters=[(L - 0.3, S - 0.35)], slides=[(-7.3, 1.3, 0.5)])
-    g = gable_front(h, S - 0.4, R + 0.4, -1.5, D, 2.92, 0.48, (S, R, -1.1, D - 0.3), rakes=(True, True), gutters=(False, True))
+    r = roof(h, L - 0.3, S + 0.35, -0.55, D + 0.5, 2.98, 0.33, walls=(L, S, 0, D), gutters=[(L - 0.3, S - 0.35)], slides=[(-7.3, 1.3, 0.5)])
+    g = gable_front(h, S - 0.4, R + 0.4, -1.5, D - 0.03, 2.92, 0.48, (S, R, -1.1, D - 0.3), rakes=(True, True), gutters=(False, True))
+    # The ridge runs on into the garage's roof: narrower there, so that its eaves stay indoors.
+    roof(h, S - 1.6, 6.5, 0.6, 6.95, 2.965 + 0.33 * 1.15, 0.33, walls=(S - 1.0, 6.4, 0.9, 6.7), rakes=(False, False), gutters=[], back_gutter=False, frieze=0)
     top = r.front
     with h.wall((L, 0, 0), 0, S - L, -0.3, top, sage, patches=[(0, -0.3, S - L, 0.85, *BRICK)], corners=WHITE, corner_from=0.85, ends="l"):
         h.ledge(0, 8.3, 0.85)
@@ -1013,35 +1170,40 @@ def ladder(h: House) -> None:
         h.window(6.55, floor + 0.55, 2.4, 1.45, PICTURE, shutters=plum, behind="room")
         # The front door stands open: a frame, a sill, and the hole.
         way = (9.0 - 0.455, floor, 9.0 + 0.455, floor + 2.05)
-        h.holes.append(way)
+        h.way(way)
         ring(m, way, 0.09, -0.03, 0.0, "trim", WHITE, inner=0.09, grow=True)
         m.box((way[0], -0.04, floor - 0.03), (way[2], 0.09, floor + 0.012), "metal", hue("#8a7a58", "metal"), skip="kb")
         lantern(h, 9.8, floor + 1.62, much=0.95)
         number(h, "1636", 9.68, floor + 1.98, 0.085)
+        h.bell(9.62, floor + 1.15)
         h.window(11.5, floor + 0.95, 1.2, 1.1, behind="room")
         outlet(h, 10.35, 0.6)
     with h.wall((S, -1.1, 0), 0, R - S, -0.3, 5, sage, patches=[(0, -0.3, R - S, 0.85, *BRICK)], tops=peak(g, R - S), corners=WHITE, corner_from=0.85):
         h.garage(6.8 - S, 4.6, 2.13, cols=8, paint=coat("#d8d6c4"))
-        m.box((2.85 - 0.35, -0.02, 3.35), (2.85 + 0.35, 0, 3.75), "trim", WHITE, skip="k")
+        attic(h, g, (R - S) / 2, 0.55, 0.5)
         for x in (0.3, 5.4):
             lantern(h, x, 1.75, much=0, tint=BLACK, tall=0.3)
     side = g.z - g.fascia + 0.03
     with h.wall((R, -1.1, 0), 90, D + 0.8, -0.3, side, sage, corners=WHITE):
         meter(h, 5.6)
         vents(h, 6.4)
+        h.quoin("l", 0.85, BRICK, D + 0.8)
     with h.wall((S, 0, 0), -90, 1.1, -0.3, side, sage, patches=[(0, -0.3, 1.1, 0.85, *BRICK)], corners=WHITE, corner_from=0.85, ends="r"):
         pass
     with h.wall((R, D - 0.3, 0), 180, R - S, -0.3, 5, sage, tops=peak(g, R - S), corners=WHITE):
         h.door(3.0, 0.05, coat("#d8d4c8"), hall=0)
-    with h.wall((S, D - 0.3, 0), 90, 0.3, -0.3, top, sage):
+        attic(h, g, (R - S) / 2, 0.55, 0.5)
+    with h.wall((S + 0.005, D - 0.3, 0), 90, 0.3, -0.3, top, sage):
         pass
     with h.wall((S, D, 0), 180, S - L, -0.3, top, sage, corners=WHITE):
         h.window(2.2, floor + 1.05, 1.1, 1.0, behind="room")
-        h.door(4.8, floor + 0.02, coat("#8a8576"), style="fan", hall=0.12)
+        h.door(4.8, floor + 0.02, coat("#d8d4c8"), style="fan", hall=0.12)
         for x in (7.4, 11.4):
             h.window(x, floor + 1.0, 1.2, 1.0, SLIDE, behind="room")
     with h.wall((L, D, 0), -90, D, -0.3, top, sage, tops=r.gable(D, turn=True), corners=WHITE):
         h.window(3.775, floor + 1.0, 0.7, 1.0, behind="room")
+        h.quoin("r", 0.85, BRICK, D)
+        attic(h, r, D / 2, 0.55, 0.42)
     back_stoop(h, S - 5.5, S - 4.1, D, floor, 2)
     stoop(h, -0.9, 0.9, 0, 1.25, floor, 2, 0.32)
     mat(h, 0, -0.35, floor + 0.03, tint=hue("#5a4028", "wool"), under=True)
@@ -1058,6 +1220,8 @@ def ladder(h: House) -> None:
     pipe(h, r, -1.2, 5.1, 0.45, 0.065, cap=True)
     chimney(h, -2.6, -1.9, 5.0, 5.7, 3.4, 5.35, smoke=True)  # the furnace's
     downspout(h, L + 0.1, -0.61, 2.88, 0.0)
+    drain(h, r, L + 0.1)
+    drain(h, g, D - 0.45, front=True)
     icicles(h, [(-8.0, -6.6)], -0.665, 2.89, "l", 0.25)
     if h.fine:
         a.solid_box(S, -1.1, R, D - 0.3)

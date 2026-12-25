@@ -133,7 +133,8 @@ export class Optics {
 
   set(look: Look): void { this.look.value = look === 'video' ? 1 : 0; this.time = -1; }
 
-  update(time: number, fresh: boolean, camera: PerspectiveCamera, gale: Vector3, walk: Vector3, visitor?: Visitor): void {
+  /** `cold`: 1 where breath shows, 0 in a heated house. */
+  update(time: number, fresh: boolean, camera: PerspectiveCamera, gale: Vector3, walk: Vector3, visitor?: Visitor, cold = 1): void {
     let dt = time - this.time;
     const { eye, facing, then, frame } = this, now = camera.position, cut = fresh || this.time < 0 || dt <= 0 || dt > 0.5;
     this.time = time; this.cut = cut;
@@ -152,7 +153,7 @@ export class Optics {
     if (visitor) {
       this.feet.value.copy(visitor.position);
       const e = camera.matrixWorld.elements, up = this.scratch.set(e[4], e[5], e[6]), ahead = this.scratch2.set(-e[8], -e[9], -e[10]);
-      if (dt > 0) this.breath.update(dt, now, ahead, up, walk, gale, visitor.body.breaths, Gait.INHALE, visitor.body.depth(), 1 / visitor.body.breathing, visitor.body.effort);
+      if (dt > 0) this.breath.update(dt, now, ahead, up, walk, gale, visitor.body.breaths, Gait.INHALE, visitor.body.depth() * cold, 1 / visitor.body.breathing, visitor.body.effort);
     }
 
     this.dt.value = dt;

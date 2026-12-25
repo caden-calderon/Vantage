@@ -1,9 +1,10 @@
-"""What cars are put together from: curved outlines, places on a sculpted body found by rays, seals and mouldings swept along them, cushions, banks of snow, frost on glass.
+"""What cars are put together from: curved outlines, seals and mouldings swept along them, cushions, banks of snow, frost on glass.
 Everything here is in page axes (x to the driver's side, y up, z toward the nose), and only turned over to the kit when it is put into a mesh."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING
 
 from fewer import fewer
 from shape import (
@@ -20,6 +21,9 @@ from shape import (
     painted,
     refine,
 )
+
+if TYPE_CHECKING:
+    from car_body import Shell
 
 Line = Sequence[tuple[float, ...]]
 Tint = Sequence[float] | Array
@@ -189,98 +193,8 @@ def heap(m: Fine, at: Sequence[float], wide: float, deep: float, high: float, se
     sheet(m, np.array(rows), "snow", loop=True)
 
 
-# --- A body and places on it
-class Body:
-    """A sculpted car and where things go on it. Seen from the side a place is (z, y) as if nose and tail were cut off straight, from ahead or behind (x, y)."""
-
-    def __init__(self, f: Field, half: float, wide: float, bow: tuple[float, float]) -> None:
-        self.f, self.half, self.wide, self.bow = f, half, wide, bow
-
-    def bent(self, x: Array, z: Array) -> Array:
-        t = np.clip(np.abs(z) / self.half, 0, 1.2)
-        return z + np.sign(z) * np.where(z > 0, *self.bow) * (np.abs(x) / self.wide) ** 2.4 * t**2
-
-    def march(self, o: Array, d: Array, reach: float, step: float = 0.012) -> Array:
-        """Where rays from outside meet the metal."""
-        t = np.arange(0, reach, step)
-        p = o[:, None] + t[None, :, None] * d[:, None]
-        v = self.f.at(p.reshape(-1, 3)).reshape(len(o), len(t))
-        j = np.maximum(1, np.where((v < 0).any(1), (v < 0).argmax(1), len(t) - 1))
-        i = np.arange(len(o))
-        a, b = v[i, j - 1], v[i, j]
-        u = np.clip(a / np.where(np.abs(a - b) < 1e-9, 1, a - b), 0, 1)
-        return o + d * (t[j - 1] + u * step)[:, None]
-
-    def flank(self, q: Array, sink: float = 0.0) -> Array:
-        """On the driver's side."""
-        q = np.asarray(q, float)
-        shape, q = q.shape[:-1], q.reshape(-1, 2)
-        x, d = np.full(len(q), self.wide), np.tile((-1.0, 0, 0), (len(q), 1))
-        for _ in range(3):
-            z = q[:, 0].copy()
-            for _ in range(4):
-                z = q[:, 0] - (self.bent(x, z) - z)
-            p = self.march(np.stack([np.full(len(q), self.wide + 0.09), q[:, 1], z], -1), d, 0.9)
-            x = p[:, 0]
-        if sink:
-            p = p - self.normal(p) * sink
-        return p.reshape(*shape, 3)
-
-    def end(self, q: Array, sign: int, sink: float = 0.0) -> Array:
-        """Seen from ahead (1) or behind (-1)."""
-        q = np.asarray(q, float)
-        shape, q = q.shape[:-1], q.reshape(-1, 2)
-        o = np.stack([q[:, 0], q[:, 1], np.full(len(q), sign * (self.half + 0.09))], -1)
-        p = self.march(o, np.tile((0.0, 0, -sign), (len(q), 1)), 2.9, 0.016)
-        if sink:
-            p = p - self.normal(p) * sink
-        return p.reshape(*shape, 3)
-
-    def normal(self, p: Array) -> Array:
-        p = np.asarray(p, float)
-        return self.f.out(p.reshape(-1, 3), 1.6).reshape(p.shape)
-
-
-class Round:
-    """The nose (1) or tail (-1) unrolled: a place is (s, y), s metres along the metal from the middle, on round the corner and down the flank."""
-
-    def __init__(self, body: Body, sign: int, lo: float, hi: float, back: float = 1.0) -> None:
-        self.body, self.sign, self.z0 = body, sign, sign * (body.half - back)
-        self.y, self.a = np.linspace(lo, hi, 26), np.linspace(0, np.radians(92), 70)
-        y, a = np.meshgrid(self.y, self.a, indexing="ij")
-        p = self.ray(a.ravel(), y.ravel()).reshape(*a.shape, 3)
-        self.s = np.concatenate([np.zeros((len(self.y), 1)), np.cumsum(np.linalg.norm(np.diff(p, axis=1)[..., [0, 2]], axis=-1), 1)], 1)
-
-    def ray(self, a: Array, y: Array) -> Array:
-        d = np.stack([np.sin(a), np.zeros_like(a), self.sign * np.cos(a)], -1)
-        o = np.stack([np.zeros_like(a), y, np.full_like(a, self.z0)], -1)
-        return self.body.march(o + d * 1.5, -d, 1.3)
-
-    def row(self, y: Array) -> tuple[Array, Array]:
-        g = np.clip((y - self.y[0]) / (self.y[1] - self.y[0]), 0, len(self.y) - 1.001)
-        return g.astype(int), g - g.astype(int)
-
-    def at(self, q: Array) -> Array:
-        q = np.asarray(q, float)
-        shape, q = q.shape[:-1], q.reshape(-1, 2)
-        i, u = self.row(q[:, 1])
-        a = np.array([np.interp(abs(s), self.s[j] * (1 - w) + self.s[j + 1] * w, self.a) for s, j, w in zip(q[:, 0], i, u)])
-        p = self.ray(a, q[:, 1])
-        p[:, 0] *= np.where(q[:, 0] < 0, -1, 1)
-        return p.reshape(*shape, 3)
-
-    def of(self, p: Array) -> Array:
-        """(|s|, y) of places near the metal."""
-        a = np.arctan2(np.abs(p[:, 0]), self.sign * (p[:, 2] - self.z0))
-        i, u = self.row(p[:, 1])
-        g = np.clip(a / (self.a[1] - self.a[0]), 0, len(self.a) - 1.001)
-        k, w = g.astype(int), g - g.astype(int)
-        s = (self.s[i, k] * (1 - w) + self.s[i, k + 1] * w) * (1 - u) + (self.s[i + 1, k] * (1 - w) + self.s[i + 1, k + 1] * w) * u
-        # What lies behind the middle of the rays is somewhere else altogether.
-        return np.stack([np.where(a > self.a[-1], 9.0, s), p[:, 1]], -1)
-
-
-def round_the(body: Body, p: Array) -> tuple[Array, Array]:
+# --- Places on a body
+def round_the(body: Shell, p: Array) -> tuple[Array, Array]:
     """A closed line on the body with its normals, turned so that it runs counterclockwise as seen from outside."""
     n = body.normal(p)
     mid = p.mean(0)
@@ -329,11 +243,6 @@ def skin(m: Fine, field: Field, triangles: int, mat: str, rgb: Sequence[float], 
     m.triangles_of(blender(v[keep]), f.reshape(-1, 3), [names[i + 1] for i in which], tint, blender(n[keep]))
 
 
-def gap(fn: Fn, only: Fn, half: float = 0.0045, color: Sequence[float] = (0.3, 0.3, 0.3)) -> Coat:
-    """The dark line between two panels, all the way round fn's outline."""
-    return Coat(lambda p: np.maximum(np.abs(fn(p)) - half, only(p)), "rubber", color, 0.075, False, ((fn, only),))
-
-
 # --- Frost
 WHOLE = 0.49
 """The page breaks snow up into grains by its tint's blue: this much is just whole, 0 is gone."""
@@ -346,6 +255,18 @@ def rim(m: Fine, line: Array, on: Callable[[Array], Array], reach: Callable[[Arr
     run = np.r_[0, np.cumsum(d)]
     k = max(10, round(run[-1] / step))
     s = np.arange(k) / k * run[-1]
+    # A place in every corner as well, or the band would cut across it and leave a bright bar in the air.
+    to = np.roll(line, -1, 0) - line
+    bend = np.abs(np.angle((to[:, 0] + 1j * to[:, 1]) / (np.roll(to, 1, 0)[:, 0] + 1j * np.roll(to, 1, 0)[:, 1])))
+    way = np.abs((run[:-1, None] - run[None, :-1] + run[-1] / 2) % run[-1] - run[-1] / 2)
+    much = np.where(way < 0.045, bend[None], 0).sum(1)
+    turn = [i for i in np.flatnonzero(much > 0.5) if much[i] >= much[way[i] < 0.07].max() - 1e-9]
+    turn = [i for j, i in enumerate(turn) if j == 0 or way[i, turn[j - 1]] > 0.05]
+    if turn:
+        corners = run[turn]
+        near = np.abs((s[:, None] - corners[None] + run[-1] / 2) % run[-1] - run[-1] / 2).min(1)
+        s = np.sort(np.r_[s[near > 0.055], corners])
+        k = len(s)
     shut = np.vstack([line, line[:1]])
     p = np.stack([np.interp(s, run, shut[:, i]) for i in (0, 1)], -1)
     # Inward, turning so gently round the corners that it never crosses itself.
@@ -361,9 +282,10 @@ def rim(m: Fine, line: Array, on: Callable[[Array], Array], reach: Callable[[Arr
     rng = np.random.default_rng(int(seed * 97) % 100003)
     lump = rng.uniform(0.45, 1.55, k)
     lump = 0.25 * np.roll(lump, 1) + 0.5 * lump + 0.25 * np.roll(lump, -1)
-    deep = np.maximum(reach(p) * lump, 0.008)[:, None]
+    deep = np.clip(reach(p) * lump, 0.008, 0.42 * np.linalg.norm(line.mean(0) - p, axis=1))[:, None]
     rows = [(0.0, WHOLE), (1.0, WHOLE)] if far else [(0.0, WHOLE), (0.5, WHOLE * 0.94), (1.15, 0.01)]
-    q = np.array([on(p + way * deep * u) for u, _ in rows])
+    # It begins a finger's breadth behind the seal, so that no chord of the curve shows light between.
+    q = np.array([on(p + way * deep * u - n * 0.012 * (u == 0)) for u, _ in rows])
     tint = np.array([np.tile((bright, bright, b, 0.0), (k, 1)) for _, b in rows])
     # Seen from without, and more simply from within through the other side.
     face = np.cross(q[0, 1] - q[0, 0], q[-1, 0] - q[0, 0])
@@ -379,7 +301,7 @@ NIGHT = (np.array([-1.0, -0.5, -0.10, 0.0, 0.25, 0.7, 1.0]), np.array([(0.34, 0.
 
 
 def polish(m: Fine) -> None:
-    """The page mirrors next to nothing in chrome, so what it would show is painted onto it. It scales the tint that is there, 0.42 being plain chrome."""
+    """Chrome gets a breath of what it would show painted onto it: the page mirrors the street in it, but only as one place sees it. It scales the tint that is there."""
     v = np.vstack(m.verts)
     some = [i for i, x in enumerate(m.mats) if x == "chrome"]
     n = np.zeros_like(v)
@@ -392,7 +314,7 @@ def polish(m: Fine) -> None:
         f = list(m.faces[i])
         up = m.normals[i][:, 2] if np.abs(m.normals[i]).sum() > 0 else n[f, 2]
         t = np.array(m.tints[i], float)
-        t[:, :3] = np.clip(t[:, :3] / 0.42 * np.stack([np.interp(up, NIGHT[0], NIGHT[1][:, k]) for k in range(3)], -1), 0, 1)
+        t[:, :3] = np.clip(t[:, :3] * (0.72 + 0.28 / 0.42 * np.stack([np.interp(up, NIGHT[0], NIGHT[1][:, k]) for k in range(3)], -1)), 0, 1)
         m.tints[i] = t
 
 
@@ -406,4 +328,6 @@ def frost(m: Fine, p: Array, much: Array, bright: float = 0.44, both: bool = Tru
     out = bool(n @ away < 0)
     sheet(m, p, "snow", t, flip=out, only=cell)
     if both:
-        sheet(m, p, "snow", t * (0.7, 0.7, 1, 1), flip=not out, only=cell)
+        # Seen from within, only what the load outside has shut.
+        shut = np.minimum(np.minimum(much[:-1, :-1], much[1:, :-1]), np.minimum(much[:-1, 1:], much[1:, 1:])) > 0.8
+        sheet(m, p, "snow", t * (0.7, 0.7, 1, 1), flip=not out, only=shut)

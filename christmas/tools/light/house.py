@@ -9,16 +9,19 @@ usage: ~/.cache/vantage-agents/gpu uv run tools/light/house.py NAME ... [--as AS
 NAME: lots of plan.json, all in one go. --as: another asset stands on the first instead, and its pictures are called after it. --cycles: what comes by way of other surfaces is baked by Cycles
 instead and set beside ours. Needs air.py's ground and air.
 
-out/light/NAME_near_a.png 2048, NAME_far_a.png 1024   16 bits, rgb: electric light, its own circuit's and everyone else's, without televisions
-out/light/NAME_near_b.png 1024, NAME_far_b.png 512    16 bits: red sky (1 is all of it), green sodium, blue television
+out/light/NAME_near_a.png 2048 (4096 for the inside of a house one can walk into), NAME_far_a.png 1024   16 bits, rgb: electric light, its own circuit's and everyone else's, without televisions
+out/light/NAME_near_b.png 1024, NAME_far_b.png 512    16 bits: red sky (1 is all of it), green sodium and whatever burns with a flame, blue television
 out/light/NAME.json   {"most": {"near_a": [r, g, b], "near_b": ..., ...}, "television": [r, g, b], ...}: value = most * (texel / 65535) ** 2, in the units of world.py.
 The first row of a picture is the top one, v = 1, as Blender saves them. `hash` is the shape each was worked out for, as in things.json. Curtains hold what they show from either side: 0.45 of the light before them and 0.55 of that behind.
 Snow over buried bulbs holds its glow in the electric light.
+Fires and candles are on no circuit and must be told from what is: their light lies with the street lamps', which hardly reach into a room, and the page knows by the place which of the two it is
+(src/world/flames.ts has the rooms). `flames` in the JSON says that it was done so.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import struct
 import subprocess
 import sys
@@ -37,7 +40,6 @@ import rays
 from air import bounced, texture
 from rays import CARD, Tree, direct, from_snow, look, over, together
 
-from world import glow as pale  # noqa: E402
 from world import (
     KIND,
     KIT,
@@ -56,6 +58,7 @@ from world import (
     mark,
     solid,
 )
+from world import glow as pale
 
 wp.set_module_options({"enable_backward": False})
 
@@ -134,7 +137,7 @@ def lay(flat: wp.uint64, size: int, reach: float, face: wp.array2d(dtype=int), u
 
 
 @wp.kernel
-def texels(id: wp.uint64, t: Tree, tv: Tree, pos: wp.array(dtype=wp.vec3), nrm: wp.array(dtype=wp.vec3), st: wp.array(dtype=wp.vec3), index: wp.array(dtype=int), kind: wp.array(dtype=wp.uint8),
+def texels(id: wp.uint64, t: Tree, tv: Tree, fire: Tree, pos: wp.array(dtype=wp.vec3), nrm: wp.array(dtype=wp.vec3), st: wp.array(dtype=wp.vec3), index: wp.array(dtype=int), kind: wp.array(dtype=wp.uint8),
            turned: wp.array(dtype=wp.uint8), snow_at: wp.array(dtype=wp.vec3), snow_much: wp.array(dtype=wp.vec3), face: wp.array(dtype=int), uv: wp.array(dtype=wp.vec2), first: int, texel: float, many: int, side: int,
            a: wp.array(dtype=wp.vec4), b: wp.array(dtype=wp.vec2)):
     """a: electric rgb and sodium; b: television and how much of the sky is open."""
@@ -170,13 +173,15 @@ def texels(id: wp.uint64, t: Tree, tv: Tree, pos: wp.array(dtype=wp.vec3), nrm: 
             faint = rays.least(t, start, n, 1.0, 0.0001)
         light = rays.straight(id, t, start, n, 1.0, 0.0001, 0.004, faint, seed).light
         screen = direct(id, tv, start, n, 1.0, 0.0001, 0.004, seed).light[0]
+        burnt = direct(id, fire, start, n, 1.0, 0.0001, 0.004, seed).light[0]
         if what == wp.uint8(2):
             light = light * 0.45 + 0.55 * direct(id, t, p - o * 0.004, -n, 1.0, 0.0001, 0.004, seed).light
             screen = screen * 0.45 + 0.55 * direct(id, tv, p - o * 0.004, -n, 1.0, 0.0001, 0.004, seed).light[0]
+            burnt = burnt * 0.45 + 0.55 * direct(id, fire, p - o * 0.004, -n, 1.0, 0.0001, 0.004, seed).light[0]
         if what == wp.uint8(3) and snow_at.shape[0] > 0:
             glow = from_snow(p, n, snow_at, snow_much, 0.0)
             light += wp.vec4(glow[0], glow[1], glow[2], 0.0)
-        got += light
+        got += light + wp.vec4(0.0, 0.0, 0.0, burnt)
         more += wp.vec2(screen, 0.0)
         if k == 0:
             free = wp.float32(0.0)
@@ -235,6 +240,11 @@ def round_about(id: wp.uint64, kind: wp.array(dtype=wp.uint8), tone: wp.array(dt
     b[i] = rest * f
 
 
+def sizes(me) -> tuple[tuple[str, int], tuple[str, int]]:
+    """Texels along a side of each picture. One stands within an arm's length of everything in a house one can walk into, so its inside gets four times as many."""
+    return (("near", 4096 if me.asset.endswith("_in") else 2048), ("far", 1024))
+
+
 def blocks(v: np.ndarray, k: int) -> np.ndarray:
     """A picture's texels gathered in squares of k: (rows, columns, k * k, ...)."""
     n = v.shape[0] // k
@@ -279,7 +289,8 @@ def bounces(s: Solid, mesh: wp.Mesh, st: wp.array, index: wp.array, a: np.ndarra
     soft = np.maximum(soft + (soft - last) * step / (1 - step), 0)
     fine = picked(seen, 2)
     full = grow(fill(soft, rough[0]), a.shape[0] // 2).astype(np.float32)
-    full[fine[0]] = gather(fill(straight + soft, rough[0]).astype(np.float32), fine, 5 if quick else 10, 7, 0.16)[fine[0]]
+    inside = a.shape[0] > 2048
+    full[fine[0]] = gather(fill(straight + soft, rough[0]).astype(np.float32), fine, 5 if quick else 15 if inside else 10, 7, 0.2 if inside else 0.16)[fine[0]]
     return [full[..., :3], np.stack([full[..., 5], full[..., 3], full[..., 4]], -1)]
 
 
@@ -405,6 +416,9 @@ def bake(folder: Path) -> subprocess.Popen:
                             stdout=(folder / "blender.log").open("w"), stderr=subprocess.STDOUT)
 
 
+FLAMES = "fire", "candle"
+
+
 class Street:
     """What all houses share: everything placed, its lights, the light outside."""
 
@@ -415,9 +429,12 @@ class Street:
         g, a = np.load(LIGHT / "ground.npz"), np.load(LIGHT / "air.npz")
         e = g["ground"].astype(np.float32)
         self.outside = [wp.array(e[..., [0, 1, 2, 4]], dtype=wp.vec4, device=CARD), wp.array(e[..., 3], dtype=float, device=CARD), texture(a["air"]), texture(a["sky"] / 255.0)]
-        outer = [one for one in self.lamps if one.kind != "tv"]
+        outer = [one for one in self.lamps if one.kind not in ("tv", *FLAMES)]
         # The far shape is only roughly the near one, whose bulbs these are: there a shadow ray stops sooner before its bulb.
         self.trees = {"near": rays.tree(outer, 0.1, 0.002, 0.02), "far": rays.tree(outer, 0.1, 0.04, 0.02)}
+        # Indoors the lamps next door would count as what could be here, were it not for the wall, and the one lamp there is as faint, to be drawn by lot: every dim wall came out in specks.
+        # Without FINAL=1 in the environment that is put up with: it takes a third of the time.
+        self.trees["inside"] = rays.tree(outer, 0.05 if os.environ.get("FINAL") else 0.1, 0.002, 0.0004 if os.environ.get("FINAL") else 0.002)
         self.walls, self.ground = indoors(self.placed, 4), heights()
 
     def eyes(self, me, many: int = 6000) -> np.ndarray:
@@ -477,6 +494,9 @@ def light(street: Street, me, solids: dict[str, Solid], quick: bool, clock: Cloc
     lamps = street.lamps
     tvs = [replace(one, rgb=np.array([one.rgb.max(), 0, 0])) for one in lamps if one.kind == "tv" and one.circuit == me.circuit]
     tv = rays.tree(tvs or [replace(lamps[0], at=me.at + (0, 1, 0), rgb=np.array([1e-9] * 3), kind="tv", buried=0.0)], 0.06, 0.05)
+    # As the television's: one number, for all of it has the colour of a flame. Whoever has none gets a light of nothing.
+    burning = [replace(one, rgb=np.array([one.rgb.max(), 0, 0])) for one in lamps if one.kind in FLAMES and one.circuit == me.circuit]
+    fire = rays.tree(burning or [replace(lamps[0], at=me.at + (0, 1, 0), rgb=np.array([1e-9] * 3), kind="fire", buried=0.0)], 0.06, 0.002, 0.002)
     own = [one for one in lamps if one.buried > 0 and away(one.at, me) < 20]
     arr = lambda v, k: wp.array(v, dtype=k, device=CARD)
     snow_at = arr(np.array([one.at for one in own], np.float32).reshape(-1, 3), wp.vec3)
@@ -484,7 +504,7 @@ def light(street: Street, me, solids: dict[str, Solid], quick: bool, clock: Cloc
     eyes = arr(street.eyes(me), wp.vec3)
     cloth = np.array([k == "cloth" for k in KIND])
     got = {}
-    for part, size in (("near", 2048), ("far", 1024)):
+    for part, size in sizes(me):
         s, a = solids[part], me.parts[part]
         mesh = rays.mesh(s)
         what = np.where(cloth[a["mat"]], 2, np.where(a["mat"] == NAMES.index("snow"), 3, 1)).astype(np.uint8)
@@ -525,7 +545,7 @@ def light(street: Street, me, solids: dict[str, Solid], quick: bool, clock: Cloc
         for at in range(0, n_, step):
             n = min(step, n_ - at)
             bufs = [wp.zeros(n, dtype=k, device=CARD) for k in (wp.vec4, wp.vec2)]
-            wp.launch(texels, n, [mesh.id, street.trees[part], tv, pos, nrm, st, index, kind, turned, snow_at, snow_much, face, bary, at, 1 / size, 1 if quick else 2, 4], bufs, device=CARD)
+            wp.launch(texels, n, [mesh.id, street.trees["inside" if size > 2048 else part], tv, fire, pos, nrm, st, index, kind, turned, snow_at, snow_much, face, bary, at, 1 / size, 1 if quick else 2, 4 if size <= 2048 else 8 if os.environ.get("FINAL") else 5], bufs, device=CARD)
             for o, b in zip(flats, bufs):
                 o[at : at + n] = b.numpy()
         outs = []
@@ -539,6 +559,8 @@ def light(street: Street, me, solids: dict[str, Solid], quick: bool, clock: Cloc
             rest = np.nonzero(there & ~seen)
             o[rest] = stand[rest[0] // 4, rest[1] // 4]
             outs.append(o)
+        if size > 2048:  # the sky through a window, and what a screen throws, come from so few rays that dim walls were all grain
+            outs[1][:] = denoise(np.pad(outs[1], ((0, 0), (0, 0), (0, 1))), seen, where, way, 0.07)[..., :2] + np.where(seen[..., None], 0, outs[1])
         clock.lap(f"{part} straight, {share:.0%} of {there.sum() / 1e6:.1f} M texels in sight")
         soft = bounces(s, mesh, st, index, *outs, where, way, there, seen, cloth[a["mat"][a["index"][np.maximum(faces, 0), 0]]], street.outside, quick)
         clock.lap(f"{part} bounced")
@@ -549,7 +571,7 @@ def light(street: Street, me, solids: dict[str, Solid], quick: bool, clock: Cloc
 def finish(me, asset: str, got: dict[str, tuple], clock: dict, quick: bool, cycles: Path | None = None) -> str:
     """Adds up and writes a house's pictures. Without `cycles`, a folder of what Cycles baked, it needs no card and can run beside the next house."""
     most = {}
-    for part, size in (("near", 2048), ("far", 1024)):
+    for part, size in sizes(me):
         a, b, soft, there, where, way = got[part]
         half = there.reshape(size // 2, 2, size // 2, 2).any((1, 3))
         electric, rest = a[..., :3].copy(), np.stack([b[..., 1], a[..., 3], b[..., 0]], -1)
@@ -576,7 +598,7 @@ def finish(me, asset: str, got: dict[str, tuple], clock: dict, quick: bool, cycl
             png(LIGHT / f"{asset}_{part}_{which}.png", np.round(np.sqrt(np.clip(v / top, 0, 1)) * 65535)[::-1])
     lamp = next((x for x in me.info["lamps"] if x["kind"] == "tv"), None)
     television = (np.array(lamp["color"]) / max(lamp["color"])).round(4).tolist() if lamp else [0.35, 0.55, 1.0]
-    (LIGHT / f"{asset}.json").write_text(json.dumps({"most": most, "hash": {k: mark(me.parts[k]) for k in ("near", "far")}, "television": television, "sodium": [1, 0.26, 0], "seconds": dict(clock),
+    (LIGHT / f"{asset}.json").write_text(json.dumps({"most": most, "hash": {k: mark(me.parts[k]) for k in ("near", "far")}, "television": television, "sodium": [1, 0.26, 0], "flames": True, "seconds": dict(clock),
                                                       "cycles": cycles is not None, "quick": quick}, indent=1))
     return f"{asset}: written"
 
@@ -633,7 +655,7 @@ def main() -> None:
                 # Two finished houses may wait to be written, no more: each holds 300 MB.
                 if len(written) > 2:
                     written[-3][1].result()
-                if cycles:
+                if cycles and sizes(me)[0][1] == 2048:  # Cycles bakes at one size only
                     written[-1][1].result()
                     finish(me, asset, got, clock, quick, by_cycles(street, me, asset, quick))
             except Exception as e:  # noqa: BLE001  one broken house must not leave the others dark

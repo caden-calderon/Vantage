@@ -21,6 +21,8 @@ export class Air {
   private nodes: AudioNode[] = [];
   private dials: Record<'hush' | 'shelf' | 'flakes' | 'twigs' | 'thin' | 'breath' | 'open' | 'pan', Dial>;
   private bough: number;
+  /** When the frost next splits a trunk. */
+  private crack: number;
   /** Ears just struck by a sudden silence hear nothing at first. */
   private stun = 0;
   private deep: Deck<number>;
@@ -48,31 +50,47 @@ export class Air {
     this.dials = { hush: new Dial(hush.gain, 0.5), shelf: new Dial(bright.gain, 0.4, true), flakes: new Dial(flakes.gain, 0.6), twigs: new Dial(twigs.gain, 0.5), thin: new Dial(thin.frequency, 0.4, true), breath: new Dial(breath.gain, 0.5), open: new Dial(open.frequency, 0.4, true), pan: new Dial(pan.pan, 0.2) };
     this.deep = new Deck(shelf.cuts('deep').map((_, i) => i), random);
     this.scuff = new Deck(shelf.cuts('scuff').map((_, i) => i), random);
-    this.bough = ctx.currentTime + 25 + 50 * random();
+    this.bough = ctx.currentTime + 25 + 50 * random(); this.crack = ctx.currentTime + 30 + 60 * random();
   }
 
-  /** `gust` is 1 on average, `cover` 0 in the open to 1 deep among trees, `keen` what quiet has done to the ears, `within` 1 under a roof, where no flake reaches the hood. */
-  update(who: Listener, gust: number, cover: number, keen: number, now: number, within = 0): void {
+  /** `gust` is 1 on average, `cover` 0 in the open to 1 deep among trees, `keen` what quiet has done to the ears, `within` 1 under a roof, where no flake reaches the hood,
+   * `deep` 1 in the middle of the woods, where the wind does not get to and the snow takes everything there is. */
+  update(who: Listener, gust: number, cover: number, keen: number, now: number, within = 0, deep = 0): void {
     const { dials } = this, blow = clamp((gust - 0.3) / 1.4), own = clamp(who.speed / 2.7) ** 2, needles = spruces(who.x, who.z, this.tile), woods = smooth(0.08, 0.7, cover);
     // Trees catch much of the snow, and hold still what little moved in the open.
     this.stun *= Math.exp(-1 / 15 / 2.6);
-    dials.hush.set(db(-10.8 - 4 * woods + 1.2 * (keen - 1) - 5.5 * this.stun), now);
-    dials.shelf.set(-6 + 1.5 * blow - 3 * woods, now);
-    dials.flakes.set(db(-14 - 5 * woods + 2 * blow - 9 * this.stun) * keen ** 1.4 * (1 - within) ** 2, now);
+    dials.hush.set(db(-10.8 - 4 * woods - 2.5 * deep + 1.2 * (keen - 1) - 5.5 * this.stun), now);
+    dials.shelf.set(-6 + 1.5 * blow - 3 * woods - 2.5 * deep, now);
+    dials.flakes.set(db(-14 - 5 * woods - 2 * deep + 2 * blow - 9 * this.stun) * keen ** 1.4 * (1 - within) ** 2, now);
     // The street has its few maples; there is always a trace of them.
-    dials.twigs.set(db(-32 + 12 * blow ** 1.2) * (0.16 + 1.1 * woods * (1 - 0.75 * needles)), now);
+    dials.twigs.set(db(-32 + 12 * blow ** 1.2) * (0.16 + 1.1 * woods * (1 - 0.75 * needles)) * (1 - 0.55 * deep), now);
     dials.thin.set(700 + 900 * blow, now);
-    dials.breath.set(db(-29 + 11 * blow ** 1.3) * woods * (0.25 + needles) + db(-33) * own, now);
+    dials.breath.set(db(-29 + 11 * blow ** 1.3) * woods * (0.25 + needles) * (1 - 0.7 * deep) + db(-33) * own, now);
     dials.open.set(230 + 330 * blow ** 1.4 + 140 * own, now);
     dials.pan.set(0.4 * toward(WINDWARD, who), now);
     if (now > this.bough) {
       this.bough = now + 35 + 85 * this.random() - 15 * woods;
       if (cover > 0.12) this.drop(now + 0.05, 1 - 0.6 * this.random());
     }
+    if (now > this.crack) {
+      this.crack = now + 55 + 130 * this.random();
+      if (cover > 0.5 && within < 0.5 && this.shelf.has('frost')) this.split(now + 0.05, this.random() ** 1.6);
+    }
   }
 
   /** Everything else has just stopped. */
   hold(): void { this.stun = 1; }
+
+  /** Sap that has frozen in a trunk, and makes room for itself: one dull knock, nearly always some way off. */
+  private split(when: number, near: number): void {
+    const { ctx, random, shelf } = this, cuts = shelf.cuts('frost'), cut = cuts[Math.floor(random() * cuts.length)], source = shelf.source(ctx, 'frost'), dull = ctx.createBiquadFilter(), gain = ctx.createGain(), pan = ctx.createStereoPanner();
+    source.playbackRate.value = 0.8 + 0.3 * random(); dull.type = 'lowpass'; dull.Q.value = 0.4; dull.frequency.value = 620 + 1700 * near ** 2; pan.pan.value = 1.4 * (random() - 0.5);
+    // Nobody is to jump: what is near has lost its edge as well.
+    gain.gain.setValueAtTime(0, when); gain.gain.linearRampToValueAtTime(db(-13 + 8 * near), when + 0.012);
+    source.connect(dull).connect(gain).connect(pan).connect(this.out);
+    release(source, dull, gain, pan);
+    source.start(when, cut.at, cut.for);
+  }
 
   /** Snow sliding off a bough: a hiss on its way down, then a soft heap. */
   private drop(when: number, near: number): void {

@@ -34,6 +34,9 @@ export class Horn {
     this.pass(now + 0.1);
   }
 
+  /** Nothing of it before that moment. */
+  wait(until: number): void { this.due = Math.max(this.due, until); }
+
   /** One train, from the first of its wheels to the last. */
   pass(from: number): void {
     const { ctx, shelf, random } = this, far = ctx.createBiquadFilter(), low = ctx.createBiquadFilter(), sum = ctx.createGain(), when = from + COMING;
@@ -86,44 +89,177 @@ export class Horn {
   stop(): void { this.pan.disconnect(); }
 }
 
-/**
- * Something passing very high up: harness bells, so thin that the snow might be making them, and as they go one soft note. `from` is where it
- * comes from, counted as yaw is, or a place; it passes over to the other side.
- */
-export function harness(ctx: BaseAudioContext, shelf: Shelf, out: AudioNode, who: Listener, from: number | { x: number; z: number }, seconds: number, random: () => number): void {
-  const now = ctx.currentTime + 0.05, direction = typeof from === 'number' ? from : Math.atan2(-(from.x - who.x), -(from.z - who.z)), long = Math.max(4, seconds);
-  const high = ctx.createBiquadFilter(), soft = ctx.createBiquadFilter(), trot = ctx.createGain(), swell = ctx.createGain(), pan = ctx.createStereoPanner();
-  high.type = 'highpass'; high.frequency.value = 2300; soft.type = 'lowpass'; soft.frequency.value = 6800; soft.Q.value = 0.3;
-  const n = 96, curve = new Float32Array(n), side = new Float32Array(n), step = new Float32Array(Math.ceil(long * 40)), beat = 2.35 + 0.25 * random();
-  let lull = 0.8;
-  for (let i = 0; i < n; i++) {
-    const t = i / (n - 1);
-    // It is lost altogether for moments: the wind up there, or one's own doubt.
-    if (i % 12 === 0) lull = 0.35 + 0.65 * random();
-    curve[i] = db(-10) * Math.sin(Math.PI * t) ** 1.6 * (0.55 + 0.45 * Math.sin((2 * Math.PI * i) / 24 + lull * 5)) * (0.7 + 0.3 * lull);
-    side[i] = clamp(0.5 * toward(direction, who) * Math.cos(Math.PI * t), -0.5, 0.5);
+/** Where the next town is, counted as yaw is; seconds from stroke to stroke of its clock; how much bigger the bell is than the recorded one; and how loud from here, decibels. */
+const TOWN = 0.65, STROKE = 3.8, GREAT = 0.84, FROM_HERE = -17;
+
+/** Midnight, from the next town: twelve strokes of one old bell, miles off through the snow. More of it is felt than heard, a hum and a minor third that hang over the woods; the air between is never the same from one stroke to the next. */
+export class Midnight {
+  private pan: StereoPannerNode;
+  private side: Dial;
+  private all: GainNode;
+  private much: Dial;
+  private sources: AudioBufferSourceNode[] = [];
+  /** When the last stroke has been struck, and when it has rung out. */
+  readonly struck: number;
+  private over: number;
+
+  constructor(ctx: BaseAudioContext, shelf: Shelf, out: AudioNode, private from = TOWN, random: () => number) {
+    this.pan = ctx.createStereoPanner(); this.all = ctx.createGain();
+    this.all.connect(this.pan).connect(out);
+    this.side = new Dial(this.pan.pan, 0.15); this.much = new Dial(this.all.gain, 0.8);
+    const [cut] = shelf.cuts('toll'), begun = ctx.currentTime + 0.1, long = cut.for / GREAT;
+    let air = 0.5;
+    for (let i = 0; i < 12; i++) {
+      // The clock is sure of its time; the clapper is not quite, and the wind carries one stroke further than the next.
+      const at = begun + i * STROKE + 0.05 * random(), source = shelf.source(ctx, 'toll'), dull = ctx.createBiquadFilter(), gain = ctx.createGain(), loud = db(FROM_HERE + (i === 11 ? 0.5 : 0));
+      air += (random() - air) * 0.7;
+      dull.type = 'lowpass'; dull.Q.value = 0.4; dull.frequency.value = 330 + 260 * air;
+      gain.gain.setValueAtTime(loud * (0.72 + 0.36 * air), at);
+      for (let k = 1; k < 8; k++) gain.gain.linearRampToValueAtTime(loud * (0.72 + 0.36 * air) * (0.82 + 0.34 * random()), at + (k * long) / 8);
+      source.playbackRate.value = GREAT;
+      source.connect(dull).connect(gain).connect(this.all);
+      release(source, dull, gain);
+      source.start(at, cut.at, cut.for);
+      this.sources.push(source);
+    }
+    this.struck = begun + 11 * STROKE; this.over = this.struck + long + 0.5;
   }
-  curve[0] = curve[n - 1] = 0;
-  // Four hooves' worth of shaking, every second one harder.
-  for (let i = 0; i < step.length; i++) { const p = (i / 40) * beat, f = p % 1; step[i] = (Math.floor(p) % 2 ? 0.62 : 1) * Math.exp(-3.2 * f) * Math.min(1, f * 9) + 0.08; }
-  swell.gain.setValueCurveAtTime(curve, now, long);
-  pan.pan.setValueCurveAtTime(side, now, long);
-  trot.gain.setValueCurveAtTime(step, now, long);
-  high.connect(soft).connect(trot).connect(swell).connect(pan).connect(out);
-  const cuts = shelf.cuts('sleigh');
-  cuts.forEach((cut, i) => {
-    const source = shelf.source(ctx, 'sleigh'), margin = 0.08;
-    source.loop = true; source.loopStart = cut.at + margin; source.loopEnd = cut.at + cut.for - margin;
-    source.playbackRate.value = i ? 1.13 : 1.04;
-    source.connect(high);
-    source.start(now, source.loopStart); source.stop(now + long);
-    release(source, ...(i ? [high, soft, trot, swell, pan] : []));
-  });
-  const at = now + long * 0.8, note = shelf.cuts('chime')[1], source = shelf.source(ctx, 'chime'), gain = ctx.createGain(), dull = ctx.createBiquadFilter(), place = ctx.createStereoPanner();
-  dull.type = 'lowpass'; dull.frequency.value = 2600; dull.Q.value = 0.3; place.pan.value = side[Math.round(n * 0.8)];
-  gain.gain.setValueAtTime(0, at); gain.gain.linearRampToValueAtTime(db(-21), at + 0.03);
-  source.playbackRate.value = 2 ** (3 / 12);
-  source.connect(dull).connect(gain).connect(place).connect(out);
-  release(source, dull, gain, place);
-  source.start(at, note.at, note.for);
+
+  /** False once nothing is left of it. `cover` 1 deep among the trees, which take a part of it. */
+  update(who: Listener, cover: number, now: number): boolean {
+    this.side.set(clamp(0.6 * toward(this.from, who), -0.6, 0.6), now); this.much.set(db(-4 * cover), now);
+    return now < this.over;
+  }
+
+  stop(): void { for (const s of this.sources) { s.onended = null; s.disconnect(); } this.all.disconnect(); this.pan.disconnect(); }
+}
+
+/** Metres over the ground from whoever stands below to where it is nearest, how high it flies, and how far off it begins: as world/omen.ts has it. */
+const AWAY = 78, HIGH = 104, BEGINS = 264;
+/** Metres a second that sound goes in such cold. */
+const SOUND = 326;
+/** Hz: what so much snow in the air leaves of a voice from there, of the walls' answer, and of the woods'. */
+const VOICE = 950, WALLS = 620, WOODS = 430;
+
+/** Decibels: just enough that one is nearly sure. */
+const CALL_LEVEL = -14;
+
+type Flat = readonly [x: number, z: number];
+
+/**
+ * Something passing very high up: harness bells, so thin that the snow might be making them, and as they go one soft note. Once, about where it is nearest, somebody up there calls out: two or three
+ * times out of a deep chest, without an edge to it, then once more off the houses, and at last out of the woods. Now and then again, from much further off.
+ * It is heard from where it flies, whichever way one turns one's head meanwhile.
+ */
+export class Flight {
+  private pan: StereoPannerNode;
+  private side: Dial;
+  private bells: { source: AudioBufferSourceNode; rate: number; dial: Dial }[] = [];
+  private begun: number;
+  private long: number;
+  /** Where it comes from, is nearest, and goes to. */
+  private way: [Flat, Flat, Flat];
+  private was: Flat;
+  private calls: { at: number; which: number; loud: number; dull: number }[] = [];
+  private rate: number;
+
+  /** `from` is where it comes from, counted as yaw is, or a place. */
+  constructor(private ctx: BaseAudioContext, private shelf: Shelf, private out: AudioNode, who: Listener, from: number | { x: number; z: number }, seconds: number, private tile: readonly [number, number], private random: () => number) {
+    const now = this.begun = ctx.currentTime + 0.05, long = this.long = Math.max(4, seconds);
+    const direction = typeof from === 'number' ? from : Math.atan2(-(from.x - who.x), -(from.z - who.z)), off = typeof from === 'number' ? BEGINS : Math.hypot(from.x - who.x, from.z - who.z);
+    // It is nearest straight ahead of whoever looks that way as it comes; or, if they look elsewhere, somewhere to that side.
+    const turned = Math.atan2(Math.sin(who.yaw - direction), Math.cos(who.yaw - direction)), ahead = Math.abs(turned) > 0.7 && Math.abs(turned) < 1.9 ? who.yaw : direction + (turned < 0 ? -1.27 : 1.27);
+    const put = (d: number, yaw: number): Flat => [who.x - Math.sin(yaw) * d, who.z - Math.cos(yaw) * d];
+    this.way = [put(off, direction), put(AWAY, ahead), put(off, 2 * ahead - direction)];
+    this.was = [who.x, who.z];
+    this.pan = ctx.createStereoPanner(); this.pan.connect(out);
+    this.side = new Dial(this.pan.pan, 0.2);
+    this.harness(now, long);
+    this.rate = 0.9 + 0.07 * random();
+    const slow = 0.8 + 0.16 * random(), loud = db(-1.5 + 3 * random()), say = (at: number, from: number, loud: number, dull: number) => { for (let i = from; i < 3; i++) this.calls.push({ at: at + (i - from) * slow + 0.07 * random(), which: i, loud: loud * [0.72, 0.84, 1][i], dull }); };
+    say(long * (0.46 + 0.06 * random()), random() < 0.27 ? 1 : 0, loud, 1);
+    if (random() < 0.4) say(long * (0.8 + 0.07 * random()), random() < 0.6 ? 1 : 0, loud * db(-6.5), 0.62);
+    this.update(who, ctx.currentTime);
+  }
+
+  /** Where it is at a moment, as seen from the ears: how far, and how far to the right, -1 to 1, less the higher over them it stands. */
+  private seen(who: Listener, at: number): { d: number; right: number } {
+    const u = 2 * clamp((at - this.begun) / this.long) - 1, [a, b, c] = this.way, on = (k: 0 | 1) => b[k] + (u * (c[k] - a[k])) / 2 + u * u * ((c[k] + a[k]) / 2 - b[k]);
+    const dx = on(0) - who.x, dz = on(1) - who.z, d = Math.hypot(dx, dz, HIGH);
+    return { d, right: (dx * Math.cos(who.yaw) - dz * Math.sin(who.yaw)) / d };
+  }
+
+  /** Whether there is still something of it in the air. */
+  heard(now: number): boolean { return now < this.begun + 0.95 * this.long; }
+
+  /** False once it is over. */
+  update(who: Listener, now: number): boolean {
+    // Whoever walks out of the world on one side comes in on the other; what flies over them comes along.
+    const jump = [Math.round((who.x - this.was[0]) / this.tile[0]) * this.tile[0], Math.round((who.z - this.was[1]) / this.tile[1]) * this.tile[1]];
+    if (jump[0] || jump[1]) this.way = this.way.map(([x, z]) => [x + jump[0], z + jump[1]] as const) as unknown as [Flat, Flat, Flat];
+    this.was = [who.x, who.z];
+    const { d, right } = this.seen(who, now), nears = d - this.seen(who, now + 0.5).d;
+    this.side.set(clamp(0.72 * right, -0.6, 0.6), now);
+    // Coming, everything is a little higher than going.
+    const bend = 1 + (nears / 0.5) / SOUND;
+    for (const b of this.bells) b.dial.set(b.rate * bend, now);
+    while (this.calls.length && this.begun + this.calls[0].at + d / SOUND < now + 0.25) {
+      const c = this.calls.shift()!;
+      if (this.shelf.has('call')) this.call(Math.max(now + 0.02, this.begun + c.at + d / SOUND), c, bend, clamp(0.72 * right, -0.6, 0.6));
+    }
+    return now < this.begun + this.long + 5;
+  }
+
+  private call(when: number, { which, loud, dull }: { which: number; loud: number; dull: number }, bend: number, side: number): void {
+    const { ctx, shelf, random } = this, cuts = shelf.cuts('call'), rate = this.rate * bend * (1 + 0.02 * (random() - 0.5));
+    const play = (index: number, at: number, much: number, tone: number, to: AudioNode | number) => {
+      const source = shelf.source(ctx, 'call'), low = ctx.createBiquadFilter(), gain = ctx.createGain(), place = typeof to === 'number' ? ctx.createStereoPanner() : null;
+      source.playbackRate.value = rate; low.type = 'lowpass'; low.Q.value = 0.4; low.frequency.value = tone * dull; gain.gain.value = much * loud;
+      source.connect(low).connect(gain);
+      if (place) { place.pan.value = to as number; gain.connect(place).connect(this.out); } else gain.connect(to as AudioNode);
+      release(source, low, gain, ...(place ? [place] : []));
+      source.start(at, cuts[index].at, cuts[index].for);
+    };
+    play(which, when, db(CALL_LEVEL), VOICE, this.pan);
+    // The fronts across the road, then everything behind them.
+    play(which, when + 0.37 + 0.05 * random(), db(CALL_LEVEL - 9), WALLS, clamp(-0.5 * side + 0.3 * (random() - 0.5), -0.6, 0.6));
+    play(which + 3, when + 0.85 + 0.1 * random(), db(CALL_LEVEL - 10), WOODS, clamp(0.4 * side + 0.8 * (random() - 0.5), -0.6, 0.6));
+  }
+
+  private harness(now: number, long: number): void {
+    const { ctx, shelf, random } = this, high = ctx.createBiquadFilter(), soft = ctx.createBiquadFilter(), trot = ctx.createGain(), swell = ctx.createGain();
+    high.type = 'highpass'; high.frequency.value = 2300; soft.type = 'lowpass'; soft.frequency.value = 6800; soft.Q.value = 0.3;
+    const n = 96, curve = new Float32Array(n), step = new Float32Array(Math.ceil(long * 40)), beat = 2.35 + 0.25 * random();
+    let lull = 0.8;
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1);
+      // It is lost altogether for moments: the wind up there, or one's own doubt.
+      if (i % 12 === 0) lull = 0.35 + 0.65 * random();
+      curve[i] = db(-10) * Math.sin(Math.PI * t) ** 1.6 * (0.55 + 0.45 * Math.sin((2 * Math.PI * i) / 24 + lull * 5)) * (0.7 + 0.3 * lull);
+    }
+    curve[0] = curve[n - 1] = 0;
+    // Four hooves' worth of shaking, every second one harder.
+    for (let i = 0; i < step.length; i++) { const p = (i / 40) * beat, f = p % 1; step[i] = (Math.floor(p) % 2 ? 0.62 : 1) * Math.exp(-3.2 * f) * Math.min(1, f * 9) + 0.08; }
+    swell.gain.setValueCurveAtTime(curve, now, long);
+    trot.gain.setValueCurveAtTime(step, now, long);
+    high.connect(soft).connect(trot).connect(swell).connect(this.pan);
+    shelf.cuts('sleigh').forEach((cut, i) => {
+      const source = shelf.source(ctx, 'sleigh'), margin = 0.08, rate = i ? 1.13 : 1.04;
+      source.loop = true; source.loopStart = cut.at + margin; source.loopEnd = cut.at + cut.for - margin;
+      source.playbackRate.value = rate;
+      source.connect(high);
+      source.start(now, source.loopStart); source.stop(now + long);
+      release(source, ...(i ? [high, soft, trot, swell] : []));
+      this.bells.push({ source, rate, dial: new Dial(source.playbackRate, 0.4) });
+    });
+    const at = now + long * 0.8, note = shelf.cuts('chime')[1], source = shelf.source(ctx, 'chime'), gain = ctx.createGain(), dull = ctx.createBiquadFilter();
+    dull.type = 'lowpass'; dull.frequency.value = 2600; dull.Q.value = 0.3;
+    gain.gain.setValueAtTime(0, at); gain.gain.linearRampToValueAtTime(db(-21), at + 0.03);
+    source.playbackRate.value = 2 ** (3 / 12);
+    source.connect(dull).connect(gain).connect(this.pan);
+    release(source, dull, gain);
+    source.start(at, note.at, note.for);
+  }
+
+  stop(): void { this.pan.disconnect(); }
 }

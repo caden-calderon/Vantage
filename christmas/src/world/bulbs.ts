@@ -1,5 +1,5 @@
 import { CustomBlending, DoubleSide, Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, NodeMaterial, OneFactor, type Vector3, ZeroFactor } from 'three/webgpu';
-import { Fn as flow, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, positionGeometry, texture, varyingProperty } from 'three/tsl';
+import { Fn as flow, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, int, ivec2, positionGeometry, texture, textureLoad, varyingProperty } from 'three/tsl';
 import { shader } from '../core/shader';
 import type { World } from './data';
 import { dusty } from './ground';
@@ -30,6 +30,17 @@ fn alive(seed: f32, string: f32, blink: f32, t: f32) -> f32 {
 /** Before a bright wall the eye narrows, and a painted bulb would sink into the light it throws there. It never does to anyone who looks: a burning thing stays the brightest in the picture. */
 export const keen = shader<'float'>(`
 fn keen(state: texture_2d<f32>) -> f32 { return exp(-1.5 * min(textureLoad(state, vec2i(0), 0).x, 0.0)); }`);
+
+/** What a burnt-out bulb keeps of its light: nothing one could see, but its colour can still be told from it. */
+const FAINT = 1e-7;
+/**
+ * A bulb that is not burning: its paint, dull, as the night and whatever else is lit about it show it. hue: the light it would give; volts: of its own circuit. Clear glass is next to nothing.
+ */
+const cold = shader<'vec3'>(`
+fn cold(hue: vec4f, night: vec3f, volts: f32) -> vec3f {
+  let paint = pow(hue.rgb / max(max(hue.r, max(hue.g, hue.b)), 1e-12), vec3f(0.6)) * mix(0.32, 0.07, hue.a);
+  return paint * (night * 0.3183 * 0.62 + vec3f(1.0, 0.6, 0.3) * 0.0011 * volts);
+}`);
 
 /** Every old bulb there is. Drawn with the solids and as solid as they: a branch or a sash hides one cleanly, and the haze takes its share by its own distance. */
 export class Bulbs {
@@ -62,7 +73,7 @@ export class Bulbs {
       const lum = (c: number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2], even = kinds[kind] === 'sodium' ? 1 : (lum(strength[kind][0]) / Math.max(lum(light), 1e-9)) ** 0.62 * 0.62;
       // Old blue was cobalt paint over a weak yellow wire: the darkest bulb of the string, and never electric.
       const cobalt = light[2] > 2 * light[0] && light[2] > 2 * light[1] ? 0.6 : 1;
-      const area = Math.PI * r * long * 0.72 * 4, k = dead ? 0 : (SHOWN * even * cobalt * (1 - buried)) / area;
+      const area = Math.PI * r * long * 0.72 * 4, k = Math.max(FAINT, dead ? 0 : (SHOWN * even * cobalt * (1 - buried)) / area);
       d.set([light[0] * k, light[1] * k, light[2] * k, clear || kinds[kind] === 'mini' || kinds[kind] === 'icicle' ? 1 : 0], i * 4);
       const cell = this.cell(at[i * 3], at[i * 3 + 2]);
       (this.grid.get(cell) ?? this.grid.set(cell, []).get(cell)!).push(i);
@@ -79,7 +90,7 @@ export class Bulbs {
     quad.instanceCount = n;
     const all = { at: attribute('bAt', 'vec4'), way: attribute('bWay', 'vec4'), kind: attribute('bKind', 'vec4'), hue: attribute('bHue', 'vec4') };
     const spark = shader<'mat4'>(`
-fn spark(corner: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: vec3f, view: mat4x4f, proj: mat4x4f, pixels: vec2f, t: f32, circuits: texture_2d<f32>, state: texture_2d<f32>) -> mat4x4f {
+fn spark(corner: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: vec3f, view: mat4x4f, proj: mat4x4f, pixels: vec2f, t: f32, circuits: texture_2d<f32>, state: texture_2d<f32>, night: vec3f) -> mat4x4f {
   let mid = nearest(at.xyz + way.xyz * way.w * 0.45, eye);
   let d = distance(mid, eye);
   let gone = mat4x4f(vec4f(0.0, 0.0, -2.0, 1.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
@@ -102,10 +113,10 @@ fn spark(corner: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: vec4f, eye: vec
   // Fades before its next copy could be as near, and is not there where it does not burn.
   let edge = 1.0 - smoothstep(${(REACH - 14).toFixed(1)}, ${REACH.toFixed(1)}, d);
   if (max(light.r, max(light.g, light.b)) * less * edge <= 1e-6 && d > 25.0) { return gone; }
-  return mat4x4f(vec4f(p.xy + o / pixels * p.w, p.z, p.w), vec4f(light * less * edge, d), vec4f(corner.xy, hue.a, min(half.x, 8.0)), vec4f(0.0));
-}`, [near, alive, keen]);
+  return mat4x4f(vec4f(p.xy + o / pixels * p.w, p.z, p.w), vec4f((light + cold(hue, night, own.a)) * less * edge, d), vec4f(corner.xy, select(-2.0, hue.a, max(light.r, max(light.g, light.b)) > 1e-4), min(half.x, 8.0)), vec4f(0.0));
+}`, [near, alive, keen, cold]);
     const m = new NodeMaterial();
-    const s = spark({ corner: positionGeometry, ...all, eye: cameraPosition, view: cameraViewMatrix, proj: cameraProjectionMatrix, pixels: v.pixels, t: v.clock, circuits, state }).toVar() as unknown as { element(i: number): { rgb: never; a: never; xyz: never } & never };
+    const s = spark({ night: v.night, corner: positionGeometry, ...all, eye: cameraPosition, view: cameraViewMatrix, proj: cameraProjectionMatrix, pixels: v.pixels, t: v.clock, circuits, state }).toVar() as unknown as { element(i: number): { rgb: never; a: never; xyz: never } & never };
     m.vertexNode = Fn(() => { lit.assign((s.element(1) as { rgb: never }).rgb); away.assign((s.element(1) as { a: never }).a); form.assign(s.element(2)); return s.element(0); })();
     m.fragmentNode = shader(`
 fn drawSpark(lit: vec3f, form: vec4f, away: f32) -> vec4f {
@@ -114,6 +125,7 @@ fn drawSpark(lit: vec3f, form: vec4f, away: f32) -> vec4f {
   if (r > 1.0 && form.w > 1.4) { discard; }
   let whole = select(1.0, 1.27, form.w <= 1.4);
   let most = dot(lit, vec3f(0.62, 0.4, 0.05)); let heart = exp(-r * 4.0);
+  // form.z: 0 painted, 1 clear, -2 not burning, and then there is no wire to be seen.
   // The wire is the same hot thing in every bulb, whatever the glass: it shows as a warm heart, less so through the painted ones, and hardly at all through blue.
   let wire = vec3f(1.0, 0.62, 0.3) * most * mix(0.5, 0.75, form.z);
   let glass = lit * mix(1.0, 0.75 + 0.9 * heart, smoothstep(1.2, 3.0, form.w));
@@ -146,10 +158,10 @@ fn bulb(corner: vec3f, normal: vec3f, at: vec4f, way: vec4f, kind: vec4f, hue: v
   return mat4x4f(proj * view * vec4f(p, 1.0) * vec4f(1.0, 1.0, 1.0, 1.0) * shown + vec4f(0.0, 0.0, -2.0, 1.0) * (1.0 - shown), vec4f(light, d), vec4f(n, hue.a), vec4f(corner.x, corner.y, corner.z, at.w));
 }`, [near, alive, keen]);
     const g = new NodeMaterial(), q = bulb({ corner: positionGeometry, normal: attribute('normal', 'vec3'), ...all, eye: cameraPosition, view: cameraViewMatrix, proj: cameraProjectionMatrix, t: v.clock, circuits, state }).toVar() as never as { element(i: number): never };
-    const seen = varyingProperty('vec4', 'vBulbSeen');
-    g.vertexNode = Fn(() => { seen.assign(q.element(1)); form.assign(q.element(2)); side.assign((q.element(3) as { xyz: never }).xyz); return q.element(0); })();
+    const seen = varyingProperty('vec4', 'vBulbSeen'), tone = varyingProperty('vec3', 'vBulbTone');
+    g.vertexNode = Fn(() => { tone.assign(cold({ hue: attribute('bHue', 'vec4'), night: v.night, volts: textureLoad(power.circuits, ivec2(int(attribute('bKind', 'vec4').y), 0)).a }) as never); seen.assign(q.element(1)); form.assign(q.element(2)); side.assign((q.element(3) as { xyz: never }).xyz); return q.element(0); })();
     g.fragmentNode = shader(`
-fn drawGlass(seen: vec4f, form: vec4f, inside: vec3f, right: vec3f, up: vec3f, ahead: vec3f) -> vec4f {
+fn drawGlass(seen: vec4f, form: vec4f, inside: vec3f, right: vec3f, up: vec3f, ahead: vec3f, tone: vec3f, night: vec3f) -> vec4f {
   let n = normalize(form.xyz); let facing = clamp(-dot(n, ahead), 0.0, 1.0);
   let light = seen.rgb; let most = max(light.r, max(light.g, light.b));
   // Painted glass glows all over, a little less toward its rim, hotter where the wire is; clear glass is darker and the wire in it nearly white.
@@ -157,9 +169,11 @@ fn drawGlass(seen: vec4f, form: vec4f, inside: vec3f, right: vec3f, up: vec3f, a
   let painted = light * (0.62 + 0.38 * facing) * (0.75 + 0.6 * level * facing);
   let wire = exp(-pow(length(vec2f(dot(inside.xz, normalize(right.xz + vec2f(1e-4))) * 1.0, (inside.y - 0.42) * 3.0)) * 2.6, 2.0)) * facing * facing;
   let clear = light * (0.35 + 0.75 * (1.0 - facing)) + (light * 2.0 + vec3f(1.0, 0.62, 0.3) * most * 2.2) * smoothstep(0.35, 0.95, wire);
-  let shine = pow(max(0.0, dot(reflect(ahead, n), normalize(vec3f(0.3, 0.8, 0.5)))), 24.0) * 0.0012;
-  return vec4f(mix(painted, clear, form.w) * 0.8 + vec3f(0.0006, 0.0007, 0.001) + shine, exp(-${DISTANCE} * seen.w));
-}`)({ seen, form, inside: side, right: v.right, up: v.up, ahead: v.ahead }) as never;
+  let shine = pow(max(0.0, dot(reflect(ahead, n), normalize(vec3f(0.3, 0.8, 0.5)))), 24.0);
+  // Off, it is a small painted thing in the dark: light from above on its shoulder, the sky in its rim.
+  let off = tone * (0.55 + 0.75 * clamp(n.y * 0.5 + 0.5, 0.0, 1.0)) + night * 0.3183 * (0.03 + 0.25 * pow(1.0 - facing, 4.0) * clamp(n.y + 0.4, 0.0, 1.0) + 0.5 * shine);
+  return vec4f(mix(painted, clear, form.w) * 0.8 + off, exp(-${DISTANCE} * seen.w));
+}`)({ seen, form, inside: side, right: v.right, up: v.up, ahead: v.ahead, tone, night: v.night }) as never;
     this.glass = new Mesh(shape, g);
     this.glass.frustumCulled = false;
 
@@ -242,7 +256,7 @@ fn drawHalo(lit: vec4f, at: vec3f, clear: f32) -> vec4f {
     return mesh;
   }
 
-  private cell(x: number, z: number): number { return (Math.floor(((x + W / 2 + W) % W) / 4) % 64) * 64 + (Math.floor(((z + D / 2 + D) % D) / 4) % 56); }
+  private cell(x: number, z: number): number { return (Math.floor(((x + W / 2 + W) % W) / 4) % (W / 4)) * (D / 4) + (Math.floor(((z + D / 2 + D) % D) / 4) % (D / 4)); }
 
   /** Which bulbs are near enough to be things. */
   follow(eye: Vector3): void {

@@ -37,6 +37,10 @@ FREESOUND = {
     "732573": 15889796, "798870": 3821443, "543685": 9250976, "546826": 2247456, "555868": 9250976, "452630": 612689, "837350": 11027614,
     "877268": 1501590, "843351": 11069322, "502504": 4921277, "506665": 4921277, "502511": 4921277, "822745": 9250976, "732788": 5610899, "260806": 4858376,
     "838458": 1882330, "382616": 7094269, "721495": 2381713, "451212": 612689,
+    # The grandmother's house.
+    "413475": 7723777, "104370": 179538, "144267": 2580450, "500545": 2535988, "471160": 9938764, "727387": 14889307,
+    # Who calls from up there, a dog that hears the street go dark, and what the frost does to trees.
+    "172302": 3032944, "516904": 2247456, "164472": 2104797, "221174": 2121868, "456433": 3902754, "481969": 10201334,
 }
 # Items of archive.org, and the file in each.
 SONGS = {
@@ -46,6 +50,8 @@ SONGS = {
     "loc-jukebox-15242-it-came-upon-the-midnight-clear": "jukebox-15242_it-came-upon-the-midnight-clear.mp3",
 }
 VCSL = "https://raw.githubusercontent.com/sgossner/VCSL/master/Idiophones/Struck Idiophones/"
+KNIGHT = "Upright Piano, Knight/Sustains/Player_"
+"""An upright by Knight in the same library, under its strings; every name an octave under what it sounds."""
 # The key is the pitch each bar really sounds, as a MIDI note: an octave over the name on the file.
 SOFT = {60: "C3", 64: "E3", 67: "G3", 71: "B3", 74: "D4", 77: "F4", 81: "A4", 84: "C5", 88: "E5"}
 BOWED = {64: "E3", 67: "G3", 74: "D4", 81: "A4"}
@@ -59,7 +65,7 @@ def source(name: str) -> Path:
     elif name in SONGS:
         path, url = RAW / f"{name}.mp3", f"https://archive.org/download/{name}/{SONGS[name]}"
     else:
-        path, url = RAW / name.replace("/", "_").replace(" ", "").replace("#", "s"), urllib.parse.quote(VCSL + name, safe=":/")
+        path, url = RAW / name.replace("/", "_").replace(" ", "").replace("#", "s"), urllib.parse.quote((VCSL.replace("Idiophones/Struck Idiophones", "Chordophones/Zithers") if name.startswith(KNIGHT) else VCSL) + name, safe=":/,")
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(["curl", "-sfL", "-A", "Mozilla/5.0", "-o", path, url], check=True)
@@ -190,6 +196,10 @@ def turning(name: str, start: float, turns: int, high: float, target: float) -> 
     return seam(body, target)
 
 
+WHINE = {1798: -9, 1978: -6, 1618: -5, 2158: -5, 1079: -4}
+"""The notes its drum sings, thirty turns a second and what goes with them, in Hz, and by how many decibels each is held down."""
+
+
 def transport() -> np.ndarray:
     """A camcorder's own noise as its own microphone took it down, with the clatter of a second one's tape under it."""
     a, b = loop("762652", 20, 11, 140, -30, 1), loop("447889", 13, 11, 300, -30, 1, 7000)
@@ -198,6 +208,9 @@ def transport() -> np.ndarray:
     z = np.fft.rfft(a[:, 0])
     for k in range(1, 40):
         z[np.abs(f - 60 * k) < 0.8] *= 0.12
+    # What wearies the ear of it is not its breath but the notes its bearings sing.
+    for note, much in WHINE.items():
+        z *= 1 - (1 - 10 ** (much / 20)) * np.exp(-(((f - note) / 9) ** 2))
     return np.fft.irfft(z, len(a))[:, None] + 0.5 * b
 
 
@@ -220,6 +233,79 @@ def record(name: str, start: float, length: float) -> np.ndarray:
     # The odd scratch would set the level for all the rest.
     x *= 10 ** (-23 / 20) / np.sqrt(np.mean(x**2))
     return np.tanh(x / 0.7) * 0.7
+
+
+def scattered(x: np.ndarray, fades: float, bright: float, seed: int) -> np.ndarray:
+    """What is left of a sound that a hundred thousand flakes, or as many twigs, have passed on: it swells instead of beginning, and its end runs out. fades: seconds to a third."""
+    n = int(6 * fades * SR)
+    t = np.arange(n) / SR
+    grain = passband(np.random.default_rng(seed).normal(size=(n, 1)), bright, "low", 1) * (np.exp(-t / fades) * (1 - np.exp(-t / (0.22 * fades))))[:, None]
+    y = fftconvolve(x, grain / np.sqrt(np.sum(grain**2)), axes=0)
+    return fade(y, 0.002, 0.9 * fades)
+
+
+def even(x: np.ndarray, target: float, band: tuple[float, float]) -> np.ndarray:
+    """The loudest fifth of a second of it in that band at so many dB."""
+    return x * 10 ** ((target - float(level(passband(x, list(band), "band"), 200).max())) / 20)
+
+
+def calling() -> list[np.ndarray]:
+    """Two short ones and a long one, out of a real chest, slower than they were called: near, as the air under the clouds leaves them, and then as the woods give them back."""
+    near, late = [], []
+    for i, (a, b, slower) in enumerate(((0.065, 0.26, 0.6), (0.365, 0.6, 0.62), (0.685, 1.36, 0.78))):
+        x = fade(passband(load("172302", a, b - a), [82, 2400], "band"), 0.012, 0.05)
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", "-", "-af", f"atempo={slower}", "-f", "f32le", "-"], input=x.astype(np.float32).tobytes(), capture_output=True, check=True).stdout
+        x = fade(np.frombuffer(raw, np.float32).astype(np.float64)[:, None], 0.045, 0.12)
+        around = scattered(x, 0.06, 1100, i)
+        soft = 0.75 * around
+        soft[: len(x)] += x
+        near.append(even(fade(soft, 0.01, 0.2), -22, (85, 1500)))
+        late.append(even(scattered(x, 0.42, 620, 20 + i), -22, (85, 1500)))
+    return near + late
+
+
+def frost() -> list[np.ndarray]:
+    """A trunk that splits: branches snapped in two, as slow as something a hundred times as heavy, and the woods' short answer."""
+    out = []
+    for i, (name, a, b, slow) in enumerate((("164472", 0.155, 0.42, 0.5), ("221174", 13.62, 13.98, 0.55), ("221174", 32.96, 33.3, 0.5), ("221174", 37.68, 38.0, 0.6))):
+        x = fade(passband(load(name, a, b - a), 140, "high"), 0.001, 0.08)[:, 0]
+        x = np.interp(np.arange(0, len(x) - 1, slow), np.arange(len(x)), x)[:, None]
+        tail = scattered(x, 0.24, 900, 40 + i)
+        y = np.concatenate([x, np.zeros((max(0, len(tail) - len(x)), 1))])
+        y[: len(tail)] += 0.3 * tail * np.abs(x).max() / np.abs(tail).max()
+        out.append(even(y, -30, (200, 5000)))
+    return out
+
+
+def bell() -> list[np.ndarray]:
+    """A telephone of the fifties, two seconds of it three times over, each running out by itself; the last stroke alone, for when it breaks off; and what the woods make of it."""
+    rings = pieces("456433", [(a, a + 3.5) for a in (7.262, 13.262, 19.262)], 420, 0.001, 1.3, -24)
+    return [*rings, *pieces("456433", [(15.215, 17.1)], 420, 0.002, 1.3, -34), even(scattered(rings[1][: 2 * SR], 0.5, 1500, 61), -30, (400, 3000))]
+
+
+def toll() -> list[np.ndarray]:
+    """The last stroke of the great bell of Eglisau at noon, until nothing is left of it, as miles of falling snow let it through: it swells instead of beginning, and the children who play there afterwards are gone."""
+    x = passband(load("481969", 67.17, 17.2), 78, "high")
+    near, far = passband(x, 1100, "low"), passband(x, 430, "low")
+    late = np.clip((np.arange(len(x)) / SR - 3) / 4, 0, 1)[:, None]
+    x = near * (1 - late) + far * late
+    soft = 0.6 * x + 0.8 * scattered(x, 0.16, 700, 71)[: len(x)]
+    return [even(fade(soft, 0.03, 5.5), -20, (85, 900))]
+
+
+def tuning() -> list[np.ndarray]:
+    """The note he is at (C6) and the one below it, a single string of each; and the blows, which are real: key, hammer and case of the Knight, without its strings."""
+    high = made.wire(1046.5, 0.0029, [(0, 12.5), (-19, 16), (-29, 23), (-40, 28), (-51, 34)], 6.5)
+    low = made.wire(523.25, 0.00095, [(0, 11), (-19, 8), (-25, 11), (-33, 14), (-39, 16), (-51, 22)], 7)
+    out = [high * 0.11, low * 0.11]
+    # As loud against the strings as they were: the level of the first partial, dB, a moment after each blow.
+    for name, note, level_ in (("vl1_rr1_C#5", 1117, -40), ("vl1_rr1_D#5", 1250, -38), ("vl2_rr1_C#5", 1117, -27), ("vl1_rr1_B4", 993, -38), ("vl1_rr1_C#4", 555.7, -26)):
+        x = load(f"{KNIGHT}{name}.wav", 0, 0.6)
+        knock = passband(x, note * 0.5, "low", 6)
+        click = fade(passband(x, 7600, "high", 4)[: int(0.03 * SR)], 0.0002, 0.02)
+        knock[: len(click)] += click
+        out.append(fade(passband(knock, 55, "high"), 0.001, 0.3) * 0.11 / 10 ** ((level_ + 3) / 20))
+    return out
 
 
 def write(name: str, cuts: list[np.ndarray], rate: int, extra: list[dict] | None = None) -> list[dict]:
@@ -307,6 +393,22 @@ def main() -> None:
                                 + pieces("822745", [(3.4, 3.98), (14.79, 15.15), (19.15, 19.42)], 110, 0.02, 0.15, -26, 6000), 48),
         "draft": lambda: write("draft", [loop("732788", 11.4, 13, 90, -34, 1, 5000)], 32),
         "monitor": lambda: write("monitor", [chain("260806", [(8.0, 11.9), (15.1, 18.9)], 0.8, 250, -34, 5200)], 24),
+        # The grandmother's: a radiator's vent and its pipe, her refrigerator (as it starts, runs, and shakes itself still), the kettle, what is left of the fire, the telephone.
+        "steam": lambda: write("steam", [loop("413475", 18, 14, 700, -36, 1, 9000)], 40),
+        "knock": lambda: write("knock", pieces("104370", [(0.235, 0.52), (0.525, 1.1), (1.955, 2.55), (3.0, 3.42), (3.44, 3.86), (3.885, 4.28), (4.3, 6.1)], 60, 0.002, 0.12, -34, 5000), 40),
+        "icebox": lambda: write("icebox", [loop("144267", 2.4, 7.4, 55, -36, 1, 6000), *pieces("144267", [(0.06, 1.9)], 55, 0.01, 0.8, -28, 6000), *pieces("144267", [(13.12, 18.6)], 55, 0.25, 1.4, -28, 7000)], 48, [{"what": w} for w in ("run", "start", "stop")]),
+        "kettle": lambda: write("kettle", [loop("500545", 46, 15, 170, -36, 1, 7000)], 40),
+        "ember": lambda: write("ember", pieces("471160", [(a - 0.012, a + 0.2) for a in (0.355, 0.62, 0.84, 2.71, 3.32, 4.14, 4.5)], 200, 0.004, 0.08, -36, 9000) + pieces("727387", [(7.35, 8.25), (12.3, 13.2), (13.35, 14.3)], 140, 0.03, 0.4, -30, 5000), 48,
+                                [{"what": "tick"}] * 7 + [{"what": "fall"}] * 3),
+        "line": lambda: write("line", [seam(made.line(), -38)], 32),
+        # What passes over in the night, who hears it, and the woods: the frost in the trunks, glass balls that touch, snow on a warm bulb.
+        "call": lambda: write("call", calling(), 40, [{"what": w} for w in ("near",) * 3 + ("late",) * 3]),
+        "bell": lambda: write("bell", bell(), 56, [{"what": w} for w in ("ring",) * 3 + ("last", "late")]),
+        "piano": lambda: write("piano", tuning(), 64, [{"what": w} for w in ("high", "low", *("blow",) * 4, "under")]),
+        "toll": lambda: write("toll", toll(), 22),
+        "dog": lambda: write("dog", pieces("516904", [(0.47, 1.35), (2.04, 2.68), (2.68, 3.6), (4.02, 4.95), (5.52, 6.4), (7.87, 8.9)], 240, 0.02, 0.4, -26, 2600), 32),
+        "frost": lambda: write("frost", frost(), 48),
+        "glass": lambda: write("glass", made.balls() + made.flakes_on_glass(), 64, [{"what": "ball"}] * 7 + [{"what": "tick"}] * 6),
         # Behind other people's windows.
         "runout": lambda: write("runout", [turning("838458", 20, 7, 110, -36)], 40),
         "fire": lambda: write("fire", [loop("382616", 9, 24, 130, -33, 1, 7000)], 40),

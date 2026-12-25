@@ -1,10 +1,11 @@
 import { Vector3, WebGPURenderer } from 'three/webgpu';
-import { Sound } from './audio';
+import { Sound, heard } from './audio';
 import type { Look } from './core/gaze';
 import { deviceOf } from './core/glow';
 import { Walker } from './core/walker';
 import { Christmas, type Quality, SHOTS } from './world';
 import { loadWorld } from './world/data';
+import { Outage } from './world/outage';
 
 declare global { interface Window { vantage?: Record<string, unknown> } }
 
@@ -59,18 +60,24 @@ async function main(): Promise<void> {
   style.opacity = '0'; style.transition = 'opacity 4.5s cubic-bezier(0.4, 0, 0.3, 1)';
   document.body.appendChild(renderer.domElement);
   const walker = new Walker(scene.camera, scene.ground, renderer.domElement);
-  const sound = new Sound(renderer.domElement, { tile: world.head.tile, sources: world.head.sounds, lots: world.head.lots });
+  const sound = new Sound(renderer.domElement, heard(world));
   walker.onStep = (s) => { scene.step(s); sound.step(s, scene.under(s.x, s.z), scene.surface(s.x, s.z)); };
   scene.power.onCut = () => sound.cut();
   scene.power.onLull = () => scene.omen.pass(scene.view.eye.value, walker.yaw);
+  // The power goes once or twice by itself, too: ?cut= says after how many seconds outside.
+  const outage = new Outage(() => scene.power.cut(Math.floor(performance.now())), query.has('cut') ? num('cut', 0) : undefined);
+  if (query.has('been')) scene.visited();
   onLost = () => { sound.dispose(); walker.dispose(); };
+  // Once he has been, midnight can come: a bell far off, and the date on the tape turns with its first stroke. A telephone that is about to ring goes first.
+  let midnight = Infinity;
+  scene.onGone = () => { if (midnight === Infinity && !query.has('been')) midnight = performance.now() + 5000; };
   scene.power.onBack = (circuit) => sound.back(circuit);
   scene.omen.onPass = (from, seconds) => sound.bells(from, seconds);
   walker.look = look;
   const keep = () => localStorage.setItem(KEPT, look === 'eyes' ? 'eyes' : wide ? 'wide' : 'video');
   addEventListener('keydown', (e) => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.code === 'Digit1') scene.power.cut(Math.floor(performance.now()));
+    if (e.code === 'Digit1' && !scene.power.dark) { scene.power.cut(Math.floor(performance.now())); outage.happened(); }
     if (e.code === 'Digit2') scene.omen.pass(scene.view.eye.value, walker.yaw);
     if (e.code !== 'KeyV') return;
     // V takes the camcorder up, the way it was last held, and puts it down. With Shift it fills the page, or goes back between its bars.
@@ -110,6 +117,10 @@ async function main(): Promise<void> {
     clock += dt;
     walker.times = look === 'video' ? zoom.times : 1;
     walker.update(dt);
+    scene.power.held = sound.calling;
+    // Without sound it waits a minute for some, and then comes in silence.
+    if (midnight > 0 && !document.hidden && performance.now() > midnight && !sound.calling && (sound.tolls || performance.now() > midnight + 6e4)) { midnight = 0; scene.midnight(() => sound.twelve()); }
+    outage.update(document.hidden ? 0 : dt, scene.indoors(walker.position) ? 1 : scene.inside, scene.cover(walker.position), scene.power.dark);
     scene.render(clock, frame++, document.hidden ? still : walker.velocity, walker);
     sound.update(walker, scene.gust, scene.under(walker.position.x, walker.position.z), scene.cover(walker.position), (c) => scene.power.up[c] ?? 1);
     sound.zoom(look === 'video' ? zoom.speed : 0); sound.focus(look === 'video' ? scene.optics.searching : 0); sound.inside(scene.inside);

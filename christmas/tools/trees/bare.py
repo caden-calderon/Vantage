@@ -31,6 +31,7 @@ from heap import (
 )
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+from pillow import load
 from wood import RIDGED, Slivers, limb, rows, tint
 
 OLD = {"maple": (0.100, 0.088, 0.074), "oak": (0.082, 0.072, 0.060), "birch": (0.60, 0.565, 0.50), "dead": (0.185, 0.175, 0.160)}
@@ -188,6 +189,38 @@ class Stroke:
     @property
     def area(self) -> float:
         return float((np.linalg.norm(np.diff(self.p, axis=0), axis=1) * (self.wide[1:] + self.wide[:-1]) / 2).sum())
+
+
+def rod(h: Heap, p: np.ndarray, wide: np.ndarray, colour_: np.ndarray, rng: np.random.Generator) -> None:
+    """Fine wood one may look at from a step away and from any side: three-sided, in one piece, with a bend or two of its own where it had none. wide: at each point, as for a stroke."""
+    if len(p) == 2:
+        d = p[1] - p[0]
+        off = unit(np.cross(d, rng.normal(size=3))) * np.linalg.norm(d) * rng.uniform(0.04, 0.10)
+        p, wide = np.array([p[0], p[0] + d * rng.uniform(0.4, 0.6) + off, p[1]]), np.array([wide[0], wide[0] * 0.62 + wide[1] * 0.38, wide[1]])
+    r = np.asarray(wide, float) / 2
+    d = unit(p[1] - p[0])
+    # It starts within what bears it.
+    p = np.vstack([p[0] - d * r[0] * 2, p[1:]])
+    limb(h, p, np.maximum(r, 0.0011), "bark_maple", colour_, 3)
+
+
+def cap(h: Heap, p: np.ndarray, r: np.ndarray, rng: np.random.Generator, much: float, across: int, miss: float = 0.12) -> None:
+    """Snow on a branch: whole loads, one after the other along it, each closed all round, none where it is steep. r: of the wood, at each point."""
+    run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
+    at = 0.03
+    while at < run[-1] - 0.05:
+        mean = float(np.interp(at, run, r))
+        long = min(run[-1] - at, rng.uniform(0.35, 0.95) * (0.5 + min(1.0, mean / 0.02)))
+        t = np.linspace(at, at + long, 5 if long < 0.45 else 7)
+        q, w = np.stack([np.interp(t, run, p[:, k]) for k in range(3)], -1), np.interp(t, run, r)
+        way = q[-1] - q[0]
+        flat = float(np.hypot(*way[:2]) / max(np.linalg.norm(way), 1e-6))
+        if flat > 0.55 and long > 0.1 and rng.uniform() > miss:
+            t = (t - t[0]) / (t[-1] - t[0])
+            full = np.sqrt(np.maximum(0, 1 - np.abs(2 * t - 1) ** 2.6))
+            deep = (0.012 + 0.75 * np.minimum(w, 0.05)) * much * rng.uniform(0.75, 1.3) * min(1.0, flat * 1.3)
+            load(h, q + UP * (w * 0.72)[:, None], (w * 0.86 + 0.003) * full, deep * full, across, int(rng.integers(1 << 30)), False, 0.6, 0.3, closed=True)
+        at += long + rng.uniform(0.0, 0.12)
 
 
 def twigs(k: Skeleton, chains: list[list[int]]) -> list[Stroke]:
@@ -438,10 +471,17 @@ def build(s: Shape, near: Heap, far: Heap, speck: Heap) -> Skeleton:
             thick = r > 0.02
             m = len(p) if thick.all() else int(np.argmin(thick))
             if m > 2:
-                lie(near, p[:m], r[:m], rng, s.snow)
+                if s.stands:
+                    cap(near, p[:m], r[:m], rng, s.snow, 5)
+                else:
+                    lie(near, p[:m], r[:m], rng, s.snow)
     dark, white = Slivers(rng), Slivers(rng)
     thin_ = [t for c in chains if (t := stroke(k, c, THIN, 0.03)) is not None]
     for t in thin_:
+        if s.stands:
+            rod(near, t.p, t.wide, young, rng)
+            cap(near, t.p, t.wide / 2, rng, s.snow, 3, 0.25)
+            continue
         dark.add(t.p, t.wide, young, t.out)
         if s.snow:
             thread(white, t.p, t.wide / 2, 0.010, rng, 0.12, s.snow)
@@ -450,7 +490,10 @@ def build(s: Shape, near: Heap, far: Heap, speck: Heap) -> Skeleton:
             a = int(np.argmax(r <= 0.02))
             i = a + thin(p[a:], r[a:], 0.02) if len(p) - a > 1 else []
             if len(i) > 1:
-                thread(white, p[i], r[i], 0.018, rng, 0.2, s.snow)
+                if s.stands:
+                    cap(near, p[i], r[i], rng, s.snow, 3)
+                else:
+                    thread(white, p[i], r[i], 0.018, rng, 0.2, s.snow)
     details(k, near, far, dark, white, drawn)
     if s.kind == "birch":
         skin(k, near, drawn)
@@ -461,6 +504,15 @@ def build(s: Shape, near: Heap, far: Heap, speck: Heap) -> Skeleton:
         if left <= 0:
             break
         count += 1
+        if s.stands:
+            was = near.triangles
+            rod(near, t.p, t.wide, fine, rng)
+            for q in t.small:
+                rod(near, q, np.array([t.wide[0] * 0.62, 0]), fine, rng)
+            if count % 2 == 0:
+                cap(near, t.p, t.wide / 2, rng, s.snow, 3, 0.3)
+            left -= near.triangles - was
+            continue
         was = len(dark.v) + len(white.v)
         dark.add(t.p, t.wide, fine, t.out)
         for q in t.small:
@@ -488,7 +540,7 @@ def build(s: Shape, near: Heap, far: Heap, speck: Heap) -> Skeleton:
                     lie(h, p, r, rng, s.snow, False)
         rest = room - h.triangles - (95 if level == 1 else 0)
         # The rest is shared out between dark and white.
-        most = int(rest * ((0.80, 0.86)[level - 1] if s.snow else 1.0))
+        most = int(rest * ((0.80, 0.78)[level - 1] if s.snow else 1.0))
         picked = web(k, [c[: int(np.sum(k.r[c] >= max(least, s.trunk * (0.10, 0.24)[level - 1]))) + (k.parent[c[0]] >= 0)] for c, _, _ in got], many[:count], most, slack, rng, level)
         own = sum(t.area for t in picked) + sum(2 * float((np.linalg.norm(np.diff(p, axis=0), axis=1) * (r[1:] + r[:-1]) / 2).sum()) for _, p, r in got if r.max() < 0.05)
         # Every stroke gets as much wider as every other, at its foot; it still ends in a point. How much is tried, and put right by what it covers.
@@ -509,10 +561,10 @@ def build(s: Shape, near: Heap, far: Heap, speck: Heap) -> Skeleton:
                 break
             now = covered(h, (dark, white))
             wider = float(np.clip(wider + (aim[0] - now[0]) / 8 * 0.16 / room_ * 1.5, 0, (0.055, 0.15)[level - 1]))
-            high = float(np.clip(high * np.clip(aim[1] / max(now[1], 1e-6), 0.4, 2.5), 0.005, 0.10 if level == 1 else 0.16))
+            high = float(np.clip(high * np.clip(aim[1] / max(now[1], 1e-6), 0.4, 2.5), 0.005, 0.10 if level == 1 else 0.30))
         print(f"    {('far', 'speck')[level - 1]}: {len(got)} limbs {tall}, {len(picked)} strokes {len(dark.v)}, {wider * 100:.1f} cm wider, snow {high * 100:.1f} cm; dark {now[0] / aim[0]:.2f}, white {now[1] / max(aim[1], 1e-6):.2f} of what is near")
-        dark.put(h, "bark_maple")
-        white.put(h, "snow")
+        dark.put(h, "bark_maple", s.stands)
+        white.put(h, "snow", s.stands)
     foot(k, near, far)
     if s.scale != 1:
         k.p, k.r = k.p * s.scale, k.r * s.scale
@@ -664,7 +716,12 @@ def foot(k: Skeleton, near: Heap, far: Heap) -> None:
             along, own = unit(go), float(k.r[j])
             size = min(0.13, own * 0.95 + 0.012) * rng.uniform(0.85, 1.15)
             at = k.p[i] + along * (k.r[i] * 1.25 + size * 0.7) + UP * own * 0.95
-            dome(near, at, UP + unit(go * [1, 1, 0]) * 0.2 + rng.normal(0, 0.1, 3), size, size * 0.75, rng, 7, 2 if own > 0.025 else 1)
+            if s.stands:
+                t = np.linspace(-1, 1, 7)
+                full = np.sqrt(np.maximum(0, 1 - np.abs(t) ** 2.4))
+                load(near, at + along * (t * size * 1.3)[:, None] - UP * own * 0.25, size * 0.8 * full, size * 0.8 * full, 5, int(rng.integers(1 << 30)), False, 0.6, 0.3, closed=True)
+            else:
+                dome(near, at, UP + unit(go * [1, 1, 0]) * 0.2 + rng.normal(0, 0.1, 3), size, size * 0.75, rng, 7, 2 if own > 0.025 else 1)
             if own > 0.05:
                 dome(far, at, UP, size * 1.2, size, rng, 5, 1)
     if s.scale != 1:
@@ -734,8 +791,8 @@ SHAPES: dict[str, Shape] = {
                     kind="dead", broken=True, budget=(5600, 420, 90)),
     # Died standing among the others, of shade: a pole with its branches still on.
     "snag_2": Shape(88, 6.6, 1.2, 0.055, 1.3, 0.35, 0.8, [], 0.97, (0.5, 0.35), wander=0.06, rise=0.02, light=190, reach=0.34, tip=0.0045, stubs=9, burls=0, twig=0.3, dense=0.5, curl=0.05, knots=0.3, kind="dead", budget=(5600, 850, 120)),
-    "sapling_lit": Shape(99, 7.8, 2.9, 0.115, 3.0, 0.45, 0.6, [(2.9, 10, 46, 2.6), (3.2, 130, 50, 2.4), (3.6, 250, 48, 2.5), (4.2, 70, 56, 2.2), (4.8, 190, 58, 2.0)], 0.78, light=420, reach=0.52, tip=0.007, twig=0.7, stubs=0, burls=0, snow=0.85, scale=0.385,
-                         budget=(13000, 1200, 170)),
+    "sapling_lit": Shape(99, 7.8, 2.9, 0.115, 3.0, 0.45, 0.6, [(2.9, 10, 46, 2.6), (3.2, 130, 50, 2.4), (3.6, 250, 48, 2.5), (4.2, 70, 56, 2.2), (4.8, 190, 58, 2.0)], 0.78, light=420, reach=0.52, tip=0.007, twig=0.7, stubs=0, burls=0, snow=0.85, scale=0.385, stands=True,
+                         budget=(14900, 1200, 170)),
 }
 for name, shape in SHAPES.items():
     shape.ground = snow_at(name)

@@ -5,14 +5,14 @@ from __future__ import annotations
 
 import math
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kit"))
-from kit import Asset, Mesh, Tint, srgb
-from things import at, ball, dim, glow, slab, star
+from kit import BULB, Asset, Mesh, Tint, srgb
+from things import at, ball, dim, glow, slab, star, star_points
 
 GOLDEN = math.pi * (3 - math.sqrt(5))
 LIGHTS = {
@@ -63,6 +63,248 @@ def spray(p: Mesh, root: np.ndarray, way: np.ndarray, long: float, tint: Tint, e
     return line[-1]
 
 
+def stain(p: Mesh, first: int, bulbs: Sequence[dict], reach: float = 0.1) -> None:
+    """The needles round a coloured bulb take its colour, more than a picture of light so coarse can show: tints of the sprays built since `first`, by how near each corner is to a bulb that burns."""
+    lit = [b for b in bulbs if not b["dead"]]
+    rows = [i for i in range(first, len(p.faces)) if p.mats[i] == "sprig"]
+    if not lit or not rows:
+        return
+    at_ = np.array([b["at"] for b in lit])
+    dye = np.array([BULB[b["color"]][0] for b in lit]) ** 0.6
+    much = np.array([1.0 if b["kind"] in ("c7", "c9") else 0.6 for b in lit])
+    every, where = np.vstack(p.verts), np.array([k for i in rows for k in p.faces[i]])
+    d2 = ((every[where][:, None] - at_[None]) ** 2).sum(-1)
+    w = much * np.exp(-d2 / (reach * 0.55) ** 2)
+    k = np.clip(w.sum(1), 0, 1)
+    hue = (w @ dye) / np.maximum(w.sum(1), 1e-9)[:, None]
+    j = 0
+    for i in rows:
+        n = len(p.faces[i])
+        t = np.array(p.tints[i], float)
+        q, c = k[j : j + n, None], hue[j : j + n]
+        bright = t[:, :3].max(1, keepdims=True)
+        t[:, :3] = np.clip(t[:, :3] * (1 - 0.6 * q) + bright * c * q * 1.15, 0, 1)
+        p.tints[i] = t
+        j += n
+
+
+TWIGS = ((0.70, 0.845, 0.285, 0.838, 0.105), (0.52, 0.535, 0.07, 0.585, 0.105), (0.70, 0.845, 0.285, 0.838, 0.105), (0.93, 0.205, 0.5, 0.2, 0.088))
+"""Where in the picture of sprays a short needled twig can be had: seen a hand long, the side shoots of a spray are its needles, and they end by themselves and not at a cut. Foot (u, v), tip (u, v), half its width.
+The last is cut from the middle of a spray, and has to be drawn to a point."""
+
+
+class Fir:
+    """The growth of a fir: branches in whorls round a trunk, each a line that sinks and turns up at its tip, needled twigs along its outer half on both sides, and at the top a leader with a few short ones round it.
+    It is laid out first and drawn last, so that what hangs in it can find a twig to hang from and pull it down. Frame of the tree: z 0 the foot of its lowest boughs, body its height."""
+
+    def __init__(self, seed: int, body: float, reach: Callable[[float], float], many: int, view: np.ndarray, whole: bool, lights: np.ndarray) -> None:
+        self.rng = rng = np.random.default_rng(seed)
+        self.body, self.whole, self.view, self.reach = body, whole, view, reach
+        self.scale = k = float(np.clip(body / 1.8, 0.5, 1.0)) * (1.0 if whole else 1.22)
+        self.roots: list[np.ndarray] = []  # of every twig
+        self.ways: list[np.ndarray] = []
+        self.longs: list[float] = []
+        self.tones: list[float] = []
+        self.of: list[tuple[int, float]] = []  # which branch, how far along it
+        self.kinds: list[int] = []  # 0 a side twig, 1 the end of a branch
+        self.lines: list[np.ndarray] = []  # the branches
+        self.shade: list[float] = []
+        floors = max(5, round(body / (0.165 if whole else 0.19)))
+        levels = [1 - (1 - (i + 0.35) / floors) ** 0.93 for i in range(floors)]
+        weight = np.array([float(reach(s)) + 0.1 for s in levels])
+        each = np.maximum(3, np.round(weight / weight.sum() * many * 0.7)).astype(int)
+        spots = [(s + float(rng.normal(0, 0.011)), 2 * math.pi * (i + float(rng.uniform(-0.26, 0.26))) / n + j * 1.9, 1.0) for j, (s, n) in enumerate(zip(levels, each)) for i in range(n)]
+        spots += [(1 - math.sqrt(1 - 0.94 * (i + 0.5) / (many * 0.3)), i * GOLDEN + 0.8, 0.88) for i in range(round(many * 0.3))]  # and weaker ones between the whorls
+        # Two thin places, where fewest lights would hang in the air.
+        tries = [(float(rng.uniform(0.2, 0.68)), math.atan2(view[1], view[0]) + float(rng.uniform(-1.2, 1.2))) for _ in range(24)]
+        where = lambda s, a: np.array([float(reach(s)) * math.cos(a), float(reach(s)) * math.sin(a), s * body])
+        tries.sort(key=lambda q: -float(np.sort(np.linalg.norm(lights - where(*q), axis=1))[:3].mean()) if len(lights) else 0.0)
+        gaps = tries[:1] + [q for q in tries[1:] if abs(q[0] - tries[0][0]) > 0.15][:1]
+        for s, ang, strong in spots:
+            s = float(np.clip(s, 0.0, 0.965))
+            out = np.array([math.cos(ang), math.sin(ang), 0.0])
+            facing = float(out @ view)
+            if not whole and facing < -0.22 and s < 0.85:
+                continue
+            big = float(reach(s)) * strong * float(rng.uniform(0.86, 1.05)) * (1 + 0.05 * math.sin(2 * ang + 1.1) + 0.04 * math.sin(5 * ang + s * 9)) * (1 - 0.27 * float(np.clip((-facing - 0.3) / 0.7, 0, 1)) ** 0.7)
+            if any(abs(s - g) < 0.055 and abs((ang - b + math.pi) % (2 * math.pi) - math.pi) < 0.3 for g, b in gaps):
+                big *= 0.68
+            self.branch(s, out, big)
+        # Above, where the boughs are short, young twigs stand close about the trunk itself.
+        for i in range(round((46 if whole else 20) * (0.6 + 0.4 * k))):
+            u, a = 0.5 + 0.43 * (i + 0.5) / (46 if whole else 20), i * GOLDEN + 0.3
+            out = np.array([math.cos(a), math.sin(a), 0.0])
+            if whole or out @ view > -0.2:
+                self.twig(out * 0.006 + (0, 0, u * body), out + (0, 0, float(rng.uniform(0.35, 0.9))), float(np.clip(0.75 * float(reach(u)), 0.07 * k, 0.15 * k)) * float(rng.uniform(0.9, 1.15)), 0.85, -1, 1.0, 0)
+        # The leader and the shoots about it: the same twigs, standing up.
+        for i in range(11):
+            a, z = i * GOLDEN, body * (0.985 - 0.016 * i)
+            tilt = 0.32 + 0.075 * i
+            self.twig(np.array([0.004 * math.cos(a), 0.004 * math.sin(a), z - 0.05 * k]), unit(np.array([math.cos(a) * tilt, math.sin(a) * tilt, 1.0])), (0.085 + 0.004 * i) * k, 1.05, -1, 1.0, 0)
+        for i in range(2):
+            self.twig(np.array([0, 0, body - (0.1 + 0.09 * i) * k]), np.array([0.02, 0.01 * i, 1.0]), 0.15 * k, 1.1, -1, 1.0, 1)
+
+    def twig(self, root: np.ndarray, way: np.ndarray, long: float, tone: float, branch: int, t: float, kind: int) -> None:
+        self.roots.append(np.asarray(root, float)), self.ways.append(unit(np.asarray(way, float))), self.longs.append(long), self.tones.append(tone), self.of.append((branch, t)), self.kinds.append(kind)
+
+    def branch(self, s: float, out: np.ndarray, big: float) -> None:
+        rng, k = self.rng, self.scale
+        rise, bend = np.interp(s, [0, 0.35, 0.7, 1.0], [0.12, 0.3, 0.55, 1.15]), np.interp(s, [0, 0.35, 0.7, 1.0], [-0.42, -0.36, -0.2, 0.0])
+        rise += float(rng.uniform(-0.1, 0.1))
+        end = s * self.body + 0.045
+        foot = min(end - big * (rise + bend), self.body * 0.985)
+        t = np.linspace(0, 1, 9)
+        side = np.cross((0, 0, 1.0), out)
+        sway = float(rng.uniform(-0.09, 0.09))
+        up = foot + (end - foot) * (rise * t + bend * t**2) / (rise + bend) if abs(rise + bend) > 0.03 else foot + big * (rise * t + bend * t**2)
+        line = np.outer(t * big, out) + np.outer(sway * big * t**2, side) + np.c_[t * 0, t * 0, up + 0.05 * k * np.clip(t - 0.72, 0, 1) ** 1.5 * 6 * (s < 0.75)]
+        line[:, 2] = np.maximum(line[:, 2], -0.07)
+        n = len(self.lines)
+        self.lines.append(line)
+        tone = float(rng.uniform(0.82, 1.14))
+        self.shade.append(tone)
+        point = lambda q: np.array([np.interp(q, t, line[:, i]) for i in range(3)])
+        gap = 0.068 * k / big
+        q = max(0.3, 1 - 0.46 / big) if self.whole else max(0.36, 1 - 0.4 / big)
+        turn = 1 if rng.random() < 0.5 else -1
+        while q < 0.965:
+            c, d = point(q), unit(point(min(1, q + 0.06)) - point(q - 0.06))
+            across = unit(np.cross((0, 0, 1.0), d))
+            open_ = math.radians(float(rng.uniform(38, 58)))
+            way = d * math.cos(open_) + across * turn * math.sin(open_) + np.array([0, 0, float(rng.uniform(0.02, 0.42))])
+            long = float(np.clip(0.07 * k + 0.6 * (1 - q) * big, 0.07 * k, 0.175 * k)) * float(rng.uniform(0.85, 1.18))
+            deep = 0.78 + 0.22 * (q - 0.3) / 0.7
+            self.twig(c, way, long, tone * deep, n, q, 0)
+            if long > 0.14 * k and self.whole:  # the longer ones fork again
+                w = unit(way)
+                self.twig(c + w * long * 0.42, w * 0.75 + d * 0.8 + (0, 0, 0.12), long * 0.55, tone * deep * 1.06, n, q, 0)
+            turn = -turn
+            q += gap * float(rng.uniform(0.8, 1.2))
+        d = unit(line[-1] - line[-2])
+        self.twig(line[-1] - d * 0.03 * k, d + (0, 0, 0.12), 0.105 * k * float(rng.uniform(0.9, 1.2)), tone * 1.08, n, 1.0, 1)
+
+    def tips(self) -> np.ndarray:
+        return np.array(self.roots) + np.array(self.ways) * np.array(self.longs)[:, None]
+
+    def pull(self, i: int, much: float) -> None:
+        """Something hangs on twig i: its branch gives way, most at its end, and the twig a little more."""
+        n, t = self.of[i]
+        if n >= 0:
+            self.lines[n][:, 2] -= much * np.linspace(0, 1, 9) ** 2 / max(t, 0.3) ** 2
+            for j, (m, q) in enumerate(self.of):
+                if m == n:
+                    self.roots[j] = self.roots[j] - (0, 0, much * (q / max(t, 0.3)) ** 2)
+        self.ways[i] = unit(self.ways[i] - (0, 0, 0.8 * much / max(self.longs[i], 0.05)))
+
+    def hold(self, q: np.ndarray, near: float = 0.05) -> None:
+        """Sees to it that a light at q sits on a twig, growing one from the nearest branch if there is none."""
+        if float(np.linalg.norm(self.tips() - q, axis=1).min()) < near:
+            return
+        c = np.array([line[j] for line in self.lines for j in (5, 6, 7, 8)])
+        far = np.linalg.norm(c - q, axis=1) + 0.6 * np.maximum(c[:, 2] - q[2], 0)
+        j = int(np.argmin(far))
+        root, way = c[j], q - c[j]
+        long = float(np.linalg.norm(way))
+        most = 0.19 * self.scale
+        if long > most:  # it comes out of the green from further in
+            root, long = q - way / long * most, most
+        self.twig(root, way, max(long, 0.06), 1.0, j // 4, 0.9, 0)
+
+    def near(self, q: np.ndarray, along: float) -> tuple[int, np.ndarray]:
+        """The twig that passes nearest to q at so much of its length, and where that is."""
+        c = np.array(self.roots) + np.array(self.ways) * np.array(self.longs)[:, None] * along
+        i = int(np.argmin(np.linalg.norm(c - q, axis=1)))
+        return i, c[i]
+
+    def drape(self, path: np.ndarray, wanted: np.ndarray) -> np.ndarray:
+        """A rope wound along the path, laid on the twigs by hand: over the end of one every two hands' breadths, and hanging from it to the next in front of what lies between."""
+        run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
+        c = np.array(self.roots) + np.array(self.ways) * np.array(self.longs)[:, None] * 0.72
+        ends = self.tips()
+        rad, ang, high = np.hypot(ends[:, 0], ends[:, 1]), np.arctan2(ends[:, 1], ends[:, 0]), ends[:, 2]
+        held, at_ = [], []
+        for x in np.arange(0, run[-1], 0.33 * self.scale):
+            j = int(np.searchsorted(run, x).clip(0, len(path) - 1))
+            if not wanted[j]:
+                continue
+            q = path[j]
+            i = int(np.argmin(np.linalg.norm((c - q) * (1, 1, 2.0), axis=1) - 0.5 * np.hypot(c[:, 0], c[:, 1]) + 9 * (np.abs(c[:, 2] - q[2]) > 0.05) + 9 * (np.hypot(c[:, 0], c[:, 1]) > np.hypot(q[0], q[1]) + 0.04)))
+            if np.linalg.norm(c[i] - q) < 0.17:
+                held.append(c[i] + (0, 0, 0.012)), at_.append(j)
+        if len(held) < 3:
+            return path
+        turn = np.unwrap([math.atan2(q[1], q[0]) for q in held])
+        x = run[at_]
+        a = np.interp(run, x, turn)
+        r_ = np.interp(run, x, np.hypot(*np.array(held)[:, :2].T))
+        z = np.interp(run, x, np.array(held)[:, 2])
+        k = np.searchsorted(x, run, side="right").clip(1, len(x) - 1)
+        u = ((run - x[k - 1]) / np.maximum(x[k] - x[k - 1], 1e-6)).clip(0, 1)
+        dip = 4 * u * (1 - u)
+        z -= 0.05 * self.scale * dip
+        for i in range(len(run)):  # never through the green
+            by = (np.abs((ang - a[i] + math.pi) % (2 * math.pi) - math.pi) * rad < 0.07) & (np.abs(high - z[i]) < 0.055)
+            if by.any():
+                r_[i] = max(r_[i], (float(rad[by].max()) - 0.012) * dip[i] ** 0.5 + r_[i] * (1 - dip[i] ** 0.5))
+        for _ in range(3):
+            r_[1:-1] = (r_[:-2] + 2 * r_[1:-1] + r_[2:]) / 4
+            z[1:-1] = (z[:-2] + 2 * z[1:-1] + z[2:]) / 4
+        return np.c_[r_ * np.cos(a), r_ * np.sin(a), z]
+
+    def draw(self, p: Mesh, green: Tint, ground: float) -> None:
+        rng, k, view = self.rng, self.scale, self.view
+        g = np.array(green[:3])
+        for root, way, long, tone, kind in zip(self.roots, self.ways, self.longs, self.tones, self.kinds):
+            c = root + way * long * 0.6
+            out = np.array([c[0], c[1], 0.0])
+            out = out / max(np.linalg.norm(out), 1e-6)
+            if self.whole:  # it is walked round: each shows its face outward and up, to whoever stands before that side of the tree
+                look = unit(out + (0, 0, 0.55) + rng.normal(0, 0.35, 3))
+            else:
+                look = unit(view * 2.7 + (0, 0, 1.0 * k) - c + rng.normal(0, 0.55, 3))
+            n = look - way * float(look @ way)
+            if np.linalg.norm(n) < 0.12:
+                n = np.cross(way, (0, 0, 1.0)) + (0, 0, 1e-3)
+            n = unit(n)
+            hue = np.array([float(rng.uniform(0.82, 1.2)), 1.0, float(rng.uniform(0.8, 1.15))])
+            which = int(rng.integers(len(TWIGS)))
+            u0, v0, u1, v1, half = TWIGS[which]
+            half_ = half if rng.random() < 0.5 else -half  # as often the other way up
+            wide = long * half / abs(u1 - u0) * float(rng.uniform(0.85, 1.1))
+            for turn in (0.0, math.pi / 2) if kind and (self.whole or c @ view > 0) else (0.0,):  # a branch's end is round, seen from any side
+                nn = n * math.cos(turn) + np.cross(way, n) * math.sin(turn)
+                side = np.cross(way, nn)
+                curl = np.array([0, 0, 0.1 * long]) if way[2] < 0.7 else 0 * way
+                foot, end = root, root + way * long + curl
+                mid = root + way * long * 0.66 + curl * 0.3
+                pointed = which == 3
+                corners = [(0, -1), (0, 1), (0.66, -1), (0.66, 1), (1, 0)] if pointed else [(0, -1), (0, 1), (1, -1), (1, 1)]
+                at_ = {0: foot, 0.66: mid, 1: end}
+                v = np.array([at_[m] + side * wide * q for m, q in corners])
+                uv = np.array([(u0 + (u1 - u0) * m, v0 + (v1 - v0) * m + q * half_) for m, q in corners])
+                f = [(0, 2, 3, 1), (2, 4, 3)] if pointed else [(0, 2, 3, 1)]
+                v[:, 2] = np.maximum(v[:, 2], ground)
+                light_ = {0: np.array((0.72, 0.72, 0.7)), 0.66: np.array((1.12, 1.05, 1.0)), 1: np.array((1.5, 1.28, 1.1))}
+                dye = np.array([g * hue * tone * light_[m] for m, _ in corners])
+                if np.cross(v[2] - v[0], v[3] - v[0]) @ nn < 0:
+                    f = [q[::-1] for q in f]
+                if turn or (self.whole and rng.random() < (0.05 if root[2] < 0.5 * self.body else 0.55)):  # above there is little behind it to fill the gaps
+                    f = f + [q[::-1] for q in f]
+                p.add(v, f, "sprig", np.c_[np.clip(dye, 0, 1), np.zeros(len(v))], uv, smooth=True)
+        # Wood: the trunk, seen low down and here and there between the whorls, and the bare inner part of the stronger branches.
+        p.tube([(0, 0, -0.06), (0.004, 0.003, self.body * 0.4), (-0.003, 0, self.body * 0.75), (0, 0, self.body * 0.985)], [0.031 * k + 0.004, 0.024 * k, 0.014 * k, 0.005], "bark_spruce", 7, (0.5, 0.46, 0.42, 0), caps=False)
+        for i, (line, tone) in enumerate(zip(self.lines, self.shade)):
+            if self.whole and i % 5 < 2 and line[-1][2] < self.body * 0.8:
+                p.tube([line[0], line[5]], [0.0085, 0.004], "bark_spruce", 3, (0.42, 0.38, 0.34, 0), caps=False)
+            # Old needles close to the trunk, broad and in shade: the green one looks into.
+            for q, (j0, j1) in enumerate(((1, 6),)):
+                d = line[j1] - line[j0]
+                far = float(np.linalg.norm(d))
+                way = unit(unit(d) + np.array([0, 0, 0.25 if q else -0.35]) + rng.normal(0, 0.16, 3))
+                out = unit(np.array([line[-1][0], line[-1][1], 0.0]) + 1e-9)
+                spray(p, line[j0], way, max(far * 1.15, 0.12 * k), dim((*(g * (1.0, 0.9, 0.9)), 0), 1.0 * tone), (out if self.whole else view) * 3 + line[j1] + (0, 0, 1.0), "middle" if far > 0.2 else "small", 0.1, float(rng.uniform(-0.5, 0.5)), 1.7, 1, None, 0.75, bool(i % 2), ground)
+
+
 def frond(p: Mesh, root: np.ndarray, way: np.ndarray, long: float, wide: float, tint: Tint, eye: np.ndarray, sag: float = 0.12, teeth: int = 5, deep: float = 0.62) -> None:
     """A strip of cut foil, for the aluminium tree: a saw-edged leaf folded a little along its middle, turned to the eye."""
     way = unit(way)
@@ -89,24 +331,50 @@ def frond(p: Mesh, root: np.ndarray, way: np.ndarray, long: float, wide: float, 
     p.add(np.array(v), faces, "tinsel", np.array(t), smooth=True)
 
 
+def pompom(p: Mesh, c: np.ndarray, way: np.ndarray, r: float, tint: Tint, eye: np.ndarray, n: int = 11, turn: float = 0.0) -> None:
+    """The end of a branch of the aluminium tree: cut foil that bursts open round its tip like a flower of blades, some in the light and some not. Its face is toward the eye."""
+    look = unit(eye - c)
+    axis = unit(look * 0.75 + unit(way) * 0.45)
+    side = unit(np.cross(axis, (0.1, 0.2, 1.0)))
+    up = np.cross(axis, side)
+    if np.cross(side, up) @ axis < 0:
+        up = -up
+    a = turn + np.arange(n) / n * 2 * math.pi
+    long = r * (0.72 + 0.28 * np.sin(a * 5 + turn * 7))
+    half = 2.1 / n
+    v, t, f = [], [], []
+    for i in range(n):
+        ray = lambda q: side * math.cos(q) + up * math.sin(q)
+        tone = (1.25, 0.55, 0.9)[i % 3]
+        v += [c + ray(a[i] - half) * r * 0.2, c + ray(a[i]) * long[i] - axis * r * (0.42 if i % 2 else 0.12), c + ray(a[i] + half) * r * 0.2]
+        t += [dim(tint, tone * 0.55), dim(tint, tone), dim(tint, tone * 0.7)]
+        f.append((3 * i, 3 * i + 1, 3 * i + 2))
+    p.add(np.array(v), f, "tinsel", np.array(t))
+
+
 def tree(a: Asset, room: str, rng: np.random.Generator, h: float = 2.05, r: float = 0.68, green: Tint = (0.62, 1.0, 0.66, 0), mat: str = "sprig", fronds: int = 118, lights: str = "multi", minis: int = 52, c7: int = 26,
          balls: int = 56, tinsel: int = 4, top: str = "star", lean: float = 1.6, seen: float = -90, stand: float = 0.13, strands: int = 0, skirt: str = "#8c1c20", dyes: Sequence[str] | None = None,
-         odd: bool = True, string: int = 60) -> None:
+         odd: bool = True, string: int = 60, whole: bool = False) -> None:
     """At the origin, h high over the floor with its topper. seen: direction (degrees) the viewer is in; its far side is left bare. tinsel: turns of garland. strands: hanging foil icicles.
-    lean: degrees off plumb, for no one ever got it straight. top: star, angel, or none. fronds: boughs all round, of three sprays each. minis, c7: lights that can be seen."""
-    p = a.near
+    lean: degrees off plumb, for no one ever got it straight. top: star, angel, or none. fronds: how thick it is. minis, c7: lights that can be seen.
+    whole: one walks round it: green on every side, and half as many lights again at its back (strings string + 2 and + 3). The aluminium one (mat tinsel) has boughs of its own."""
+    p, first, burning = a.near, len(a.near.faces), len(a.bulbs)
     view = np.array([math.cos(math.radians(seen)), math.sin(math.radians(seen)), 0])
     body = h - stand - 0.17
     if skirt:
-        k = 16
-        rad = r * 0.72 * (1 + 0.05 * np.sin(np.arange(k) * 2.1))
+        k = 20  # it lies in soft folds, and its fur edge is thick
         an = np.arange(k) / k * 2 * math.pi
-        ring = np.c_[rad * np.cos(an), rad * np.sin(an), np.full(k, 0.012)]
+        wave = np.sin(an * 7 + 1) + 0.6 * np.sin(an * 4 + 2)
+        rad = r * 0.72 * (1 + 0.03 * wave)
+        ring = np.c_[rad * np.cos(an), rad * np.sin(an), 0.014 + 0.007 * wave]
+        half = np.c_[ring[:, :2] * 0.5, 0.045 + 0.012 * wave]
         t = srgb(skirt, "cloth_plain")
-        p.add(np.vstack([ring, (0, 0, 0.06)]), [(i, (i + 1) % k, k) for i in range(k)], "cloth_plain", np.vstack([np.tile(t, (k, 1)), [dim(t, 0.6)]]), smooth=True)
-        out = ring * [1.09, 1.09, 0.4]
-        p.add(np.vstack([ring, out]), [(k + i, k + (i + 1) % k, (i + 1) % k, i) for i in range(k)], "wool", (0.9, 0.87, 0.8, 0), smooth=True)
-    p.lathe([(0.13, 0.0), (0.11, 0.05), (0.035, 0.07), (0.03, stand + 0.2)], "bark_spruce", 7)
+        dye_ = np.vstack([np.outer(1 + 0.12 * wave, t[:3]), np.outer(0.85 + 0.12 * wave, t[:3]), [np.array(t[:3]) * 0.5]])
+        p.add(np.vstack([ring, half, (0, 0, 0.075)]), [*((i, (i + 1) % k, k + (i + 1) % k, k + i) for i in range(k)), *((k + i, k + (i + 1) % k, 2 * k) for i in range(k))], "cloth_plain", np.c_[np.clip(dye_, 0, 1), np.zeros(2 * k + 1)], smooth=True)
+        rim_ = [ring * [s_, s_, 1] + [0, 0, z_] for s_, z_ in ((0.985, 0.004), (1.03, 0.018), (1.085, 0.0))]
+        rim_[-1][:, 2] = 0.002
+        p.add(np.vstack(rim_), [((j + 1) * k + i, (j + 1) * k + (i + 1) % k, j * k + (i + 1) % k, j * k + i) for j in range(2) for i in range(k)], "wool", (0.9, 0.87, 0.8, 0), smooth=True)
+    p.lathe([(0.13, 0.0), (0.12, 0.025), (0.04, 0.055), (0.04, 0.1), (0.03, stand + 0.02)], "metal", 8, tint=srgb("#1f4a2c", "metal"))  # a tin stand
     p.push((0, 0, stand), yaw=seen + 90 + 35, roll=lean)
     turned = p.frames[-1][:3, :3]
     view = np.linalg.solve(turned, p.frames[-2][:3, :3] @ view)
@@ -118,34 +386,30 @@ def tree(a: Asset, room: str, rng: np.random.Generator, h: float = 2.05, r: floa
         s = np.asarray(s, float)
         return r * (np.clip(1.04 - s, 0, 1) ** 0.86) * (0.86 + 0.14 * np.clip(s / 0.12, 0, 1)) * (1 + 0.045 * np.sin(s * 34 + 1))
 
-    # the dark heart, so nobody sees through it: well inside, and green
     leaf = mat == "sprig"
-    p.lathe([(reach(0.0) * 0.3, 0.05), (reach(0.04) * 0.42, 0.1), (reach(0.4) * 0.36, 0.4 * body), (reach(0.8) * 0.25, 0.8 * body), (0.004, 0.97 * body)], "needles" if leaf else mat, 9, tint=(0.26, 0.36, 0.28, 0) if leaf else dim(green, 0.5))
+    if leaf:  # The heart of it: old needles in the shade round every whorl, and between them one may see as far as the trunk.
+        tiers, prof = max(3, round(0.54 * body / 0.27)), []
+        for i in range(tiers):
+            u, d = 0.54 * (i + 0.35) / tiers, 0.54 / tiers
+            prof += [(0.022, (u - 0.1 * d) * body), (float(reach(u)) * 0.3, (u + 0.12 * d) * body), (float(reach(u)) * 0.17, (u + 0.5 * d) * body)]
+        prof.append((0.012, 0.58 * body))
+        p.lathe(prof, "needles", 7 if whole else 9, tint=(0.42, 0.66, 0.42, 0))
+    else:
+        p.lathe([(reach(0.0) * 0.3, 0.05), (reach(0.04) * 0.42, 0.1), (reach(0.4) * 0.36, 0.4 * body), (reach(0.8) * 0.25, 0.8 * body), (0.004, 0.97 * body)], mat, 9, tint=dim(green, 0.5))
 
     def bough(s: float, out: np.ndarray, tone: float, inner: float = 1.0) -> None:
-        """Out from the trunk: hanging low down, level in the middle, reaching up at the top. What points at the eye hangs steeper, or one would see only its end."""
+        """One of the aluminium tree's."""
         big = float(reach(s))
         long = float(np.clip(big * 0.86, 0.17 * min(1, h), 0.5)) * float(rng.uniform(0.86, 1.14))
-        rise = -0.62 + 1.25 * max(0.0, s - 0.25) - 1.0 * max(0.0, float(out @ view)) ** 2 * (1.0 - 0.45 * s) + float(rng.uniform(-0.22, 0.22))
+        rng.random(2)
         across = np.cross((0, 0, 1), out)
-        way = unit(out + across * float(rng.uniform(-0.3, 0.3)) + (0, 0, rise))
         end = out * big * inner * float(rng.uniform(0.9, 1.05)) + (0, 0, s * body + 0.05)
         t = (min(1, green[0] * tone * float(rng.uniform(0.8, 1.25))), min(1, green[1] * tone), min(1, green[2] * tone * float(rng.uniform(0.85, 1.15))), 0)
-        if not leaf:
-            frond(p, end - way * long, way, long, 0.07 + long * 0.42, t, eye)
-            return
-        end[2] = max(end[2], 0.2 * long + 0.06 - stand)  # nothing sweeps the floor
-        root = end - way * long
-        turn = float(rng.uniform(-0.45, 0.45))
-        spray(p, root, way, long, t, eye, "large" if long > 0.3 else "middle", 0.14, turn, 1.3, flip=bool(rng.random() < 0.5), ground=0.02 - stand)
-        look = unit(eye - end)
-        side = unit(np.cross(way, look) + 1e-6)
-        for q in (-1, 1):  # two lesser twigs, forking off its middle
-            fork = unit(way + side * q * float(rng.uniform(0.5, 0.85)) + look * 0.12)
-            if s < 0.12:
-                fork = unit(fork * (1, 1, 0.4))
-            spray(p, root + way * long * float(rng.uniform(0.2, 0.4)) + look * 0.012, fork, long * float(rng.uniform(0.55, 0.72)), dim(t, float(rng.uniform(0.85, 1.15))), eye, "middle" if rng.random() < 0.6 else "small", 0.2,
-                  turn + q * 0.35, 1.3, flip=q > 0, ground=0.02 - stand)
+        way = unit(out + across * 0.2 + (0, 0, 0.45 + 0.5 * s))  # they stand up and outward, a burst of foil at the end of each and another further in
+        size = 0.062 + long * 0.12
+        pompom(p, end, way, size, t, eye, 11, float(way[0]) * 9)
+        if inner == 1.0:
+            pompom(p, end - way * size * 1.3, way, size * 1.15, dim(t, 0.6), eye, 9, float(way[1]) * 9)
 
     # An inner coat first, dark and close, then boughs in rough storeys, fewer and shorter toward the top.
     for layer, count, inner, tone in ((0, fronds // 3, 0.7, 0.5), (1, fronds, 1.0, 1.0)):
@@ -156,72 +420,102 @@ def tree(a: Asset, room: str, rng: np.random.Generator, h: float = 2.05, r: floa
             ang = i * GOLDEN + layer + float(rng.uniform(-0.2, 0.2))
             out = np.array([math.cos(ang), math.sin(ang), 0])
             if out @ view > (-0.3 if layer else -0.1) or (s > 0.9 and layer):
-                bough(s, out, tone * float(rng.uniform(0.75, 1.2)), inner)
-    # the leader, and the little candles of growth round it
-    for i in range(5):
-        ang = i * 2.51
-        way = np.array([math.cos(ang) * 0.35, math.sin(ang) * 0.35, 1.0]) * (1, 1, 1) if i else np.array([0.02, 0, 1.0])
-        if leaf:
-            spray(p, np.array([0, 0, body * (0.86 if i else 0.84)]), way, body * (0.13 if i else 0.18), green, eye, "small", 0.0, i * 0.5, 1.5, 1, True)
-        else:
-            frond(p, np.array([0, 0, body * 0.88]), way, body * 0.13, 0.1, green, eye, 0, 3)
+                if leaf:  # dice only: the green one grows by its own (Fir), and whatever is placed after it stays where it was
+                    rng.random(19)
+                else:
+                    bough(s, out, tone * float(rng.uniform(0.75, 1.2)), inner)
+    if not leaf:  # the leader, and shoots round it
+        for i in range(5):
+            ang = i * 2.51
+            frond(p, np.array([0, 0, body * 0.88]), np.array([math.cos(ang) * 0.35, math.sin(ang) * 0.35, 1.0]) if i else np.array([0.02, 0, 1.0]), body * 0.13, 0.1, green, eye, 0, 3)
 
-    def place(n: int, phase: float, lo: float = 0.03, hi: float = 0.95) -> list[tuple[float, np.ndarray]]:
-        """About n places on the side that is seen, spread evenly over it."""
+    def place(n: int, phase: float, lo: float = 0.03, hi: float = 0.95, g: np.random.Generator = rng, back: bool = False) -> list[tuple[float, np.ndarray]]:
+        """About n places on the side that is seen, spread evenly over it; back: on the other."""
         got = []
         m = round(n / 0.6)
         for i in range(m):
             s = lo + (hi - lo) * (1 - math.sqrt(1 - (i + 0.5) / m))
-            ang = i * GOLDEN + phase + float(rng.uniform(-0.2, 0.2))
+            ang = i * GOLDEN + phase + float(g.uniform(-0.2, 0.2))
             out = np.array([math.cos(ang), math.sin(ang), 0])
-            if out @ view > -0.3:
-                got.append((min(hi, max(lo, s + float(rng.uniform(-0.02, 0.02)))), out))
+            if (out @ view > -0.3) != back:
+                got.append((min(hi, max(lo, s + float(g.uniform(-0.02, 0.02)))), out))
         return got
+
+    def press(out: np.ndarray) -> np.ndarray:
+        """One that is walked round still has a flat side, where it was pushed back to the curtain; what one sees from the front is left as it is."""
+        return 1 - 0.27 * np.clip((-(out @ view) - 0.3) / 0.7, 0, 1) ** 0.7 * whole
 
     # Lights, clipped to the ends of the twigs, outside the needles: big old bulbs standing up among the minis.
     names = LIGHTS[lights]
-    for i, (s, out) in enumerate(place(minis, 0.7, 0.02, 0.97)):
-        q = out * (float(reach(s)) * float(rng.uniform(1.02, 1.1)) + 0.012) + (0, 0, s * body + float(rng.uniform(-0.02, 0.05)))
-        a.bulb("mini", str(names[i % len(names)]), q, out * 0.8 + rng.normal(0, 0.4, 3) + (0, 0, 0.35), string=string, dead=bool(rng.random() < 0.03), blink=int(rng.random() < 0.1), clear=lights == "warm")
     big_ones = {"multi": ("red", "green", "amber", "blue", "orange"), "warm": ("white",), "blue": ("blue", "green", "blue"), "amber": ("orange", "red", "amber")}.get(lights, names)
-    for i, (s, out) in enumerate(place(c7, 2.2, 0.03, 0.9)):
-        q = out * (float(reach(s)) * 1.04 + 0.018) + (0, 0, s * body + 0.02)
-        d = unit(out * 0.35 + rng.normal(0, 0.12, 3) + (0, 0, 1.0))
-        p.tube([q - d * 0.022, q + d * 0.002], [0.007, 0.0085], "plastic", 5, (0.05, 0.13, 0.06, 0), caps=False)
-        a.bulb("c7", str(big_ones[i % len(big_ones)]), q, d, string=string + 1, dead=bool(rng.random() < 0.03), clear=lights == "warm")
+    seats: list[np.ndarray] = []
+    own = np.random.default_rng(string * 7 + 1)
+
+    def light(many: int, many_big: int, g: np.random.Generator, first_: int, back: bool) -> None:
+        for i, (s, out) in enumerate(place(many, 0.7, 0.02, 0.97, g, back)):
+            q = out * (float(reach(s)) * float(g.uniform(1.02, 1.1)) + 0.012) * press(out) + (0, 0, s * body + float(g.uniform(-0.02, 0.05)))
+            seats.append(q - out * 0.006)
+            a.bulb("mini", str(names[i % len(names)]), q, out * 0.8 + g.normal(0, 0.4, 3) + (0, 0, 0.35), string=first_, dead=bool(g.random() < 0.03), blink=int(g.random() < 0.1), clear=lights == "warm")
+        for i, (s, out) in enumerate(place(many_big, 2.2, 0.03, 0.9, g, back)):
+            q = out * (float(reach(s)) * 1.04 + 0.018) * press(out) + (0, 0, s * body + 0.02)
+            d = unit(out * 0.35 + g.normal(0, 0.12, 3) + (0, 0, 1.0))
+            seats.append(q - d * 0.022)
+            p.tube([q - d * 0.022, q + d * 0.002], [0.007, 0.0085], "plastic", 4 if whole else 5, (0.05, 0.13, 0.06, 0), caps=False)
+            a.bulb("c7", str(big_ones[i % len(big_ones)]), q, d, string=first_ + 1, dead=bool(g.random() < 0.03), clear=lights == "warm")
+
+    light(minis, c7, rng, string, False)
+    if whole:
+        light(round(minis * 0.8), round(c7 * 0.8), own, string + 2, True)
+    fir = Fir(string + int(1000 * h + 100 * r), body, reach, round(fronds * 0.75) if whole else fronds, view, whole, np.array(seats)) if leaf else None
+    if fir:
+        for q in seats:
+            fir.hold(q)
     # Garland: loops that sag between the boughs they rest on.
     if tinsel:
         fine = np.linspace(0, 1, 1200)
         turns = lambda u: u * tinsel * 2 * math.pi + 0.9 + 0.5 * np.sin(u * 17)
         run = np.r_[0, np.cumsum(np.hypot(np.diff(turns(fine)) * reach(0.06 + 0.84 * fine[1:]), 0))]
-        u = np.interp(np.arange(0, run[-1], 0.034), run, fine)
+        u = np.interp(np.arange(0, run[-1], 0.034 if not whole else 0.057), run, fine)
         s, ang = 0.06 + 0.84 * u, turns(u)
+        silver = (0.62, 0.62, 0.64, 0) if lights != "amber" else srgb("#c8a24a", "tinsel")
         bow = np.abs(np.sin(ang * 2.5))
         rad = reach(s) * (1.02 + 0.05 * bow) + 0.014
         pts = np.c_[rad * np.cos(ang), rad * np.sin(ang), s * body + 0.1 - 0.13 * bow * (1 - 0.5 * u)]
-        near = (np.cos(ang) * view[0] + np.sin(ang) * view[1]) > -0.35
+        near = (np.cos(ang) * view[0] + np.sin(ang) * view[1]) > (-0.35 if not whole else -2)
+        if fir:
+            pts = fir.drape(np.c_[(reach(s) * press(np.c_[np.cos(ang), np.sin(ang), ang * 0]))[:, None] * np.c_[np.cos(ang), np.sin(ang)], s * body + 0.05], near)
         cut = np.flatnonzero(np.diff(near.astype(int)))
         for part in np.split(np.arange(len(u)), cut + 1):
             if len(part) > 3 and near[part[0]]:
-                rr = np.where(np.arange(len(part)) % 2, 0.0145, 0.004) * (1 - 0.35 * u[part])
-                p.tube(pts[part], rr, "tinsel", 3, (0.62, 0.62, 0.64, 0) if lights != "amber" else srgb("#c8a24a", "tinsel"), caps=False)
+                tinsel_rope(p, pts[part], np.c_[np.cos(ang[part]), np.sin(ang[part]), ang[part] * 0], 0.0175 * (1.05 - 0.3 * float(u[part].mean())), silver)
     if strands:
         for s, out in place(strands, 4.1, 0.05, 0.93):  # laid on one by one by somebody patient, thrown by somebody else
             q = out * (float(reach(s)) * float(rng.uniform(0.98, 1.09)) + 0.01) + (0, 0, s * body + 0.02)
-            side = unit(np.cross((0, 0, 1), unit(eye - q))) * 0.0032
+            if fir:  # over a twig, a longer leg before it and a shorter behind
+                q = fir.near(q, 0.8)[1] + (0, 0, 0.004)
+            side = unit(np.cross((0, 0, 1), unit(eye - q)))
             long = float(rng.uniform(0.09, 0.2))
-            p.add(np.array([q - side, q + side, q + side * 0.6 - (0, 0, long), q - side * 0.6 - (0, 0, long)]), [(3, 2, 1, 0)], "tinsel", (0.85, 0.85, 0.88, 0))
+            for k, (off, far, wide_, bright) in enumerate(((0.0, 1.3, 0.0013, 1.0), (0.008, 0.9, 0.0011, 0.6))):  # by their own weight, plumb however the tree leans, and never two alike
+                c = q + side * off
+                p.add(np.array([c - side * wide_, c + side * wide_, c + side * wide_ * 0.7 - (0, 0, long * far), c - side * wide_ * 0.7 - (0, 0, long * far)]), [(3, 2, 1, 0)], "tinsel",
+                      np.array([(0.95, 0.95, 1.0, 0), (0.95, 0.95, 1.0, 0), (0.5, 0.5, 0.55, 0), (0.5, 0.5, 0.55, 0)]) * (bright, bright, bright, 0))
     # Ornaments: forty years of them, no two the same size.
     dyes = dyes or ("#a81418", "#b8862c", "#a81418", "#1c5a34", "#b7b9c0", "#23407e", "#b8862c", "#9a3a62", "#b05020")
-    for i, (s, out) in enumerate(place(round(balls * 0.62), 3.3, 0.04, 0.92)):
-        size = float(rng.choice([0.024, 0.031, 0.038, 0.05])) * float(rng.uniform(0.9, 1.1)) * (1.08 - 0.4 * s) * min(1.0, 0.45 + h / 3)
-        q = out * (float(reach(s)) * float(rng.uniform(0.99, 1.06)) + size * 0.5) + (0, 0, s * body - 0.03)
-        t = srgb(dyes[int(rng.integers(len(dyes)))], "chrome")
-        kind = float(rng.random()) if odd else 0.0
-        face = math.degrees(math.atan2(out[1], out[0])) + 90 + float(rng.uniform(-30, 30))
+    def hang(i: int, s: float, out: np.ndarray, g: np.random.Generator) -> None:
+        size = float(g.choice([0.024, 0.031, 0.038, 0.05])) * float(g.uniform(0.9, 1.1)) * (1.08 - 0.4 * s) * min(1.0, 0.45 + h / 3)
+        q = out * (float(reach(s)) * float(g.uniform(0.99, 1.06)) + size * 0.5) * press(out) + (0, 0, s * body - 0.03)
+        if fir:  # by its hook from the end of a twig, which gives a little
+            j, _ = fir.near(q + (0, 0, size), 1.0)
+            fir.pull(j, 0.006 + 0.42 * size * min(1.0, h))
+            tip = fir.tips()[j]
+            q = tip + unit(tip * (1, 1, 0) + 1e-9) * size * 0.35 - (0, 0, size * 1.2 + 0.006)
+        t = srgb(dyes[int(g.integers(len(dyes)))], "chrome")
+        kind = float(g.random()) if odd else 0.0
+        face = math.degrees(math.atan2(out[1], out[0])) + 90 + float(g.uniform(-30, 30))
         if kind < 0.66:
-            ball(p, q, size, "chrome", t, 9 if size > 0.036 else 7, 5 if size > 0.036 else 4)
-            p.box(q + (-0.005, -0.005, size * 0.95), q + (0.005, 0.005, size * 1.25), "chrome", srgb("#c8a850", "chrome"), skip="btk")
+            satin = odd and i % 3 == 1  # some are lacquered, not silvered
+            ball(p, q, size, "glaze" if satin else "chrome", (*np.minimum(np.array(t[:3]) * (1.9 if satin else 1), 1), 0), (14 if size > 0.036 else 12) if whole else 10 if size > 0.036 else 8, 7 if whole else 5 if size > 0.036 else 4)
+            p.lathe([(size * 0.22, size * 0.92), (size * 0.17, size * 1.14), *([] if whole else [(0.0005, size * 1.16)])], "chrome", 5, q, srgb("#c8a850", "chrome"))
         elif kind < 0.74:  # a glass drop
             p.lathe([(0.001, -size * 1.9), (size * 0.55, -size * 0.5), (size * 0.8, 0), (size * 0.4, size * 0.7), (0.003, size)], "chrome", 6, q, t)
         elif kind < 0.81:  # felt or tin star
@@ -229,7 +523,7 @@ def tree(a: Asset, room: str, rng: np.random.Generator, h: float = 2.05, r: floa
                 star(p, size * 1.5, "chrome", t, 0.012)
         elif kind < 0.88:  # gingerbread man, cut by a child
             k = size * 1.5
-            with at(p, q, face, roll=float(rng.uniform(-14, 14))):
+            with at(p, q, face, roll=float(g.uniform(-14, 14))):
                 slab(p, [(x * k, z * k) for x, z in ((-0.45, -1), (-0.1, -0.9), (0, -0.5), (0.1, -0.9), (0.45, -1), (0.32, -0.1), (0.8, 0.15), (0.7, 0.42), (0.3, 0.35), (0.36, 0.8), (0, 1.05), (-0.36, 0.8), (-0.3, 0.35), (-0.7, 0.42), (-0.8, 0.15), (-0.32, -0.1))],
                      0.006, "paint", srgb("#8a4c22"))
         elif kind < 0.96:  # candy cane
@@ -239,17 +533,29 @@ def tree(a: Asset, room: str, rng: np.random.Generator, h: float = 2.05, r: floa
                 p.tube(pts, 0.0055, "plastic", 4, (0.9, 0.12, 0.1, 0) if i % 2 else (1, 0.95, 0.9, 0), caps=False)
         else:  # school photograph in a frame of glued sticks
             k = size * 1.15
-            with at(p, q, face, roll=float(rng.uniform(-12, 12))):
+            with at(p, q, face, roll=float(g.uniform(-12, 12))):
                 p.box((-k, 0, -k), (k, 0.006, k), "oak", skip="k")
                 p.poly([(-k * 0.6, -0.002, -k * 0.6), (k * 0.6, -0.002, -k * 0.6), (k * 0.6, -0.002, k * 0.6), (-k * 0.6, -0.002, k * 0.6)], "paper", srgb("#8fa0b0", "paper"))
                 ball(p, (0, -0.002, 0), k * 0.3, "paper", srgb("#c99a78", "paper"), 5, 2)
+    for i, (s, out) in enumerate(place(round(balls * 0.62), 3.3, 0.04, 0.92)):
+        hang(i, s, out, rng)
+    if whole:
+        for i, (s, out) in enumerate(place(round(balls * 0.28), 3.3, 0.04, 0.92, own, True)):
+            hang(i, s, out, own)
+    if fir:
+        fir.draw(p, green, 0.02 - stand)
+        stain(p, first, a.bulbs[burning:])
     tip = body + 0.02
     face = math.degrees(math.atan2(view[1], view[0])) + 90
     k_ = float(np.clip(h / 1.9, 0.5, 1))
     if top == "star":
         with at(p, (0, 0, tip + 0.09 * k_), face, roll=5, scale=k_):
-            star(p, 0.1, "chrome", srgb("#8a5c18", "chrome"), 0.03)
-            star(p, 0.06, "lit", glow("#ffb040", 1.4), 0.045)
+            o = np.array([(x, 0, z) for x, z in star_points(0.1)] + [(0, -0.03, 0)])
+            gold = srgb("#b08430", "chrome")
+            for i in range(10):  # each point folded along its middle, one side of it in the light
+                p.poly(o[[i, (i + 1) % 10, 10]], "chrome", dim(gold, 1.35 if i % 2 else 0.6))
+            p.tube([*o[:10], o[0]], 0.004, "tinsel", 3, srgb("#d8b860", "tinsel"), caps=False)
+            star(p, 0.034, "lit", glow("#ffb040", 1.6), 0.042)
         for i in range(5):
             k = math.pi / 2 + i * 2 * math.pi / 5
             with at(p, (0, 0, tip + 0.09 * k_), face, roll=5, scale=k_):
@@ -266,24 +572,43 @@ def tree(a: Asset, room: str, rng: np.random.Generator, h: float = 2.05, r: floa
 
 
 def ceramic(a: Asset, room: str, rng: np.random.Generator, h: float = 0.38, snowed: bool = False) -> None:
-    """The one every grandmother had: glazed, green, with little plastic lights and one bulb inside."""
+    """The one every grandmother had: glazed, green, its boughs drawn out to points over a round foot, with little plastic lights and one bulb inside."""
     p = a.near
     k = h / 0.38
-    t = srgb("#1f5a38", "plastic") if not snowed else (0.95, 0.95, 0.93, 0)
-    p.lathe([(0.1 * k, 0), (0.105 * k, 0.02 * k), (0.07 * k, 0.05 * k)], "plastic", 10, tint=srgb("#e0dcd0", "plastic"))
+    t = srgb("#1f5a38", "glaze") if not snowed else (0.95, 0.95, 0.93, 0)
+    p.lathe([(0.1 * k, 0), (0.108 * k, 0.008 * k), (0.104 * k, 0.022 * k), (0.07 * k, 0.05 * k)], "glaze", 14, tint=srgb("#d8d4c8", "glaze"))
+    sides = 18
+    an = np.arange(sides + 1) / sides * 2 * math.pi
     for i in range(5):
         z, r0 = 0.045 + 0.062 * i, 0.128 - 0.022 * i
-        sides = 12
-        prof = [(r0 * k, z * k), (r0 * 0.96 * k, (z + 0.012) * k), ((r0 - 0.042) * k, (z + 0.07) * k)]
-        p.lathe(prof, "plastic", sides, tint=t)
+        lobe = 0.5 + 0.5 * np.cos(an * 9 + i * math.pi)
+        rows = [(r0 - 0.012, z + 0.006, 0.0), (r0 * 0.97, z - 0.002, 1.0), (r0, z + 0.007, 1.0), (r0 - 0.02, z + 0.034, 0.45), (r0 - 0.046, z + 0.072, 0.1)]
+        v = np.vstack([np.c_[(r + 0.011 * w * lobe) * np.cos(an), (r + 0.011 * w * lobe) * np.sin(an), np.full(sides + 1, zz) - 0.006 * w * lobe] for r, zz, w in rows]) * k
+        tone = np.concatenate([w_ * (0.82 + 0.3 * lobe) for w_ in (0.4, 0.9, 1.1, 1.0, 0.75)])
+        n = sides + 1
+        p.add(v, [(j * n + q, j * n + q + 1, (j + 1) * n + q + 1, (j + 1) * n + q) for j in range(4) for q in range(sides)], "glaze", np.c_[np.clip(np.outer(tone, t[:3]), 0, 1), np.zeros(5 * n)], smooth=True)
         for j in range(7 - i):
-            an = j / (7 - i) * 6.283 + i
-            q = np.array([r0 * 0.93 * k * math.cos(an), r0 * 0.93 * k * math.sin(an), (z + 0.022) * k])
+            q_ = j / (7 - i) * 6.283 + i
+            q = np.array([r0 * 0.97 * k * math.cos(q_), r0 * 0.97 * k * math.sin(q_), (z + 0.014) * k])
             c = ("#ff3018", "#ffb020", "#30d050", "#3070ff", "#ff60a0")[(i + j) % 5]
-            p.lathe([(0.007 * k, 0), (0.005 * k, 0.012 * k), (0.0004, 0.018 * k)], "lit", 4, q, glow(c, 2.2))
+            p.lathe([(0.0055 * k, 0), (0.0062 * k, 0.008 * k), (0.0004, 0.021 * k)], "lit", 5, q, glow(c, 2.2))
     with at(p, (0, 0, 0.385 * k)):
         star(p, 0.03 * k, "lit", glow("#ffc040", 2.5), 0.008)
     a.lamp("figure", (0, -0.17 * k, 0.16 * k), 0.012, (1, 0.45, 0.15), 0.08, room)
+
+
+def tinsel_rope(p: Mesh, c: np.ndarray, out: np.ndarray, wide: float, tint: Tint) -> None:
+    """Tinsel along the points c, whose way out from the tree is out: two crossed ribbons with ragged edges, every other tooth in the light."""
+    n = len(c)
+    up = np.array([0, 0, 1.0])
+    r = np.where(np.arange(n) % 2, wide, wide * 0.32)[:, None]
+    tone = np.where(np.arange(n) % 2, 1.35, 0.55)
+    for k, d in enumerate((out * 0.8 + up * 0.6, up * 0.8 - out * 0.6)):
+        a, b = c - d * (r if k else np.roll(r, 1, 0)), c + d * r
+        v = np.vstack([a, b])
+        turn = 1 if np.cross(v[1] - v[0], v[n] - v[0]) @ (out[0] * 0.5 + up * 0.5) > 0 else -1
+        t = np.c_[np.clip(np.outer(np.r_[tone if k else np.roll(tone, 1), tone], tint[:3]), 0, 1), np.zeros(2 * n)]
+        p.add(v, [(i, i + 1, n + i + 1, n + i)[::turn] for i in range(n - 1)], "tinsel", t)
 
 
 def garland(a: Asset, rng: np.random.Generator, points: Sequence[Sequence[float]], lights: str = "warm", every: float = 0.11, thick: float = 0.075, bows: Sequence[float] = (), string: int = 70, step: float = 0.062) -> None:
@@ -310,12 +635,26 @@ def garland(a: Asset, rng: np.random.Generator, points: Sequence[Sequence[float]
 
 
 def bow(p: Mesh, c: Sequence[float], r: float = 0.08, tint: Tint | None = None) -> None:
+    """Tied of wired ribbon: two full loops, a knot, two tails cut to a swallow's."""
     t = tint or srgb("#a81418", "cloth_plain")
+    wide = r * 0.3
     with at(p, c):
         for s in (-1, 1):
-            p.add(np.array([(0, -0.01, 0), (s * r * 0.6, -0.035, r * 0.5), (s * r * 1.15, -0.02, r * 0.35), (s * r * 1.1, -0.015, -r * 0.3), (s * r * 0.6, -0.03, -r * 0.2)]), [(0, 4, 1)[::s], (1, 4, 3, 2)[::s]], "cloth_plain", np.array([dim(t, 0.5), dim(t, 1.2), t, dim(t, 0.8), dim(t, 0.8)]))
-            p.poly([(s * 0.008, -0.012, 0), (s * r * 0.75, -0.015, -r * 1.5), (s * r * 0.35, -0.02, -r * 1.65)][:: -s], "cloth_plain", dim(t, 0.9))
-        ball(p, (0, -0.025, 0), r * 0.2, "cloth_plain", dim(t, 0.9), 5, 3)
+            q = np.linspace(0, 1, 7)
+            x = s * r * 1.12 * np.sin(q * math.pi) ** 0.8
+            z = r * (0.34 * np.sin(q * 2 * math.pi + 0.35) + 0.12 * np.sin(q * math.pi))
+            y = -0.012 - 0.03 * np.sin(q * math.pi)
+            half = wide * np.interp(q, [0, 0.25, 0.75, 1], [0.4, 1, 1, 0.4])
+            # A loop is a band seen from its edge and a little from the front: its near side is bright, its hollow dark.
+            v = np.vstack([np.c_[x, y - half * 0.6, z - half * 0.55], np.c_[x, y + half * 0.6, z + half * 0.55]])
+            tone = np.r_[0.55, 0.95, 1.2, 1.25, 1.0, 0.75, 0.5]
+            f = [(i, i + 1, 8 + i, 7 + i) for i in range(6)]
+            ink = np.c_[np.clip(np.outer(np.tile(tone, 2), t[:3]), 0, 1), np.zeros(14)]
+            p.add(v, f, "cloth_plain", ink, smooth=True)
+            p.add(v * (0.96, 1, 0.94) + (s * 0.0008, 0.0008, 0), [g[::-1] for g in f], "cloth_plain", ink * (0.55, 0.55, 0.55, 1), smooth=True)
+            tail = np.array([(s * 0.004, -0.016, 0.002), (s * r * 0.3, -0.03, -r * 0.55), (s * r * 0.52, -0.024, -r * 1.05), (s * r * 0.82, -0.03, -r * 1.7), (s * r * 0.5, -0.03, -r * 1.55), (s * r * 0.36, -0.03, -r * 1.82), (s * r * 0.14, -0.024, -r * 1.1), (s * -0.004, -0.03, -r * 0.55)])
+            p.add(tail, [(0, 7, 1)[::s], (7, 6, 2, 1)[::s], (6, 5, 4)[::s], (6, 4, 2)[::s], (4, 3, 2)[::s]], "cloth_plain", np.array([dim(t, k) for k in (0.5, 1.1, 0.85, 1.05, 0.95, 1.05, 0.8, 1.0)]), smooth=True)
+        ball(p, (0, -0.03, 0), r * 0.17, "cloth_plain", dim(t, 0.95), 6, 4, 1.15)
 
 
 def wreath(a: Asset, rng: np.random.Generator, r: float = 0.22, lit: str = "", bowed: bool = True) -> None:

@@ -195,7 +195,7 @@ def settle(f: Array, h: float, depth: Array, shrink: float, gap: float = 0.05, l
     on faces that look up. Nothing gathers under an overhang. `lean` is how fast it narrows as it rises, so small things hold little."""
     n = f.shape[1]
     over = np.full_like(f, 1.0)                                     # nearest solid straight above, leaving `gap` free
-    lift = int(round(gap / h))
+    lift = round(gap / h)
     run = np.minimum.accumulate(f[:, ::-1], axis=1)[:, ::-1]
     over[:, : n - lift] = run[:, lift:]
     deep = depth * np.clip(blur(np.clip(over / (4 * h), -1, 1), 4) * 1.4 - 0.2, 0, 1)
@@ -218,7 +218,7 @@ def mesh(f: Array, lo: Array, h: float, least: int = 400) -> tuple[Array, Array]
     total, hits = np.zeros((len(cell), 3)), np.zeros(len(cell))
     for a in range(8):
         for b in range(a + 1, 8):
-            if bin(a ^ b).count("1") != 1:
+            if (a ^ b).bit_count() != 1:
                 continue
             cross = (v[:, a] < 0) != (v[:, b] < 0)
             t = np.where(cross, v[:, a] / np.where(cross, v[:, a] - v[:, b], 1), 0)

@@ -45,12 +45,12 @@ class Loan(NamedTuple):
 # Only what is worth its triangles: carved, turned and woven things. Boxy things are cheaper and cleaner made by hand in things.py.
 LOANS: dict[str, Loan] = {
     "sofa": Loan("sofa_03", 1500, ("cloth_plain",), lift=1.5),
-    "armchair": Loan("ArmChair_01", 1050, ("cloth_plain", "walnut"), lift=1.0),
+    "armchair": Loan("ArmChair_01", 1900, ("cloth_plain", "walnut"), lift=1.0),
     "rocker": Loan("Rockingchair_01", 700, ("walnut",), lift=1.6),
     "chair": Loan("painted_wooden_chair_01", 230, ("trim",)),
     "ottoman": Loan("Ottoman_01", 220, ("cloth_plain",)),
-    "clock_mantel": Loan("mantel_clock_01", 260, ("walnut", "trim"), lift=1.4),
-    "clock_tall": Loan("vintage_grandfather_clock_01", 420, ("walnut",), lift=1.5),
+    "clock_mantel": Loan("mantel_clock_01", 760, ("walnut", "trim"), lift=1.4),
+    "clock_tall": Loan("vintage_grandfather_clock_01", 760, ("walnut",), lift=1.5),
     "boombox": Loan("boombox", 260, ("plastic",)),
     "pillows": Loan("throw_pillows_01", 320, ("cloth_plain",)),
     "tv_small": Loan("television_02", 220, ("plastic",)),
@@ -58,11 +58,11 @@ LOANS: dict[str, Loan] = {
     "tea": Loan("tea_set_01", 420, ("trim",)),
     "table_round": Loan("round_wooden_table_01", 420, ("walnut",), lift=1.5),
     "table_low": Loan("WoodenTable_01", 240, ("walnut",), lift=1.2),
-    "plant_stand": Loan("side_table_tall_01", 260, ("walnut",), lift=1.5),
+    "plant_stand": Loan("side_table_tall_01", 460, ("walnut",), lift=1.5),
     "drawers": Loan("vintage_wooden_drawer_01", 420, ("oak",)),
     "boots": Loan("rubber_boots", 420, ("plastic",)),
     "gamepad": Loan("gamepad", 260, ("plastic",)),
-    "mirror": Loan("ornate_mirror_01", 200, ("metal",)),
+    "mirror": Loan("ornate_mirror_01", 480, ("metal",)),
     "chess": Loan("chess_set", 700, ("trim", "plastic")),
     "candelabra": Loan("brass_candleholders", 420, ("metal", "trim")),
     "stool": Loan("wooden_stool_01", 220, ("oak",)),
@@ -223,10 +223,13 @@ def put(p: Mesh, b: dict, at: tuple[float, float, float] = (0, 0, 0), yaw: float
             grey = t[..., :3].mean(-1, keepdims=True)
             t[..., :3] = t[..., :3] * (1 - dull) + dull * grey ** 0.5 * grey.mean() ** 0.5
             t[..., :3] = np.clip(t[..., :3] * np.array(dye or (1, 1, 1)), 0, 1)
-        for face, tint in zip(b["f"][rows], t):
-            n = 3 if face[3] < 0 else 4
-            idx, inv = face[:n], range(n)
-            p.add(v[idx], [inv], cloth if cloth and j == 0 else str(mat), tint[:n], smooth=True)
+        # Faces share their corners, split already where the model has an edge, or it would be all facets; each keeps its own colours.
+        faces, first = [tuple(int(k) for k in f if k >= 0) for f in b["f"][rows]], len(p.faces)
+        used = np.unique(np.concatenate([np.array(f) for f in faces]))
+        p.add(v[used], [tuple(np.searchsorted(used, f)) for f in faces], cloth if cloth and j == 0 else str(mat), smooth=True)
+        turned = np.linalg.det(p.frames[-1][:3, :3]) < 0
+        for i, (f, tint) in enumerate(zip(faces, t)):
+            p.tints[first + i] = tint[: len(f)][::-1] if turned else tint[: len(f)]
     p.pop()
 
 

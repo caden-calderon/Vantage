@@ -19,6 +19,8 @@ from palette import PALETTE
 
 ROOT = Path(__file__).resolve().parents[2]
 IN, OUT, N = ROOT / "out/assets/textures", ROOT / "out/kit/tex", 1024
+SHEETS = ("prints", "snaps", "wares", "snaps2", "snaps3", "snaps4", "snaps5", "prints2", "wares2")
+"""Whole pictures, sixteen and more to a sheet: tools/kit/prints.py."""
 
 
 def lin(x: np.ndarray) -> np.ndarray:
@@ -89,6 +91,34 @@ def made(name: str, metres: float, rough: float) -> tuple[np.ndarray, np.ndarray
         slub = 0.35 * noise(120, 22, 14) * np.sin(t)[:, None] + 0.35 * noise(120, 23, 1 / 14) * np.sin(t)[None, :]
         weave = np.sin(t)[:, None] * np.sin(t)[None, :]
         return 1 + 0.07 * weave + 0.05 * slub + 0.025 * noise(9, 24), 0.00012 * weave + 0.0001 * slub, flat * rough
+    if name == "tile":
+        u = np.minimum(np.arange(N) % (N // 4), N // 4 - 1 - np.arange(N) % (N // 4)) / (N / 4)
+        d = np.minimum.outer(u, u) * 0.15  # metres from the joint
+        face = np.clip((d - 0.002) / 0.003, 0, 1)
+        each = np.random.default_rng(31).normal(0, 1, (4, 4)).repeat(N // 4, 0).repeat(N // 4, 1)
+        return (0.72 + 0.28 * face) * (1 + 0.025 * each * face), 0.0011 * face**0.5 + 0.00005 * noise(9, 32), np.where(face > 0.5, rough + 0.02 * noise(5, 33), 0.85)
+    if name == "wallpaper_small":
+        y, x = np.mgrid[0:N, 0:N] / N
+        stripe = 0.5 + 0.5 * np.tanh(9 * np.sin(x * 2 * np.pi * 6))
+        motif = np.zeros((N, N))
+        for k in range(12):  # a sprig of three leaves and a bud, every other stripe, shifted by half
+            cx, cy = (k % 6 + 0.75) / 6, (k // 6 + (k % 2) * 0.5 + 0.25) / 2 % 1
+            for a, far, long, wide in ((0.5, 0.03, 0.024, 0.008), (2.6, 0.03, 0.024, 0.008), (1.57, 0.036, 0.018, 0.012), (4.71, 0.026, 0.03, 0.002)):
+                dx, dy = (x - cx - far * np.cos(a) + 0.5) % 1 - 0.5, (y - cy + far * np.sin(a) + 0.5) % 1 - 0.5
+                along, over = dx * np.cos(a) - dy * np.sin(a), dx * np.sin(a) + dy * np.cos(a)
+                motif = np.maximum(motif, np.clip(1.6 - 1.6 * ((along / long) ** 2 + (over / wide) ** 2), 0, 1))
+        return 1 + 0.07 * stripe - 0.34 * motif + 0.015 * noise(60, 34), 0.00006 * noise(80, 35), flat * rough
+    if name == "lace":
+        y, x = np.mgrid[0:N, 0:N] / N
+        u, v = x * 2 % 1 - 0.5, y * 2 % 1 - 0.5
+        r, a = np.hypot(u, v), np.arctan2(v, u)
+        thread = lambda d, w: np.clip(1.5 - np.abs(d) / w, 0, 1)
+        on = np.maximum.reduce([thread(r - 0.05, 0.02), thread(r - 0.16, 0.014), thread(r - 0.29, 0.014), thread(r - 0.45 - 0.02 * np.cos(a * 16), 0.018)])
+        on = np.maximum(on, np.where(r < 0.29, thread(np.sin(a * 6) * r / 6, 0.012), 0))
+        on = np.maximum(on, np.where((r >= 0.29) & (r < 0.46), thread(np.sin(a * 12) * r / 12, 0.011), 0))
+        corner = np.hypot(np.abs(u) - 0.5, np.abs(v) - 0.5)
+        on = np.maximum.reduce([on, thread(corner - 0.1, 0.016), thread(corner - 0.02, 0.03), np.where(r > 0.45, thread(np.abs(np.abs(u) - np.abs(v)), 0.012), 0)])
+        return 0.8 + 0.25 * on + 0.04 * noise(200, 36), 0.0005 * on + 0.0001 * noise(260, 37), np.where(on > 0.35, 1.0, 0.0)
     if name in ("lit", "screen"):
         return flat, flat * 0, flat * rough
     # Paint, plastic, metal: nearly flat, with the orange peel and wear that keep a highlight from being a line drawn with a ruler.
@@ -99,6 +129,9 @@ OUT.mkdir(parents=True, exist_ok=True)
 for name, s in PALETTE.items():
     if len(sys.argv) > 1 and name not in sys.argv[1:]:
         continue
+    if name in SHEETS and not (IN / name).exists():
+        print(f"{name}: not made yet, grey instead")
+        s = s._replace(source=None, base=(128, 128, 128))
     if s.source:
         folder = IN / s.source
         colour = picture(folder, "_diff", "_col", "color")
@@ -107,6 +140,12 @@ for name, s in PALETTE.items():
             r = arm[..., 1:2]
         if colour is None:
             raise SystemExit(f"{name}: no colour picture in {folder}")
+        if s.turned:  # a quarter to the left; what sloped across slopes along
+            colour = np.rot90(colour)
+            if relief is not None:
+                relief = np.rot90(relief)
+                relief = np.stack([1 - relief[..., 1], relief[..., 0], relief[..., 2]], -1)
+            r = np.rot90(r) if r is not None else r
         c = lin(colour)
         xy = relief[..., :2] if relief is not None else np.full((N, N, 2), 0.5)
         r = r[..., 0] if r is not None else np.full((N, N), s.rough)
@@ -118,8 +157,10 @@ for name, s in PALETTE.items():
             c = np.where(solid, c, c[solid[..., 0]].mean(0))
         # Slow light and dark across a photograph gives its tile away.
         g = c.mean(-1)
-        if s.kind != "leaf":
+        if s.kind != "leaf" and name not in SHEETS:
             c = c * (g.mean() / np.maximum(ndimage.gaussian_filter(g, N / 7, mode="wrap"), 1e-3))[..., None]
+        if s.calm:
+            c = c.mean((0, 1)) ** s.calm * np.maximum(c, 1e-4) ** (1 - s.calm)
     else:
         g, h, r = made(name, s.metres, s.rough)
         c = np.repeat(np.broadcast_to(g, (N, N))[..., None], 3, -1).copy()
@@ -132,6 +173,8 @@ for name, s in PALETTE.items():
             c = grey * (0.75 + 0.25 * (c / c.mean((0, 1))) / np.maximum(grey / grey.mean(), 1e-3))
         c = c / c.mean((0, 1)) * want
     xy = 0.5 + (xy - 0.5) * s.bump
-    Image.fromarray((srgb(c) * 255 + 0.5).astype(np.uint8)).save(OUT / f"{name}_c.png")
-    Image.fromarray((np.clip(np.concatenate([xy, r[..., None]], -1), 0, 1) * 255 + 0.5).astype(np.uint8)).save(OUT / f"{name}_n.png")
-print(f"{len(list(OUT.glob('*_c.png')))} textures in {OUT}")
+    Image.fromarray((srgb(c) * 255 + 0.5).astype(np.uint8)).save(OUT / f".{name}_c.png")
+    Image.fromarray((np.clip(np.concatenate([xy, r[..., None]], -1), 0, 1) * 255 + 0.5).astype(np.uint8)).save(OUT / f".{name}_n.png")
+    for k in "cn":  # whole or not at all: others are building meanwhile
+        (OUT / f".{name}_{k}.png").replace(OUT / f"{name}_{k}.png")
+print(f"{len(list(OUT.glob('[!.]*_c.png')))} textures in {OUT}")

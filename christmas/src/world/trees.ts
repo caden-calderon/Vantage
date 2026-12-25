@@ -9,6 +9,8 @@ import { type Light, airAt, heaven } from './light';
 import { FADE, crumbles, shapeOf, sprigs } from './solids';
 import type { View } from './view';
 
+/** The palette's number for what is cut out of a picture; the first such material is the spray boughs are built with, the last what they wear in the woods. */
+const LEAF = 5;
 const Fn = flow as unknown as (f: () => unknown) => () => never;
 const f = (n: number) => n.toFixed(6);
 const LEVELS = ['near', 'far', 'speck'] as const;
@@ -68,9 +70,9 @@ fn grow(place: vec4u, normal: vec4f, coords: vec4f, spot: vec4f, turn: vec4f, ey
       p.assign(g.element(0) as never); n.assign(g.element(1) as never); lit.assign(g.element(2).xyz); uv.assign(g.element(3).xy); tint.assign(attribute('tint', 'vec4'));
       return cameraProjectionMatrix.mul(cameraViewMatrix).mul(g.element(0).xyz);
     })();
-    const metres = this.world.head.palette.map((q) => f(q[0])), needles = 16;
+    const metres = this.world.head.palette.map((q) => f(q[0])), needles = 16, kinds = this.world.head.palette.map((q) => q[2]), spray = kinds.indexOf(LEAF), wild = kinds.lastIndexOf(LEAF);
     const cut = `  let atx = dpdx(at); let aty = dpdy(at); let px = dpdx(p.xyz); let py = dpdy(p.xyz); let rim = vec3f(tint.b, dpdx(tint.b), dpdy(tint.b)) * 2.0;
-  if (p.w > ${(this.world.head.palette.length - 1.5).toFixed(1)}) { cover &= sprigs(at, atx, aty, layer, relief, smp); }
+  if (abs(p.w - ${spray}.0) < 0.5) { cover &= sprigs(at, atx, aty, layer, relief, smp); }
   // On the side of a trunk only grains hold, in the furrows: nothing there is well within a lump.
   let upright = 1.0 - smoothstep(0.25, 0.6, abs(normalize(n0.xyz).y));
   if (p.w < 0.5 && (tint.b < 0.498 || upright > 0.0)) { cover &= crumbles(p.xyz, px, py, normalize(n0.xyz), normalize(p.xyz - eye), rim * vec3f(1.0 - 0.62 * upright), away / tele, loose, smp); }
@@ -79,10 +81,10 @@ fn grow(place: vec4u, normal: vec4f, coords: vec4f, spot: vec4f, turn: vec4f, ey
 fn drawTree(p: vec4f, face: f32, n0: vec4f, uv: vec2f, tint: vec4f, lit: vec3f, eye: vec3f, tele: f32, pixel: vec2f, night: vec3f, colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler, loose: texture_2d<f32>, land: texture_2d<f32>) -> vec4f {
   let away = distance(p.xyz, eye);
   cover = melts(pixel, n0.w);
-  let layer = i32(p.w + 0.5); let at = uv * vec2f(1.0, -1.0) / METRES[layer];
+  let layer = select(i32(p.w + 0.5), ${wild}, abs(p.w - ${spray}.0) < 0.5); let at = uv * vec2f(1.0, -1.0) / METRES[layer];
 ${level === 0 ? cut : ''}  if (cover == 0u) { discard; }
   // Needles would be black at night to a camera; to eyes they are the darkest green there is.
-  let green = step(abs(p.w - 14.0), 1.5) + step(abs(p.w - ${needles}.0), 0.5) + step(${(this.world.head.palette.length - 1.5).toFixed(1)}, p.w);
+  let green = step(abs(p.w - 14.0), 1.5) + step(abs(p.w - ${needles}.0), 0.5) + step(abs(p.w - ${spray}.0), 0.5);
   let paint = select(tint.rgb, tint.rgr, p.w < 0.5);
   var c = (1.0 + 2.1 * green) * ${level < 2 ? 'pow(textureSample(colour, smp, at, layer).rgb, vec3f(2.2))' : 'pow(textureSampleLevel(colour, smp, at, layer, 5.0).rgb, vec3f(2.2))'} * paint * 2.0;
   let snow = step(p.w, 0.5);${level === 0 ? ' c *= mix(1.0, mix(0.62, 1.0, smoothstep(0.02, 0.42, tint.b)), snow);' : ''}
@@ -127,7 +129,7 @@ ${level === 0 ? `  // Powder has blown up against the foot of the trunk and lies
         b[n] = Math.cos(s.yaw); b[n + 1] = Math.sin(s.yaw); b[n + 2] = share; b[n + 3] = (i * 0.618) % 1;
       };
       // By how large it looks, not by how far it is: a lens brings the good ones back. And at the end of what is drawn a tree dissolves into the snow.
-      const looks = d / tele, there = Math.min(1, (REACH - d) / FADE);
+      const looks = d / tele / Math.min(1, s.scale), there = Math.min(1, (REACH - d) / FADE);
       let level = 0;
       while (level < last && looks > SWAPS[level] + MELTS[level] / 2) level++;
       // Coming to the end of this one, the next is already there.

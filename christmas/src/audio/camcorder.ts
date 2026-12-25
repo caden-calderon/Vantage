@@ -1,6 +1,10 @@
 import { loop } from './outdoors';
 import { Deck, Dial, type Shelf, clamp, db, grains, release } from './shelf';
 
+/** How loud its drum turns, decibels, before the microphone's automatic level lifts it: heard when one stands still in a quiet room and listens, gone under the snow. It was 9 dB more once and wore
+ * the ear out; the notes it sings are held down in the recording itself (WHINE in tools/audio/cut.py), since the television in the living room gives them back as well. */
+const DRUM = -37;
+
 /**
  * The camcorder in the hand, to the ear: what its small microphone and its tape make of everything, and its own works, which sit two centimetres behind that microphone.
  * The microphone hears nearly the same with both its ears, little below a hundred and fifty hertz and nothing above ten thousand; an automatic level leans on whatever is loud and lets go
@@ -112,7 +116,7 @@ export class Camcorder {
     this.dials.drum.set(0, now); this.dials.speed.set(quiet ? 1 : 0.45, now);
     for (const d of this.dials.motors) d.set(0, now);
     for (const d of this.dials.rates) d.set(0.6, now);
-    this.dials.drum.jump(db(-28), now + (quiet ? 0 : 0.75), 0.3); this.dials.speed.jump(1, now + (quiet ? 0 : 0.8), 0.22);
+    this.dials.drum.jump(db(DRUM), now + (quiet ? 0 : 0.75), 0.3); this.dials.speed.jump(1, now + (quiet ? 0 : 0.8), 0.22);
   }
 
   private halt(): void {

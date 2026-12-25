@@ -17,8 +17,12 @@ const STRAIGHT = 0.5, BEND = 1.2, ROUND = 2 * Math.PI * BEND + 4 * STRAIGHT;
 const SPEED = 0.34, GAP = 0.31, CARS = 4;
 /** Height of the swings' bar, and seconds a swing takes there and back. */
 const BAR = 2.32, SWING = 2.75;
+/** Thirty-three and a third a minute, in radians a second. */
+const TURNS = (100 / 3 / 60) * 2 * Math.PI;
+/** Metres from which nobody sees what lies on a plate, and how near behind one's back it may still change. */
+const UNSEEN = 40, BEHIND = 2.5;
 
-/** The few things that move by themselves: a toy train going round for nobody, and one swing of two that has not come to rest. */
+/** The few things that move by themselves: a toy train going round for nobody, one swing of two that has not come to rest, a record that has run out; and what somebody has eaten, or left, when one looks again. */
 export class Moving {
   readonly group = new Group();
   private owned: { dispose(): void }[] = [];
@@ -26,6 +30,13 @@ export class Moving {
   private seats: Object3D[] = [];
   private went = 0;
   private speed = SPEED;
+  private records: { mesh: Mesh; x: number; y: number; z: number; circuit: number; pace: number; turned: number }[] = [];
+  private laid: { mesh: Mesh; x: number; z: number; circuit: number; after: boolean }[] = [];
+  /** Which circuits' things are already as he left them, and whether he has been. */
+  private changed = new Set<number>();
+  private been = false;
+  /** In the first frame everything is drawn, near or not: no shader is left to be built on the way. The second already holds what rooms mirror. */
+  private first = 1;
   private tree;
   private frame;
 
@@ -40,11 +51,24 @@ export class Moving {
       this.seats.push(hook);
       this.group.add(hook);
     }
+    const disc = moving.get('record_lp');
+    if (disc) for (const [x, y, z, circuit, light] of world.head.spins ?? []) { const mesh = this.make(disc, circuit, null, light); this.records.push({ mesh, x, y, z, circuit, pace: TURNS, turned: 0 }); this.group.add(mesh); }
+    for (const { asset, at: [x, y, z], yaw, after, circuit, light } of world.head.eve ?? []) {
+      const m = moving.get(asset);
+      if (!m) continue;
+      const mesh = this.make(m, circuit, null, light);
+      mesh.position.y = y; mesh.rotation.y = yaw;
+      this.laid.push({ mesh, x, z, circuit, after: !!after });
+      this.group.add(mesh);
+    }
     this.group.add(...this.train);
   }
 
-  /** `paint` recolours what is neutral on it. */
-  private make(m: Model, circuit: number, paint: number[] | null): Mesh {
+  /** He has been: from now on things change where nobody looks. */
+  visited(): void { this.been = true; }
+
+  /** `paint` recolours what is neutral on it. `given`: the light that falls on it from above in a room, lamps as r, g, b, then sky. */
+  private make(m: Model, circuit: number, paint: number[] | null, given?: number[] | null): Mesh {
     const part = m.parts.near, g = shapeOf(m, 'near'), n = new NodeMaterial(), v = this.view, { code, inputs } = stuffOf(this.world);
     const p = varyingProperty('vec4', 'vMoveP'), nrm = varyingProperty('vec3', 'vMoveN'), uv = varyingProperty('vec2', 'vMoveUv'), tint = varyingProperty('vec4', 'vMoveTint'), lit = varyingProperty('vec3', 'vMoveLit');
     const put = shader<'mat4'>(`
@@ -64,7 +88,7 @@ fn drawMoving(p: vec4f, n0: vec3f, uv: vec2f, tint: vec4f, lit: vec3f, eye: vec3
   var t = tint;
   ${paint ? `let grey = max(t.r, max(t.g, t.b)) - min(t.r, min(t.g, t.b)); t = mix(vec4f(vec3f(${paint.map(f).join(', ')}) * (t.r + t.g + t.b), t.a), t, smoothstep(0.02, 0.06, grey));` : ''}
   let s = stuffAt(p.w, uv, dpdx(uv), dpdy(uv), normalize(n0), dpdx(p.xyz), dpdy(p.xyz), t, colour, relief, smp);
-  var sum = s.albedo * 0.3183 * (lit * 0.4 * (0.75 + 0.25 * s.n.y) + night * (0.55 + 0.45 * s.n.y));
+  var sum = s.albedo * 0.3183 * ${given ? `(vec3f(${given.slice(0, 3).map(f).join(', ')}) * up.rgb + night * ${f(given[3])}) * (0.68 + 0.32 * s.n.y)` : '(lit * 0.4 * (0.75 + 0.25 * s.n.y) + night * (0.55 + 0.45 * s.n.y))'};
   if (s.kind > 1.5 && s.kind < 2.5) { sum = tint.rgb * tint.a * 0.16 * up.rgb; }
   return vec4f(sum, exp(-${DISTANCE} * away));
 }`, [code as never])({ p, n0: nrm, uv, tint, lit, eye: cameraPosition, night: v.night, own: texture(this.power.circuits), ...inputs }) as never;
@@ -103,6 +127,22 @@ fn drawMoving(p: vec4f, n0: vec3f, uv: vec2f, tint: vec4f, lit: vec3f, eye: vec3
         m.rotation.y = t.yaw + a + Math.PI / 2;
       });
     }
+    for (const r of this.records) {
+      r.mesh.visible = near(r) < 14 || this.first > 0;
+      // A heavy platter: without power it goes round a few times more.
+      const up = this.power.up[r.circuit];
+      r.pace += (TURNS * (up > 0.7 ? up : 0) - r.pace) * (1 - Math.exp(-dt / (up > 0.7 ? 0.8 : 3.2)));
+      r.turned = dt ? r.turned + r.pace * dt : now * TURNS;
+      r.mesh.position.set(eye.x + way(eye.x, r.x, W), r.y, eye.z + way(eye.z, r.z, D));
+      r.mesh.rotation.y = -r.turned % (2 * Math.PI);
+    }
+    if (this.been) for (const c of new Set(this.laid.map((q) => q.circuit))) if (!this.changed.has(c) && this.laid.every((q) => q.circuit !== c || this.unseen(eye, q))) this.changed.add(c);
+    for (const q of this.laid) {
+      const dx = way(eye.x, q.x, W), dz = way(eye.z, q.z, D), far = Math.hypot(dx, dz);
+      q.mesh.position.x = eye.x + dx; q.mesh.position.z = eye.z + dz;
+      q.mesh.visible = (this.changed.has(q.circuit) === q.after && far < UNSEEN) || this.first > 0;
+    }
+    this.first--;
     if (this.frame) {
       const t = this.frame, c = Math.cos(t.yaw), s = Math.sin(t.yaw), x0 = eye.x + way(eye.x, t.x, W), z0 = eye.z + way(eye.z, t.z, D);
       this.seats.forEach((h, i) => {
@@ -114,6 +154,11 @@ fn drawMoving(p: vec4f, n0: vec3f, uv: vec2f, tint: vec4f, lit: vec3f, eye: vec3
         h.children[0].rotation.x = i ? 0.006 * Math.sin(now * 0.9) : 0.17 * Math.sin((now * 2 * Math.PI) / SWING) * (0.8 + 0.2 * Math.sin(now * 0.13));
       });
     }
+  }
+
+  private unseen(eye: Vector3, q: { x: number; z: number }): boolean {
+    const dx = way(eye.x, q.x, W), dz = way(eye.z, q.z, D), far = Math.hypot(dx, dz), a = this.view.ahead.value;
+    return far > UNSEEN || (far > BEHIND && (dx * a.x + dz * a.z) / (far * Math.max(0.05, Math.hypot(a.x, a.z))) < 0);
   }
 
   dispose(): void { for (const d of this.owned) d.dispose(); }

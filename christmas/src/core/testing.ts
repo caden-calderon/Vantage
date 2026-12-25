@@ -4,7 +4,7 @@ import type { Look } from './gaze';
 import { MOVES } from './moves';
 import { Walker } from './walker';
 
-type View = [x: number, z: number, yaw: number, pitch: number];
+type View = [x: number, z: number, yaw: number, pitch: number, y?: number];
 
 /** Draws offscreen on request, so frames and timings do not depend on how the browser puts a page on screen. */
 export function expose(renderer: WebGPURenderer, scene: Christmas, shots: Record<string, View>, adapter: string, look: Look): Record<string, unknown> {

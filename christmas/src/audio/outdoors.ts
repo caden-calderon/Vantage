@@ -27,7 +27,14 @@ export class Vent extends Place {
     this.air.connect(this.gain).connect(this.input);
     this.breath = new Dial(this.gain.gain, 0.4);
     this.wait = 14 + 26 * quirk(source, 2);
-    this.rise = 1.6;
+    this.rise = 1.6; this.ends = 0.9;
+  }
+
+  /** Its fan runs down, and the note of it. */
+  override cut(now: number): void {
+    super.cut(now);
+    const { playbackRate: r } = this.air, was = r.value;
+    r.setValueAtTime(was, now); r.setTargetAtTime(was * 0.3, now, 1.3); r.setValueAtTime(was, now + 9);
   }
 
   protected override power(up: number, now: number): number {
@@ -99,6 +106,9 @@ export class Lamp extends Place {
   override stop(): void { for (const o of [this.iron, this.arc]) { o.stop(); o.disconnect(); } for (const n of [this.body, this.fizz, this.ring]) n.disconnect(); super.stop(); }
 }
 
+/** Seconds it takes there and back: SWING in world/moving.ts. */
+const SWINGS = 2.75;
+
 /** One swing, still going a little, though there is no wind and nobody has been here. */
 export class Swing extends Place {
   private there: Deck<number>;
@@ -128,14 +138,79 @@ export class Swing extends Place {
     if (this.next === 0) this.next = now + 0.4 + 3 * random();
     if (this.next > now + AHEAD) return;
     const when = Math.max(this.next, now + 0.02);
-    this.creak(this.there.draw(), when, 0.8 + 0.35 * random(), 0.8 + 0.05 * random());
-    if (random() < 0.6) this.creak(this.back.draw(), when + 1.95 + 0.12 * random(), 0.3 + 0.2 * random(), 0.86 + 0.05 * random());
-    this.next = when + 4 + 0.16 * (random() - 0.5);
+    if (random() < 0.75) this.creak(this.there.draw(), when, 0.65 + 0.4 * random(), 0.8 + 0.05 * random());
+    if (random() < 0.45) this.creak(this.back.draw(), when + SWINGS / 2 + 0.06 * random(), 0.3 + 0.2 * random(), 0.86 + 0.05 * random());
+    this.next = when + SWINGS + 0.05 * (random() - 0.5);
+  }
+}
+
+/** A storm door, a loose step, a board of the hut: they give when the wind leans on them, and otherwise never. */
+export class Hinge extends Place {
+  private ones: Deck<number>;
+  private next: number;
+
+  constructor(ctx: BaseAudioContext, private shelf: Shelf, out: AudioNode, source: Source, private random: () => number) {
+    super(ctx, out, source, 13);
+    this.ones = new Deck(shelf.cuts('creak').map((_, i) => i), random);
+    this.next = ctx.currentTime + 2 + 9 * random();
+    this.mains = false;
+  }
+
+  protected heard({ at, through }: Air) { return { loud: db(-13 + fall(at.d, 2, 22)) * through, near: 700 + 2600 * smooth(11, 1.5, at.d), far: 5000 }; }
+
+  protected run({ now, gust }: Air): void {
+    const { random, shelf, ctx } = this;
+    if (now < this.next || gust < 1.12) return;
+    this.next = now + 9 + 26 * random();
+    const cut = shelf.cuts('creak')[this.ones.draw()], source = shelf.source(ctx, 'creak'), gain = ctx.createGain();
+    source.playbackRate.value = 0.62 + 0.12 * quirk(this.source, 1) + 0.08 * random(); gain.gain.value = 0.5 + 0.5 * random();
+    source.connect(gain).connect(this.input);
+    release(source, gain);
+    source.start(now + 0.03, cut.at, cut.for);
+  }
+}
+
+/** The little tree in the middle of the woods, lit by nobody. Two of its glass balls touch when the air moves; a flake comes down on a bulb that is warm. From five steps off there is nothing. */
+export class Spruce extends Place {
+  private balls: Deck<number>;
+  private flakes: Deck<number>;
+  private touch: number;
+  private tick: number;
+
+  constructor(ctx: BaseAudioContext, private shelf: Shelf, out: AudioNode, source: Source, private random: () => number) {
+    super(ctx, out, source, 6);
+    const which = (what: string) => shelf.cuts('glass').flatMap((c, i) => (c.what === what ? [i] : []));
+    this.balls = new Deck(which('ball'), random); this.flakes = new Deck(which('tick'), random);
+    this.touch = ctx.currentTime + 1.5 + 4 * random(); this.tick = ctx.currentTime + 0.5 + 2 * random();
+    this.mains = false;
+  }
+
+  /** No trees are between: one stands in its clearing. */
+  protected heard({ at }: Air) { return { loud: db(-9 + fall(at.d, 1, 23)), near: 2600 + 7000 * smooth(5, 1, at.d), far: 9000 }; }
+
+  private say(index: number, now: number, loud: number, rate: number): void {
+    const cut = this.shelf.cuts('glass')[index], source = this.shelf.source(this.ctx, 'glass'), gain = this.ctx.createGain(), pan = this.ctx.createStereoPanner();
+    source.playbackRate.value = rate; gain.gain.value = loud;
+    // It is as wide as one's arms, and one stands before it.
+    pan.pan.value = 0.9 * (this.random() - 0.5);
+    source.connect(gain).connect(pan).connect(this.input);
+    release(source, gain, pan);
+    source.start(now + 0.03, cut.at, cut.for);
+  }
+
+  protected run({ now, gust }: Air): void {
+    const { random } = this;
+    if (now >= this.touch) {
+      this.say(this.balls.draw(), now, 0.25 + 0.75 * random() ** 1.5, 0.93 + 0.14 * random());
+      // In still air hardly ever.
+      this.touch = now + (3 + 11 * random() ** 1.4) / clamp(gust, 0.4, 1.6);
+    }
+    if (now >= this.tick) { this.say(this.flakes.draw(), now, 0.3 + 0.7 * random() ** 2, 0.85 + 0.3 * random()); this.tick = now + 0.7 + 5.5 * random() ** 1.5; }
   }
 }
 
 /** Metres from the middle of the toy train's circle to its track, and seconds it takes to go round. */
-const TRACK = 1.7, LAP = 9;
+const TRACK = 1.5, LAP = 28;
 
 /** The toy train under the great tree: tin wheels over twelve joints. It is heard where it is on its circle. */
 export class ToyTrain extends Place {
@@ -150,13 +225,13 @@ export class ToyTrain extends Place {
     this.tin = loop(ctx, shelf, 'lap', 1, random());
     this.tin.connect(this.input);
     this.rate = new Dial(this.tin.playbackRate, 0.5);
-    this.rise = 0.3;
+    this.rise = 0.3; this.ends = 0.4;
   }
 
   protected heard({ at, through }: Air) {
     // Round the circle, seen from the ears: to the side it shifts, behind the tree it dulls.
     const turn = (2 * Math.PI * this.turned) / LAP, nearer = Math.cos(turn) * TRACK, d = Math.max(0.8, at.d - nearer), hidden = smooth(0.2, -0.9, Math.cos(turn)) * smooth(12, 3, at.d);
-    return { loud: db(-8.5 + fall(d, 2, 21) - 3 * hidden) * through, near: (1200 + 5200 * smooth(22, 2, d)) * (1 - 0.45 * hidden), far: 7500 };
+    return { loud: db(-11.5 + fall(d, 2, 21) - 3 * hidden) * through, near: (1200 + 5200 * smooth(22, 2, d)) * (1 - 0.45 * hidden), far: 7500 };
   }
 
   override update(air: Air): void {
@@ -187,7 +262,8 @@ export class Payphone extends Lamp {
   private due: number;
   private lit = 1;
 
-  constructor(ctx: BaseAudioContext, world: AudioNode, source: Source, private random: () => number) {
+  /** `engaged` while somebody rings it, or is about to: nobody tests the line then. */
+  constructor(ctx: BaseAudioContext, world: AudioNode, source: Source, private random: () => number, private engaged: () => boolean = () => false) {
     super(ctx, world, source, true);
     this.bell = ctx.createGain(); this.direct = ctx.createBiquadFilter();
     this.direct.type = 'lowpass';
@@ -203,7 +279,8 @@ export class Payphone extends Lamp {
     this.lit = up;
     if (now < this.due) return;
     this.due = now + 150 + 200 * random();
-    this.bell.gain.value = db(-27 + fall(at.d, 2, 19)) * smooth(60, 35, at.d);
+    if (this.engaged()) return;
+    this.bell.gain.value = db(-32 + fall(at.d, 2, 19)) * smooth(60, 35, at.d);
     this.direct.frequency.value = 1800 + 6000 * smooth(30, 2, at.d);
     this.ting(now + 0.05, 1370, 1); this.ting(now + 0.115, 1615, 0.6);
   }

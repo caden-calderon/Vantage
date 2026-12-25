@@ -9,9 +9,9 @@ strongly the mains is up at each place. One coarse 3D picture of the light in th
 
 ## World
 - Metres, three.js axes: x right, y up, z toward the viewer at yaw 0. Walker looks along (-sin yaw, -cos yaw), as on the bridge.
-- **The world is a tile, W = 256 by D = 224 m, that repeats without end** (a torus). The neighborhood sits in its middle, woods fill the rest, so walking out through the
-  woods on one side leads back in from the other: 70 to 85 m of trees. The walker's position is wrapped into the tile. Each thing is drawn once, at whichever of its
-  copies is nearest the eye; things fade out before half a tile (100 to 112 m), where haze has already taken all but the bulbs. Every picture laid over the ground
+- **The world is a tile, W = 320 by D = 288 m (256 by 224 until round four; W and D of `layout.ts`, `tile` of plan.json), that repeats without end** (a torus). The neighborhood sits in its middle, woods fill the rest, so walking out through the
+  woods on one side leads back in from the other: 100 to 120 m of trees, thick enough in the middle that neither side is seen. The walker's position is wrapped into the tile. Each thing is drawn once, at whichever of its
+  copies is nearest the eye; things fade out before half a tile (about 110 m), where haze has already taken all but the bulbs. Every picture laid over the ground
   covers exactly the tile and repeats, so no shader needs to know about it.
 - Road: closed oval, centre line about 58 by 36 m half-axes (a little squarer than an ellipse, very slightly bent), 8 m wide. Thirteen or so lots outside it. The park inside.
 - Ground height: road level, yards rise 0.4 to 1 m to the houses, the park has a sledding hill of about 3.5 m (which hides the far side) and a pond in a hollow.
@@ -53,12 +53,12 @@ strongly the mains is up at each place. One coarse 3D picture of the light in th
   `most` for each channel in the asset's JSON, 99.95th percentile of its texels, never clipped harder. Mipmaps are averaged as light, not as roots. They travel as AVIF and are packed to BC7 on arrival.
 - For props and bushes: the same five numbers on each corner, for each placement, since the light differs from place to place.
 - Snow over buried bulbs: glow worked out per corner from the bulbs inside (falls off with the snow between), added to `electric`.
-- Ground: the same numbers over the tile at 1/8 m (2048 x 1792), finer patches later if it needs them, and the direction the light mostly comes from at 1/4 m, so prints and drifts have lit and shaded sides.
-- Air: 256 x 224 x 32 cells of 1 x 1 x 0.6 m from y = -1.2 up, `rgba16float`: electric light through each point from all round in rgb, sodium in alpha, houses and hills casting shade. Cells inside
+- Ground: the same numbers over the tile at 1/8 m (2560 x 2304), finer patches later if it needs them, and the direction the light mostly comes from at 1/4 m, so prints and drifts have lit and shaded sides.
+- Air: 320 x 288 x 32 cells of 1 x 1 x 0.6 m from y = -1.2 up, `rgba16float`: electric light through each point from all round in rgb, sodium in alpha, houses and hills casting shade. Cells inside
   walls take their light from the nearest cell outside, so nothing leaks a dark or bright edge. With it a `cover` map (1/4 m): height of the lowest roof over each spot, so no snow falls or drifts indoors.
 - Ground and air are worked out by shooting shadow rays at the bulbs themselves on the GPU, not by Cycles. Houses, rooms and props are done the same way; Cycles was only the yardstick.
 - **Which circuit lights a spot** is baked with the ground: for every cell of 1 m the two circuits (house, park, lamp) that give it most, and how much of the light is theirs. When something goes
-  off or on, the page works out from that a 256 x 224 picture, `mains`: r how far the electric light there is up, g the sodium. Air, ground, trees and props read it by place; a house reads its own circuit.
+  off or on, the page works out from that a 320 x 288 picture, `mains`: r how far the electric light there is up, g the sodium. Air, ground, trees and props read it by place; a house reads its own circuit.
 - What twinkles does so by itself: its light on other things stays steady. Televisions flicker on what is in their room (a channel of their own) and in a faint patch on the snow outside.
 - Night sky: blue, from above, a touch brighter toward the town's glow in one direction; constant.
 
@@ -69,14 +69,16 @@ bulbs, flakes; glow; the lens.
 - One material draws every baked thing: texture arrays indexed by palette layer, light from the asset's picture or its corners. A second draws ground, a third trees, a fourth bulbs, a fifth panes.
 - Bulbs are drawn with the solids, opaque, with their own depth and distance, so a branch or a sash hides them cleanly and the haze takes the right share. Up close a shape with a filament in
   coloured glass; from a few metres on a round spark never smaller than a pixel or so, dimmed by as much as it was enlarged, so strings neither flicker nor fade.
-- Flakes repeat in boxes of 32, 16 and 6.4 m and far sheets hang 8 m apart: whole numbers in 256 and 224, so wrapping the walker never shows.
+- Flakes repeat in boxes of 32, 16 and 6.4 m and far sheets hang 8 m apart: whole numbers in 320 and 288, so wrapping the walker never shows.
 - Walking: anywhere but through `solids`; height from the ground picture. Snow is 15 cm in yards (deep prints), packed on the road (shallow), bare black ice on the swept part of the pond.
 - V: eyes or camcorder, Shift+V its bars, the wheel its zoom. Number keys: odd things. M: music. No other keys.
 - The camcorder is the usual way in. For it the scene is drawn 552 lines tall. `view.tele` says how many times larger things look than to the eye; every distance at which something is simplified or left out goes by it.
-- Floors (`floors` in an asset's JSON) carry the walker indoors; the ground runs on under every house, so a room below the snow needs a hole (`SUNKEN` in plan.py). `steam` lists where something steams.
+- Floors (`floors` in an asset's JSON) carry the walker indoors; the ground runs on under every house, so a room below the snow needs a hole (`SUNKEN` in plan.py). Floors may lie over one another (`Asset.upper` while building): `floors.ts` and `obstacles.ts` go by how high the feet are.
+- Circuits: 1 to 13 the houses, 14 the park, 15 to 19 the street lamps, 20 the little tree in the woods, which hangs on nothing and stays on.
+- Things the page moves or swaps are assets of their own (`MOVING` in pack.py) and get their light from the air, or, indoors, from what the packer reads off the room's own light picture under them (`light_at`): toy train, swings, record, and what is left out for him (`eve` in an asset's JSON). `steam` lists where something steams.
 
 ## Budget at 1680x945 on the T550, milliseconds
-Solids, ground, trees 4.0; air 0.8; air over solids, bulbs, flakes 1.8; glow 0.4; lens 0.4; slack 0.6. Total 8.0. Under 900 MB on the card. (Meant to be under 60 MB to download; it has grown to about 90.) What it really costs is in HANDOFF.md.
+Solids, ground, trees 4.0; air 0.8; air over solids, bulbs, flakes 1.8; glow 0.4; lens 0.4; slack 0.6. Total 8.0. Under 900 MB on the card. (Meant to be under 60 MB to download; it has grown to about 125.) What it really costs is in HANDOFF.md.
 
 ## Who owned which files in round one (round two: ROUND2.md)
 Nobody writes outside their own. The parent agent commits; helpers do not touch git.

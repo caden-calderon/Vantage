@@ -68,8 +68,9 @@ class Heap(Mesh):
         self.uv: list[np.ndarray] = []
         self.mat: list[np.ndarray] = []
 
-    def put(self, verts: np.ndarray, faces: np.ndarray, mat: str, tint: np.ndarray | float = 0.5, uv: np.ndarray | None = None, normal: np.ndarray | None = None, inside: np.ndarray | None = None) -> None:
-        """verts (n, 3), faces (m, 3) counterclockwise from outside. tint: a number, a colour, or one for each corner. uv: metres; left out, laid on from the side it faces most."""
+    def put(self, verts: np.ndarray, faces: np.ndarray, mat: str, tint: np.ndarray | float = 0.5, uv: np.ndarray | None = None, normal: np.ndarray | None = None, inside: np.ndarray | None = None, wound: bool = False) -> None:
+        """verts (n, 3), faces (m, 3) counterclockwise from outside. tint: a number, a colour, or one for each corner. uv: metres; left out, laid on from the side it faces most. wound: the way its
+        faces run is meant, whatever its normals say: what stands about is drawn from its front only (solids.ts), and a spray over one's head is lit from above and seen from below."""
         v, f = np.asarray(verts, float), np.asarray(faces, int)
         c = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
         keep = np.linalg.norm(c, axis=1) > 1e-8
@@ -78,8 +79,9 @@ class Heap(Mesh):
             return
         if normal is not None:
             # The page takes a face's outside from the way its corners run: never let that and its normals disagree.
-            wrong = (c * np.asarray(normal, float)[f].sum(1)).sum(1) < 0
-            f[wrong] = f[wrong][:, ::-1]
+            if not wound:
+                wrong = (c * np.asarray(normal, float)[f].sum(1)).sum(1) < 0
+                f[wrong] = f[wrong][:, ::-1]
         else:
             normal = np.zeros_like(v)
             for k in range(3):

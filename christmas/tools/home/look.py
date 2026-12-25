@@ -65,6 +65,7 @@ def main() -> None:
         sc.collection.children.link(col)
         for o in col.objects:
             o.hide_render = not o.name.split(".")[1].startswith(part)
+            o.cycles.shadow_terminator_geometry_offset = 0  # as tools/light/cycles.py: thin sheets showed black cells the page never has
         info = json.loads((where / f"{name}.json").read_text())
         info["lamps"] = [l for l in info["lamps"] if l["kind"] != "window"]
         if "--even" not in flags:

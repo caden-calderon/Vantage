@@ -4,14 +4,21 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from shape import Array, Asset, Fine, both, clay, np, plain
+from car_seen import unseen
+from card import KRAFT, arrows, print_bicycle, trodden
+from lying import crushed, scrap, settle, torn
+from pieces import rolled
+from pressed import adorn, cap, case, screw
+from shape import Array, Asset, Fine, both, clay, np, plain, thin
 from things import drift, heap, icicle, line, ridge
 from yards import bar, dusting, slab
 
+from film import ball, block, sack
+
 GLYPHS = {
-    "A": "0008 0828 2820 0424", "B": "0008 0818 1826 2614 1404 1422 2200", "C": "2808 0800 0020", "D": "0008 0818 1826 2622 2210 1000", "E": "2808 0800 0020 0414", "G": "2808 0800 0020 2024 2414", "H": "0008 2028 0424", "I": "1018",
+    "A": "0008 0828 2820 0424", "B": "0008 0818 1826 2614 1404 1422 2200", "C": "2808 0800 0020", "D": "0008 0818 1826 2622 2210 1000", "E": "2808 0800 0020 0414", "F": "2808 0800 0414", "K": "0008 2804 0420", "X": "0028 0820", "G": "2808 0800 0020 2024 2414", "H": "0008 2028 0424", "I": "1018",
     "L": "0800 0020", "M": "0008 0814 1428 2820", "N": "0008 0820 2028", "O": "0008 0828 2820 2000", "P": "0008 0828 2824 2404", "R": "0008 0828 2824 2404 1420", "S": "2808 0804 0424 2420 2000", "T": "0828 1810", "U": "0800 0020 2028",
-    "V": "0810 1028", "W": "0800 0014 1420 2028", "Y": "0814 2814 1410", "1": "1018 1806", "7": "0828 2810", " ": "",
+    "V": "0810 1028", "W": "0800 0014 1420 2028", "Y": "0814 2814 1410", "0": "0008 0828 2820 2000", "1": "1018 1806", "2": "0828 2824 2404 0400 0020", "7": "0828 2810", " ": "",
 }
 """Letters as strokes on a grid of 2 by 8: from x, y to x, y."""
 
@@ -47,7 +54,7 @@ def news_tube() -> Asset:
     a = Asset("news_tube")
 
     def draw(m: Fine, far: bool) -> None:
-        n = 6 if far else 14
+        n = 6 if far else 24
         m.push(roll=5, pitch=-3)
         bar(m, (0, 0.05, -0.1), (0, 0.05, 1.0), 0.016, "metal", plain("#5a5c5e", "metal"), far, 6)
         yellow, dark = plain("#b08a22"), plain("#1c1812")
@@ -64,76 +71,127 @@ def news_tube() -> Asset:
         if not far:
             o, i_ = square(0.09), square(0.079)
             m.add(np.array([(x, -0.243, z) for q in (o, i_) for x, z in q]), [(i, n + 1 + i, n + 2 + i, i + 1)[::-1] for i in range(n)], "plastic", yellow)
-            m.push((0.01, -0.29, -0.028), pitch=90, yaw=4)
-            m.lathe([(0.0, -0.33), (0.036, -0.33), (0.038, -0.01), (0.03, 0.0), (0.026, -0.006), (0.0, -0.004)], "paper", 12, tint=plain("#aeaa9e", "paper"))
+            m.push((0.012, 0.04, -0.038), yaw=3, roll=150)
+            rolled(m, 0.036, 0.335)
             m.pop()
             m.box((0.0965, -0.16, -0.012), (0.0975, 0.16, 0.014), "paper", plain("#7a2420", "paper"), skip="l")
         m.pop()
-        ridge(m, [(0, y, 1.143) for y in np.linspace(-0.245, 0.245, 4 if far else 9)], 0.15, 0.085, far, 4)
+        ridge(m, [(0, y, 1.141) for y in np.linspace(-0.248, 0.245, 4 if far else 15)], 0.135 + 0.018 * np.sin(np.arange(4 if far else 15) * 0.9), 0.078, far, 4)
         drift(m, 0.05, 0.16, 0.1, far, 4, at=(0, 0.05, 0))
         m.pop()
     both(a, draw)
-    a.solid_circle((0, 0.03), 0.1, 1.2)
+    a.solid_circle((0, 0.05), 0.05, 1.2)
     return a
 
 
 def trash_bags() -> Asset:
-    """Put out early: two black bags, one split, wrapping paper, ribbon and a flat carton coming out of it. One present has already been opened."""
+    """Put out early: two black bags, the smaller one split and wrapping paper coming out of it, and the carton a child's bicycle came in, slit, trodden flat and leaned against them. One present has already been opened."""
     a = Asset("trash_bags")
+    sunk = 0.03
+    # What is in them pushes the film out; the second leans on the first.
+    big = [block((0.40, 0.30, 0.24), (-0.04, 0.0, 0.135), 18, 6), block((0.26, 0.22, 0.34), (0.13, -0.03, 0.36), -22, 16, 10), ball((0.18, 0.17, 0.15), (-0.16, -0.06, 0.36)), ball((0.14, 0.13, 0.11), (0.02, 0.13, 0.44)), ball((0.12, 0.12, 0.10), (-0.05, -0.05, 0.49)),
+           ball((0.11, 0.11, 0.10), (0.21, 0.1, 0.14)), ball((0.1, 0.11, 0.1), (-0.24, 0.09, 0.17)), ball((0.12, 0.1, 0.1), (0.05, -0.2, 0.14))]
+    small = [block((0.30, 0.2, 0.16), (0.03, 0.05, 0.10), -12, 5), ball((0.15, 0.14, 0.12), (-0.09, -0.07, 0.17)), ball((0.14, 0.14, 0.12), (0.12, -0.08, 0.17)), ball((0.13, 0.13, 0.11), (0.02, 0.04, 0.30)), ball((0.1, 0.1, 0.09), (-0.12, 0.08, 0.2))]
+    first, second = (-0.30, 0.10), (0.33, 0.05)
+    move = lambda many, at: [(v + (*at, 0.0), f) for v, f in many]
+    va, fa = sack(move(big, first), (0.345, 0.30), 0.66, first, lean=(0.03, -0.02), slack=1.08, bend=0.3, seed=1)
+    vb, fb = sack(move(small, second), (0.265, 0.25), 0.45, second, onto=[(va, [tuple(q) for q in fa])], lean=(-0.05, 0.02), slack=1.1, bend=0.3, seed=2)
+    # The carton stands in the snow before them and leans back until it touches: turned so that it lies against both.
+    wide, high, over = (0.47, 0.27), 0.44, 0.135
+    foot = np.array((-0.30, -0.47))
+    both_ = np.vstack([va, vb])
 
-    def bag(m: Fine, far: bool, at: tuple, r: tuple, seed: int) -> None:
-        rng = np.random.default_rng(seed)
-        ph = rng.uniform(0, 6.28, 6)
-
-        def skin(u: Array, v: Array) -> Array:
-            t, h = u * 2 * np.pi, v
-            body = np.sin(np.clip(h / 0.82, 0, 1) ** 0.75 * np.pi * 0.93 + 0.12) ** 0.6
-            q = np.where(h < 0.82, np.maximum(body, 0.1), 0.1 + (h - 0.82) * 0.75)
-            crease = 1 + 0.09 * np.sin(3 * t + ph[0] + 3 * h) + 0.06 * np.abs(np.sin(6 * t + ph[1] + 5 * h)) + 0.05 * np.abs(np.sin(11 * t + ph[2] - 8 * h)) * h
-            return np.stack([at[0] + r[0] * q * crease * np.cos(t), at[1] + r[1] * q * crease * np.sin(t), at[2] + r[2] * np.where(h < 0.82, h / 0.82 * 0.86, 0.86 + (h - 0.82) * 0.9) + 0.02 * np.sin(5 * t + ph[3]) * h], -1)
-        m.grid(skin, 8 if far else 26, 5 if far else 15, "plastic", plain("#1a1b1f"))
-        if not far:
-            m.tube([(at[0] + 0.115 * r[0] * np.cos(q), at[1] + 0.115 * r[1] * np.sin(q), at[2] + r[2] * 0.865) for q in np.linspace(0, 6.283, 9)], 0.007, "plastic", 4, plain("#b8b092"), caps=False)
-        heap(m, (at[0] + 0.02, at[1] + 0.05, at[2] + r[2] * 0.70), (r[0] * 0.72, r[1] * 0.66), r[2] * 0.24, far, seed, 1.0)
+    def meets(yaw: float) -> tuple[float, float, float]:
+        """How far it can lean at this turn, and how far it could at its left and its right half alone."""
+        c, s = np.cos(yaw), np.sin(yaw)
+        d = both_[:, :2] - foot
+        x, y, z = d[:, 0] * c + d[:, 1] * s, -d[:, 0] * s + d[:, 1] * c, both_[:, 2] + 0.02
+        ok = (np.abs(x) < sum(wide) / 2) & (np.hypot(y, z) < high + 2 * over) & (z > 0.08)
+        g = np.arctan2(y - 0.018, z)
+        l, r = (g[ok & q].min() if (ok & q).any() else 1.0 for q in (x < -0.04, x > 0.04))
+        return min(l, r), l, r
+    turns = np.radians(np.linspace(-24, 24, 49))
+    turn = min(turns, key=lambda q: abs(meets(q)[1] - meets(q)[2]) + 0.15 * abs(q))
+    lean = np.degrees(meets(turn)[0])
+    if not 6 < lean < 48:
+        raise SystemExit(f"trash_bags: the carton would lean {lean:.0f} degrees")
 
     def draw(m: Fine, far: bool) -> None:
         rng = np.random.default_rng(14)
-        bag(m, far, (-0.3, 0.1, -0.05), (0.34, 0.3, 0.66), 2)
-        bag(m, far, (0.33, 0.0, -0.05), (0.31, 0.31, 0.52), 5)
-        # Paper: crumpled sheets, printed side and white side, more by the split.
-        for i, (x, y, size, col, yaw) in enumerate(((0.38, -0.36, 0.4, "#a62822", 20), (0.62, -0.18, 0.3, "#2d6a44", -40), (0.12, -0.42, 0.28, "#b9923a", 70), (0.72, -0.48, 0.26, "#a62822", 110), (0.0, -0.6, 0.2, "#33588e", 10))):
-            ph = rng.uniform(0, 6.28, 4)
-            m.push((x, y, 0.02 if i else 0.09), yaw=yaw, pitch=(28 if i == 0 else 0))
-            def crush(u: Array, v: Array, s: float = size, ph: Array = ph) -> Array:
-                # Creases run every which way: ridges of several folded planes, highest wins.
-                h = np.max([np.abs(((u * c + v * d) * q + o) % 1 - 0.5) * 2 / q for c, d, q, o in ((1, 0.35, 3.1, ph[0]), (-0.4, 1, 2.7, ph[1]), (0.8, -0.7, 4.3, ph[2]), (0.3, 1, 5.7, ph[3]))], 0)
-                x, y = (u - 0.5) * (0.86 + 0.12 * np.sin(v * 9 + ph[0])), (v - 0.5) * (0.7 + 0.12 * np.sin(u * 8 + ph[1]))
-                return np.stack([x * s, y * s, h * s * 0.75 * (1 - 0.6 * np.maximum(np.abs(u - 0.5), np.abs(v - 0.5)) * 2)], -1)
-            k = 3 if far else 12
-            m.grid(crush, k, k, "paper", plain(col, "paper"))
-            m.grid(lambda u, v, c=crush: c(1 - u, v) - (0, 0, 0.003), k, k, "paper", plain("#cfcac0", "paper"))
+        black = plain("#1a1b1f")
+
+        def bag(v: Array, f: Array, near: int, split_: bool = False) -> None:
+            v, f = thin(v, f, 130 if far else near)
+            if split_ and not far:
+                # The split; torn film turns outward along it and shows its inside.
+                mid = v[f].mean(1)
+                off = np.abs((np.arctan2(mid[:, 1] - second[1], mid[:, 0] - second[0]) + 1.05 + 0.5 * (mid[:, 2] - 0.17) + np.pi) % (2 * np.pi) - np.pi)
+                gone = off < 0.36 * np.sqrt(np.clip(1 - ((mid[:, 2] - 0.17) / 0.12) ** 2, 0, 1))
+                m.add(v, [tuple(q[::-1]) for q in f[(off > 1.6) & ~gone]], "plastic", plain("#0b0b0d"), smooth=True)
+                f = f[~gone]
+            m.add(v, f.tolist(), "plastic", black, smooth=True)
+        m.push((0, 0, -sunk))
+        bag(va, fa, 1500)
+        bag(vb, fb, 1450, True)
+        for v, n in ((va, 48), (vb, 48)):
+            if not far:  # A strip of its own plastic round the neck.
+                neck = v.reshape(-1, n, 3)[27]
+                m.tube(np.vstack([neck[::4], neck[:1]]) * (1, 1, 1), 0.0075, "plastic", 5, plain("#c23a2a"), caps=False)
+        for v, f, seed in ((va, fa, 3), (vb, fb, 8)):
+            peak = v.reshape(-1, 48, 3)[27].mean(0)
+            settle(m, v, f.tolist(), 0.04, 0.085 if far else 0.045, 0.60, 0.2, 0.07, seed, lambda x, y, z, p=peak: np.clip((np.hypot(x - p[0], y - p[1]) - 0.035) / 0.03, 0, 1), wide=0.03 if far else 0.05)
+        m.pop()
+
+        # The carton.
+        m.push((*foot, -0.02), yaw=np.degrees(turn), pitch=-lean)
+        card = plain(KRAFT, "paper")
+        wet = lambda q: np.clip(0.55 + 0.45 * np.clip((q[:, 2] - 0.05 - 0.03 * np.sin(q[:, 0] * 11)) / 0.13, 0, 1), 0, 1)
+        trodden(m, wide, high, over, card, far, (0.10, -0.9, 0.0, 0.0, 0.0, 0.16, 0.0, 0.0), wet)
+        if not far:
+            x0 = -sum(wide) / 2
+            print_bicycle(m, x0 + 0.235, over + 0.145, 0.215, -0.0012)
+            write(m, "20 IN", x0 + 0.04, over + 0.345, -0.0012, 0.055, "paper", plain("#b03024", "paper"), 0.22)
+            arrows(m, x0 + wide[0] + 0.135, over + 0.21, 0.13, -0.0012, "#2a4a80")
+            write(m, "THIS SIDE UP", x0 + wide[0] + 0.028, over + 0.13, -0.0012, 0.030, "paper", plain("#2a4a80", "paper"), 0.2)
+            # What is left of its tape, and a label torn off.
+            m.poly([(x0 + 0.02, -0.0011, over + 0.402), (x0 + 0.36, -0.0011, over + 0.405), (x0 + 0.37, -0.0011, over + 0.438), (x0 + 0.02, -0.0011, over + 0.438)], "plastic", (0.95, 0.72, 0.42, 0))
+            m.poly([(x0 + 0.385, -0.0013, over + 0.03), (x0 + 0.455, -0.0013, over + 0.025), (x0 + 0.45, -0.0013, over + 0.075), (x0 + 0.42, -0.0013, over + 0.065), (x0 + 0.39, -0.0013, over + 0.09)], "paper", plain("#d2cec4", "paper"))
+        m.pop()
+
+        # Paper: a wad still in the split, one piece on its way out, the rest where the wind left it; printed on one side, white on the other.
+        red, green, gold, white = (plain(c, "paper") for c in ("#a62822", "#2d6a44", "#b9923a", "#cfcac0"))
+        pale = plain("#d8c9a6", "paper")
+        stripe = lambda one, other, w: lambda p: one if np.floor(p[0] / w) % 2 else other
+        lines = lambda w, size: [(np.array((k * w, 0.0)), np.array((0.0, 1.0))) for k in range(-int(size / w / 2) - 1, int(size / w / 2) + 2)]
+        out = np.array((np.cos(-1.05), np.sin(-1.05)))
+        heart = np.array(second) + out * 0.17
+        scraps = [(*heart, 0.075, 0.24, 0.20, 8, (40, 110), red, None, (0, 0, -1)), (*(heart + out * 0.13), -0.012, 0.42, 0.30, 5, (12, 70), stripe(red, pale, 0.05), lines(0.05, 0.5), (0, 0, -1)), (0.74, -0.18, -0.01, 0.30, 0.24, 4, (12, 60), green, None, (0, 0, -1)),
+                  (0.26, -0.58, -0.01, 0.26, 0.20, 5, (20, 90), stripe(gold, pale, 0.07), lines(0.07, 0.3), (0, 0, -1)), (0.62, -0.52, -0.008, 0.17, 0.14, 3, (10, 60), red, None, (0, 0, -1))]
+        for k, (x, y, z, w, h, folds, sharp, front, cuts, down) in enumerate(scraps):
+            if far and k > 2:
+                continue
+            m.push((x, y, z), yaw=rng.uniform(0, 360) if k else 0)
+            parts = crushed(torn(rng, w, h, 0.014, 2 if far else 5), 1 if far else folds, rng, sharp, None if far else cuts)
+            scrap(m, parts, "paper", front(np.zeros(2)) if far and callable(front) else front, white, down)
             m.pop()
-        if not far:  # Ribbon, curled with a scissor blade.
-            for (x, y), turns, col in (((0.5, -0.5), 3.5, "#c9a23c"), ((0.2, -0.28), 2.5, "#c43a34")):
-                t = np.linspace(0, turns * 2 * np.pi, 34)
-                p = np.stack([x + 0.028 * np.cos(t) + 0.03 * t * 0.35, y - 0.012 * t * 0.4, 0.035 + 0.025 * np.sin(t)], -1)
-                w = np.array((0.004, 0.009, 0.0))
+        if not far:  # Ribbon, curled with a scissor blade: it lies on the turns of its curl.
+            for (x, y), yaw, turns, col in (((0.52, -0.40), 20, 3.5, "#c9a23c"), ((0.05, -0.66), -50, 2.5, "#c43a34")):
+                t = np.linspace(0, turns * 2 * np.pi, 30)
+                r = 0.017 + 0.0012 * t
+                p = np.stack([0.013 * t, r * np.sin(t) * 0.55, 0.003 + r * (1 - np.cos(t)) * 0.8], -1)
+                w = np.array((0.0045, 0.002, 0.0))
+                m.push((x, y, 0), yaw=yaw)
                 v = np.vstack([p - w, p + w])
                 for s in (1, -1):
-                    m.add(v, [(i, i + 1, 35 + i, 34 + i)[::s] for i in range(33)], "paper", plain(col, "paper"), smooth=True)
-        # The carton of whatever it was, flattened, leaning against the bags.
-        m.push((-0.06, 0.36, -0.03), yaw=4, pitch=-16)
-        card = plain("#9c7c52", "paper")
-        m.box((-0.45, -0.008, 0), (0.45, 0.008, 0.78), "paper", card)
+                    m.add(v, [(i, i + 1, 31 + i, 30 + i)[::s] for i in range(29)], "paper", plain(col, "paper"), smooth=True)
+                m.pop()
+        for x, y, rx, ry, s in ((*first, 0.27, 0.22, 6), (*second, 0.2, 0.18, 7)):
+            drift(m, (rx, ry), 0.17, 0.055, far, s, 0.9, (x, y, 0))
         if not far:
-            m.box((-0.18, -0.0095, 0.0), (-0.172, -0.008, 0.78), "paper", plain("#5e4629", "paper"), skip="k")
-            for p, q, r in (((-0.1, 0.5), 0.3, 0.12), ((-0.1, 0.44), 0.18, 0.025)):
-                m.box((p[0], -0.0095, p[1]), (p[0] + q, -0.008, p[1] + r), "paper", plain("#33588e", "paper"), skip="k")
-        ridge(m, [(x, 0, 0.785) for x in np.linspace(-0.43, 0.43, 4 if far else 10)], 0.045, 0.035, far, 3)
-        m.pop()
-        drift(m, (0.55, 0.22), 0.22, 0.07, far, 6, 0.6)
+            unseen(m, (0.75, 0.62))
     both(a, draw)
-    a.solid_box(-0.62, -0.28, 0.62, 0.42, 0.8)
+    a.solid_circle((first[0], first[1]), 0.27, 0.7)
+    a.solid_circle((second[0], second[1]), 0.2, 0.5)
     return a
 
 
@@ -236,8 +294,32 @@ def cat_notice() -> Asset:
         drift(m, 0.05, 0.16, 0.1, far, 3)
     both(a, draw)
     a.solid_box(-0.27, -0.06, 0.27, 0.06, 1.2)
-    a.solid_box(0.08, -0.38, 0.52, 0.0, 0.3)
     return a
+
+
+def board(m: Fine, a: tuple, b: tuple, c: tuple, nu: int, mat: str, tint: tuple[float, ...], far: bool) -> None:
+    """One board of a wall from corner a along b and up c, its long edges broken: where two meet there is a shadow and, above it, a line of light. The grain runs along it."""
+    a, b, c = (np.asarray(q, float) for q in (a, b, c))
+    along, up = b - a, c - a
+    out = np.cross(along, up)
+    out /= np.linalg.norm(out)
+    tall = np.linalg.norm(up)
+    e = up / tall
+    r = 0.008
+    rows = [(0.0, 0.0, out), (1.0, 0.0, out)] if far else [(0.0, -0.007, out - 0.9 * e), (r / tall, 0.0, out), (1 - r / tall, 0.0, out), (1.0, -0.007, out + 0.9 * e)]
+    u = np.linspace(0, 1, nu + 1)
+    v = np.vstack([a + u[:, None] * along + up * h + out * o for h, o, _ in rows])
+    n = np.vstack([np.tile(q, (nu + 1, 1)) for _, _, q in rows])
+    col = np.vstack([np.tile([*(np.array(tint[:3]) * (0.35 if o < 0 else 1.0)), tint[3]], (nu + 1, 1)) for _, o, _ in rows])
+    k = nu + 1
+    old = len(m.faces)
+    adorn(m, v, [(j * k + i, j * k + i + 1, (j + 1) * k + i + 1, (j + 1) * k + i) for j in range(len(rows) - 1) for i in range(nu)], n, mat, col)
+    shift = float(a @ (0.37, 0.91, 1.73)) % 1.6
+    long = np.linalg.norm(along)
+    uv = np.array([(h * tall, x * long) for h, _, _ in rows for x in u]) + shift
+    base = m.count - len(v)
+    for f in range(old, len(m.faces)):
+        m.uvs[f] = uv[[q - base for q in m.faces[f]]]
 
 
 def bus_shelter() -> Asset:
@@ -252,24 +334,24 @@ def bus_shelter() -> Asset:
         green, inner = (0.5, 0.62, 0.5, 0.4), (0.8, 0.74, 0.62, 0.3)
         for x in (-w, w):
             for y in (-d, d):
-                m.box((x - 0.045, y - 0.045, -0.2), (x + 0.045, y + 0.045, tall + (0.16 if y < 0 else 0)), "wood_raw", (0.5, 0.46, 0.4, 0.3), skip="b")
+                (m.box if far else lambda lo, hi, *q, skip: case(m, lo, hi, 0.007, *q, skip=skip))((x - 0.045, y - 0.045, -0.2), (x + 0.045, y + 0.045, tall + (0.16 if y < 0 else 0)), "wood_raw", (0.5, 0.46, 0.4, 0.3), skip="b")
         # Boards, each with its own shade; two layers, so that light falls right on each side.
         k = 3 if far else 9
         for i in range(k):
-            z0, z1 = 0.1 + (tall - 0.12) * i / k, 0.1 + (tall - 0.12) * (i + 1) / k - 0.004
+            z0, z1 = 0.1 + (tall - 0.12) * i / k, 0.1 + (tall - 0.12) * (i + 1) / k
             t = rng.uniform(0.88, 1.12)
             c, e = (*(np.array(green[:3]) * t), 0.4), (*(np.array(inner[:3]) * t), 0.3)
-            panel(m, (w, d + 0.012, z0), (-w, d + 0.012, z0), (w, d + 0.012, z1), 1 if far else 5, 1, "planks", c, True)
-            panel(m, (-w, d - 0.012, z0), (w, d - 0.012, z0), (-w, d - 0.012, z1), 2 if far else 9, 1, "planks", e, True)
+            board(m, (w, d + 0.012, z0), (-w, d + 0.012, z0), (w, d + 0.012, z1), 3, "planks", c, far)
+            board(m, (-w, d - 0.012, z0), (w, d - 0.012, z0), (-w, d - 0.012, z1), 2 if far else 4, "planks", e, far)
             for s in (-1, 1):
                 if s < 0 and 0.95 < (z0 + z1) / 2 < 1.65:  # A window without glass, toward where the bus comes from.
                     spans = ((-d, -0.33), (0.33, d))
                 else:
                     spans = ((-d, d),)
                 for y0, y1 in spans:
-                    q = 1 if far or len(spans) > 1 else 4
-                    panel(m, *(((s * (w + 0.012), y0, z0), (s * (w + 0.012), y1, z0), (s * (w + 0.012), y0, z1)) if s > 0 else ((s * (w + 0.012), y1, z0), (s * (w + 0.012), y0, z0), (s * (w + 0.012), y1, z1))), q, 1, "planks", c, True)
-                    panel(m, *(((s * (w - 0.012), y1, z0), (s * (w - 0.012), y0, z0), (s * (w - 0.012), y1, z1)) if s > 0 else ((s * (w - 0.012), y0, z0), (s * (w - 0.012), y1, z0), (s * (w - 0.012), y0, z1))), q, 1, "planks", e, True)
+                    q = 1 if far or len(spans) > 1 else 3
+                    board(m, *(((s * (w + 0.012), y0, z0), (s * (w + 0.012), y1, z0), (s * (w + 0.012), y0, z1)) if s > 0 else ((s * (w + 0.012), y1, z0), (s * (w + 0.012), y0, z0), (s * (w + 0.012), y1, z1))), q, "planks", c, far)
+                    board(m, *(((s * (w - 0.012), y1, z0), (s * (w - 0.012), y0, z0), (s * (w - 0.012), y1, z1)) if s > 0 else ((s * (w - 0.012), y0, z0), (s * (w - 0.012), y1, z0), (s * (w - 0.012), y0, z1))), q, "planks", e, far)
         # Roof: slopes back; its underside, its edge, the snow on it.
         f, b = -d - 0.28, d + 0.16
         zr = lambda y: tall + 0.02 + 0.13 * (0.5 - y / (2 * d))
@@ -278,15 +360,26 @@ def bus_shelter() -> Asset:
         up = np.array((0, 0, 0.055))
         for q0, q1 in ((p[0], p[1]), (p[1], p[2]), (p[2], p[3]), (p[3], p[0])):
             m.poly([q0, q1, tuple(np.array(q1) + up), tuple(np.array(q0) + up)], "planks", green)
-        m.snow([tuple(np.array(q) + up) for q in p], 0.15, 0.04, 0.5 if far else 0.17, 0.02, 7)
+        cap(m, np.array([q[:2] for q in p]), 0.0, 0.15, far, 7, 0.035, (0.0, 0.12), level=lambda q: zr(q[:, 1]) + 0.053)
         if not far:
-            for x in np.sort(rng.uniform(-w, w, 15)):
+            # Rafters under it, the frame of the window, heads of nails in pairs.
+            for x in (-0.84, -0.28, 0.28, 0.84):
+                e, g = np.array((x, -d - 0.2, zr(-d - 0.2) - 0.03)), np.array((x, d + 0.1, zr(d + 0.1) - 0.03))
+                bar(m, tuple(e), tuple(g), 0.024, "wood_raw", (0.62, 0.56, 0.46, 0.3), far, 4)
+            for lo, hi in (((-0.36, 0.93), (0.36, 0.975)), ((-0.36, 1.615), (0.36, 1.66)), ((-0.36, 0.93), (-0.315, 1.66)), ((0.315, 0.93), (0.36, 1.66))):
+                case(m, (-w - 0.026, lo[0], lo[1]), (-w + 0.026, hi[0], hi[1]), 0.005, "wood_raw", (0.62, 0.7, 0.6, 0.4))
+            for i in range(9):
+                z = 0.1 + (tall - 0.12) * (i + 0.5) / 9
+                for x in (-1.17, 1.17):
+                    for o in (-0.05, 0.05) if i % 2 else (0.0,):
+                        screw(m, x, z + o, d - 0.0125, 0.0055, "metal", (0.20, 0.13, 0.09, 0.4))
+            for x in np.sort(rng.uniform(-w, w, 13)):
                 icicle(m, (x, f - 0.005, zr(f) + 0.01), rng.uniform(0.03, 0.2), rng.uniform(0.006, 0.011), 5)
         # Bench.
         for y in (0.25, 0.44):
             slab(m, (-w + 0.03, y - 0.085, 0.42), (w - 0.03, y + 0.085, 0.455), 0.008, "planks", (0.6, 0.5, 0.38, 0.3), far)
         for x in (-0.9, 0.0, 0.9):
-            m.box((x - 0.03, 0.17, -0.05), (x + 0.03, 0.54, 0.42), "wood_raw", (0.5, 0.44, 0.36, 0.3), skip="bt")
+            (m.box if far else lambda lo, hi, *q, skip: case(m, lo, hi, 0.006, *q, skip=skip))((x - 0.03, 0.17, -0.05), (x + 0.03, 0.54, 0.42), "wood_raw", (0.5, 0.44, 0.36, 0.3), skip="bt")
         m.box((-w, -d - 0.02, -0.06), (w, d, 0.03), "planks", (0.45, 0.4, 0.34, 0.4), skip="b")
         m.snow([(-w + 0.05, -d - 0.03, 0.02), (w - 0.05, -d - 0.03, 0.02), (w - 0.05, -0.05, 0.02), (-w + 0.05, -0.05, 0.02)], 0.045, 0.01, 0.5 if far else 0.14, 0.012, 3)
         # The bulb.
@@ -328,13 +421,13 @@ def bus_shelter() -> Asset:
                 stroke([(0.31 + 0.055 * np.cos(q), 1.2 + 0.055 * np.sin(q)), (0.31 + 0.085 * np.cos(q), 1.2 + 0.085 * np.sin(q))])
             for i, h in enumerate((0.21, 0.19, 0.14, 0.11, 0.08)):
                 x = -0.06 + 0.1 * i
-                stroke([(x + 0.018 * np.cos(q), 0.78 + h + 0.018 * np.sin(q)) for q in np.linspace(0, 6.283, 7)])
+                stroke([(x + 0.018 * np.cos(q), 0.78 + h + 0.018 * np.sin(q)) for q in np.linspace(0, 6.283, 6)])
                 stroke([(x, 0.76 + h), (x, 0.78 + h * 0.4), (x - 0.02, 0.78)])
                 stroke([(x, 0.78 + h * 0.4), (x + 0.02, 0.78)])
                 if i < 4:
                     stroke([(x, 0.78 + h * 0.75), (x + 0.05, 0.78 + h * 0.5), (x + 0.1, 0.78 + h * 0.6)])
         # The sign on the corner post: yellow, a bus.
-        m.push((w + 0.06, -d - 0.05, 0))
+        m.push((w + 0.42, -d + 0.02, 0))  # Clear of the roof and what lies on it.
         bar(m, (0, 0, -0.1), (0, 0, 2.75), 0.02, "metal", plain("#8a8d8e", "metal"), far, 6)
         yellow, black = plain("#c79a1c", "paint"), plain("#151515", "paint")
         r = 0.27
@@ -353,11 +446,14 @@ def bus_shelter() -> Asset:
         m.pop()
         for x, y, rx, ry, h in ((-w - 0.12, 0.1, 0.42, 0.85, 0.24), (w + 0.12, 0.2, 0.36, 0.75, 0.18), (0, d + 0.12, 1.5, 0.36, 0.3)):
             heap(m, (x, y, -0.06), (rx, ry), h, far, int(abs(x) * 10) + 1, 0.8)
+        if not far:  # One can stand in it, so it is looked at from there too.
+            unseen(m, (1.4, 0.8), within=((-0.6, -0.2), (0.6, -0.2), (0.0, -0.35), (0.9, -0.3), (-0.9, -0.3)))
     both(a, draw)
     a.lamp("ceiling", (bulb[0], bulb[1], bulb[2] - 0.03), 0.5, (1.0, 0.42, 0.10), 0.03)
     a.solid_box(-w - 0.05, d - 0.05, w + 0.05, d + 0.05)
     a.solid_box(-w - 0.05, -d - 0.05, -w + 0.05, d)
-    a.solid_box(w - 0.05, -d - 0.08, w + 0.1, d)
+    a.solid_box(w - 0.05, -d - 0.08, w + 0.05, d)
+    a.solid_circle((w + 0.42, -d + 0.02), 0.05)
     a.solid_box(-w, 0.16, w, d, 0.46)
     return a
 

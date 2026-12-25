@@ -2,8 +2,10 @@ import type { Vector3 } from 'three/webgpu';
 import type { Solid } from './data';
 import { D, W, mod, way } from './layout';
 
-const BIN = 8, ACROSS = W / BIN, DOWN = D / BIN, BODY = 0.27, EYE = 1.62, FAR = 60;
-interface Block { x: number; z: number; r: number; poly?: Float64Array }
+const BIN = 8, ACROSS = W / BIN, DOWN = D / BIN, BODY = 0.27, SLIM = 0.17, EYE = 1.62, FAR = 60;
+interface Block { x: number; z: number; r: number; y?: number; poly?: Float64Array }
+/** Metres over and under a floor between which what stands on it is in one's way. */
+const OVER = 1.9, UNDER = 1.2;
 
 /** What a body cannot walk through: walls, trunks, cars. Looked up by squares of ground. */
 export class Obstacles {
@@ -21,19 +23,22 @@ export class Obstacles {
         const round = area > 0 ? s.poly : [...s.poly].reverse();
         b = { x, z, r: Math.max(...s.poly.map((p) => Math.hypot(p[0] - x, p[1] - z))), poly: Float64Array.from(round.flatMap((p) => [p[0] - x, p[1] - z])) };
       } else b = { x: s.at![0], z: s.at![1], r: s.r! };
+      b.y = s.y;
       const reach = b.r + BODY + 0.1;
       for (let i = Math.floor((b.x - reach) / BIN); i <= Math.floor((b.x + reach) / BIN); i++) for (let j = Math.floor((b.z - reach) / BIN); j <= Math.floor((b.z + reach) / BIN); j++) this.bins[mod(j, DOWN) * ACROSS + mod(i, ACROSS)].push(b);
     }
   }
 
-  /** Out of whatever a body stands in, by the shortest way; corners are given a few tries. */
-  confine(p: Vector3): void {
-    for (let tries = 0; tries < 4; tries++) {
+  /** Out of whatever a body stands in, by the shortest way; corners are given a few tries. Indoors one turns a shoulder and draws in the coat: `slim`, 0 to 1. */
+  confine(p: Vector3, slim = 0): void {
+    const body = BODY + (SLIM - BODY) * slim;
+    for (let tries = 0; tries < 6; tries++) {
       let moved = false;
       for (const b of this.bins[mod(Math.floor(p.z / BIN), DOWN) * ACROSS + mod(Math.floor(p.x / BIN), ACROSS)]) {
+        if (b.y !== undefined && (p.y > b.y + OVER || p.y < b.y - UNDER)) continue;
         const x = way(b.x, p.x, W), z = way(b.z, p.z, D);
-        if (x * x + z * z > (b.r + BODY) ** 2) continue;
-        if (!b.poly) { const d = Math.max(1e-4, Math.hypot(x, z)), out = b.r + BODY - d; if (out > 1e-5) { p.x += (x / d) * out; p.z += (z / d) * out; moved = true; } continue; }
+        if (x * x + z * z > (b.r + body) ** 2) continue;
+        if (!b.poly) { const d = Math.max(1e-4, Math.hypot(x, z)), out = b.r + body - d; if (out > 1e-5) { p.x += (x / d) * out; p.z += (z / d) * out; moved = true; } continue; }
         // Distance to the outline, and whether inside: every side seen from the same hand.
         let near = 1e9, nx = 0, nz = 0, inside = true;
         const q = b.poly, n = q.length;
@@ -42,7 +47,7 @@ export class Obstacles {
           if (side > 0) inside = false;
           if (d < near) { near = d; const l = Math.sqrt(long); if (d > 1e-5) { nx = dx / d; nz = dz / d; } else { nx = ez / l; nz = -ex / l; } }
         }
-        const out = inside ? near + BODY : BODY - near;
+        const out = inside ? near + body : body - near;
         if (out > 1e-5) { const s = inside ? -1 : 1; p.x += nx * s * out; p.z += nz * s * out; moved = true; }
       }
       if (!moved) return;

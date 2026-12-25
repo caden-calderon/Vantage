@@ -1,5 +1,6 @@
 import { PerspectiveCamera, RenderTarget, Vector3, type WebGPURenderer } from 'three/webgpu';
 import { type Moment, type Trace, score } from '../audio/film';
+import { heard } from '../audio/heard';
 import type { Christmas } from '../world';
 import type { World } from '../world/data';
 import type { Look } from './gaze';
@@ -54,9 +55,10 @@ export function rig(renderer: WebGPURenderer, scene: Christmas, world: World, ad
   scene.fine = Number(new URLSearchParams(location.search).get('fine') ?? 1);
   let job: (() => void) | null = null, lift = 0;
   void renderer.setAnimationLoop(() => job?.());
-  const frames = (n: number, draw: (i: number) => void) => new Promise<void>((done, fail) => {
+  /** `many` at a turn: the browser gives sixty turns a second, and a look at a route need not wait for them. */
+  const frames = (n: number, draw: (i: number) => void, many = 1) => new Promise<void>((done, fail) => {
     let i = 0;
-    job = () => { try { draw(i++); } catch (e) { job = null; fail(e as Error); return; } if (i >= n) { job = null; done(); } };
+    const mine = job = () => { for (let k = 0; k < many && job === mine; k++) { try { draw(i++); } catch (e) { job = null; fail(e as Error); return; } if (i >= n) { job = null; done(); } } };
   });
   const size = (w: number, h: number) => { renderer.setPixelRatio(1); renderer.setSize(w, h, false); target.setSize(w, h); scene.resize(w / h); };
   const draw = (time: number, i: number, v: Vector3) => { scene.camera.position.y += lift; renderer.setRenderTarget(target); scene.render(time, i, v, walker); renderer.setRenderTarget(null); };
@@ -77,7 +79,7 @@ export function rig(renderer: WebGPURenderer, scene: Christmas, world: World, ad
     const q = place(a), dx = q.x - p.x, dz = q.z - p.z;
     return [Math.atan2(-dx, -dz), Math.atan2(q.y - (p.y + 1.62 + lift), Math.hypot(dx, dz))];
   };
-  const stand = (at: Spot, a: Aim) => { const p = place(at); walker.place(p.x, p.z, 0, 0); const [yaw, pitch] = aim(a, null); walker.place(p.x, p.z, yaw, pitch); };
+  const stand = (at: Spot, a: Aim) => { const p = place(at); walker.place(p.x, p.z, 0, 0, p.y); const [yaw, pitch] = aim(a, null); walker.place(p.x, p.z, yaw, pitch, p.y); };
 
   return {
     ready: true, adapter,
@@ -107,6 +109,9 @@ export function rig(renderer: WebGPURenderer, scene: Christmas, world: World, ad
         if (i >= count - first) return;
         t = (first + i) * TICK;
         for (const g of ahead) if (t >= g.at && t - TICK < g.at) { route.splice(0, route.length, ...g.places); pace = g.pace; }
+        // Whatever comes next is the copy of it nearest to whoever walks: the woods lead over the seam.
+        const [tw, td] = world.head.tile, copy = (q: Vector3) => { q.x += tw * Math.round((walker.position.x - q.x) / tw); q.z += td * Math.round((walker.position.z - q.z) / td); };
+        route.forEach(copy); if (going) copy(going);
         const flat = (q: Vector3) => Math.hypot(q.x - walker.position.x, q.z - walker.position.z);
         while (route.length && flat(route[0]) < (route.length > 1 ? 0.4 : 0.22)) route.shift();
         // Round a corner one cuts it a little: the way leads to a place between this one and the next.
@@ -136,7 +141,8 @@ export function rig(renderer: WebGPURenderer, scene: Christmas, world: World, ad
 
         walker.times = z.times;
         walker.update(TICK, wish);
-        draw(clock + t, i, walker.velocity);
+        // To see a route it is enough to draw what is kept and the one before it.
+        if (every < 5 || (first + i + 1 + 600 * every) % every < 2) draw(clock + t, i, walker.velocity);
 
         const { position: p, velocity: v, body } = walker, up = Array.from(power.up, (x) => Math.round(x * 1000) / 1000), now = up.join();
         trace.moments.push({ x: p.x, y: p.y + 1.62, z: p.z, yaw: walker.yaw, pitch: walker.pitch, speed: Math.hypot(v.x, v.z), breaths: body.breaths, effort: body.effort, breathing: body.breathing, depth: body.depth(),
@@ -148,14 +154,14 @@ export function rig(renderer: WebGPURenderer, scene: Christmas, world: World, ad
         sent.push(read(w, h).then((b) => fetch(`${into}/${index}`, { method: 'POST', mode: 'no-cors', body: b })));
         // The next frame waits while too many are under way.
         if (sent.length > FLYING) { const again = job, oldest = sent.at(-FLYING)!; job = null; void oldest.then(() => { if (!job) job = again; }); }
-      });
+      }, every < 5 ? 1 : every);
       await Promise.all(sent);
       (globalThis as unknown as { trace: Trace }).trace = trace;
       return { frames: kept, steps: trace.events.filter((e) => e[1] === 'step').length, at: [walker.position.x, walker.position.z, walker.yaw, walker.pitch] };
     },
 
     /** The sound of the take filmed last, as a WAV in base64. */
-    score: (music = false, seed = 5) => score((globalThis as unknown as { trace: Trace }).trace, { tile: world.head.tile, sources: world.head.sounds, lots: world.head.lots }, music, seed),
+    score: (music = false, seed = 5) => score((globalThis as unknown as { trace: Trace }).trace, heard(world), music, seed),
 
     /** One picture, drawn over and over with the grid moved by less than a pixel, and the mean of them sent off as raw 16-bit RGB. */
     async still(s: Still, w: number, h: number, into: string): Promise<void> {
@@ -167,7 +173,7 @@ export function rig(renderer: WebGPURenderer, scene: Christmas, world: World, ad
       frame(Math.round(w / 4), Math.round(h / 4)); stand(s.at, s.to);
       if (s.stops) scene.view.exposure.value = 225 * 2 ** s.stops;
       let now = time - 4;
-      const put = (dt: number, i: number) => { walker.place(walker.position.x, walker.position.z, walker.yaw, walker.pitch); draw((now += dt), i, still); };
+      const put = (dt: number, i: number) => { walker.place(walker.position.x, walker.position.z, walker.yaw, walker.pitch, walker.position.y); draw((now += dt), i, still); };
       if (s.cut !== undefined) scene.power.cut(1);
       if (s.omen !== undefined) scene.omen.pass(scene.view.eye.value, walker.yaw);
       // Lived through, so that whatever dissolves, burns or settles has done so.

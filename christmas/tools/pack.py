@@ -38,11 +38,11 @@ PLAN = json.loads((ROOT / "plan/plan.json").read_text())
 W, D = PLAN["tile"]
 KINDS, COLORS = list(SIZE), list(BULB)
 LOTS = [lot["name"] for lot in PLAN["lots"]]
-INSIDE = {k: v for k, v in {"ladder_in": "ladder"}.items() if (KIT / f"{k}.npz").exists()}
+INSIDE = {k: v for k, v in {"ladder_in": "ladder", "grandmother_in": "grandmother", "blue_in": "blue"}.items() if (KIT / f"{k}.npz").exists()}
 """Houses one can walk into have their inside as an asset of its own, in the same place, with light pictures of its own."""
 HOUSES = [*LOTS, *INSIDE]
 PARK = len(LOTS) + 1
-MOVING: set[str] = {"train_engine", "train_car", "swing_seat", "swing_seat_snow", "sky_deer", "sky_sleigh"}
+MOVING: set[str] = {"train_engine", "train_car", "swing_seat", "swing_seat_snow", "sky_deer", "sky_sleigh", "record_lp", "eve_before", "eve_after", "eve_gift", "eve_parcels"}
 """Drawn one by one, since they move."""
 TYPES = {"uint8": "u8", "uint16": "u16", "uint32": "u32", "int8": "i8", "int16": "i16", "float32": "f32", "float16": "f16"}
 missing: list[str] = []
@@ -321,9 +321,11 @@ def nearest_lot(x: float, z: float) -> int:
 
 
 def circuit(t: dict) -> int:
-    """Whose fuse box it hangs on: 1 to 13 the houses, 14 the park, 15 on the street lamps."""
+    """Whose fuse box it hangs on: 1 to 13 the houses, 14 the park, 15 to 19 the street lamps, 20 the little tree in the woods."""
     if t["asset"] == "streetlamp":
         return PARK + 1 + [o for o in PLAN["things"] if o["asset"] == "streetlamp"].index(t)
+    if t["asset"] == "little_spruce":  # on nobody's
+        return PARK + 6
     return LOTS.index(t["lot"]) + 1 if t.get("lot") else PARK
 
 
@@ -396,6 +398,33 @@ def unfilter(kinds: np.ndarray, rows: np.ndarray) -> np.ndarray:
     return rows
 
 
+STEPS, STOPS = {"a": 16, "b": 8}, 16.0
+"""Texels of a light picture along a side that share one measure (the second picture is half the size, and has as many), and how many stops the measures reach down from the brightest."""
+
+
+def measured(root: np.ndarray, step: int) -> tuple[np.ndarray, np.ndarray]:
+    """A light picture (roots, 16 bits) for a card that knows 8: each neighbourhood is stored against its own brightest spot, or a dim room of a house with one bright lamp would have ten steps
+    of light in all and show them as blotches. Gives the picture and the measures (logs, a byte each), which the page reads smoothed, just as they are here."""
+    v = (root.astype(np.float32) / 65535) ** 2
+    n = v.shape[0] // step
+    top = v.reshape(n, step, n, step, 3).max((1, 3))
+    # Whatever lies between four measures must be no brighter than any mix of them.
+    top = ndimage.maximum_filter(top, (3, 3, 1), mode="nearest")
+    code = np.ceil((1 + np.log2(np.maximum(top, 2.0**-STOPS)) / STOPS) * 255).astype(np.uint8)
+    at = (np.arange(v.shape[0]) + 0.5) / step - 0.5
+    low = np.floor(at).astype(int)
+    f = (at - low).astype(np.float32)
+    a, b = np.clip(low, 0, n - 1), np.clip(low + 1, 0, n - 1)
+    c = code.astype(np.float32) / 255
+    rows = c[a] * (1 - f)[:, None, None] + c[b] * f[:, None, None]
+    out = np.empty(v.shape, np.uint8)
+    for k in range(0, v.shape[0], 256):  # a slice at a time: at 4096 the whole would take a gigabyte
+        r = rows[k : k + 256]
+        smooth = r[:, a] * (1 - f)[None, :, None] + r[:, b] * f[None, :, None]
+        out[k : k + 256] = np.round(np.sqrt(np.clip(v[k : k + 256] / 2 ** ((smooth - 1) * STOPS), 0, 1)) * 255)
+    return out, np.pad(code, ((0, 0), (0, 0), (0, 1)))
+
+
 def assets(names: list[str]) -> None:
     things = PLAN["things"]
     # A house alone in its own axes, with its own pictures of light.
@@ -415,13 +444,17 @@ def assets(names: list[str]) -> None:
             most = known["most"]
             if any(known.get("hash", {}).get(p) != stamp[p] for p in ("near", "far")):
                 missing.append(f"light of {lot['name']}, which has changed since")
-            baked = {p: {w: most[f"{p}_{w}"] for w in "ab"} for p in ("near", "far")}
+            baked = {p: {w: most[f"{p}_{w}"] for w in "ab"} for p in ("near", "far")} | ({"flames": True} if known.get("flames") else {})  # fires and candles kept apart from the lamps, see house.py
             for p in ("near", "far"):
                 for w in "ab":
                     source, out = LIGHT / f"{lot['name']}_{p}_{w}.png", OUT / f"{lot['name']}_{p}_{w}.avif"
                     # Pictures take most of the time, and most have not changed.
-                    if not out.exists() or out.stat().st_mtime < source.stat().st_mtime:
-                        picture(out, (deep(source) / 257 + 0.5).astype(np.uint8), 80)
+                    kept = LIGHT / f"measure_{lot['name']}_{p}_{w}_{STEPS[w]}_{STOPS:.0f}.npy"
+                    if not out.exists() or not kept.exists() or min(out.stat().st_mtime, kept.stat().st_mtime) < source.stat().st_mtime:
+                        small, measure = measured(deep(source), STEPS[w])
+                        picture(out, small, 80)
+                        np.save(kept, measure)
+                    arrays[f"measure_{p}_{w}"] = np.load(kept)
         else:
             missing.append(f"light of {lot['name']}")
         crate(OUT / f"{lot['name']}.crate", arrays, {"parts": heads, "baked": baked})
@@ -432,6 +465,9 @@ def assets(names: list[str]) -> None:
             continue
         if t["asset"] == "great_spruce":
             groups[len(LOTS) + 1] = [i]
+            continue
+        if t["asset"] == "little_spruce":
+            groups[len(LOTS) + 2] = [i]
             continue
         groups.setdefault(LOTS.index(t["lot"]) if t.get("lot") else nearest_lot(t["x"], t["z"]) if t["asset"] in ("streetlamp", "hydrant") else len(LOTS), []).append(i)
     for g, members in groups.items():
@@ -466,21 +502,52 @@ def assets(names: list[str]) -> None:
 
 # --- The world --------------------------------------------------------------------------------------------------------------------------------------------------
 # What steams in the cold, by asset: across, back, up, and how large a cloud (under 0.35 it is steam and not smoke; it stands about four times as high as this).
-STEAM = {"manhole": [(0.03, -0.03, 0.08, 0.34)], "dinner_step": [(0.813, -0.845, 1.03, 0.2)], "show_chair": [(-0.347, -0.363, 0.07, 0.08)], "icicles_step": [(0.33, -1.761, 0.65, 0.08)]}
+STEAM = {"manhole": [(0.03, -0.03, 0.08, 0.34)], "dinner_step": [(0.813, -0.845, 1.03, 0.2)], "show_chair": [(-0.33, -0.33, 0.07, 0.08)], "icicles_step": [(0.30, -1.761, 0.65, 0.08)]}
+
+
+def light_at(name: str, at: list[float]) -> list[float] | None:
+    """The light that falls from above on whatever is put down there (Blender's axes), read off the pictures of what is under it: lamps as r, g, b, then sky, sodium, television."""
+    f = LIGHT / f"{name}.json"
+    if not f.exists() or not all((LIGHT / f"{name}_near_{w}.png").exists() for w in "ab"):
+        missing.append(f"light for what lies in {name}")
+        return None
+    most, p = json.loads(f.read_text())["most"], asset(name)[0]["near"]
+    v, uv, spot = page(p["pos"][p["index"]]), p["light"][p["index"]], page(np.array(at, float))
+    a, b, c = v[:, 0], v[:, 1], v[:, 2]
+    n = np.cross(b - a, c - a)
+    flat = n[:, 1] > 0.8 * np.linalg.norm(n, axis=1)
+    a, b, c, uv, n = a[flat], b[flat], c[flat], uv[flat], n[flat]
+    got = []
+    maps = {w: (deep(LIGHT / f"{name}_near_{w}.png") / 65535) ** 2 * np.array(most[f"near_{w}"]) for w in "ab"}
+    for dx, dz in ((0, 0), (0.07, 0), (-0.07, 0), (0, 0.07), (0, -0.07), (0.05, 0.05), (-0.05, -0.05), (0.05, -0.05), (-0.05, 0.05)):
+        x, z = spot[0] + dx, spot[2] + dz
+        side = lambda p0, p1, x=x, z=z: (p1[:, 2] - p0[:, 2]) * (x - p0[:, 0]) - (p1[:, 0] - p0[:, 0]) * (z - p0[:, 2])
+        k = np.stack([side(b, c), side(c, a), side(a, b)], -1)
+        k = k / np.where(np.abs(k.sum(1, keepdims=True)) < 1e-12, 1e-12, k.sum(1, keepdims=True))
+        y = (k * np.stack([a[:, 1], b[:, 1], c[:, 1]], -1)).sum(1)
+        inside = (k > -1e-6).all(1) & (y < spot[1] + 0.03) & (y > spot[1] - 0.12)
+        if inside.any():
+            i = int(np.flatnonzero(inside)[np.argmax(y[inside])])
+            u = (k[i] @ uv[i])
+            got.append(np.r_[[m[min(int((1 - u[1]) * len(m)), len(m) - 1), min(int(u[0] * len(m)), len(m) - 1)] for m in maps.values()]].ravel())
+    if not got:
+        missing.append(f"ground under what lies in {name}")
+        return None
+    return [round(float(q), 5) for q in np.median(got, 0)]
 
 
 def rough_light(bulbs: np.ndarray, power: np.ndarray, lamps: list, height: np.ndarray) -> dict[str, np.ndarray]:
     """Until tools/light/air.py has been: every light straight and without shade, on 1 m."""
-    x, z = np.meshgrid(np.arange(256) + 0.5 - W / 2, np.arange(224) + 0.5 - D / 2)
+    x, z = np.meshgrid(np.arange(W) + 0.5 - W / 2, np.arange(D) + 0.5 - D / 2)
     g = ndimage.zoom(height, 0.25, order=1)
-    ground, air = np.zeros((224, 256, 5), np.float32), np.zeros((32, 224, 256, 4), np.float32)
+    ground, air = np.zeros((int(D), int(W), 5), np.float32), np.zeros((32, int(D), int(W), 4), np.float32)
     ground[..., 3] = 1
     flat = [(b, p, False) for b, p in zip(bulbs, power)] + [(np.array(at), np.array(p), s) for at, p, s in lamps]
-    share = np.zeros((224, 256, PARK + 8), np.float32)
+    share = np.zeros((int(D), int(W), PARK + 8), np.float32)
     for at, p, sodium in flat:
         r = 40 if sodium else 22
         i, j = int(at[0] + W / 2), int(at[2] + D / 2)
-        ii, jj = np.arange(i - r, i + r + 1) % 256, np.arange(j - r, j + r + 1) % 224
+        ii, jj = np.arange(i - r, i + r + 1) % int(W), np.arange(j - r, j + r + 1) % int(D)
         s = np.ix_(jj, ii)
         dx, dz = (x[s] - at[0] + W / 2) % W - W / 2, (z[s] - at[2] + D / 2) % D - D / 2
         dy = at[1] - g[s]
@@ -506,7 +573,7 @@ def rough_light(bulbs: np.ndarray, power: np.ndarray, lamps: list, height: np.nd
 def world() -> None:
     height = np.load(ROOT / "plan/ground.npy")
     kind = np.load(ROOT / "plan/kind.npy")
-    bulbs, power, looks, solids, sounds, lamps, floors, steam = [], [], [], [], [], [], [], []
+    bulbs, power, looks, solids, sounds, lamps, floors, steam, mirrors, spins, eve = [], [], [], [], [], [], [], [], [], [], []
     for t, c, tree in everything():
         if tree and "scale" in t and not (KIT / f"{t['asset']}.npz").exists() and t["where"] == "woods":
             solids.append({"at": [t["x"], t["z"]], "r": round(0.3 * t["scale"], 2), "top": 9})
@@ -532,16 +599,25 @@ def world() -> None:
             lamps.append((put(lamp["at"]), rgb, lamp["kind"] == "sodium", lamp["kind"], c, lamp["size"], lamp.get("room", "")))
         for s in info["solids"]:
             if "poly" in s:
-                solids.append({"poly": [[round(float(v[0]), 3), round(float(v[2]), 3)] for v in (put([*q, 0]) for q in s["poly"])], "top": s.get("top", 9)})
+                solids.append({"poly": [[round(float(v[0]), 3), round(float(v[2]), 3)] for v in (put([*q, 0]) for q in s["poly"])], "top": s.get("top", 9)} | ({"y": round(t["y"] + s["z"], 3)} if "z" in s else {}))
             else:
                 v = put([*s["at"], 0])
-                solids.append({"at": [round(float(v[0]), 3), round(float(v[2]), 3)], "r": round(s["r"] * t["scale"], 3), "top": s.get("top", 9)})
+                solids.append({"at": [round(float(v[0]), 3), round(float(v[2]), 3)], "r": round(s["r"] * t["scale"], 3), "top": s.get("top", 9)} | ({"y": round(t["y"] + s["z"], 3)} if "z" in s else {}))
         for s in info.get("floors", []):
             v = [put([*q, s["z"]]) for q in s["poly"]]
             floors.append({"poly": [[round(float(q[0]), 3), round(float(q[2]), 3)] for q in v], "y": round(float(v[0][1]), 3), "kind": s["kind"], "circuit": c})
-        for *spot, size in [*STEAM.get(info["name"], []), *([*q, 0.09] for q in info.get("steam", []))]:
+        for *spot, size in [*STEAM.get(info["name"], []), *(q if len(q) == 4 else [*q, 0.09] for q in info.get("steam", []))]:
             v = put(spot)
             steam.append([round(float(v[0]), 3), round(float(v[1]), 3), round(float(v[2]), 3), size])
+        if "spin" in info:
+            spins.append([round(float(v), 3) for v in put(info["spin"])] + [c, light_at(info["name"], info["spin"])])
+        for name, x_, y_, z_, yaw_, after in info.get("eve", []):
+            eve.append({"asset": name, "at": [round(float(v), 4) for v in put([x_, y_, z_])], "yaw": round(t["yaw"] + float(np.radians(yaw_)), 4), "after": after, "circuit": c, "light": light_at(info["name"], [x_, y_, z_])})
+        if t["asset"] == "little_spruce":  # beside its foot, on the side one comes from
+            x_, z_ = t["x"] + 0.5, t["z"] + 0.95
+            i, j = int((x_ + W / 2) / W * height.shape[1]), int((z_ + D / 2) / D * height.shape[0])
+            eve.append({"asset": "eve_parcels", "at": [round(x_, 3), round(float(height[j, i]), 3), round(z_, 3)], "yaw": 0.4, "after": 1, "circuit": c, "light": None})
+        mirrors += [{"lot": LOTS.index(t["lot"]), **m_} for m_ in info.get("mirrors", [])]
         for s in info["sounds"]:
             v = put(s["at"])
             sounds.append({"kind": s["kind"], "x": round(float(v[0]), 2), "y": round(float(v[1]), 2), "z": round(float(v[2]), 2), "circuit": c})
@@ -552,6 +628,8 @@ def world() -> None:
     baked = dict(np.load(light)) if light.exists() else rough_light(bulbs, power, outside, height)
     if (LIGHT / "air.npz").exists():
         baked |= dict(np.load(LIGHT / "air.npz"))
+    if baked["air"].shape[1:3] != (int(D), int(W)):
+        raise SystemExit(f"out/light/air.npz is of a tile of {baked['air'].shape[2]} by {baked['air'].shape[1]} m, the plan of {W:.0f} by {D:.0f}: tools/light/air.py first")
     g = baked["ground"].astype(np.float32)
     most = [float(max(np.percentile(g[..., k], 99.95), 1e-3)) for k in range(5)]
     most[:3] = [max(most[:3])] * 3
@@ -561,7 +639,8 @@ def world() -> None:
     root = np.round(np.sqrt(np.clip(g / np.array(most), 0, 1)) * 255).astype(np.uint8)
     picture(OUT / "ground_a.avif", root[..., :3], 88)
     picture(OUT / "ground_b.avif", np.stack([root[..., 3], root[..., 4], root[..., 4]], -1), 88)
-    arrays["air"] = baked["air"].astype(np.float16)
+    # Six bits behind the point and not ten: less than a hundredth off, and half the weight once it is squeezed.
+    arrays["air"] = ((baked["air"].astype(np.float16).view(np.uint16).astype(np.int32) + 8) & ~15).astype(np.uint16).view(np.float16)
     if "toward" in baked:
         t = baked["toward"].astype(np.float32)
         level = np.stack([t[..., 0] * (1 - t[..., 3]), t[..., 1] * (1 - t[..., 3]), t[..., 4] * (1 - t[..., 7]), t[..., 5] * (1 - t[..., 7])], -1)
@@ -569,7 +648,7 @@ def world() -> None:
     if "shares" in baked:
         arrays["shares"] = baked["shares"].astype(np.uint8)
     else:
-        x, z = np.meshgrid(np.arange(256) + 0.5 - W / 2, np.arange(224) + 0.5 - D / 2)
+        x, z = np.meshgrid(np.arange(W) + 0.5 - W / 2, np.arange(D) + 0.5 - D / 2)
         d = np.stack([np.hypot(x - lot["x"], z - lot["z"]) for lot in PLAN["lots"]] + [np.hypot(x - 8, z - 8) + 4])
         o = np.argsort(d, 0)
         a, b = (np.take_along_axis(d, o[k : k + 1], 0)[0] for k in (0, 1))
@@ -581,8 +660,8 @@ def world() -> None:
     kinds = sorted({t["kind"] for t in PLAN["trees"]})
     trees = [[kinds.index(t["kind"]), t["x"], t["y"], t["z"], t["yaw"], t["scale"]] for t in PLAN["trees"]]
     arrays["trees"] = np.array(trees, np.float32)
-    head = {"tile": [W, D], "lots": PLAN["lots"], "pond": PLAN["pond"], "road": PLAN["road"], "trails": PLAN.get("trails", []), "kinds": kinds, "most": [round(v, 5) for v in most], "solids": solids, "floors": floors, "insides": [[k, LOTS.index(v)] for k, v in INSIDE.items()], "sounds": sounds, "steam": steam,
-            "things": [{k: t[k] for k in ("asset", "x", "y", "z", "yaw")} for t in PLAN["things"]], "moving": sorted(m for m in MOVING if (KIT / f"{m}.npz").exists()), "yards": sorted(int(f.stem.split("_")[1]) for f in OUT.glob("yard_*.crate")),
+    head = {"tile": [W, D], "lots": PLAN["lots"], "pond": PLAN["pond"], "road": PLAN["road"], "trails": PLAN.get("trails", []), "kinds": kinds, "most": [round(v, 5) for v in most], "solids": solids, "floors": floors, "mirrors": mirrors, "spins": spins, "eve": eve, "insides": [[k, LOTS.index(v)] for k, v in INSIDE.items()], "sounds": sounds, "steam": steam,
+            "things": [{k: t[k] for k in ("asset", "lot", "x", "y", "z", "yaw") if k in t} for t in PLAN["things"]], "moving": sorted(m for m in MOVING if (OUT / f"{m}.crate").exists()), "yards": sorted(int(f.stem.split("_")[1]) for f in OUT.glob("yard_*.crate")),
             "bulbs": {"kinds": [*KINDS, "sodium"], "size": [*(SIZE[k] for k in KINDS), [0.1, 0.24]], "strength": [*([strength(k, c) for c in COLORS] for k in KINDS), [SODIUM]]},
             "palette": [[s.metres, s.rough, ["matt", "snow", "lit", "screen", "cloth", "leaf"].index(s.kind)] for s in PALETTE.values()], "glow": GLOW}
     crate(OUT / "world.crate", arrays, head)
@@ -594,12 +673,20 @@ SIDE = 1024
 
 def textures() -> None:
     """Every material's colour and relief, one picture each, all of a size: the page stacks them."""
+    # Which material each file holds: its number may have been another's before.
+    note = KIT / "tex/packed.json"
+    packed = json.loads(note.read_text()) if note.exists() else {}
+
     def one(job: tuple[int, str, str]) -> None:
         i, name, kind = job
-        im = Image.open(KIT / f"tex/{name}_{kind}.png").convert("RGB").resize((SIDE, SIDE), Image.LANCZOS)
-        picture(OUT / f"tex/{i:02d}_{kind}.avif", np.asarray(im), 80 if kind == "c" else 86)
+        source, out = KIT / f"tex/{name}_{kind}.png", OUT / f"tex/{i:02d}_{kind}.avif"
+        if packed.get(f"{i}{kind}") == name and out.exists() and out.stat().st_mtime > source.stat().st_mtime:
+            return
+        im = Image.open(source).convert("RGB").resize((SIDE, SIDE), Image.LANCZOS)
+        picture(out, np.asarray(im), 80 if kind == "c" else 86)
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(one, [(i, n, k) for i, n in enumerate(PALETTE) for k in "cn"]))
+    note.write_text(json.dumps({f"{i}{k}": n for i, n in enumerate(PALETTE) for k in "cn"}))
 
 
 args = sys.argv[1:]

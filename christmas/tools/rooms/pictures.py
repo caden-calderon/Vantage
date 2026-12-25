@@ -1,5 +1,5 @@
-"""What hangs on walls and refrigerators: paintings, prints, photographs, posters, children's drawings. All our own, of nothing that exists: flat pieces laid over each other, each corner in its own colour,
-so that skies fade and faces round. From 30 to 200 triangles; nobody comes nearer than the glass, but the camera zooms."""
+"""What hangs on walls and refrigerators. Paintings, prints and photographs are real pictures (tools/kit/prints.py), chosen here by kind so that no house has one twice while there is another; posters and most of the
+children's drawings are our own flat pieces laid over each other, each corner in its own colour, from 30 to 200 triangles."""
 
 from __future__ import annotations
 
@@ -7,7 +7,8 @@ import math
 from collections.abc import Sequence
 
 import numpy as np
-from kit import Mesh, Tint, srgb
+from kit import PLAIN, Mesh, Tint, srgb
+from prints import ALBUMS, SHEETS, SNAPS, framed, hang
 
 Rng = np.random.Generator
 Points = Sequence[tuple[float, float]]
@@ -84,187 +85,92 @@ class Easel:
         self.rect(u - w * 0.16, v, u + w * 0.14, v + s * 0.6, "#3a2418")
 
 
-PEOPLE = ("family", "wedding", "baby", "graduate", "boy", "girl", "old", "sailor", "sisters")
-VIEWS = ("landscape", "snow", "sea", "barn", "lighthouse", "deer", "fruit", "train", "map", "abstract", "boats", "ducks")
+SNAPSHOTS = {
+    "family": ("porch", "four", "sixties", "cake", "beach", "camp"), "portrait": ("mark14", "susan12", "nurse", "david13", "anna17", "soldier"), "wedding": ("wedding", "old_wedding"), "baby": ("baby",), "graduate": ("anna17",),
+    "boy": ("mark7", "david9", "mark10", "david6"), "girl": ("susan8", "anna6", "susan5", "anna10"), "sisters": ("sixties", "susan12"), "old": ("old_wedding",), "sailor": ("soldier",),
+}
+PAINTINGS = {
+    "landscape": ("autumn", "bridge", "barn"), "snow": ("snow",), "sea": ("lighthouse", "ship"), "boats": ("ship", "lighthouse"), "barn": ("barn",), "lighthouse": ("lighthouse",), "deer": ("snow",), "fruit": ("fruit",),
+    "train": ("bridge",), "map": ("map",), "abstract": ("flowers",), "ducks": ("ducks",), "wreath": ("card",),
+}
+"""What a kind may turn out to be, on the two sheets of tools/kit/prints.py. Any name of theirs is a kind as well."""
+STANDING, LYING = ("cardinal", "roses", "botanical", "stitch_house"), ("cottage", "skaters", "cows", "surf")
+"""What hangs where a house has run out of its own photographs."""
+
+
+def lay(sheet: str, name: str, w: float, h: float) -> tuple[float, float]:
+    """The frame turned on its side if its picture wants that."""
+    return (h, w) if (w < h) != (SHEETS[sheet][name].aspect < 1) and min(w, h) / max(w, h) < 0.95 else (w, h)
+
+
+def choose(p: Mesh, kind: str, upright: bool, turn: float = 0.0) -> tuple[str, str, bool]:
+    """Sheet, picture, and whether mirrored: one that this house does not have yet, if there is any. turn: 0 to 1, where in the list to begin."""
+    if kind == "family" and upright:
+        kind = "portrait"
+    sheet = "snaps" if kind in SNAPSHOTS or kind in SNAPS else "prints"
+    of = SNAPSHOTS.get(kind) or PAINTINGS.get(kind) or (kind,)
+    if of[0] not in SHEETS[sheet]:
+        raise ValueError(f"no picture called {kind}")
+    first = int(turn * len(of)) % len(of)
+    seen: list[str] = p.__dict__.setdefault("hung", [])
+    if (kind in SNAPSHOTS or kind == "portrait" or kind not in SNAPS) and sheet == "snaps" and (own := [n for n in ALBUMS.get(p.__dict__.get("house", ""), []) if n[:8] != "instant_"]):  # these walls belong to somebody: their own people, or else a print
+        often = 2 if len(own) > 3 else 1
+        left = [n for n in own if seen.count(n) < often]
+        name = min(left, key=lambda n: (seen.count(n), (SNAPS[n].aspect < 1) != upright)) if left else min(STANDING if upright else LYING, key=seen.count)
+        seen.append(name)
+        return ("snaps" if left else "prints"), name, seen.count(name) == 2 and bool(left)
+    name = min(of[first:] + of[:first], key=seen.count)
+    seen.append(name)
+    return sheet, name, sheet == "snaps" and seen.count(name) % 2 == 0
+
+
+def spend(kind: str, rng: Rng) -> float:
+    """Draws from rng what the pictures once drawn here took from it, so that whatever a room scatters after them stays where it was. Gives a number from 0 to 1."""
+    turn = float(rng.uniform())
+    if kind in SNAPSHOTS:
+        rng.integers(4), rng.integers(3)
+        if kind in ("boy", "girl"):
+            rng.integers(6), rng.integers(4)
+        if kind == "girl":
+            rng.integers(2)
+    elif kind in ("map", "abstract"):
+        rng.uniform(size=16 if kind == "map" else 4)
+    return turn
 
 
 def paint(p: Mesh, a: float, c: float, kind: str, rng: Rng, y: float = 0) -> None:
-    """The picture itself, half sizes a and c. kind: one of PEOPLE or VIEWS, or a plain colour as #hex."""
-    e = Easel(p, a, c, y)
-    wob = float(rng.uniform(-0.08, 0.08))
+    """The picture itself, half sizes a and c, without a frame. kind: one of SNAPSHOTS or PAINTINGS, a name from tools/kit/prints.py, or a plain colour as #hex."""
+    turn = spend(kind, rng)
     if kind.startswith("#"):
-        return e.rect(-1, -1, 1, 1, kind)
-    if kind == "wreath":
-        kind = "snow"
-    if kind in PEOPLE:
-        ground, high = (("#4a3c34", "#8a745c"), ("#3a4654", "#7488a0"), ("#5a4a3c", "#a08c6c"), ("#2e3a34", "#5f7466"))[int(rng.integers(4))]
-        e.rect(-1, -1, 1, 1, ground, high)
-        tone = ("#c8987a", "#d0a488", "#b98a68")[int(rng.integers(3))]
-        jumpers = ("#24344f", "#7a2a2a", "#3c5a3e", "#8a6a34", "#5a3a5a", "#b0a48c")
-        pick = lambda: jumpers[int(rng.integers(6))]
-        if kind == "family":  # best jumpers, one of them not looking
-            e.person(-0.42, 0.34, 0.21, "#24344f", "#2a1c12", tone)
-            e.person(0.4, 0.28, 0.2, "#7a2a2a", "#6a4424", tone, "long")
-            e.person(0.02, -0.28, 0.18, "#3c5a3e", "#8a6030", tone)
-        elif kind == "sisters":
-            e.person(-0.36, 0.1, 0.24, "#8a3a48", "#4a2a18", tone, "long")
-            e.person(0.38, -0.1, 0.22, "#8a3a48", "#4a2a18", tone, "curls")
-        elif kind == "wedding":
-            e.person(-0.3, 0.3, 0.22, "#17181c", "#2a1c12", tone)
-            e.shape([(-0.36, -1), (-0.24, -1), (-0.22, -0.02), (-0.38, -0.02)], "#d8d4cc")
-            e.person(0.32, 0.12, 0.21, "#e0dcd2", "#5a3420", tone, "veil")
-            for i in range(5):
-                e.disc(0.06 + 0.09 * (i % 3), -0.72 + 0.12 * (i // 3), 0.09, ("#c87a80", "#e0d0c8", "#a83a40")[i % 3], sides=6)
-        elif kind == "baby":
-            e.disc(0, -0.75, 0.75, "#c8bca4", "#e0d8c8", tall=0.55)
-            e.person(0, 0.05, 0.4, "#d8c8b8", "#c8b8d0", "#d8a890", "bonnet")
-        elif kind == "graduate":
-            e.person(0, 0.18, 0.32, "#1c2434", "#3a2418", tone, "cap")
-        elif kind == "sailor":
-            e.person(0, 0.12, 0.33, "#1a2438", "#3a2a1c", tone, "bald")
-            e.shape([(-0.42, 0.46), (0.42, 0.46), (0.5, 0.66), (-0.5, 0.66)], "#d8d4c8")
-            e.shape([(-0.3, -1), (0.3, -1), (0.34, -0.36), (0.0, -0.8), (-0.34, -0.36)], "#d8d4c8")
-        elif kind == "old":
-            e.person(-0.34, 0.2, 0.25, "#4a4438", "#b8b4ac", tone, "bald")
-            e.person(0.38, 0.05, 0.24, "#5a4a68", "#c8c4bc", tone, "curls")
-        else:
-            e.person(0.02, 0.1, 0.36, pick(), ("#2a1c12", "#6a4424", "#a87a3c", "#8a3a1c")[int(rng.integers(4))], tone, "short" if kind == "boy" else ("long", "curls")[int(rng.integers(2))])
-        return None
-    if kind == "landscape":
-        e.rect(-1, -1, 1, 1, "#e0cc98", "#6f8a98")
-        for u, v, r in ((-0.5, 0.66, 0.1), (-0.34, 0.7, 0.13), (-0.16, 0.65, 0.09), (0.55, 0.78, 0.09), (0.7, 0.75, 0.07)):
-            e.disc(u, v, r, "#e8dcc0", tall=0.55, sides=8)
-        e.shape([(-1, -1), (1, -1), (1, 0.24), (0.72, 0.4 + wob), (0.3, 0.2), (-0.2, 0.5 - wob), (-0.62, 0.22), (-1, 0.36)], "#59694e", "#8a9a8a")
-        e.shape([(-1, -1), (1, -1), (1, -0.02), (0.5, 0.14), (-0.1, -0.02), (-0.6, 0.1), (-1, 0.0)], "#4a5a30", "#7a8248")
-        e.shape([(-1, -1), (1, -1), (1, -0.42), (0.3, -0.18), (-0.4, -0.34), (-1, -0.2)], "#3a4020", "#656a34")
-        e.shape([(-0.12, -1), (0.42, -1), (0.18, -0.52), (0.32, -0.26), (0.22, -0.1), (0.12, -0.1), (0.16, -0.28), (-0.02, -0.55)], "#8aa0a0", "#d8d0a8")
-        e.house(0.6, -0.36, 0.17, "#8a3a28", "#4a3a30")
-        for u, v, r in ((-0.72, -0.12, 0.26), (-0.86, -0.02, 0.2), (-0.56, 0.0, 0.2), (0.88, -0.1, 0.17)):
-            e.rect(u - 0.012, v - r * 1.4, u + 0.012, v, "#3a2a1c")
-            e.disc(u, v + r * 0.4, r, "#2c3c1c", "#5a6a30", sides=8)
-        for u in np.linspace(-0.5, -0.18, 4):
-            e.rect(u, -0.72, u + 0.012, -0.55, "#c8b890")
-        return None
-    if kind in ("snow", "deer"):
-        e.rect(-1, -1, 1, 1, "#d0a89c" if kind == "snow" else "#8a94b0", "#34446e")
-        e.disc(0.56, 0.66, 0.1, "#f0e4c0")
-        e.shape([(-1, -1), (1, -1), (1, 0.12), (0.6, 0.38 + wob), (0.15, 0.1), (-0.35, 0.44 - wob), (-0.75, 0.16), (-1, 0.3)], "#7a8cac", "#aab4c8")
-        e.shape([(-1, -1), (1, -1), (1, -0.3), (0.3, -0.1), (-0.4, -0.28), (-1, -0.12)], "#a8b4cc", "#dce0e8")
-        for u, v, t in ((-0.76, -0.5, 0.95), (-0.54, -0.42, 0.7), (-0.92, -0.36, 0.66), (0.86, -0.46, 0.85), (0.72, -0.3, 0.5)):
-            e.fir(u, v, t, "#24383a", "#5a7478")
-        if kind == "snow":
-            e.shape([(-0.16, -1), (0.36, -1), (0.2, -0.5), (0.36, -0.24), (0.28, -0.24), (0.08, -0.54)], "#8496b8", "#c8d0e0")
-            e.house(0.34, -0.28, 0.2, "#6a3828", "#e4e8f0")
-        else:  # a stag at the edge of the wood
-            b = "#3a2618"
-            e.shape([(-0.2, -0.32), (0.24, -0.32), (0.3, -0.06), (0.1, -0.04), (-0.18, -0.06)], b)
-            e.shape([(-0.2, -0.16), (-0.1, -0.06), (-0.2, 0.22), (-0.31, 0.18)], b)
-            e.shape([(-0.2, 0.3), (-0.31, 0.3), (-0.46, 0.14), (-0.42, 0.1), (-0.22, 0.14)], b)
-            for u in (-0.17, -0.08, 0.13, 0.21):
-                e.rect(u, -0.72, u + 0.025, -0.3, b)
-            for s, w in ((-1, 0.02), (1, 0.0)):
-                for f0, f1 in (((-0.25, 0.28), (-0.25 + s * 0.13, 0.62)), ((-0.25 + s * 0.06, 0.44), (-0.25 + s * 0.2, 0.5)), ((-0.25 + s * 0.1, 0.55), (-0.25 + s * 0.02, 0.68))):
-                    e.shape([f0, (f0[0] + 0.02, f0[1]), (f1[0] + 0.01, f1[1]), f1] if s > 0 else [f0, (f0[0] + 0.02, f0[1]), (f1[0] + 0.015, f1[1]), f1], "#8a7a60")
-        return None
-    if kind in ("sea", "boats"):
-        e.rect(-1, -1, 1, 1, "#e8cc98", "#5f86a0")
-        e.disc(-0.45, 0.24, 0.13, "#f0dca0")
-        e.shape([(-1, -1), (1, -1), (1, 0.02), (-1, 0.02)], "#2c5a6c", "#7aa0a4")
-        for u, v, w in ((-0.62, -0.1, 0.3), (-0.4, -0.2, 0.2), (0.4, -0.26, 0.34), (-0.2, -0.34, 0.3), (0.7, -0.12, 0.2)):
-            e.shape([(u - w, v), (u + w, v), (u + w * 0.6, v + 0.02), (u - w * 0.6, v + 0.02)], "#c8d0b8")
-        for u, v, k in (((0.1, -0.08, 1.0),) if kind == "sea" else ((0.35, -0.06, 0.7), (-0.35, -0.2, 0.9), (0.72, 0.0, 0.4))):
-            f = lambda q, u=u, v=v, k=k: [(u + x * k, v + z * k) for x, z in q]
-            e.shape(f([(-0.24, -0.1), (0.2, -0.1), (0.32, 0.05), (-0.3, 0.05)]), "#4a2a1c")
-            e.shape(f([(0.02, 0.08), (0.3, 0.1), (0.04, 0.78)]), "#c8b898", "#f0e8d4")
-            e.shape(f([(0.0, 0.08), (0.0, 0.66), (-0.24, 0.1)]), "#b0a488", "#dcd2bc")
-        if kind == "sea":
-            e.shape([(-1, -1), (1, -1), (1, -0.78), (0.2, -0.64), (-1, -0.44)], "#a88c5c", "#d8c498")
-        for u, v in ((-0.6, 0.62), (-0.42, 0.7), (0.62, 0.56)):
-            e.shape([(u - 0.09, v + 0.03), (u, v), (u + 0.09, v + 0.04), (u, v + 0.022)], "#e8e4d8")
-        return None
-    if kind == "barn":
-        e.rect(-1, -1, 1, 1, "#e0a868", "#7a7a94")
-        e.shape([(-1, -1), (1, -1), (1, -0.1), (0.2, 0.0), (-1, -0.12)], "#8a6a2c", "#c8a04c")
-        e.rect(-0.5, -0.35, 0.3, 0.2, "#7a2a20")
-        e.shape([(-0.56, 0.2), (0.36, 0.2), (0.2, 0.52), (-0.1, 0.68), (-0.4, 0.52)], "#4a4440")
-        e.rect(-0.22, -0.35, 0.04, 0.0, "#2a1814")
-        for s in (((-0.22, -0.35), (0.04, 0.0)), ((0.04, -0.35), (-0.22, 0.0))):
-            (u0, v0), (u1, v1) = s
-            e.shape([(u0, v0), (u0 + 0.03, v0), (u1 + 0.015, v1), (u1 - 0.015, v1)] if u1 > u0 else [(u0 - 0.03, v0), (u0, v0), (u1 + 0.015, v1), (u1 - 0.015, v1)], "#d8ccb8")
-        e.shape([(0.45, -0.3), (0.72, -0.3), (0.72, 0.48), (0.585, 0.62), (0.45, 0.48)], "#8a8c8c", "#c0c0b8")
-        for i in range(7):
-            e.shape([(-1 + i * 0.3, -1), (-0.94 + i * 0.3, -1), (-0.55 + i * 0.16, -0.4), (-0.57 + i * 0.16, -0.4)], "#6a4c1c")
-        return None
-    if kind == "lighthouse":
-        e.rect(-1, -1, 1, 1, "#c0b0b4", "#2a3a5c")
-        e.shape([(-1, -1), (1, -1), (1, -0.3), (-1, -0.3)], "#1c3a4c", "#4a7080")
-        e.shape([(-0.1, -1), (1, -1), (1, -0.28), (0.4, -0.16), (0.1, -0.34)], "#3a3430", "#6a6050")
-        e.shape([(0.22, 0.46), (-1, 0.72), (-1, 0.24)], "#f0dc98")
-        for i in range(5):
-            lo, hi = -0.2 + 0.13 * i, -0.2 + 0.13 * (i + 1)
-            w0, w1 = 0.13 - 0.012 * i, 0.13 - 0.012 * (i + 1)
-            e.shape([(0.32 - w0, lo), (0.32 + w0, lo), (0.32 + w1, hi), (0.32 - w1, hi)], "#a83028" if i % 2 else "#e4e0d4")
-        e.rect(0.25, 0.45, 0.39, 0.6, "#f8e8b0")
-        e.shape([(0.22, 0.6), (0.42, 0.6), (0.32, 0.74)], "#7a2a20")
-        return None
-    if kind == "fruit":
-        e.rect(-1, -1, 1, 1, "#4a3424", "#8a7450")
-        e.rect(-1, -1, 1, -0.4, "#6a4a2c", "#a88450")
-        for u, v, r, d0, d1 in ((-0.3, -0.05, 0.24, "#7a1c18", "#c04a30"), (0.05, 0.05, 0.24, "#a86a1c", "#e0a840"), (0.36, -0.06, 0.22, "#4a6a24", "#98a848")):
-            e.disc(u, v, r, d0, d1, sides=12)
-        for i in range(7):
-            e.disc(0.52 + 0.08 * (i % 3), -0.12 - 0.1 * (i // 3), 0.075, "#3a1c3c", "#7a4a7a", sides=7)
-        e.shape([(-0.62, -0.1), (0.62, -0.1), (0.4, -0.52), (0.18, -0.62), (-0.18, -0.62), (-0.4, -0.52)], "#c8c4b4", "#8aa0b8")
-        return None
-    if kind == "train":
-        e.rect(-1, -1, 1, 1, "#d8c49c", "#7a8c98")
-        for i in range(6):
-            e.disc(-0.28 - 0.14 * i, 0.5 + 0.06 * math.sin(i * 2), 0.14 + 0.03 * i, "#c8c0b4", "#f0ece0", sides=8, tall=0.7)
-        e.rect(-1, -1, 1, -0.45, "#4a4030", "#7a7048")
-        e.rect(-0.35, -0.2, 0.45, 0.14, "#1c2420", "#4a5a54")
-        e.rect(0.28, -0.2, 0.62, 0.42, "#1c2c24", "#3a5044")
-        e.rect(0.36, 0.14, 0.54, 0.34, "#d8a850")
-        e.shape([(-0.3, 0.12), (-0.18, 0.12), (-0.14, 0.36), (-0.34, 0.36)], "#17181a")
-        e.shape([(-0.6, -0.42), (-0.35, -0.42), (-0.35, -0.15)], "#8a2420")
-        for u, r in ((-0.22, 0.12), (0.04, 0.17), (0.3, 0.17), (0.54, 0.12)):
-            e.disc(u, -0.42 + r, r, "#8a2420", sides=10)
-            e.disc(u, -0.42 + r, r * 0.35, "#c8a040", sides=6)
-        e.rect(-1, -0.47, 1, -0.42, "#a8a498")
-        e.rect(0.66, -0.3, 1, 0.24, "#6a2a20", "#8a4030")
-        return None
-    if kind == "map":
-        e.rect(-1, -1, 1, 1, "#c8c4a0", "#d8d4b4")
-        for pts, d in (([(-0.9, -0.7), (-0.2, -0.85), (0.1, -0.3), (-0.3, 0.3), (-0.85, 0.2)], "#b8b078"), ([(0.0, -0.9), (0.9, -0.8), (0.85, 0.0), (0.3, 0.1), (0.1, -0.3)], "#a8b48c"), ([(-0.8, 0.3), (-0.3, 0.32), (0.25, 0.12), (0.88, 0.05), (0.8, 0.85), (-0.7, 0.9)], "#c8a888")):
-            e.shape(pts, d)
-        for i in range(4):
-            u0, v0, u1, v1 = (float(q) for q in rng.uniform(-0.8, 0.8, 4))
-            d = np.array([v1 - v0, u0 - u1]) / max(math.hypot(u1 - u0, v1 - v0), 1e-6) * 0.012
-            e.shape([(u0 + d[0], v0 + d[1]), (u0 - d[0], v0 - d[1]), (u1 - d[0], v1 - d[1]), (u1 + d[0], v1 + d[1])], ("#a83028", "#2f5a80")[i % 2])
-            e.shape([(u0 - d[0], v0 - d[1]), (u0 + d[0], v0 + d[1]), (u1 + d[0], v1 + d[1]), (u1 - d[0], v1 - d[1])], ("#a83028", "#2f5a80")[i % 2])
-        return None
-    if kind == "ducks":
-        e.rect(-1, -1, 1, 1, "#d8c8a0", "#a8b0a0")
-        e.rect(-1, -1, 1, -0.35, "#4a6a5c", "#8aa088")
-        for u, v, k in ((-0.45, -0.2, 1.0), (0.3, -0.35, 1.15)):
-            f = lambda q, u=u, v=v, k=k: [(u + x * k, v + z * k) for x, z in q]
-            e.shape(f([(-0.28, 0.0), (0.2, -0.04), (0.3, 0.12), (0.05, 0.2), (-0.2, 0.18), (-0.36, 0.22)]), "#5a4430", "#a89878")
-            e.shape(f([(0.14, 0.1), (0.28, 0.1), (0.3, 0.3), (0.18, 0.32)]), "#d8d0c0")
-            e.disc(u + 0.25 * k, v + 0.38 * k, 0.11 * k, "#1c4a34", "#3a7a54")
-            e.shape(f([(0.32, 0.33), (0.46, 0.33), (0.33, 0.4)]), "#c89830")
-        for i in range(5):
-            e.shape([(-0.95 + 0.06 * i, -0.6), (-0.93 + 0.06 * i, -0.6), (-0.9 + 0.08 * i, 0.5 - 0.1 * (i % 3))], "#5a6a34")
-        return None
-    # abstract: what hung over every sofa from the catalogue
-    e.rect(-1, -1, 1, 1, "#c8b8a0", "#d8ccb8")
-    for i, d in enumerate(("#8a3a48", "#4a6a70", "#c89a58", "#5a3a4a")):
-        u, v = -0.6 + 0.4 * i, float(rng.uniform(-0.4, 0.4))
-        e.shape([(u - 0.35, v - 0.4), (u + 0.2, v - 0.55), (u + 0.35, v + 0.3), (u - 0.15, v + 0.5)], d, "#d8b8a0")
-    e.shape([(-0.9, -0.2), (0.9, 0.1), (0.9, 0.14), (-0.9, -0.14)], "#a8843c")
-    return None
+        return Easel(p, a, c, y).rect(-1, -1, 1, 1, kind)
+    sheet, name, flip = choose(p, kind, c > a, turn)
+    hang(p, sheet, name, 2 * a, 2 * c, y - 0.0008, flip)
+
+
+def hung(p: Mesh, w: float, h: float, kind: str, rng: Rng, frame: str = "walnut", tint: Tint = PLAIN, border: float = 0.045) -> None:
+    """The same in a moulded frame, w by h over all, at y 0; photographs and flower prints of some size with a card round them."""
+    turn = spend(kind, rng)
+    if kind.startswith("#") or not border:
+        return paint(p, w / 2 - border, h / 2 - border, kind, rng, -0.01)
+    sheet, name, flip = choose(p, kind, h > w, turn)
+    if p.__dict__.get("house") and sheet == "snaps":
+        w, h = lay(sheet, name, w, h)
+    card = 0.1 * min(w, h) if min(w, h) > 0.27 and (sheet == "snaps" or name == "botanical") else 0
+    framed(p, sheet, name, w, h, frame, tint, border, card, glass=sheet == "snaps", flip=flip)
+
+
+def stood(p: Mesh, w: float, h: float, kind: str, rng: Rng, frame: str = "metal", tint: Tint = PLAIN, border: float = 0.016) -> None:
+    """A small photograph standing on z 0, leaning back on its strut, middle of its lower edge at the origin."""
+    sheet, name, flip = choose(p, kind, h > w, spend(kind, rng))
+    if p.__dict__.get("house") and sheet == "snaps":
+        w, h = lay(sheet, name, w, h)
+    framed(p, sheet, name, w, h, frame, tint, border, glass=sheet == "snaps", stand=True, flip=flip)
 
 
 def drawing(p: Mesh, a: float, c: float, kind: int, rng: Rng, y: float = 0) -> None:
     """By a child, in crayon, on typing paper. kind: 0 house, 1 tree, 2 everyone, 3 snowman, 4 everyone and one more, 5 sleigh over roofs, 6 the cat, 7 rainbow."""
+    if kind in (0, 1):  # these two were really drawn
+        return hang(p, "prints", ("crayon_house", "crayon_tree")[kind], 2 * a, 2 * c, y - 0.0008)
     e = Easel(p, a, c, y)
     e.rect(-1, -1, 1, 1, "#ece6d6")
 

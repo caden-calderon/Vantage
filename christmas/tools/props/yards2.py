@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Callable
 
+from lying import crushed, scrap, torn
+from pieces import ribbon, soft_box
 from shape import (
     Array,
     Asset,
@@ -59,16 +62,19 @@ def couple_step() -> Asset:
                 m.poly([(-w, s * d, h), (w, s * d, h), (w, s * (d + 0.07 * lean), h + 0.09), (-w, s * (d + 0.07 * lean), h + 0.09)][:: -s], "paper", card)
                 m.poly([(-w, s * d, h), (w, s * d, h), (w, s * (d + 0.07 * lean), h + 0.09), (-w, s * (d + 0.07 * lean), h + 0.09)][:: s], "paper", card)
         m.pop()
-        m.push((0.84, -0.62, z), yaw=-12)
+        m.push((0.70, -0.38, z + 0.012), yaw=-9)  # Clear of the iron post and of the door.
         green = plain("#27503a", "paper")
         m.box((-0.24, -0.24, 0.0), (0.24, 0.24, 0.13), "paper", green, skip="tb")
         m.box((-0.23, -0.23, 0.01), (0.23, 0.23, 0.02), "paper", card, skip="b")
         for lo, hi in (((-0.238, -0.238), (0.238, -0.232)), ((-0.238, 0.232), (0.238, 0.238)), ((-0.238, -0.232), (-0.232, 0.232)), ((0.232, -0.232), (0.238, 0.232))):
             m.box((*lo, 0.02), (*hi, 0.13), "paper", card, skip="b")
-        tissue = lambda u, v: np.stack([(u - 0.5) * 0.5 + 0.05, (v - 0.5) * 0.52 - 0.02, 0.05 + 0.1 * np.abs(np.sin(u * 8 + 2 * np.sin(v * 5))) * np.abs(np.sin(v * 7 + u * 3)) + 0.05 * np.sin(np.pi * u)], -1)
-        sheet(m, tissue, 3 if far else 13, 3 if far else 12, "paper", plain("#d9d5cb", "paper"))
+        for k, (x, y, w) in enumerate(((-0.08, 0.05, 0.34), (0.1, -0.06, 0.30), (0.02, -0.24, 0.26))[: 1 if far else 3]):
+            rng = np.random.default_rng(30 + k)
+            m.push((x, y, 0.024 + 0.02 * k), yaw=70 * k)
+            scrap(m, crushed(torn(rng, w, w * 0.8, 0.006, 2), 2 if far else 7, rng, (30, 95), wild=0.4), "paper", plain("#d9d5cb", "paper"), plain("#cfcbc1", "paper"), sink=0.0)
+            m.pop()
         m.pop()
-        m.push((0.98, -1.12, z + 0.005), yaw=24, pitch=-1)  # Its lid, a ring of a wreath printed on it.
+        m.push((0.62, -0.98, z + 0.016), yaw=24, pitch=-1)  # Its lid, a ring of a wreath printed on it.
         m.box((-0.25, -0.25, 0.0), (0.25, 0.25, 0.025), "paper", green, skip="b")
         if not far:
             t = np.linspace(0, 2 * np.pi, 15)
@@ -114,13 +120,13 @@ def kids_treat() -> Asset:
         else:
             for x in (-0.255, 0.255):
                 for y in (-0.175, 0.175):
-                    m.box((x - 0.015, y - 0.015, -0.05), (x + 0.015, y + 0.015, top - 0.012), "wood_raw", wood(), skip="b")
+                    m.bevel_box((x - 0.015, y - 0.015, -0.05), (x + 0.015, y + 0.015, top - 0.012), 0.004, "wood_raw", wood())
             for k, zz in enumerate((0.015, 0.125, 0.235)):
                 for s in (-1, 1):
-                    m.box((-0.275, s * 0.19 - 0.006, zz), (0.275, s * 0.19 + 0.006, zz + 0.085), "wood_raw", wood())
-                    m.box((s * 0.27 - 0.006, -0.184, zz), (s * 0.27 + 0.006, 0.184, zz + 0.085), "wood_raw", wood())
+                    m.bevel_box((-0.275, s * 0.19 - 0.006, zz), (0.275, s * 0.19 + 0.006, zz + 0.085), 0.004, "wood_raw", wood())
+                    m.bevel_box((s * 0.27 - 0.006, -0.184, zz), (s * 0.27 + 0.006, 0.184, zz + 0.085), 0.004, "wood_raw", wood())
             for y in np.linspace(-0.15, 0.15, 4):
-                m.box((-0.276, y - 0.043, top - 0.012), (0.276, y + 0.043, top), "wood_raw", wood())
+                m.bevel_box((-0.276, y - 0.043, top - 0.012), (0.276, y + 0.043, top), 0.004, "wood_raw", wood())
         m.push((-0.11, -0.01, top + 0.001), yaw=12)  # Napkin: white with a red border.
         for r, zz, col in ((0.14, 0.0, "#a82c26"), (0.115, 0.0012, "#cfcabd")):
             m.poly([(-r, -r, zz), (r, -r, zz), (r, r, zz), (-r, r, zz)], "paper", plain(col, "paper"))
@@ -171,7 +177,6 @@ def kids_treat() -> Asset:
         drift(m, (0.27, 0.19), 0.2, 0.07, far, 4, 0.3)
     both(a, draw, 0)
     a.lamp("candle", (0.0, 0.135, 0.44), 0.02, (1.0, 0.42, 0.10), 0.01)
-    a.solid_box(-0.29, -0.21, 0.29, 0.21, 0.45)
     return a
 
 
@@ -373,7 +378,7 @@ def mailbox_full() -> Asset:
                 heap(m, (x + 0.02, y + 0.02, -0.01), (0.08, 0.055), 0.03, True, i, 0.8, 8)
         drift(m, (0.05, 0.06), 0.28, 0.17, far, 9, at=(0, 0.03, 0))
     both(a, draw)
-    a.solid_circle((0, 0), 0.14, 1.2)
+    a.solid_circle((0, 0.03), 0.07, 1.2)
     return a
 
 
@@ -447,7 +452,6 @@ def candles_porch() -> Asset:
     both(a, draw)
     for x, y in ((2.05, -0.72), (3.28, -0.66)):
         a.solid_circle((x, y - DOOR), 0.36, z + 1.1)
-    a.solid_circle((2.68, -1.18 - DOOR), 0.17, z + 0.42)
     return a
 
 
@@ -475,7 +479,11 @@ def grandmother_line() -> Asset:
         xs = np.linspace(x0, x1, 6 if far else 30)
         m.tube([(x, y - 0.42 * (1 - (x - x1) / (x0 - x1)) * 0 - 0.46 * np.clip((x - x1) / (x0 - x1), 0, 1) ** 1.0, high(x)) for x in xs], 0.0028 if not far else 0.005, "cloth_plain", 3 if far else 4, plain("#cfc7b2", "cloth_plain"), caps=False)
         at = lambda x: (x, y - 0.46 * np.clip((x - x1) / (x0 - x1), 0, 1), high(x))
-        # A hook on the corner of the house and a turn round the post.
+        # Twice round the porch post and tied; a hook on the corner of the house.
+        post = np.array((-0.84, -1.08))
+        t = np.linspace(np.pi, np.pi + (2 * np.pi if far else 4 * np.pi), 9 if far else 21)
+        m.tube([(post[0] + 0.082 * np.cos(q), post[1] + 0.082 * np.sin(q), high(x0) - 0.004 * k / 4) for k, q in enumerate(t)], 0.0028 if not far else 0.005, "cloth_plain", 3 if far else 4, plain("#cfc7b2", "cloth_plain"), caps=False)
+        m.tube([(post[0] - 0.082, post[1], high(x0)), (x0, y - 0.46, high(x0))], 0.0028 if not far else 0.005, "cloth_plain", 3 if far else 4, plain("#cfc7b2", "cloth_plain"), caps=False)
         m.tube([(x1, 0.02, 2.13), (x1, y, 2.13)], 0.009, "metal", 4 if far else 6, plain("#3a3a3c", "metal"))
         sets = [("#9c2a2c", "#d6cfbe", None), ("#2c4f80", "#2c4f80", "#d6cfbe"), ("#386a44", "#b8302c", None), ("#c79a34", "#6a3a24", None), ("#8a6a9c", "#d6cfbe", "#d6cfbe"), ("#b8b2a4", "#9c2a2c", "#9c2a2c"), ("#c66a7c", "#d6cfbe", None), ("#4a8a94", "#d6cfbe", None)]
         x = x0 - 0.3
@@ -527,11 +535,11 @@ def den_step() -> Asset:
         m.push((0.72, -0.5 - DOOR, z), yaw=-16)
         shell, trim = plain("#3c6a8c", "plastic"), plain("#a9adb0", "metal")
         w, d, h = 0.235, 0.085, 0.33
-        slab(m, (-w, -d, 0.0), (w, d, h), 0.026, "plastic", shell, far)
+        soft_box(m, (-w, -d, 0.0), (w, d, h), 0.030, "plastic", shell, far, 3)
         if not far:
-            r = 0.026
-            band = [(-w + r, h), (w - r, h), (w, h - r), (w, r), (w - r, 0), (-w + r, 0), (-w, r), (-w, h - r), (-w + r, h)]
-            m.tube([(x * 1.004, 0, zz) for x, zz in band], 0.0065, "metal", 4, trim, caps=False)
+            r = 0.030  # The band that covers the joint of its two halves, round the same corners.
+            band = [(sx * (w - r) + r * np.cos(q), (h - r if up else r) + r * np.sin(q)) for sx, up, q0 in ((1, True, 0.0), (-1, True, np.pi / 2), (-1, False, np.pi), (1, False, 1.5 * np.pi)) for q in q0 + np.linspace(0, np.pi / 2, 4)]
+            m.tube([(x, 0, zz) for x, zz in [*band, band[0]]], 0.0065, "metal", 6, trim, caps=False)
             for s in (-1, 1):
                 slab(m, (s * 0.14 - 0.02, -0.016, h - 0.004), (s * 0.14 + 0.02, 0.016, h + 0.006), 0.003, "metal", trim, far)
             m.tube([(-0.055, 0, h), (-0.05, 0, h + 0.022), (0.05, 0, h + 0.022), (0.055, 0, h)], 0.008, "plastic", 6, plain("#1d2a34"))
@@ -572,7 +580,7 @@ def den_step() -> Asset:
         drift(m, (0.235, 0.085), 0.1, 0.05, far, 3, 0.35, (0, 0, -0.01))
         m.pop()
     both(a, draw, 0)
-    a.solid_box(0.46, -0.65 - DOOR, 0.98, -0.35 - DOOR, z + 0.4)
+    a.solid_poly([(0.72 + c * np.cos(-0.28) - s * np.sin(-0.28), -0.5 - DOOR + c * np.sin(-0.28) + s * np.cos(-0.28)) for c, s in ((-0.235, -0.085), (0.235, -0.085), (0.235, 0.085), (-0.235, 0.085))], z + 0.65)
     return a
 
 
@@ -633,7 +641,6 @@ def dinner_step() -> Asset:
         sheet(m, lambda u, v: np.stack([0.56 + 0.56 * u, -1.18 + 0.58 * v, z + 0.002 + 0.004 * np.sin(u * 9 + v * 7) ** 2 - 0.0], -1), 2 if far else 7, 2 if far else 5, "cloth_plain", plain("#8d2c2a", "cloth_plain"))
         m.pop()
     both(a, draw)
-    a.solid_box(0.62, -1.15 - DOOR, 1.1, -0.18 - DOOR, z + 0.25)
     return a
 
 
@@ -652,21 +659,38 @@ def icicles_step() -> Asset:
         # The deck, underside out: stripes and a worn-off drawing.
         m.push((0.95, -0.83, z + 0.03), yaw=8, pitch=-14)
 
+        # Round at both ends: rows close together where it narrows.
+        q_ = np.array([-1.0, -0.4, 0.4, 1.0]) if far else np.r_[-0.72 - 0.28 * np.sin(np.linspace(np.pi / 2, 0, 9)), np.linspace(-0.72, 0.72, 8)[1:-1], 0.72 + 0.28 * np.sin(np.linspace(0, np.pi / 2, 9))]
+
         def deck(u: Array, v: Array, off: float = 0.0) -> Array:
-            q = 2 * v - 1
+            q = np.interp(v, np.linspace(0, 1, len(q_)), q_)
             half = 0.102 * np.sqrt(np.clip(1 - np.clip((np.abs(q) - 0.72) / 0.28, 0, 1) ** 2, 0.0, 1))
             return np.stack([(u - 0.5) * 2 * half, 0.075 * np.clip(np.abs(q) - 0.66, 0, 1) / 0.34 + off + 0.01 * (2 * u - 1) ** 2, 0.4 * (1 + q)], -1)
-        nu, nv = (1, 5) if far else (4, 18)
+        nu, nv = (1, 3) if far else (6, len(q_) - 1)
         m.grid(deck, nu, nv, "paint", plain("#23211f", "paint"))
         m.grid(lambda u, v: deck(1 - u, v, 0.011), nu, nv, "rubber", plain("#121213", "rubber"))
         if not far:
-            for v0, v1, col in ((0.3, 0.36, "#b8331f"), (0.39, 0.42, "#c9a23a"), (0.58, 0.61, "#c9a23a"), (0.64, 0.7, "#b8331f")):
-                m.grid(lambda u, v, v0=v0, v1=v1: deck(0.06 + 0.88 * u, v0 + (v1 - v0) * v) - (0, 0.0015, 0), 3, 1, "paint", plain(col, "paint"))
+            # Seven plies of maple show at its edge.
+            w = np.linspace(0, 1, nv + 1)
+            for s in (0.0, 1.0):
+                e = np.full(nv + 1, s)
+                p, q = deck(e, w), deck(e, w, 0.011)
+                for k, col in enumerate(("#c79a62", "#9c3a2a", "#c79a62")):
+                    i0, i1 = p + (q - p) * k / 3, p + (q - p) * (k + 1) / 3
+                    m.add(np.vstack([i0, i1]), [(i, i + 1, nv + 2 + i, nv + 1 + i)[:: 1 if s == 0 else -1] for i in range(nv)], "wood_raw", plain(col, "wood_raw"))
+            stripe = lambda z0, z1, col, u0=0.03, u1=0.97: m.grid(lambda u, v: np.stack([(u0 + (u1 - u0) * u - 0.5) * 0.204, np.full(len(u), -0.0008) + 0.01 * (2 * (u0 + (u1 - u0) * u) - 1) ** 2, z0 + (z1 - z0) * v], -1), 5, 1, "paint", plain(col, "paint"))
+            # Stripes, a star somebody drew with a knife, and long pale scrapes from kerbs.
+            for z0, z1, col in ((0.235, 0.275, "#b8331f"), (0.29, 0.308, "#c9a23a"), (0.492, 0.51, "#c9a23a"), (0.525, 0.565, "#b8331f")):
+                stripe(z0, z1, col)
+            for u0, u1, z0, z1 in ((0.30, 0.38, 0.32, 0.47), (0.55, 0.60, 0.27, 0.45), (0.66, 0.70, 0.36, 0.53), (0.16, 0.19, 0.30, 0.42)):
+                m.grid(lambda u, v, a=u0, b=u1, c=z0, d=z1: np.stack([(a + (b - a) * u + 0.02 * v - 0.5) * 0.204, np.full(len(u), -0.0014) + 0.01 * (2 * (a + (b - a) * u) - 1) ** 2, c + (d - c) * v], -1), 1, 1, "wood_raw", plain("#a8895c", "wood_raw"))
         for zz in (0.17, 0.63):
             bar(m, (-0.075, -0.055, zz), (0.075, -0.055, zz), 0.009, "metal", (0.5, 0.5, 0.5, 0), far)
             m.box((-0.028, -0.05, zz - 0.03), (0.028, 0.0, zz + 0.03), "metal", (0.45, 0.45, 0.46, 0))
             for s in (-1, 1):
-                bar(m, (s * 0.075, -0.055, zz), (s * 0.108, -0.055, zz), 0.0265, "plastic", plain("#c8bb9a"), far, 11)
+                m.push((s * 0.074, -0.055, zz), roll=90 * s)
+                m.lathe([(0.0, 0.0), (0.021, 0.0), (0.0258, 0.005), (0.0265, 0.017), (0.0258, 0.029), (0.021, 0.034), (0.011, 0.030), (0.0, 0.030)] if not far else [(0.026, 0.0), (0.026, 0.034), (0.0, 0.034)], "plastic", 6 if far else 14, tint=plain("#c8bb9a"))
+                m.pop()
         ridge(m, [(x, 0.08, 0.806) for x in np.linspace(-0.035, 0.035, 5)], 0.03, 0.02, far, 2)
         m.pop()
         # Cassette player and headphones, on a dry patch.
@@ -751,22 +775,40 @@ def tripod_stool() -> Asset:
             m.snow([(-0.16, 0.08, h + 0.05), (0.16, 0.08, h + 0.05), (0.16, 0.15, h + 0.05), (-0.16, 0.15, h + 0.05)], 0.018, 0.002, 0.05, 0.002, 2)
             m.snow([(-0.15, -0.3, 0.25), (0.15, -0.3, 0.25), (0.15, -0.26, 0.25), (-0.15, -0.26, 0.25)], 0.012, 0.002, 0.05, 0.002, 3)
         m.pop()
-        # The bag, unzipped, dark inside; a spare cassette on its flap.
-        m.push((-0.62, 0.38, -0.02), yaw=34)
+        # The bag, unzipped: padded nylon, its lid thrown back on the snow, a hollow in the foam where the camera was, a spare cassette in the net of the lid.
+        m.push((-0.62, 0.38, -0.022), yaw=34)
         bag, lining = plain("#2a3038", "cloth_plain"), plain("#6a2a2a", "cloth_plain")
-        m.box((-0.17, -0.11, 0), (0.17, 0.11, 0.2), "cloth_plain", bag, skip="t")
-        m.box((-0.155, -0.095, 0.08), (0.155, 0.095, 0.082), "cloth_plain", lining, skip="b")
-        for lo, hi in (((-0.17, -0.11), (0.17, -0.095)), ((-0.17, 0.095), (0.17, 0.11)), ((-0.17, -0.095), (-0.155, 0.095)), ((0.155, -0.095), (0.17, 0.095))):
-            m.box((*lo, 0.08), (*hi, 0.205), "cloth_plain", bag, skip="b")
-        m.push((0, 0.11, 0.2), pitch=-108)
-        slab(m, (-0.17, -0.004, 0), (0.17, 0.02, 0.2), 0.006, "cloth_plain", lining, far)
+        w, d, h = 0.17, 0.115, 0.20
+        soft_box(m, (-w, -d, 0), (w, d, h + 0.012), 0.030, "cloth_plain", bag, far, 2, skip="bt")
+        if far:
+            m.poly([(-w, -d, h), (w, -d, h), (w, d, h), (-w, d, h)], "cloth_plain", lining)
+        else:
+            t = np.linspace(0, 2 * np.pi, 33)
+            edge = lambda g, z: np.stack([np.sign(np.cos(t)) * np.abs(np.cos(t)) ** 0.42 * (w - g), np.sign(np.sin(t)) * np.abs(np.sin(t)) ** 0.42 * (d - g), np.full(33, z)], -1)
+            rows = [(edge(-0.001, h + 0.012), bag), (edge(0.002, h + 0.022), bag), (edge(0.012, h + 0.022), lining), (edge(0.016, h + 0.004), lining), (edge(0.018, 0.10), lining), (edge(0.045, 0.092), lining), (edge(0.060, 0.050), lining), (edge(0.112, 0.048), lining)]
+            for (p, _), (q, col) in itertools.pairwise(rows):
+                m.add(np.vstack([p, q]), [(i, i + 1, 34 + i, 33 + i) for i in range(32)], "cloth_plain", col, np.vstack([p, q])[:, [0, 2]], smooth=True)
+            m.add(rows[-1][0][:-1], [range(32)], "cloth_plain", tuple(c * 0.7 for c in lining[:3]) + (0.0,))
+            m.tube(edge(-0.0015, h + 0.006)[::2], 0.0028, "metal", 4, plain("#6a6e72", "metal"), caps=False)  # Its zip.
+            # A pocket in front, half open, and the strap's eyes.
+            soft_box(m, (-0.115, -d - 0.022, 0.03), (0.115, -d + 0.004, 0.13), 0.012, "cloth_plain", plain("#232931", "cloth_plain"), steps=1)
+            m.tube([(-0.10, -d - 0.0225, 0.118), (0.07, -d - 0.0225, 0.118)], 0.0022, "metal", 4, plain("#6a6e72", "metal"))
+            m.box((0.07, -d - 0.026, 0.100), (0.076, -d - 0.0225, 0.120), "metal", plain("#8a8e90", "metal"))
+        # The lid, hinged at the back, lying open.
+        m.push((0, d - 0.004, h + 0.012), pitch=-118)
+        soft_box(m, (-w, -0.004, -0.006), (w, 0.026, 2 * d - 0.012), 0.012, "cloth_plain", bag, far, 1)
+        if not far:
+            m.poly([(-w + 0.016, -0.0052, 0.012), (w - 0.016, -0.0052, 0.012), (w - 0.016, -0.0052, 2 * d - 0.032), (-w + 0.016, -0.0052, 2 * d - 0.032)], "cloth_plain", lining)
+            m.push((0.05, -0.007, 0.085), roll=-9)
+            soft_box(m, (-0.051, -0.014, -0.032), (0.051, 0.0, 0.032), 0.003, "plastic", plain("#1b1b1d"), steps=1)
+            m.poly([(-0.036, -0.0146, -0.012), (0.036, -0.0146, -0.012), (0.036, -0.0146, 0.022), (-0.036, -0.0146, 0.022)], "paper", plain("#d8d4c6", "paper"))
+            for x in (-0.018, 0.018):
+                m.poly([(x + 0.0075 * np.cos(q), -0.0150, 0.004 + 0.0075 * np.sin(q)) for q in np.arange(9) / 9 * 6.283], "plastic", plain("#26262a"))
+            m.pop()
         m.pop()
         if not far:
-            m.push((0.05, 0.22, 0.165), yaw=22, pitch=-15)
-            slab(m, (-0.05, -0.032, 0.0), (0.05, 0.032, 0.014), 0.003, "plastic", plain("#1b1b1d"), far)
-            m.box((-0.035, -0.02, 0.014), (0.035, 0.012, 0.0148), "paper", plain("#d8d4c6", "paper"), skip="b")
-            m.pop()
-            m.tube(clay.smooth([(-0.17, 0, 0.18), (-0.26, -0.05, 0.1), (-0.3, -0.2, 0.012), (-0.1, -0.3, 0.012), (0.14, -0.25, 0.014), (0.22, -0.08, 0.06), (0.17, 0, 0.18)], 24), 0.009, "cloth_plain", 4, plain("#16181c", "cloth_plain"), caps=False)
+            ribbon(m, [(-w + 0.002, 0, 0.17), (-0.20, -0.02, 0.175), (-0.27, -0.07, 0.06), (-0.29, -0.17, 0.036), (-0.12, -0.27, 0.034), (0.10, -0.25, 0.036), (0.25, -0.14, 0.038), (0.225, -0.03, 0.14), (w - 0.002, 0, 0.17)], 0.032,
+                   np.array([(0, 1, 0), (0, 1, 0.1), (0.3, 1, 0.3), (1, 0.4, 0), (0.2, 1, 0), (-0.2, 1, 0), (-1, 0.6, 0), (-0.2, 1, 0.2), (0, 1, 0)], float), "cloth_plain", plain("#16181c", "cloth_plain"), 25)
         m.pop()
     both(a, draw, 0)
     a.solid_circle((0, 0), 0.22, 1.0)

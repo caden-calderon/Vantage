@@ -3,7 +3,7 @@ import { passTexture, sampler, screenCoordinate, texture, uniform } from 'three/
 import { shader } from '../core/shader';
 import { mist } from './breath';
 import type { Optics } from './optics';
-import { STAMP, stamp } from './stamp';
+import { STAMP, Stamp } from './stamp';
 
 /*
  * A consumer Hi8 camcorder of about 1996, link by link: glass, a small CCD with its shutter open all of a sixtieth, the camera's electronics, the tape, and a deck that puts it back on a screen.
@@ -59,14 +59,17 @@ fn signal(light: vec3f, white: vec2f) -> vec3f {
   // The filters over the cells let a good deal of each other's light through. So a red lamp fills the green and blue cells too, in the end.
   // Were it all so, every coloured bulb would come out white; they are what this tape was kept for, so two thirds of their colour is let past.
   let all = vec3f(dot(lamp, vec3f(0.9, 0.09, 0.01)), dot(lamp, vec3f(0.08, 0.85, 0.07)), dot(lamp, vec3f(0.03, 0.12, 0.85)));
-  let cells = mix(min(all, vec3f(${WELL})), all / max(1.0, max(all.r, max(all.g, all.b)) / ${WELL}), 0.68);
+  let cells = mix(min(all, vec3f(${WELL})), all / max(1.0, max(all.r, max(all.g, all.b)) / ${WELL}), 0.8);
   // Taken apart again, not all the way: at night the gain costs colour.
   var c = max(vec3f(dot(cells, vec3f(1.13, -0.12, -0.01)), dot(cells, vec3f(-0.09, 1.31, -0.22)), dot(cells, vec3f(-0.03, -0.14, 1.17))), vec3f(0.0));
   // The chip is half blind to blue, and gives it all the more noise.
   c = max(c * vec3f(1.04 * exp(white.x), 0.95, 0.5 * exp(white.y)) - vec3f(${FLOOR}, ${FLOOR}, ${0.8 * FLOOR}), vec3f(0.0));
   // The knee, again with most of the colour of what is far too bright.
   let top = max(c.r, max(c.g, c.b)); let knee = min(top, 0.66) + 0.3 * (1.0 - exp(-max(top - 0.66, 0.0) * 1.9));
-  c = mix(min(c, vec3f(0.66)) + 0.3 * (1.0 - exp(-max(c - 0.66, vec3f(0.0)) * 1.9)), c * knee / max(top, 1e-4), 0.65 * smoothstep(0.7, 1.3, top));
+  // Channel by channel an amber wall runs into lemon: its red is full while its green still climbs. So a lit wall keeps its colour through the knee, and only what is a lamp itself goes pale in its middle.
+  c = mix(min(c, vec3f(0.66)) + 0.3 * (1.0 - exp(-max(c - 0.66, vec3f(0.0)) * 1.9)), c * knee / max(top, 1e-4), 0.9 * smoothstep(0.45, 0.95, top) * (1.0 - 0.45 * smoothstep(1.35, 1.9, top)));
+  // What is brighter still goes to cream and not to a yellow blot: past full there is light in every cell.
+  c = mix(c, vec3f(dot(c, vec3f(0.45, 0.45, 0.1))) * vec3f(1.13, 0.98, 0.76), 0.6 * smoothstep(1.0, 2.6, top));
   c = min(c * 1.09, vec3f(1.0));
   return select(1.099 * pow(max(c, vec3f(1e-5)), vec3f(0.45)) - 0.099, c * 4.5, c < vec3f(0.018));
 }`);
@@ -74,7 +77,7 @@ fn signal(light: vec3f, white: vec2f) -> vec3f {
 /** Glass, chip and electronics: what the camera sends on for each cell of this field, and in alpha how much its cell runs over, in whites. */
 const sense = shader(`
 fn sense(pixel: vec2f, hdr: texture_2d<f32>, smp: sampler, halo: texture_2d<f32>, haze: texture_2d<f32>, columns: texture_2d<f32>, state: texture_2d<f32>, exposure: f32, odd: f32, frame: f32,
-  eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, lens: vec2f, wide: f32, moved: vec3f, right0: vec3f, up0: vec3f, ahead0: vec3f, feet: vec3f, night: vec3f, t: f32,
+  eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, lens: vec2f, wide: f32, moved: vec3f, passes: vec3f, right0: vec3f, up0: vec3f, ahead0: vec3f, feet: vec3f, night: vec3f, t: f32,
   b0: vec4f, b1: vec4f, b2: vec4f, b3: vec4f, thickness: vec4f, dim: f32, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler, cloud: texture_3d<f32>, cloudS: sampler) -> vec4f {
   let size = vec2f(textureDimensions(hdr));
   let part = share(lens, wide);
@@ -93,7 +96,8 @@ fn sense(pixel: vec2f, hdr: texture_2d<f32>, smp: sampler, halo: texture_2d<f32>
   // The haze keeps distance too, at half the size: a quarter of the reading.
   let d = clamp(textureSampleLevel(haze, smp, at, 0.0).a, 0.05, 80.0);
   // Where this was in the frame when the shutter opened.
-  let p = v * d + moved; let w = max(dot(p, ahead0), 0.05);
+  // What passes over is written as 70 m off, and has moved meanwhile too. Its legs and antlers are thinner than the reading is fine, so the sky round them goes along.
+  let p = v * d + moved + select(vec3f(0.0), passes * (d / 70.0), d > 69.4 && v.y > 0.25); let w = max(dot(p, ahead0), 0.05);
   let q0 = vec2f(dot(p, right0), dot(p, up0)) / w / lens;
   let smear = clamp(vec2f(q0.x * 0.5 + 0.5, 0.5 - q0.y * 0.5) - at, vec2f(-0.07), vec2f(0.07));
 
@@ -154,7 +158,7 @@ fn clouds(at: vec2f, time: f32) -> vec2f {
 
 /** Tape: brightness of some 400 lines, colour of some 50, late, and all that comes off a tape with them. */
 const record = shader(`
-fn record(pixel: vec2f, cells: texture_2d<f32>, smp: sampler, state: texture_2d<f32>, odd: f32, frame: f32, age: f32, burnt: texture_2d<f32>, mark: vec4f) -> vec4f {
+fn record(pixel: vec2f, cells: texture_2d<f32>, smp: sampler, state: texture_2d<f32>, odd: f32, frame: f32, age: f32, burnt: texture_2d<f32>, mark: vec4f, noted: f32) -> vec4f {
   let row = floor(pixel.y); let line = (row + 0.5) / ${ROWS}.0; let gain = exp(textureLoad(state, vec2i(0, 0), 0).x);
   let luck = dice(vec3f(row, odd + 7.0, frame));
   // Every line starts a hair early or late. In the last ones the other head takes over, and has not found its place yet.
@@ -203,7 +207,7 @@ fn record(pixel: vec2f, cells: texture_2d<f32>, smp: sampler, state: texture_2d<
   }
   if (band + hunt > 0.02) { y = mix(y, 0.15 + 0.8 * step(0.55, dice(vec3f(floor(pixel.x / 5.0), row, frame + 31.0)).x), clamp(band * 0.8 + hunt * 0.25, 0.0, 0.9)); hue *= 1.0 - clamp(band + hunt, 0.0, 1.0); }
   // The date goes on the tape with everything else, and off again after a while.
-  let write = (1.0 - smoothstep(9.0, 9.3, age)) * step(0.7, age);
+  let write = max((1.0 - smoothstep(9.0, 9.3, age)) * step(0.7, age), noted);
   if (write > 0.0) {
     let at = (vec2f(x, row) - mark.xy) / mark.zw;
     if (at.x > 0.0 && at.x < 1.0 && at.y > 0.0 && at.y < 1.0) {
@@ -249,7 +253,7 @@ export class Camcorder extends Node {
   private fields = [0, 1].map(() => new RenderTarget(WIDE, ROWS, { depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter }));
   private odd = uniform(0);
   private count = uniform(0);
-  private burnt = stamp();
+  readonly burnt = new Stamp();
   /** Where the date stands on the tape, in samples and lines of a field: its corner, and how wide and tall. */
   readonly mark = uniform(new Vector4(WIDE - STAMP.wide - 6, ROWS - STAMP.tall - 14, STAMP.wide, STAMP.tall));
   private chain: [QuadMesh, () => RenderTarget][];
@@ -265,7 +269,7 @@ export class Camcorder extends Node {
     this.chain = [
       [quad(sense({ pixel, columns, odd, frame, state: o.state, moved: o.moved, right0: o.right, up0: o.up, ahead0: o.ahead, feet: o.feet, wide: o.wide, dim: o.zoom.dim, ...light })), () => this.cells],
       [quad(drain({ pixel, cells })), () => this.columns],
-      [quad(record({ pixel, cells, smp: sampler(cells), state: o.state, odd, frame, age: o.age, burnt: texture(this.burnt), mark: this.mark })), () => this.fields[this.odd.value]],
+      [quad(record({ pixel, cells, smp: sampler(cells), state: o.state, odd, frame, age: o.age, burnt: texture(this.burnt.texture), mark: this.mark, noted: this.burnt.shown })), () => this.fields[this.odd.value]],
     ];
     // Read as a pass is, so that whoever reads them has them drawn first.
     const [even, uneven] = this.fields.map((f) => passTexture(this as unknown as PassNode, f.texture)) as unknown as TextureNode[];

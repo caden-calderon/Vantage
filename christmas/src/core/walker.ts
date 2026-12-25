@@ -3,9 +3,9 @@ import { BRISK, Gait, WALK } from './gait';
 import { Gaze, type Look } from './gaze';
 
 export interface Ground {
-  /** Height of the walking surface. */
-  height(x: number, z: number): number;
-  /** Clamp a position to where a body can stand, in place. */
+  /** Height of the walking surface, for somebody whose feet are at y. */
+  height(x: number, z: number, y?: number): number;
+  /** Clamp a position to where a body can stand, in place. Its y says on which floor. */
   confine(p: Vector3): void;
   /** On ground without end, bring a far-off position back to an identical nearer one. */
   wrap?(p: Vector3): void;
@@ -42,6 +42,8 @@ export class Walker {
   /** Which way the feet point. */
   private facing = 0;
   private pivoting = false;
+  /** Height of the floor under them: the eyes come after it with a push, and may still be a step lower. */
+  private feet: number | undefined;
   private lastYaw = 0;
   private lastPitch = 0;
   private foot = new Vector3();
@@ -65,8 +67,10 @@ export class Walker {
     window.addEventListener('blur', () => this.keys.clear(), { signal });
   }
 
-  place(x: number, z: number, yaw: number, pitch: number): void {
-    this.position.set(x, 0, z);
+  /** y: about how high, to say which floor of a house; without it, the lowest. */
+  place(x: number, z: number, yaw: number, pitch: number, y?: number): void {
+    this.feet = y;
+    this.position.set(x, this.ground.height(x, z, y), z);
     this.yaw = this.facing = this.lastYaw = yaw;
     this.pitch = this.lastPitch = pitch;
     this.pivoting = false;
@@ -92,7 +96,7 @@ export class Walker {
     const dx = -s * f + c * r, dz = -c * f - s * r;
 
     // People slow down uphill, and are never as quick sideways or backwards.
-    const slope = (x: number, z: number) => this.ground.height(p.x + x * 0.4, p.z + z * 0.4) - this.ground.height(p.x - x * 0.4, p.z - z * 0.4);
+    const slope = (x: number, z: number) => this.ground.height(p.x + x * 0.4, p.z + z * 0.4, this.feet) - this.ground.height(p.x - x * 0.4, p.z - z * 0.4, this.feet);
     const climb = going ? slope(dx, dz) / 0.8 : 0;
     const speed = (want.brisk ? BRISK : WALK) * Math.max(0.35, 1 - 1.3 * Math.max(0, climb)) * (1 - 0.3 * Math.max(0, -f) - 0.15 * Math.abs(r));
     const ex = dx * speed - vel.x, ez = dz * speed - vel.z, gap = Math.hypot(ex, ez);
@@ -102,14 +106,14 @@ export class Walker {
       vel.x += ex * change; vel.z += ez * change;
       if (!going && Math.hypot(vel.x, vel.z) < 0.03) vel.set(0, 0, 0);
     }
-    // Nobody walks flat into a railing: slow down over the last stretch, then the legs stop as well.
+    // Nobody walks flat into a wall: what of the speed goes against it is let off over the last stretch, then the legs stop as well. Along it one goes on.
     const free = Math.hypot(vel.x, vel.z);
-    vel.x = this.near(vel.x, 1, 0); vel.z = this.near(vel.z, 0, 1);
+    if (free > 1e-3) { this.near(vel); if (going) this.round(dx, dz, speed, dt); }
     const tx = p.x + vel.x * dt, tz = p.z + vel.z * dt;
     p.x = tx; p.z = tz;
-    this.ground.confine(p);
-    if (Math.abs(p.x - tx) > 1e-6) vel.x = 0;
-    if (Math.abs(p.z - tz) > 1e-6) vel.z = 0;
+    this.confine(p);
+    const out = Math.hypot(p.x - tx, p.z - tz);
+    if (out > 1e-6) { const nx = (p.x - tx) / out, nz = (p.z - tz) / out, into = vel.x * nx + vel.z * nz; if (into < 0) { vel.x -= nx * into; vel.z -= nz * into; } }
     const now = Math.hypot(vel.x, vel.z), blocked = now < 0.1 && free - now > 1e-3;
 
     // Looking far round while standing brings the feet along.
@@ -130,12 +134,42 @@ export class Walker {
     this.see(dt, turning, tilting);
   }
 
-  /** A speed along one axis, held to what still lets legs stop in the room left. */
-  private near(speed: number, x: number, z: number): number {
-    const way = Math.sign(speed), p = this.position, t = this.foot.set(p.x + x * way * 0.7, 0, p.z + z * way * 0.7);
-    this.ground.confine(t);
-    const room = Math.abs(t.x - p.x) * x + Math.abs(t.z - p.z) * z;
-    return room > 0.699 ? speed : way * Math.min(Math.abs(speed), Math.sqrt(2 * BRAKE * room));
+  /** By where the feet are: the eyes may still be coming up after them. */
+  private confine(p: Vector3): void { const { y } = p; p.y = this.feet ?? y; this.ground.confine(p); p.y = y; }
+
+  /** Takes off what is too fast against whatever stands ahead: legs must still be able to stop in the room left. What goes along it stays. */
+  private near(vel: Vector3): void {
+    const v = Math.hypot(vel.x, vel.z), p = this.position, far = Math.min(0.7, 0.12 + (v * v) / (2 * BRAKE) + 0.1), dx = vel.x / v, dz = vel.z / v, t = this.foot.set(p.x + dx * far, p.y, p.z + dz * far), x = t.x, z = t.z;
+    this.confine(t);
+    const back = Math.hypot(t.x - x, t.z - z);
+    if (back < 1e-4) return;
+    const nx = (t.x - x) / back, nz = (t.z - z) / back, against = -(dx * nx + dz * nz);
+    if (against <= 0) return;
+    const room = Math.max(0, against * far - back), into = against * v, most = Math.sqrt(2 * BRAKE * room);
+    if (into > most) { vel.x += nx * (into - most); vel.z += nz * (into - most); }
+  }
+
+  /** Whether a body could stand `far` ahead this way and halfway there, having stepped `side` to the right first. */
+  private open(dx: number, dz: number, far: number, side: number): boolean {
+    const p = this.position, t = this.foot;
+    for (const f of [0, 0.5, 1]) {
+      const x = p.x - dz * side + dx * far * f, z = p.z + dx * side + dz * far * f;
+      this.confine(t.set(x, p.y, z));
+      if (Math.hypot(t.x - x, t.z - z) > 0.012) return false;
+    }
+    return true;
+  }
+
+  /** Past the corner of a table or into a doorway one does not aim: where a small step aside clears the way, the feet take it by themselves. */
+  private round(dx: number, dz: number, speed: number, dt: number): void {
+    if (this.open(dx, dz, 0.5, 0)) return;
+    for (const side of [0.06, 0.12, 0.2, 0.3, 0.4]) {
+      const right = this.open(dx, dz, 0.5, side), left = this.open(dx, dz, 0.5, -side);
+      if (right === left) { if (right) return; continue; }
+      const k = right ? 1 : -1, sx = -dz * k, sz = dx * k, want = Math.min(0.75, 0.6 * speed), has = this.velocity.x * sx + this.velocity.z * sz, more = Math.min(Math.max(0, want - has), 5 * dt);
+      this.velocity.x += sx * more; this.velocity.z += sz * more;
+      return;
+    }
   }
 
   /** How far round the head is from the feet. */
@@ -153,15 +187,16 @@ export class Walker {
     }
     // The heel comes down ahead of the body, and beside its path.
     const side = left ? -0.1 : 0.1;
-    this.foot.set(p.x + Math.cos(heading) * side - Math.sin(way) * reach, 0, p.z - Math.sin(heading) * side - Math.cos(way) * reach);
-    this.ground.confine(this.foot);
+    this.foot.set(p.x + Math.cos(heading) * side - Math.sin(way) * reach, p.y, p.z - Math.sin(heading) * side - Math.cos(way) * reach);
+    this.confine(this.foot);
     this.onStep?.({ x: this.foot.x, z: this.foot.z, heading, left });
   }
 
   private see(dt: number, turning: number, tilting: number): void {
     const p = this.position, m = this.motion, cam = this.camera;
     // Up a step the body goes in one push, not at once.
-    const y = this.ground.height(p.x, p.z), rise = y - p.y;
+    const y = this.ground.height(p.x, p.z, this.feet), rise = y - p.y;
+    this.feet = y;
     p.y = dt > 0 && Math.abs(rise) > 0.03 && Math.abs(rise) < 0.6 ? p.y + rise * (1 - Math.exp(-dt * 11)) : y;
     const o = this.gaze.update(dt, this.look, this.body, this.pitch, this.ground.sight?.(p, this.yaw, this.pitch) ?? 30, turning, tilting);
     const s = Math.sin(this.yaw), c = Math.cos(this.yaw), right = o.right * m, ahead = o.ahead * m;

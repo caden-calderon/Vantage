@@ -1,7 +1,7 @@
 import type { Vector3 } from 'three/webgpu';
 
 /** The world is one tile, repeated without end: metres along x and along z. tools/plan.py lays it out. */
-export const W = 256, D = 224;
+export const W = 320, D = 288;
 /** Things are drawn at their nearest copy, and gone before another could be as near. */
 export const REACH = 104;
 

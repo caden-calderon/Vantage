@@ -7,6 +7,7 @@ doors declared there cut their own holes, and the wall is laid around them when 
 from __future__ import annotations
 
 import math
+import os
 import sys
 import zlib
 from collections.abc import Iterator, Sequence
@@ -24,6 +25,8 @@ from kit import PLAIN, Asset, Mesh, srgb
 
 Rect = tuple[float, float, float, float]
 """x0, z0, x1, z1 on a wall"""
+QUICK = bool(os.environ.get("HOUSES_QUICK"))
+"""The shell alone, for rounds.py: rooms are left out and their windows closed with a dark sheet."""
 Tint = tuple[float, ...]
 
 
@@ -44,6 +47,8 @@ def coat(hex_: str) -> tuple[str, Tint]:
     return ("trim", hue(hex_, "trim")) if max(c) > 0xAC else ("paint", hue(hex_, "paint"))
 
 
+FOOT = 0.22
+"""How high the concrete shows below siding."""
 WHITE, BLACK = hue("#e9e6dc"), hue("#17181a", "metal")
 ROOM = hue("#e2cfa6", "plaster")
 
@@ -88,18 +93,47 @@ class House:
     @contextmanager
     def wall(self, p: Sequence[float], yaw: float, w: float, z0: float, z1: float, skin: tuple[str, Tint], patches: Sequence[tuple[float, float, float, float, str, Tint]] = (),
              tops: Sequence[tuple[float, float]] | None = None, corners: Tint | None = None, corner_from: float = 0.0, corner_to: float | None = None, ends: str = "lr") -> Iterator[None]:
-        """tops: the wall's upper edge as (x, z) from left to right, bulging upward only; left out it is level at z1. patches lie over the skin, later ones over earlier ones."""
+        """tops: the wall's upper edge as (x, z) from left to right, bulging upward only; left out it is level at z1. patches lie over the skin, later ones over earlier ones.
+        Siding does not go into the ground: where nothing else is told it stands on a hand's breadth of concrete, and it stands out a little over whatever carries it."""
+        base = min((q[3] for q in patches if q[1] <= z0), default=None)
+        if base is None and z0 < 0 and skin[0].startswith("siding"):
+            base, patches = FOOT, [(0, z0, w, FOOT, "concrete", PLAIN), *patches]
         with self.at(p, yaw):
             before, self.holes = self.holes, []
             yield
             top = list(tops or [(0, z1), (w, z1)])
             lay(self.m, z0, top, self.holes, [(-1e9, -1e9, 1e9, 1e9, *skin), *patches])
+            if base is not None and base < 0.6 and skin[0].startswith("siding"):
+                corner_from = max(corner_from, base)
+                cuts = sorted((q[0] - 0.1, q[2] + 0.1) for q in self.holes if q[1] < base + 0.03 < q[3])
+                for a, b in zip([0.0, *(q[1] for q in cuts)], [*(q[0] for q in cuts), w]):
+                    if b - a > 0.05:
+                        self.m.box((a, -0.016, base - 0.005), (b, 0, base + 0.028), *skin, skip="k" if self.fine else "kblr")
             if corners:
                 for end in ends:
                     x0, x1 = (-0.018, 0.085) if end == "l" else (w - 0.085, w + 0.018)
                     t = corner_to or (top[0][1] if end == "l" else top[-1][1])
                     self.m.box((x0, -0.018, corner_from), (x1, 0.01, t), "trim", corners, skip="kbt" + ("l" if end == "l" else "r"))
             self.holes = before
+
+    def way(self, r: Rect) -> None:
+        """A doorway that stands open into an inside of its own; rounds.py, which has no inside, sees it closed."""
+        self.holes.append(r)
+        if QUICK:
+            self.m.poly([(r[0], 0.08, r[1]), (r[2], 0.08, r[1]), (r[2], 0.08, r[3]), (r[0], 0.08, r[3])], "glass_dark")
+
+    def quoin(self, end: str, z1: float, skin: tuple[str, Tint], w: float) -> None:
+        """Brick on a front is four inches thick and ends round the corner: that end, on a side wall w long, at its left (l) or right."""
+        x0, x1 = (-0.004, 0.1) if end == "l" else (w - 0.1, w + 0.004)
+        self.m.box((x0, -0.024, -0.3), (x1, 0, z1), *skin, skip="kb")
+
+    def bell(self, x: float, z: float) -> None:
+        """The button by a door, with the small light that finds it."""
+        if not self.fine:
+            return
+        self.m.bevel_box((x - 0.019, -0.014, z - 0.04), (x + 0.019, 0.004, z + 0.04), 0.005, "metal", hue("#a8772c", "metal"))
+        with self.at((x, -0.013, z), 0, 90):
+            self.m.lathe([(0.0105, 0), (0.0095, 0.004), (0, 0.0055)], "lit", 12, tint=(1.0, 0.62, 0.28, 0.02))
 
     def ledge(self, x0: float, x1: float, z: float, mat: str = "brick", tint: Tint = PLAIN, out: float = 0.05, tall: float = 0.075, snow: bool = True) -> None:
         """A course standing out of the wall, where brick stops and siding begins."""
@@ -116,6 +150,8 @@ class House:
         r = x0, z0, x1, z1 = (x - w / 2, sill, x + w / 2, sill + tall)
         self.holes.append(r)
         ring(m, r, trim, -0.028, 0.0, "trim", tint, inner=self.lip, grow=True, arch=arch, fill=fill)
+        if fine and not arch and trim > 0.05:
+            nosed(m, (x0 - trim - 0.012, -0.044, z1 + trim), (x1 + trim + 0.012, 0.0, z1 + trim + 0.018), "trim", tint, 0.005)
         run = sum(k for _, k in units)
         at, n = x0, len(units)
         spring = z1 - w / 2 if arch else z1
@@ -132,7 +168,8 @@ class House:
         if sill_of:
             m.box((x0 - 0.05, -0.05, z0 - 0.075), (x1 + 0.05, 0.05, z0 + 0.005), *sill_of, skip="k")
         else:
-            m.box((x0 - trim - 0.02, -0.06, z0 - 0.04), (x1 + trim + 0.02, 0.05, z0 + 0.004), "trim", tint, skip="k")
+            board = (x0 - trim - 0.02, -0.06, z0 - 0.04), (x1 + trim + 0.02, 0.05, z0 + 0.004)
+            nosed(m, *board, "trim", tint) if fine else m.box(*board, "trim", tint, skip="k")
         if snow > 0:
             self.snow_bar([(x0 - 0.02, -0.012, z0 + 0.004), (x1 + 0.02, -0.012, z0 + 0.004)], 0.095, 0.075 * snow, seg=0.17, tag=f"sill{x:.2f}{sill:.2f}", sag=0.45)
             if fine and "dh" in {k for k, _ in units}:
@@ -147,7 +184,10 @@ class House:
             for side in (-1, 1):
                 c = x + side * (w / 2 + trim + 0.01 + shutter / 2)
                 self.shutter((c - shutter / 2, z0 - 0.01, c + shutter / 2, z1 + 0.01), shutters, louvre)
-        if behind != "room":
+        if behind == "room":
+            if QUICK:
+                m.poly([(x0, self.lip, z0), (x1, self.lip, z0), (x1, self.lip, z1), (x0, self.lip, z1)], "glass_dark")
+        else:
             self.behind(r, behind, y=deep, **more)  # type: ignore[arg-type]
         return r
 
@@ -162,7 +202,7 @@ class House:
         else:
             parts = [(r, 0.03, 0.045 if kind == "case" else 0.028)]
         for s, y, t in parts:
-            ring(self.m, s, t, y, y + 0.022, "trim", tint, inner=y + 0.022, sides="fi" if self.fine else "f")
+            ring(self.m, s, t, y, y + 0.022, "trim", tint, inner=y + 0.022, sides="foi" if self.fine else "f")
             a, b, c, d = s[0] + t, s[1] + t, s[2] - t, s[3] - t
             if self.fine:
                 self.a.pane.poly([(a, y + 0.012, b), (c, y + 0.012, b), (c, y + 0.012, d), (a, y + 0.012, d)], "glass_dark")
@@ -264,7 +304,8 @@ class House:
         u0, u1, foot, top = x0 - over(pad[0]), x1 + over(pad[2]), z0 - 0.06, z1 + 0.05
         yc, s = (y + 0.17 if not slit else y + 0.05), n * 3 + 1
         if not slit:  # the board things stand on, and the cloth hangs behind it
-            m.box((x0 - 0.02, y - 0.01, z0 - 0.028), (x1 + 0.02, y + 0.135, z0), "trim", WHITE, skip="kb")
+            board = (x0 - 0.02, y - 0.01, z0 - 0.028), (x1 + 0.02, y + 0.135, z0)
+            nosed(m, *board, "trim", WHITE) if fine else m.box(*board, "trim", WHITE, skip="kb")
         run = lambda p, q, t_, lo=foot, hi=top, dy=0.0, **o: sills.cloth(m, fine, p, q, lo, hi, yc + dy, t_, s, **o)
         xm = (x0 + x1) / 2
         trim = hue(hem, "curtain") if hem else None
@@ -375,6 +416,8 @@ class House:
              **options: object) -> None:
         """A real room behind windows of the wall being built, x0 to x1 along it. The window wall's inside and its reveals are ours, the rest is rooms.furnish's.
         detail: thin it to so many triangles even close by, for rooms nobody gets near."""
+        if QUICK:
+            return
         lay(self.m, floor, [(x0, ceil), (x1, ceil)], list(windows), [(-1e9, -1e9, 1e9, 1e9, *inside)], y=y, flip=True)
         for r in windows:
             tunnel(self.m, r, self.lip, y, "trim", WHITE)
@@ -437,6 +480,8 @@ class House:
         whole = (a, z, b, top)
         self.holes.append(whole)
         ring(m, whole, trim, -0.03, 0.0, "trim", trim_tint, inner=0.09, grow=True)
+        if fine:
+            nosed(m, (a - trim - 0.015, -0.05, top + trim), (b + trim + 0.015, 0.0, top + trim + 0.022), "trim", trim_tint, 0.006)
         gold = brass or hue("#c08a34", "metal")
         glass: list[Rect] = []
         for s in sides:
@@ -466,7 +511,7 @@ class House:
                 ring(m, q, 0.018, y - 0.012, y, *paint, inner=y)
                 m.poly([(q[0], y - 0.003, q[1]), (q[2], y - 0.003, q[1]), (q[2], y - 0.003, q[3]), (q[0], y - 0.003, q[3])], *(("lit", warm) if hall > 0 else ("glass_dark", PLAIN)))
         if style in ("oval", "fan"):
-            n = 16 if fine else 8
+            n = 32 if fine else 8
             t = np.linspace(0, 2 * np.pi if style == "oval" else np.pi, n + 1)
             cz, rx, rz = (z + 1.18, 0.21, 0.52) if style == "oval" else (z + 1.62, 0.3, 0.24)
             o = np.stack([x + (rx + 0.035) * np.cos(t), np.full(n + 1, y - 0.014), cz + (rz + 0.035) * np.sin(t)], -1)
@@ -482,6 +527,12 @@ class House:
                 m.push((kx, y, z + dz), 0, 90)
                 m.lathe([(0.032, 0), (0.03, 0.008), (0.012, 0.014), (0.012, 0.03), (rad, 0.04), (rad * 0.85, 0.056), (0, 0.06)] if dz < 1 else [(0.026, 0), (0.024, 0.014), (0, 0.016)], "metal", 10, tint=gold)
                 m.pop()
+            if z > 0.2 and style != "lights":  # a spyhole
+                with self.at((x, y, z + 1.52 if style == "six" else z + 1.5), 0, 90):
+                    m.lathe([(0.011, 0), (0.0105, 0.003), (0.007, 0.004)], "metal", 12, tint=gold)
+                    m.lathe([(0.007, 0.003), (0, 0.0035)], "glass_dark", 12)
+            for q in (0.2, 1.0, 1.8):  # hinges, on the side the knob is not
+                m.box((x - knob * (w / 2 + 0.004) - 0.008, y - 0.012, z + q), (x - knob * (w / 2 + 0.004) + 0.008, y + 0.002, z + q + 0.09), "metal", gold, skip="k")
             m.box((x0 + 0.03, y - 0.003, z + 0.02), (x1 - 0.03, y, z + 0.17), "metal", (*(v * 0.55 for v in hue("#a58a5a", "metal")[:3]), 0.2), skip="kb")
         if step:
             m.box((a, -0.04, z - 0.03), (b, 0.09, z + 0.012), "metal", hue("#8a7a58", "metal"), skip="kb")
@@ -496,15 +547,20 @@ class House:
                     self.a.pane.poly([(s[0] + 0.065, 0, u), (s[2] - 0.065, 0, u), (s[2] - 0.065, 0, v), (s[0] + 0.065, 0, v)], "glass_dark")
                 kx = x + knob * (w / 2 - 0.035)
                 m.box((kx - 0.012, -0.05, z + 0.93), (kx + 0.012, -0.012, z + 1.07), "metal", BLACK, skip="k")
-                m.tube([(x - knob * (w / 2 - 0.05), 0.018, mid - 0.06), (x + knob * 0.12, 0.018, mid - 0.06)], 0.014, storm[0], 6, storm[1])
+                m.tube([(x - knob * (w / 2 - 0.05), 0.018, mid - 0.06), (x + knob * 0.02, 0.018, mid - 0.06)], 0.014, storm[0], 12, storm[1])
+                m.tube([(x + knob * 0.02, 0.018, mid - 0.06), (x + knob * 0.2, 0.018, mid - 0.06)], 0.0045, "metal", 8, hue("#a9abab", "metal"))
+                m.box((kx - 0.019, -0.016, z + 0.9), (kx + 0.019, -0.012, z + 1.1), "metal", BLACK, skip="k")
+                for q in (0.12, 1.0, 1.84):
+                    m.box((x - knob * (w / 2 - 0.004) - 0.011, -0.02, z + q), (x - knob * (w / 2 - 0.004) + 0.011, -0.008, z + q + 0.07), *storm, skip="k")
         if glass and hall > 0:
             # The hall's light shows through the side panes: a shallow box with a thin curtain.
             d = 0.11
             for r_ in glass:
                 self.behind(r_, "curtain", y=d, much=hall * 0.5, depth=0.35, pad=(0.01, 0.01, 0.01, 0.01), high=0.7, at=(r_[0] + r_[2]) / 2, lip=0.09)
         elif glass:
-            for r_ in glass:
-                m.poly([(r_[0], 0.1, r_[1]), (r_[2], 0.1, r_[1]), (r_[2], 0.1, r_[3]), (r_[0], 0.1, r_[3])], "glass_dark")
+            for r_ in glass:  # wider than the pane, or one looks past it from the side
+                q = (r_[0] - 0.06, r_[1] - 0.05, r_[2] + 0.06, r_[3] + 0.05)
+                m.poly([(q[0], 0.1, q[1]), (q[2], 0.1, q[1]), (q[2], 0.1, q[3]), (q[0], 0.1, q[3])], "glass_dark")
         return whole
 
     def garage(self, x: float, w: float, tall: float = 2.13, z: float = -0.12, cols: int = 8, rows: int = 4, paint: tuple[str, Tint] = ("trim", WHITE), trim: Tint = WHITE, windows: bool = False, flush: bool = False) -> Rect:
@@ -657,6 +713,23 @@ def ring(m: Mesh, r: Rect, t: float, y0: float, y1: float, mat: str, tint: Tint,
     if "i" in sides:
         f += [(n + k, n + (k + 1) % n, 3 * n + (k + 1) % n, 3 * n + k) for k in range(n)]
     m.add(np.array(v), f, mat, tint)
+
+
+def square(m: Mesh, points: Sequence[Sequence[float]], r: float, mat: str, tint: Tint, sides: int = 4) -> None:
+    """A square bar along the points, its faces flat; r: from its middle to its corners."""
+    first = len(m.faces)
+    m.tube(points, r, mat, sides, tint, caps=False)
+    m.smooth[first:] = [False] * (len(m.faces) - first)
+
+
+def nosed(m: Mesh, lo: Sequence[float], hi: Sequence[float], mat: str, tint: Tint, r: float = 0.007) -> None:
+    """A board whose front edge (-y) is rounded over: sills, inside and out. Its back is left open."""
+    (x0, y0, z0), (x1, y1, z1) = lo, hi
+    prof = [(y1, z1), (y0 + r, z1), (y0 + r * 0.3, z1 - r * 0.3), (y0, z1 - r), (y0, z0 + r), (y0 + r, z0), (y1, z0)]
+    n = len(prof)
+    v = np.array([(x, y, z) for x in (x0, x1) for y, z in prof])
+    m.add(v, [(i, i + 1, n + i + 1, n + i) for i in range(n - 1)], mat, tint, smooth=False)
+    m.add(v, [tuple(range(n))[::-1], tuple(range(n, 2 * n))], mat, tint)
 
 
 def tunnel(m: Mesh, r: Rect, y0: float, y1: float, mat: str, tint: Tint) -> None:

@@ -15,6 +15,7 @@ HERE = Path(__file__).resolve().parent
 for q in (HERE.parent / "houses", HERE.parent / "kit", HERE.parent / "rooms", HERE):
     sys.path.insert(0, str(q))
 import kit
+import layout
 import numpy as np
 import walls
 from flatten import unwrap
@@ -69,12 +70,12 @@ def main() -> None:
     for f, mat in zip(p.faces, p.mats):
         by[mat] += len(f) - 2
     print("  ", ", ".join(f"{k} {v}" for k, v in by.most_common(14)), f"{time.time() - t:.0f} s before unwrapping", flush=True)
-    a.save()
-    if "living" in sys.modules:  # what the page needs besides: the corners of the TV's picture (left low, right low, right high, left high; `tile` runs 0..1 over it), and where a cup steams
+    a.save(4096)
+    if "living" in sys.modules:  # what the page needs besides: the corners of the TV's picture (left low, right low, right high, left high; `tile` runs 0..1 over it), where a cup steams, and the boxes its reflections are taken in
         import living
 
         f = kit.KIT / "ladder_in.json"
-        f.write_text(json.dumps(json.loads(f.read_text()) | {"screen": living.SCREEN, "steam": living.STEAM}))
+        f.write_text(json.dumps(json.loads(f.read_text()) | {"screen": living.SCREEN, "steam": living.STEAM, "eve": living.EVE, "mirrors": layout.mirrors()}))
     print(f"  {time.time() - t:.0f} s", flush=True)
 
 

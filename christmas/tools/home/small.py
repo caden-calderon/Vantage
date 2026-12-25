@@ -8,10 +8,11 @@ from itertools import pairwise
 
 import numpy as np
 from kit import PLAIN, Asset, Mesh, Tint, srgb
+from prints import framed
 from things import at, cells, dim, glow, level, puff, quad
 
 Rng = np.random.Generator
-WEAVE = {"curtain": 6.0, "cloth_plain": 4.0, "wool": 2.0, "wallpaper": 2.4}
+WEAVE = {"curtain": 6.0, "cloth_plain": 4.0, "wool": 2.0, "wallpaper": 1.2}
 """How much finer than the palette has it, as in tools/rooms/rooms.py."""
 
 ink = lambda s: srgb(s, "paper")
@@ -103,52 +104,17 @@ def person(p: Mesh, u: float, base: float, tall: float, jumper: str, hair: str, 
         shape([(u - r * 0.8, top - r * 0.35), (u + r * 0.8, top - r * 0.35), (u + r * 0.62, top + r * 0.25), (u - r * 0.62, top + r * 0.25)], "#e8e6e0", 0.0018)
 
 
+ALBUM = {"four": ("four", "cake", "ladder_snowman"), "camp": ("camp", "ladder_snowman"), "baby": ("baby", "ladder_newborn"), "dog": ("dog", "ladder_bike"), "nurse": ("nurse", "ladder_shoulders"), "school1": ("girl5",), "school2": ("girl6",), "school3": ("girl7",), "school4": ("girl8",), "old": ("old_wedding",)}
+"""What else a kind of photograph may be when the house has it already; the rest are called as in tools/kit/prints.py."""
+
+
 def photo(p: Mesh, w: float, h: float, kind: str, frame: str = "walnut", tint: Tint = PLAIN, border: float = 0.02, mount: float = 0.0, stand: bool = False) -> None:
-    """A framed photograph hung at y 0, middle at the origin (or standing on it, leaning back). kind: wedding, nurse, school1..school4, baby, four, camp, dog, old."""
-    with at(p, (0, 0, h / 2 if stand else 0), pitch=-9 if stand else 0):
-        b = border
-        for x0, z0, x1, z1 in ((-w / 2, -h / 2, w / 2, -h / 2 + b), (-w / 2, h / 2 - b, w / 2, h / 2), (-w / 2, -h / 2 + b, -w / 2 + b, h / 2 - b), (w / 2 - b, -h / 2 + b, w / 2, h / 2 - b)):
-            p.box((x0, -0.018, z0), (x1, 0, z1), frame, tint, skip="k")
-        if stand:
-            quad(p, w / 2, -h / 2, -w / 2, h / 2, "paper", ink("#3a3028"), 0.0002)
-            p.box((-0.012, 0.0, -h / 2), (0.012, h * 0.35, -h / 2 + 0.004), "paper", ink("#3a3028"))
-        a, c = w / 2 - b, h / 2 - b
-        if mount:
-            quad(p, -a, -c, a, c, "paper", ink("#d8cdb4"), -0.006)
-            a, c = a - mount, c - mount
-        y = -0.008
-        low, high = {"wedding": ("#6a7a5c", "#a8b4b0"), "nurse": ("#3a4a6a", "#6a7a94"), "baby": ("#c8b8a8", "#e0d4c0"), "four": ("#5a4a3c", "#8a7458"), "camp": ("#4a5a34", "#8fb0c4"), "dog": ("#5a7a40", "#9ab8c8"), "old": ("#6a5a44", "#a89878")}.get(kind, ("#46607e", "#8aa0b4"))
-        p.add(np.array([(-a, y, -c), (a, y, -c), (a, y, c), (-a, y, c)]), [range(4)], "paper", np.array([ink(low), ink(low), ink(high), ink(high)]))
-        s = min(a * 1.25, c)
-        if kind == "wedding":
-            person(p, -a * 0.34, -c, s * 1.72, "#20242e", "#2a1c12", y)
-            person(p, a * 0.32, -c, s * 1.5, "#e0dcd2", "#8a6030", y - 0.002, long=True)
-        elif kind == "nurse":
-            person(p, 0, -c, s * 1.65, "#e4e2dc", "#8a6030", y, cap=True)
-        elif kind == "baby":
-            with at(p, (0, y, -c * 0.1)):
-                p.poly([(s * 0.75 * math.cos(t), -0.0006, s * 0.55 * math.sin(t) - s * 0.2) for t in np.arange(10) * 0.628], "paper", ink("#8ab0c0"))
-                p.poly([(s * 0.36 * math.cos(t), -0.0012, s * 0.36 * math.sin(t) + s * 0.28) for t in np.arange(9) * 0.698], "paper", ink("#d0a084"))
-        elif kind == "four":
-            person(p, -a * 0.46, -c, s * 1.72, "#3a4a34", "#2a1c12", y)
-            person(p, a * 0.34, -c, s * 1.58, "#7a2a2a", "#8a6030", y - 0.002, long=True)
-            person(p, -a * 0.04, -c, s * 1.02, "#c8a848", "#6a4424", y - 0.004, long=True)
-            person(p, a * 0.7, -c, s * 0.72, "#d8d4c8", "#a8843c", y - 0.004)
-        elif kind == "camp":
-            p.poly([(-a * 0.9, y - 0.0005, -c * 0.7), (a * 0.1, y - 0.0005, -c * 0.7), (-a * 0.4, y - 0.0005, c * 0.35)], "paper", ink("#c87028"))
-            person(p, a * 0.42, -c, s * 1.35, "#7a3020", "#2a1c12", y - 0.001)
-            person(p, a * 0.0, -c, s * 0.85, "#30507a", "#6a4424", y - 0.003, long=True)
-        elif kind == "dog":
-            p.poly([(-a * 0.5, y - 0.0005, -c), (a * 0.5, y - 0.0005, -c), (a * 0.3, y - 0.0005, 0), (-a * 0.3, y - 0.0005, 0)], "paper", ink("#a87838"))
-            p.poly([(a * 0.42 * math.cos(t), y - 0.001, a * 0.42 * math.sin(t) + c * 0.2) for t in np.arange(8) * 0.785], "paper", ink("#b88848"))
-            for q in (-1, 1):
-                p.poly([(q * a * 0.3, y - 0.0015, c * 0.45), (q * a * 0.52, y - 0.0015, c * 0.35), (q * a * 0.44, y - 0.0015, -c * 0.1)][::q], "paper", ink("#6a4420"))
-        elif kind == "old":
-            person(p, -a * 0.36, -c, s * 1.6, "#4a4034", "#c8bca8", y, k=0.9)
-            person(p, a * 0.36, -c, s * 1.45, "#7a6a54", "#d0c4b0", y - 0.002, k=0.9)
-        else:  # one a year, the same smile, a tooth more or less
-            n = int(kind[-1])
-            person(p, 0, -c, s * (1.35 + 0.08 * n), ("#c85a5a", "#d8c050", "#4a7a5a", "#5a4a8a")[n - 1], "#6a4424", y, long=n > 1)
+    """A framed photograph hung at y 0, middle at the origin (or standing on it, leaning back). kind: wedding, nurse, school1..school4, baby, four, camp, dog, old, or any of prints.SNAPS. frame `paper`: a loose print."""
+    of = ALBUM.get(kind, (kind,))
+    seen: list[str] = p.__dict__.setdefault("hung", [])
+    name = min(of, key=seen.count)
+    seen.append(name)
+    framed(p, "snaps", name, w, h, frame, tint, border, mount, stand=stand)
 
 
 def cable(p: Mesh, points: Sequence[Sequence[float]], r: float = 0.003, tint: Tint | None = None, sides: int = 4, fine: int = 4, mat: str = "plastic") -> np.ndarray:
@@ -225,9 +191,13 @@ def carton(p: Mesh, w: float, d: float, h: float, tint: Tint = CARD, open_: floa
     for q in ([(-a, -b, z), (-a, -b, h), (a, -b, h), (a, -b, z)], [(a, b, z), (a, b, h), (-a, b, h), (-a, b, z)], [(-a, b, z), (-a, b, h), (-a, -b, h), (-a, -b, z)], [(a, -b, z), (a, -b, h), (a, b, h), (a, b, z)]):
         p.poly(q[::-1], "paper", dark)
     level(p, -a, -b, a, b, z, "paper", dim(dark, 0.7))
+    rim = np.array([(s * w / 2, q * d / 2, h) for s, q in ((-1, -1), (1, -1), (1, 1), (-1, 1))] + [(s * a, q * b, h) for s, q in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+    p.add(rim, [(i, (i + 1) % 4, 4 + (i + 1) % 4, 4 + i) for i in range(4)], "paper", dim(tint, 1.1))  # the cut edge of the board
     for (x, y, yaw, wide, deep), ang in zip(((0, -d / 2, 0, w, d / 2), (w / 2, 0, 90, d, w / 2.2), (0, d / 2, 180, w, d / 2), (-w / 2, 0, -90, d, w / 2.2)), flaps, strict=True):
         with at(p, (x, y, h), yaw), at(p, pitch=-(180 - ang)):  # hinged at the rim, thrown outward
             p.poly([(-wide / 2, 0, 0), (wide / 2, 0, 0), (wide / 2, deep * 0.02 - deep, 0), (-wide / 2, deep * 0.02 - deep, 0)][::-1], "paper", tint)
+            for q in ([(-wide / 2, 0), (-wide / 2, deep * 0.02 - deep)], [(-wide / 2, deep * 0.02 - deep), (wide / 2, deep * 0.02 - deep)], [(wide / 2, deep * 0.02 - deep), (wide / 2, 0)]):
+                p.poly([(*q[0], 0), (*q[0], -0.003), (*q[1], -0.003), (*q[1], 0)], "paper", dim(tint, 1.1))
             p.poly([(-wide / 2, 0, -0.003), (wide / 2, 0, -0.003), (wide / 2, deep * 0.02 - deep, -0.003), (-wide / 2, deep * 0.02 - deep, -0.003)], "paper", dark)
 
 
@@ -269,3 +239,19 @@ def lampshade(p: Mesh, z: float, r0: float, r1: float, tall: float, hue: str, mu
     f = [(j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i) for j in range(2) for i in range(sides)]
     p.add(v, f, "lit", e, smooth=True)
     p.add(v * (0.985, 0.985, 1), [q[::-1] for q in f], "lit", e, smooth=True)
+
+
+def plugged(p: Mesh, lower: bool = True, hue: str = "#17171a", turn: int = -1) -> np.ndarray:
+    """A plug in a socket of walls.outlet, in the frame of `on` at that socket's middle; its flex leaves downward (turn 1: up). Gives where, for `flex`."""
+    z, t = -0.022 if lower else 0.022, srgb(hue, "plastic")
+    p.bevel_box((-0.011, -0.03, z - 0.012), (0.011, -0.0062, z + 0.012), 0.004, "plastic", t)
+    p.tube([(0, -0.02, z + turn * 0.01), (0, -0.021, z + turn * 0.026)], [0.0055, 0.0032], "plastic", 6, t, caps=False)
+    return p.world((0, -0.021, z + turn * 0.024))
+
+
+def flex(p: Mesh, points: Sequence[Sequence[float]], hue: str = "#17171a", r: float = 0.0026, sides: int = 4, fine: int = 3) -> None:
+    """A flex through points given in the axes of the plan with their height over the floor, whatever frame is current; a point may be what `plugged` or Mesh.world gave."""
+    m = np.linalg.inv(p.frames[-1])
+    lift = p.frames[1][2, 3] if len(p.frames) > 1 else 0.0
+    q = [np.asarray(c, float) + (0 if isinstance(c, np.ndarray) else (0, 0, lift)) for c in points]
+    cable(p, [m[:3, :3] @ c + m[:3, 3] for c in q], r, srgb(hue, "plastic"), sides, fine)

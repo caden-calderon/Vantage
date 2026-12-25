@@ -218,6 +218,53 @@ def stop() -> np.ndarray:
     return (0.16 * x / np.abs(x).max())[:, None]
 
 
+def wire(note: float, stiff: float, partials: list[tuple[float, float]], seconds: float) -> np.ndarray:
+    """One string of an upright piano, struck once. partials: how loud each is, dB, and how much of it goes in a second once the first of it has gone; as measured on a Knight (out/v4/sound/partials.py). Struck wire is
+    stiff, so its partials lie a little wide. Two of these a hair apart beat as a unison does under a tuner's hands: a recorded one already has beats of its own."""
+    t = np.arange(int(seconds * SR)) / SR
+    x = np.zeros(len(t))
+    for i, (loud, goes) in enumerate(partials):
+        n = i + 1
+        f = note * n * np.sqrt((1 + stiff * n * n) / (1 + stiff))
+        # What the bridge takes at once, and what stays in the wire.
+        fades = 0.58 * 10 ** (-(goes + 26 + 6 * i) * t / 20) + 0.42 * 10 ** (-goes * t / 20)
+        x += 10 ** (loud / 20) * fades * (1 - np.exp(-t / (0.0011 / n))) * np.sin(2 * np.pi * f * t + 0.4 * i)
+    x[-int(0.8 * SR) :] *= np.cos(np.linspace(0, np.pi / 2, int(0.8 * SR))) ** 2
+    return x[:, None]
+
+
+def balls() -> list[np.ndarray]:
+    """Glass balls on a tree out of doors, thinner than an eggshell, that have come to touch: once, or once more before they rest. Each pair has its own notes."""
+    rng = np.random.default_rng(77)
+    out = []
+    for pair in range(7):
+        x = np.zeros(int(0.42 * SR))
+        t = np.arange(len(x)) / SR
+        notes = [rng.uniform(1750, 3300) for _ in range(2)]
+        for touch, at in enumerate([0.002] if pair % 3 == 0 else [0.002, 0.002 + rng.uniform(0.07, 0.15)]):
+            since = np.maximum(t - at, 0)
+            hard = 0.42**touch * rng.uniform(0.85, 1.1)
+            for note in notes:
+                # A shell's notes lie close together; the needles it hangs in put it out at once.
+                for ratio, much, fades in ((1, 1, 0.05), (1.38, 0.7, 0.04), (1.83, 0.55, 0.028), (2.41, 0.4, 0.018), (3.2, 0.25, 0.01)):
+                    x += hard * much * rng.uniform(0.6, 1) * np.sin(2 * np.pi * note * ratio * since) * np.exp(-since / fades) * np.minimum(since / 0.0004, 1) * (t >= at)
+        out.append(shape(x, -34, 0.001, 0.08, [900, 12000]))
+    return out
+
+
+def flakes_on_glass() -> list[np.ndarray]:
+    """A flake that comes down on a warm bulb: a tick of the glass, and a hiss as long as a breath on a mirror."""
+    rng = np.random.default_rng(78)
+    out = []
+    for i in range(6):
+        n = int(rng.uniform(0.13, 0.26) * SR)
+        t = np.arange(n) / SR
+        hiss = band(rng.normal(size=n), [2600, 8500], "band") * np.minimum(t / 0.006, 1) * np.exp(-t / rng.uniform(0.03, 0.07)) * (0.5 + 0.5 * np.interp(t, np.arange(0, 0.4, 0.004), rng.random(100)))
+        tick = np.sin(2 * np.pi * rng.uniform(3300, 5200) * t) * np.exp(-t / 0.0035)
+        out.append(shape(hiss / np.abs(hiss).max() + (1.1 if i % 2 else 0.4) * tick, -38, 0.0008, 0.05, [1200, 12000]))
+    return out
+
+
 def ducts() -> list[np.ndarray]:
     """Sheet metal in the walls as it warms and cools: a side of it lets go with a tick, now and then a whole panel with a soft bang."""
     rng = np.random.default_rng(31)
@@ -239,6 +286,38 @@ def ducts() -> list[np.ndarray]:
         x[-2400:] *= np.linspace(1, 0, 2400)
         out.append(((0.22 if big else 0.14) * x / np.abs(x).max())[:, None])
     return out
+
+
+def line() -> np.ndarray:
+    """A telephone line that nobody has hung up at the other end: carbon and copper, and very far down in it another room, in which a clock goes a little faster than the one here. 24 seconds, without a seam."""
+    rng = np.random.default_rng(46)
+    beat, ticks = 0.8, 30
+    n = int(beat * ticks * SR)
+    f = np.fft.rfftfreq(n, 1 / SR)
+    # What the wire lets through: nothing under three hundred hertz, nothing over three thousand, and most where the receiver's little plate rings.
+    wire = 1 / np.sqrt(1 + (320 / np.maximum(f, 1)) ** 6) / np.sqrt(1 + (f / 3100) ** 8) * (1 + 0.9 * np.exp(-(((f - 1500) / 600) ** 2)))
+    hush = np.fft.irfft(np.fft.rfft(rng.standard_normal(n)) * wire / np.sqrt(np.maximum(f, 200)), n)
+    hush /= np.sqrt(np.mean(hush**2))
+    t = np.arange(n) / SR
+    # It comes and goes, as every line does; whole turns, so that it closes.
+    hush *= 1 + 0.16 * np.sin(2 * np.pi * 2 * t / t[-1]) + 0.1 * np.sin(2 * np.pi * 5 * t / t[-1] + 1)
+    room = np.zeros(n)
+    s = np.arange(int(0.16 * SR)) / SR
+    for i in range(ticks):
+        tock = i % 2
+        tick = (np.sin(2 * np.pi * (1240 if tock else 1510) * s) + 0.6 * np.sin(2 * np.pi * (2230 if tock else 2580) * s + 1)) * np.exp(-s / 0.006) + 0.5 * rng.standard_normal(len(s)) * np.exp(-s / 0.003)
+        # The walls of that room answer: it is larger than this one, and emptier.
+        tick += 0.35 * rng.standard_normal(len(s)) * np.exp(-s / 0.045)
+        np.add.at(room, (int(i * beat * SR) + np.arange(len(s))) % n, tick * (1 - np.exp(-s / 0.0006)) * rng.uniform(0.85, 1.1))
+    room = np.fft.irfft(np.fft.rfft(room) * wire, n)
+    crackle = np.zeros(n)
+    for _ in range(26):
+        a = int(rng.integers(n))
+        m = np.arange(60)
+        np.add.at(crackle, (a + m) % n, rng.normal(0, 1) * np.exp(-m / 9.0))
+    crackle = np.fft.irfft(np.fft.rfft(crackle) * wire, n)
+    x = 0.1 * hush + 0.42 * room / np.abs(room).max() + 0.22 * crackle / np.abs(crackle).max()
+    return x[:, None]
 
 
 # Jingle Bells (James Lord Pierpont, 1857) as notes of C major and quarters of its own bars, two of which go into one bar of the party's.

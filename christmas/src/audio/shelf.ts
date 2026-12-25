@@ -8,11 +8,12 @@ export interface Cut { at: number; for: number;
 
 export const MUSIC: Row[] = ['celesta', 'bowed'];
 /** Nobody needs these in the first minute: the inside of the house, what goes on behind windows, a far train. They come once the place itself can be heard. */
-export const LATER: Row[] = ['carpet', 'wood', 'lino', 'tile', 'concrete', 'wet', 'drip', 'fridge', 'blower', 'duct', 'creak', 'draft', 'monitor', 'runout', 'fire', 'static', 'party', 'rumble'];
+export const LATER: Row[] = ['call', 'dog', 'bell', 'toll', 'piano', 'carpet', 'wood', 'lino', 'tile', 'concrete', 'wet', 'drip', 'fridge', 'blower', 'duct', 'creak', 'draft', 'monitor', 'runout', 'fire', 'static', 'party', 'rumble', 'steam', 'knock', 'icebox', 'kettle', 'ember', 'line', 'frost', 'glass'];
 export const AMBIENCE = (Object.keys(cuts) as Row[]).filter((r) => !MUSIC.includes(r) && !LATER.includes(r));
 /** What is only ever heard dulled is kept at a lower rate: seven minutes of old records would take 80 MB otherwise. */
 const RATES: Partial<Record<Row, number>> = { song: 16000, talk: 16000, laugh: 16000, sting: 16000, horn: 16000, breeze: 16000, vent: 24000, bowed: 16000,
-  fridge: 16000, blower: 24000, draft: 16000, monitor: 16000, runout: 16000, fire: 16000, static: 16000, party: 16000, rumble: 8000 };
+  fridge: 16000, blower: 24000, draft: 16000, monitor: 16000, runout: 16000, fire: 16000, static: 16000, party: 16000, rumble: 8000,
+  steam: 24000, icebox: 16000, kettle: 16000, line: 16000, call: 16000, dog: 16000, bell: 24000, toll: 8000, piano: 24000 };
 
 /** The recordings: fetched early, decoded when there is something to play them on. */
 export class Shelf {

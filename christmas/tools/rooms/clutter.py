@@ -7,9 +7,23 @@ from collections.abc import Callable, Sequence
 from itertools import pairwise
 
 import numpy as np
+import things
 from kit import PLAIN, Mesh, Tint, srgb
 from pictures import paint
-from things import at, ball, dim, disc, glow, level, puff, quad, slab
+from prints import hang, material, where
+from things import (
+    at,
+    ball,
+    dim,
+    disc,
+    glassware,
+    glow,
+    level,
+    puff,
+    quad,
+    rounded,
+    slab,
+)
 
 Rng = np.random.Generator
 CARTON = srgb("#a88454", "paper")
@@ -30,15 +44,35 @@ def plank(p: Mesh, a: Sequence[float], b: Sequence[float], w: float, t: float, m
     p.add(v, faces, mat, tint)
 
 
+def scrawl(p: Mesh, wide: float, tall: float, tint: Tint, seed: int, y: float = -0.0015) -> None:
+    """A word in thick pen on something upright, middle at the origin: loops and strokes that nobody can read, though one sees it is a word."""
+    own = np.random.default_rng(seed)
+    n = int(own.integers(4, 7))
+    pts: list[tuple[float, float]] = []
+    for i in range(n):
+        x = -wide / 2 + wide * (i + 0.5) / n
+        w, up = wide / n * 0.42, tall * (1.0 if i == 0 or own.random() < 0.3 else 0.5)
+        kind = int(own.integers(3))
+        shape = {0: [(-1, 0), (-0.8, 1), (0.1, 1), (0.6, 0.6), (-0.6, 0.5), (0.9, 0)], 1: [(-1, 0), (0.7, 0.8), (0, 1.05), (-0.9, 0.5), (0, -0.05), (1, 0.15)], 2: [(-1, 0), (-0.7, 1), (-0.4, 0.05), (0.1, 0.9), (0.4, 0.0), (1, 0.1)]}[kind]
+        pts += [(x + a * w, b * up) for a, b in shape]
+    q = np.array(pts) - (0, tall * 0.4)
+    d = np.gradient(q, axis=0)
+    s = np.c_[-d[:, 1], d[:, 0]] / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9) * max(0.0026, tall * 0.045)
+    m = len(q)
+    v = np.vstack([np.c_[(q + k * s)[:, 0], np.full(m, y - 0.0002 * (k > 0)), (q + k * s)[:, 1]] for k in (-1, 1)])
+    for i in range(m - 1):
+        f = (i, i + 1, m + i + 1, m + i)
+        c = v[list(f)]
+        p.add(c, [(0, 1, 2, 3) if np.cross(c[1] - c[0], c[2] - c[0])[1] < 0 else (3, 2, 1, 0)], "paper", tint)
+
+
 def carton(p: Mesh, w: float, d: float, h: float, rng: Rng, open_: bool = False, word: str = "#1c1c20") -> None:
     """A moving box: tape down its middle, a word in thick pen, its flaps up if it is open."""
     t = dim(CARTON, float(rng.uniform(0.85, 1.12)))
     p.box((-w / 2, -d / 2, 0), (w / 2, d / 2, h), "paper", t, skip="bt" if open_ else "b")
     x = float(rng.uniform(-0.1, 0.1)) * w
-    for i in range(5):  # a word, not to be read
-        u = x - w * 0.2 + i * w * 0.09
-        z = h * 0.55 + 0.012 * math.sin(i * 2.7)
-        p.poly([(u, -d / 2 - 0.0015, z - h * 0.07), (u + 0.012, -d / 2 - 0.0015, z - h * 0.07), (u + 0.03, -d / 2 - 0.0015, z + h * 0.06), (u + 0.018, -d / 2 - 0.0015, z + h * 0.06)], "paper", srgb(word, "paper"))
+    with at(p, (x * 0.4, -d / 2, h * 0.42), roll=float(3 * math.sin(x * 90))):
+        scrawl(p, w * 0.5, h * 0.17, srgb(word, "paper"), int(abs(x) * 1e4) + round(w * 100))
     if open_:
         p.poly([(-w / 2, -d / 2, h * 0.6), (w / 2, -d / 2, h * 0.6), (w / 2, d / 2, h * 0.6), (-w / 2, d / 2, h * 0.6)], "paper", dim(t, 0.4))
         for a, b in (((w / 2, -d / 2), (-w / 2, -d / 2)), ((w / 2, d / 2), (w / 2, -d / 2)), ((-w / 2, d / 2), (w / 2, d / 2)), ((-w / 2, -d / 2), (-w / 2, d / 2))):  # its inside
@@ -123,39 +157,60 @@ def folding_chair(p: Mesh, tint: Tint) -> None:
 
 
 def tumbler(p: Mesh, rng: Rng, full: float = 0.4, drink: str = "#a84a18", tall: float = 0.1) -> None:
-    """A glass, cheaply: what is in it, its rim, two bright lines down its side."""
+    """A glass: what is in it, its lip, its thick foot, light running down its side."""
     r = 0.028
+    n = 10
     if full > 0.05:
-        p.lathe([(r * 0.8, 0.004), (r * (0.8 + 0.2 * full), tall * full)], "plastic", 6, tint=srgb(drink, "plastic"))
-        disc(p, (0, 0, tall * full), r * (0.8 + 0.2 * full), "plastic", dim(srgb(drink, "plastic"), 1.4), 6)
-    p.lathe([(r, tall - 0.005), (r * 1.02, tall)], "chrome", 7, tint=(0.6, 0.61, 0.64, 0))
-    for q in (-1.2, -2.3):
-        x, y = r * math.cos(q), r * math.sin(q)
-        p.poly([(x - 0.002, y, 0.003), (x + 0.002, y, 0.003), (x * 1.05 + 0.002, y * 1.05, tall), (x * 1.05 - 0.002, y * 1.05, tall)], "chrome", (0.62, 0.63, 0.66, 0))
+        t = srgb(drink, "glaze")
+        z = tall * full
+        k = r * (0.8 + 0.2 * full) - 0.001
+        p.lathe([(r * 0.76, 0.0085), (k, z)], "glaze", n, tint=t)
+        disc(p, (0, 0, z), k, "glaze", dim(t, 1.4), n)
+    if p.through is not None:  # indoors there is clear glass: a thin wall and a thick foot, no drawn lines
+        p.clear([(0.0005, 0.0), (r * 0.8, 0.0005), (r, tall), (r * 0.95, tall), (r * 0.76, 0.01), (0.0005, 0.009)])
+        return
+    p.lathe([(r * 0.79, 0.0005), (r * 0.8, 0.0075)], "chrome", n, tint=(0.36, 0.37, 0.39, 0))
+    glassware(p, [(r * 0.8, 0.006), (r, tall)], n, (-1.15, -2.3))
 
 
 def bottle(p: Mesh, dye: str = "#2c4a2c", tall: float = 0.3, label: str = "#d8ccb0") -> None:
-    r = 0.036
-    p.lathe([(r, 0), (r, tall * 0.6), (0.013, tall * 0.76), (0.013, tall * 0.97), (0.001, tall)], "plastic", 8, tint=srgb(dye, "plastic"))
-    p.lathe([(r + 0.001, tall * 0.18), (r + 0.001, tall * 0.46)], "paper", 8, tint=srgb(label, "paper"))
+    """Glass, dark and wet with light; its shoulders round, a paper label with a line or two, foil round its neck, a cork."""
+    r, h = 0.036, tall
+    p.lathe([(r * 0.9, 0.0), (r, 0.005), (r, h * 0.56), (r * 0.965, h * 0.61), (r * 0.8, h * 0.665), (0.0165, h * 0.73), (0.0135, h * 0.78)], "glaze", 14, tint=srgb(dye, "glaze"))
+    p.lathe([(0.0145, h * 0.77), (0.014, h * 0.955), (0.0158, h * 0.96), (0.0158, h * 0.985), (0.0135, h), (0.0005, h)], "chrome", 10, tint=srgb(label, "chrome"))
+    q = np.linspace(-2.75, -0.4, 9)  # the label goes round its front only
+    for lo, hi, k, tone in ((0.17, 0.46, 0.0009, srgb(label, "paper")), (0.37, 0.4, 0.0015, srgb("#6a2018", "paper")), (0.25, 0.32, 0.0015, dim(srgb(label, "paper"), 0.62))):
+        e = q if k < 0.001 else q[2:-2]
+        m = len(e)
+        v = np.vstack([np.c_[(r + k) * np.cos(e), (r + k) * np.sin(e), np.full(m, h * z)] for z in (lo, hi)])
+        p.add(v, [(i, i + 1, m + i + 1, m + i) for i in range(m - 1)], "paper", tone, smooth=True)
 
 
 def cake(p: Mesh, slices: int = 10, gone: int = 0) -> None:
-    """Cut for everybody, eaten by nobody."""
-    p.lathe([(0.17, 0), (0.18, 0.012), (0.05, 0.012)], "chrome", 16)
-    n = slices * 3
-    a = np.arange(n + 1) / n * 2 * math.pi
-    r, z0, z1 = 0.135, 0.014, 0.105
+    """White, on a glass foot: cut for everybody, eaten by nobody. Piped shells along its rims, a cherry on every slice, the knife beside it with crumbs on it."""
+    p.lathe(rounded([(0.09, 0.0), (0.085, 0.006), (0.03, 0.02), (0.028, 0.045), (0.06, 0.055), (0.185, 0.058), (0.192, 0.064), (0.185, 0.066), (0.0005, 0.064)], 1), "chrome", 26, tint=(0.52, 0.53, 0.56, 0))
+    r, z0, z1 = 0.138, 0.066, 0.168
+    cream, ice = (0.62, 0.6, 0.56, 0), (0.6, 0.58, 0.54, 0)
+    each = 2 * math.pi / slices
     for i in range(slices - gone):
-        q = a[i * 3 : i * 3 + 4] + (0.0, 0.012, -0.012, 0.0)
-        top = [(0.004 * math.cos(q.mean()), 0.004 * math.sin(q.mean()), z1), *[(r * math.cos(t), r * math.sin(t), z1) for t in q]]
-        p.poly(top, "trim", (0.62, 0.6, 0.56, 0))
-        v = np.array([(r * math.cos(t), r * math.sin(t), z) for z in (z0, z1) for t in q])
-        p.add(v, [(k, k + 1, 5 + k, 4 + k) for k in range(3)], "trim", (0.6, 0.58, 0.54, 0), smooth=True)
+        q = np.linspace(i * each + 0.018, (i + 1) * each - 0.018, 5)
         m = q.mean()
-        ball(p, (0.1 * math.cos(m), 0.1 * math.sin(m), z1 + 0.008), 0.012, "plastic", srgb("#a81418", "plastic"), 5, 3)
-        t = q[0]
-        p.poly([(0, 0, z1 + 0.0008), (r * math.cos(t - 0.012), r * math.sin(t - 0.012), z1 + 0.0008), (r * math.cos(t + 0.012), r * math.sin(t + 0.012), z1 + 0.0008)], "paint", srgb("#4a2a18"))
+        off = 0.0035 * np.array([math.cos(m), math.sin(m)])  # each drawn a little out of the middle
+        top = [(off[0], off[1], z1), *[(off[0] + (r - 0.008) * math.cos(t), off[1] + (r - 0.008) * math.sin(t), z1) for t in q]]
+        p.poly(top, "trim", cream)
+        rows = np.vstack([np.c_[off[0] + k * np.cos(q), off[1] + k * np.sin(q), np.full(5, z)] for k, z in ((r, z0), (r, z1 - 0.008), (r - 0.008, z1))])
+        p.add(rows, [(j * 5 + k, j * 5 + k + 1, (j + 1) * 5 + k + 1, (j + 1) * 5 + k) for j in range(2) for k in range(4)], "trim", ice, smooth=True)
+        for t, turn in ((q[0], 1), (q[-1], -1)):  # its cut sides: two layers of sponge, jam between
+            way = np.array([math.cos(t), math.sin(t)])
+            for lo, hi, dye in ((z0, 0.108, "#b88a48"), (0.108, 0.116, "#7a1420"), (0.116, z1 - 0.007, "#b88a48"), (z1 - 0.007, z1, "#d8d0c0")):
+                a, b = off + way * 0.0, off + way * (r - 0.001)
+                p.poly([(*a, lo), (*b, lo), (*b, hi), (*a, hi)][::turn], "paint", srgb(dye))
+        for u in (0.17, 0.5, 0.83):
+            t = q[0] + (q[-1] - q[0]) * u
+            for k, z, s in ((r - 0.013, z1 + 0.001, 0.0125), (r + 0.001, z0 + 0.007, 0.0125)):
+                p.lathe([(s, 0.0), (0.0004, s * 1.15)], "trim", 6, (off[0] + k * math.cos(t), off[1] + k * math.sin(t), z), (0.64, 0.62, 0.58, 0))
+        ball(p, (off[0] + 0.088 * math.cos(m), off[1] + 0.088 * math.sin(m), z1 + 0.008), 0.0115, "glaze", srgb("#8a0c14", "glaze"), 8, 4)
+        p.tube([(off[0] + 0.088 * math.cos(m), off[1] + 0.088 * math.sin(m), z1 + 0.018), (off[0] + 0.092 * math.cos(m + 0.06), off[1] + 0.092 * math.sin(m + 0.06), z1 + 0.042)], 0.0009, "paint", 3, srgb("#3a5a20"), caps=False)
 
 
 def turntable(p: Mesh, on: bool = True) -> None:
@@ -245,68 +300,162 @@ def guitar(p: Mesh, dye: str = "#8a1c18") -> None:
 
 
 def heap(p: Mesh, rng: Rng, r: float, dyes: Sequence[str], n: int = 4) -> None:
-    """Clothes where they fell."""
+    """Clothes where they fell, each on the ones before: trousers, a jumper, a shirt, all in creases."""
     for i in range(n):
-        x, y = float(rng.uniform(-0.6, 0.6)) * r, float(rng.uniform(-0.6, 0.6)) * r
-        with at(p, (x, y, 0.02 * i), float(rng.uniform(0, 180))):
-            puff(p, (-r * 0.62, -r * 0.45, 0), (r * 0.62, r * 0.45, 0.07 + 0.03 * (i % 2)), 0.032, "cloth_plain", srgb(dyes[i % len(dyes)], "cloth_plain"), 0.02, 2, skip="b", wob=0.03, seed=i)
+        x, y, yaw = float(rng.uniform(-0.5, 0.5)) * r, float(rng.uniform(-0.5, 0.5)) * r, float(rng.uniform(0, 180))
+        own = np.random.default_rng(i + 21)
+        ph = own.uniform(0, 6.28, 6)
+        nu, nv = 15, 12
+        t = srgb(dyes[i % len(dyes)], "cloth_plain")
+        a, b = r * (1.0 - 0.06 * i), r * (0.74 - 0.05 * i)
+
+        def lie(u: np.ndarray, v: np.ndarray, a: float = a, b: float = b, ph: np.ndarray = ph, i: int = i) -> np.ndarray:
+            g, h = u * 2 - 1, v * 2 - 1
+            q = np.arctan2(h, g)
+            out = np.maximum(np.abs(g), np.abs(h))
+            rim = 1 + 0.16 * np.sin(q * 2 + ph[0]) + 0.12 * np.sin(q * 5 + ph[1])
+            k = out * rim
+            tall = (0.05 + 0.028 * i) * (1 - out**2.2)
+            fold = 0.02 * np.sin(q * 6 + 5 * out + ph[2]) * out * (1 - out**6) + 0.012 * np.sin(g * 9 + h * 4 + ph[3]) * (1 - out**4)
+            return np.c_[a * k * np.cos(q), b * k * np.sin(q), np.maximum(0.004 + 0.002 * i, tall + fold + 0.012 * i * (1 - out**8))]
+
+        with at(p, (x, y, 0), yaw):
+            u, v = (e.ravel() for e in np.meshgrid(np.linspace(0, 1, nu + 1), np.linspace(0, 1, nv + 1)))
+            q = lie(u, v)
+            shade = np.clip(0.72 + 7 * (q[:, 2] - q[:, 2].mean()), 0.5, 1.12)
+            k = nu + 1
+            p.add(q, [(j * k + e, j * k + e + 1, (j + 1) * k + e + 1, (j + 1) * k + e) for j in range(nv) for e in range(nu)], "cloth_plain", np.c_[np.outer(shade, t[:3]), np.zeros(len(q))], np.c_[u * a * 2.4, v * b * 2.4], True)
+            for s in (-1, 1) if i % 2 == 0 else ():  # a sleeve or a leg thrown out of it
+                p.tube([(s * a * 0.5, b * 0.3 * s, 0.05), (s * a * 0.95, b * 0.5 * s, 0.032), (s * a * 1.2, b * (0.2 + 0.3 * own.random()) * s, 0.022), (s * a * 1.4, -b * 0.1 * s, 0.018)], [0.03, 0.035, 0.03, 0.024], "cloth_plain", 8, dim(t, 0.9))
 
 
 def lava(p: Mesh) -> None:
     """The lamp with the slow red lumps in it."""
-    p.lathe([(0.055, 0), (0.035, 0.06), (0.05, 0.1)], "chrome", 9, tint=srgb("#b08a40", "chrome"))
-    p.lathe([(0.05, 0.1), (0.056, 0.13), (0.028, 0.31)], "lit", 10, tint=glow("#7a1c50", 0.9))
-    for x, z, r in ((0.0, 0.135, 0.03), (0.008, 0.2, 0.02), (-0.004, 0.255, 0.013)):
-        ball(p, (x, -0.022, z), r, "lit", glow("#ff4a18", 2.2), 7, 4)
+    p.lathe([(0.056, 0), (0.05, 0.015), (0.034, 0.06), (0.05, 0.1)], "chrome", 11, tint=srgb("#b08a40", "chrome"))
+    things.dome(p, [(0.05, 0.1), (0.056, 0.13), (0.052, 0.17), (0.042, 0.24), (0.028, 0.31)], (0, 0, 0.1), "#9a1c50", 1.6, 12, inside=False)
+    for x, z, r in ((0.0, 0.135, 0.032), (0.012, 0.176, 0.018), (0.006, 0.212, 0.021), (-0.004, 0.262, 0.013)):
+        ball(p, (x, -0.02 - (0.05 - np.interp(z, [0.13, 0.31], [0.05, 0.022])) * 0.2, z), r, "lit", glow("#ff4a18", 3.2 - 6 * (z - 0.13)), 8, 5, 1.15)
     p.lathe([(0.03, 0.31), (0.018, 0.37), (0.001, 0.372)], "chrome", 9, tint=srgb("#b08a40", "chrome"))
 
 
-def loco(p: Mesh, done: float = 1.0, dye: str = "#1f4a34", k: float = 1.0) -> None:
-    """A steam locomotive a hand and a half long, on its rails along x. done below 1: no cab yet, its wheels beside it, copper wire hanging out."""
+def drive_wheel(p: Mesh, x: float, y: float, r: float, tint: Tint, side: int, spokes: int = 7) -> None:
+    """A wheel standing on z 0 in the plane of the rails, its outside toward side * y: tread and rim, spokes over a dark web, a hub. spokes 0: a small one, all of a piece."""
+    with at(p, (x, y, r), 0 if side < 0 else 180, pitch=90):
+        if not spokes:
+            p.lathe([(r * 1.08, -0.004), (r, -0.003), (r, 0.002), (r * 0.7, 0.0022), (0.0004, 0.0008)], "paint", 10, tint=tint)
+            return
+        p.lathe([(r * 1.09, -0.0045), (r, -0.0035), (r, 0.002), (r * 0.8, 0.0022)], "chrome", 14, tint=(0.36, 0.36, 0.37, 0))
+        disc(p, (0, 0, 0.0004), r * 0.82, "paint", dim(tint, 0.3), 12)
+        for i in range(spokes):
+            q = i * 2 * math.pi / spokes
+            c, s, w = math.cos(q), math.sin(q), r * 0.055
+            p.poly([(s * w, -c * w, 0.0016), (r * 0.8 * c + s * w * 0.7, r * 0.8 * s - c * w * 0.7, 0.0016), (r * 0.8 * c - s * w * 0.7, r * 0.8 * s + c * w * 0.7, 0.0016), (-s * w, c * w, 0.0016)], "paint", tint)
+        p.lathe([(r * 0.24, 0.001), (r * 0.17, 0.004), (0.0004, 0.0042)], "paint", 8, tint=tint)
+
+
+def loco(p: Mesh, done: float = 1.0, dye: str = "#1f4a34", k: float = 1.0, both: bool = True) -> None:
+    """A steam locomotive a hand and a half long, on its rails along x, chimney to the left. both: False where nobody sees its far side. done below 1: brass still bare, no cab yet, half its wheels beside it, its motor open and the wires hanging out."""
     black, brass, red = srgb("#141416"), srgb("#b08a40", "chrome"), srgb("#8a1c18")
+    ready = done >= 1
+    n = 10 if ready else 16  # the one under his lamp is looked at, those on the shelf are seen
+    skin, coat = ("paint", srgb(dye)) if ready else ("chrome", srgb("#8a6a34", "chrome"))
     with at(p, scale=k):
-        p.box((-0.13, -0.022, 0.028), (0.13, 0.022, 0.036), "paint", red if done >= 1 else dim(PLAIN, 0.7))
-        with at(p, (-0.115, 0, 0.066), 90, pitch=90):
-            p.lathe([(0.001, 0), (0.026, 0.002), (0.028, 0.012), (0.027, 0.165)], "paint", 10, tint=srgb(dye) if done >= 1 else srgb("#8a7a50"))
-        for z in (0.03, 0.08, 0.13):
-            with at(p, (-0.115 + z, 0, 0.066), 90, pitch=90):
-                p.lathe([(0.0286, 0), (0.0286, 0.005)], "chrome", 10, tint=brass)
-        p.lathe([(0.009, 0.09), (0.0085, 0.115), (0.013, 0.122)], "paint", 7, (-0.09, 0, 0), black)
-        p.lathe([(0.012, 0.09), (0.013, 0.1), (0.001, 0.109)], "chrome", 7, (-0.03, 0, 0), brass)
-        if done >= 1:
-            p.box((0.05, -0.028, 0.036), (0.125, 0.028, 0.102), "paint", srgb(dye), skip="b")
-            p.box((0.042, -0.034, 0.102), (0.133, 0.034, 0.108), "paint", black)
-            quad(p, 0.066, 0.07, 0.105, 0.094, "glass_dark", PLAIN, -0.0285)
-        else:
-            for i in range(4):
-                p.tube([(0.06, -0.01 + 0.006 * i, 0.05), (0.1, -0.02 + 0.012 * i, 0.09 - 0.012 * i), (0.14 + 0.01 * i, -0.03 + 0.02 * i, 0.05)], 0.0012, "metal", 3, srgb(("#c05a20", "#a82020", "#2050a0", "#c8a020")[i], "metal"), caps=False)
-        for i, x in enumerate((-0.085, -0.035, 0.015, 0.075)):
-            r = 0.026 if i in (1, 2) else 0.017
-            if done >= 1 or i < 2:
-                for y in (-0.0255, 0.0255):
-                    p.poly([(x + r * math.cos(t), y, r + r * math.sin(t)) for t in (np.arange(9) / 9 * 6.283)[:: 1 if y < 0 else -1]], "paint", red)
-            else:
-                with at(p, (0.06 + 0.06 * i, -0.09, 0.003)):
-                    p.lathe([(r, 0), (r, 0.006), (0.004, 0.007)], "paint", 9, tint=red)
-        if done >= 1:
-            p.box((-0.04, -0.03, 0.024), (0.02, -0.0275, 0.029), "chrome")
+        p.box((-0.128, -0.021, 0.026), (0.128, 0.021, 0.034), "paint", red if ready else dim(PLAIN, 0.7))
+        for s in (-1, 1):  # running board
+            a, b = sorted((s * 0.02, s * 0.031))
+            p.box((-0.12, a, 0.04), (0.05, b, 0.0425), "paint", black if ready else dim(PLAIN, 0.6))
+        with at(p, (-0.122, 0, 0.068), 90, pitch=90):
+            p.lathe([(0.0005, -0.0065), (0.009, -0.006), (0.02, -0.003), (0.0225, 0.0), (0.0225, 0.003), (0.0275, 0.0035), (0.0275, 0.036)][:: 2 if ready else 1], "paint" if ready else "metal", n, tint=black if ready else dim(PLAIN, 0.7))
+            p.lathe([(0.0275, 0.036), (0.0255, 0.037), (0.0255, 0.125), (0.0285, 0.142), (0.0285, 0.172)], skin, n, tint=coat)
+            for z in (0.062, 0.09, 0.118):
+                p.lathe([(0.0263, z), (0.0263, z + 0.0024)], "chrome", n, tint=brass)
+            p.lathe([(0.0008, -0.013), (0.0022, -0.0105), (0.0022, -0.006)], "chrome", 7, tint=brass)
+        p.lathe([(0.0125, 0.088), (0.0085, 0.094), (0.0078, 0.112), (0.0105, 0.117), (0.0125, 0.1175), (0.0105, 0.119), (0.007, 0.118), (0.0065, 0.1)][:: 2 if ready else 1], "paint", n, (-0.106, 0, 0), black)
+        p.lathe(rounded([(0.0125, 0.088), (0.0095, 0.092), (0.0098, 0.1), (0.0085, 0.107), (0.0005, 0.1105)], 1), "chrome", n, (-0.05, 0, 0), brass)
+        p.lathe([(0.0085, 0.09), (0.0075, 0.096), (0.0055, 0.103), (0.0005, 0.104)], skin, 10, (-0.012, 0, 0), coat)
+        for s in (-1, 1):
+            p.tube([(-0.108, s * 0.0285, 0.077), (0.03, s * 0.0285, 0.079)], 0.0009, "chrome", 4, brass)
+            with at(p, (-0.106, s * 0.026, 0.024), 90, pitch=90):  # cylinders
+                p.lathe([(0.0005, -0.002), (0.0092, -0.001), (0.0092, 0.027), (0.0005, 0.028)], "paint" if ready else "chrome", 10, tint=black if ready else brass)
+        for x in (-0.136, 0.128):  # buffer beams
+            p.box((x, -0.029, 0.022), (x + 0.008, 0.029, 0.038), "paint", red if ready else dim(PLAIN, 0.6))
+        for s in (-1, 1):
+            with at(p, (-0.136, s * 0.019, 0.03), -90, pitch=90):
+                p.lathe([(0.0022, 0.0), (0.0022, 0.0065), (0.0058, 0.007), (0.0005, 0.0092)], "chrome", 8)
+        if ready:
+            p.box((0.05, -0.0275, 0.036), (0.053, 0.0275, 0.1), "paint", srgb(dye), skip="b")
+            for s in (-1, 1):  # its cab: sides cut away for the driver, a roof bent over it
+                with at(p, (0.05, s * 0.0275, 0.036), 0 if s < 0 else 180):
+                    for part in ([(0, 0), (0.07, 0), (0.07, 0.026), (0, 0.026)], [(0, 0.026), (0.014, 0.026), (0.014, 0.066), (0, 0.066)], [(0.05, 0.026), (0.056, 0.026), (0.056, 0.066), (0.05, 0.066)], [(0.014, 0.056), (0.05, 0.056), (0.05, 0.066), (0.014, 0.066)]):
+                        slab(p, part if s < 0 else [(-x, z) for x, z in part][::-1], 0.0016, "paint", srgb(dye), back=True)
+                    quad(p, *((0.008, 0.008, 0.06, 0.0092) if s < 0 else (-0.06, 0.008, -0.008, 0.0092)), "chrome", brass, -0.0004)
+            u = np.linspace(-1, 1, 9)
+            arch = np.c_[u * 0.034, 0.1045 + 0.0085 * (1 - u**2)]
+            v = np.vstack([np.c_[np.full(9, x), arch] for x in (0.042, 0.132)])
+            p.add(v, [(i, 9 + i, 10 + i, i + 1) for i in range(8)], "paint", black, smooth=True)
+            p.add(v - (0, 0, 0.0018), [(i, i + 1, 10 + i, 9 + i) for i in range(8)], "paint", dim(black, 0.7), smooth=True)
+            p.poly([*v[:9][::-1], *(v[:9] - (0, 0, 0.0025))], "paint", black)
+        else:  # the motor, its coil of copper, and what will be joined to what
+            p.bevel_box((0.056, -0.015, 0.036), (0.094, 0.015, 0.066), 0.003, "metal", (0.3, 0.3, 0.32, 0))
+            with at(p, (0.099, 0, 0.051), 90, pitch=90):
+                p.lathe([(0.0125, -0.006), (0.0135, -0.002), (0.0135, 0.008), (0.011, 0.012), (0.0018, 0.012), (0.0018, 0.02), (0.0005, 0.02)], "metal", 12, tint=srgb("#c05a20", "metal"))
+            for i in range(5):
+                y, s = -0.012 + 0.006 * i, math.sin(i * 2.4)
+                p.tube([(0.08, y, 0.066), (0.086, y * 1.4, 0.088 + 0.004 * s), (0.112, y * 2 + 0.006 * s, 0.098 + 0.006 * s), (0.137, y * 2.6 + 0.008 * s, 0.08), (0.15 + 0.008 * s, y * 3 + 0.012 * s, 0.048 + 0.01 * s)], 0.0011, "plastic", 4, srgb(("#c05a20", "#a82020", "#2050a0", "#c8a020", "#1c1c20")[i], "plastic"), caps=False)
+        at_ = (-0.062, -0.012, 0.038)
+        for i, x in enumerate(at_):
+            for s in (-1, 1) if both else (-1,):
+                if ready or i < 2:
+                    drive_wheel(p, x, s * 0.0235, 0.0235, red, s, 0 if ready else 7)
+        for x, r in ((-0.102, 0.0125), (0.08, 0.0155), (0.112, 0.0155)):
+            for s in (-1, 1) if both else (-1,):
+                if ready or x < 0:
+                    drive_wheel(p, x, s * 0.0225, r, red, s, 0)
+        if not ready:  # a pair and an odd one lie by it
+            for x, y, turn in ((0.055, -0.085, 20), (0.108, -0.1, 75), (0.082, -0.062, 0)):
+                with at(p, (x, y, 0.0055), turn, pitch=-90):
+                    drive_wheel(p, 0, 0, 0.0235, red, -1)
+        for s in (-1, 1):  # rods: from the cylinder to the middle wheel, and from wheel to wheel
+            y = s * 0.0305
+            p.box((-0.075, min(y, y + s * 0.0018), 0.0165), (0.025 if ready else -0.002, max(y, y + s * 0.0018), 0.0205), "chrome")
+            if ready:
+                p.tube([(-0.08, y + s * 0.002, 0.024), (-0.012, y + s * 0.003, 0.0195)], 0.0014, "chrome", 5)
 
 
-def wagon(p: Mesh, dye: str, k: float = 1.0) -> None:
+def wagon(p: Mesh, dye: str, k: float = 1.0, both: bool = True) -> None:
+    """A passenger carriage: clerestory roof, seven lit windows a side, doors at its ends, wheels in pairs."""
     with at(p, scale=k):
-        p.box((-0.12, -0.026, 0.02), (0.12, 0.026, 0.082), "paint", srgb(dye), skip="b")
-        p.box((-0.124, -0.029, 0.082), (0.124, 0.029, 0.09), "paint", srgb("#3a3a3e"), skip="b")
-        for i in range(5):
-            quad(p, -0.105 + 0.044 * i, 0.05, -0.075 + 0.044 * i, 0.072, "paint", srgb("#d8b060"), -0.0265)
-        for x in (-0.09, -0.06, 0.06, 0.09):
-            p.poly([(x + 0.013 * math.cos(t), -0.027, 0.013 + 0.013 * math.sin(t)) for t in np.arange(7) / 7 * 6.283], "metal", (0.12, 0.12, 0.12, 0))
+        body = srgb(dye)
+        p.box((-0.12, -0.0255, 0.02), (0.12, 0.0255, 0.08), "paint", body, skip="b")
+        for s in (-1, 1):
+            p.box((-0.12, min(s * 0.0255, s * 0.0268), 0.043), (0.12, max(s * 0.0255, s * 0.0268), 0.0445), "chrome", srgb("#b08a40", "chrome"))
+        u = np.linspace(-1, 1, 9)
+        arch = np.c_[u * 0.0295, 0.0795 + 0.0125 * (1 - np.abs(u) ** 2.4)]
+        v = np.vstack([np.c_[np.full(9, x), arch] for x in (-0.126, 0.126)])
+        p.add(v, [(i, 9 + i, 10 + i, i + 1) for i in range(8)], "paint", srgb("#3a3a3e"), smooth=True)
+        for q in (v[:9][::-1], v[9:]):
+            p.poly(q, "paint", srgb("#2c2c30"))
+        for i in range(7):
+            x = -0.092 + 0.0305 * i
+            for s in (-1, 1) if both else (-1,):
+                q = [(x - 0.0105, s * 0.0259, 0.049), (x + 0.0105, s * 0.0259, 0.049), (x + 0.0105, s * 0.0259, 0.071), (x - 0.0105, s * 0.0259, 0.071)]
+                p.poly(q[::-s], "lit", glow("#ffc070", 0.55 if (i * 3 + s) % 4 else 0.2))
+        for s in (-1, 1):
+            p.box((s * 0.12 - 0.004, -0.012, 0.026), (s * 0.12 + 0.004, 0.012, 0.074), "paint", dim(body, 0.6), skip="b")
+            p.tube([(s * 0.124, 0, 0.024), (s * 0.133, 0, 0.024)], 0.0025, "metal", 5)
+            for x in (-0.012, 0.012):
+                for y in (-1, 1) if both else (-1,):
+                    drive_wheel(p, s * 0.085 + x, y * 0.0205, 0.0105, srgb("#2c2c30"), y, 0)
 
 
 def rails(p: Mesh, long: float) -> None:
-    for y in (-0.018, 0.018):
-        p.box((-long / 2, y - 0.0025, 0), (long / 2, y + 0.0025, 0.006), "metal", skip="bk")
-    for x in np.arange(-long / 2 + 0.02, long / 2, 0.05):
-        level(p, x - 0.008, -0.034, x + 0.008, 0.034, 0.0015, "walnut")
+    """Straight track on z 0, its rails' top at 0.0062."""
+    for y in (-0.0195, 0.0195):
+        p.box((-long / 2, y - 0.0016, 0.002), (long / 2, y + 0.0016, 0.0062), "chrome", (0.36, 0.35, 0.34, 0), skip="b")
+    n = max(2, round(long / (0.034 if long < 1 else 0.05)))
+    for i in range(n):
+        x = -long / 2 + long * (i + 0.5) / n
+        p.box((x - 0.0055, -0.032, 0), (x + 0.0055, 0.032, 0.0026), "walnut", (0.6, 0.5, 0.4, 0), skip="b" if long < 1 else "bklr")
 
 
 def wall_clock(p: Mesh, r: float, hour: float, minute: float, rim: str = "#8a7a60", dial: str = "#e0dccc") -> None:
@@ -328,45 +477,89 @@ def wall_clock(p: Mesh, r: float, hour: float, minute: float, rim: str = "#8a7a6
 
 
 def bicycle(p: Mesh, dye: str = "#b01c1c", k: float = 0.72, wrapped: bool = True, rng: Rng | None = None) -> None:
-    """A child's, along x, on its stand; the front wheel is wrapped already, the paper hangs from the frame and the roll lies on the floor."""
+    """A child's, along x, on its stand. The front wheel is done, in paper with stars, held by too much tape; a second sheet hangs over the frame and trails to the roll it still belongs to; scissors, tape, a ribbon ready."""
     red, r = srgb(dye, "car"), 0.29
+    chrome = PLAIN
     with at(p, scale=k, roll=0, pitch=5):
         for x in (-0.5, 0.5):
-            t = np.linspace(0, 2 * math.pi, 19)
-            p.tube(np.c_[x + r * np.cos(t), np.zeros(19), r + r * np.sin(t)], 0.021, "rubber", 5, caps=False)
-            p.tube(np.c_[x + r * 0.88 * np.cos(t), np.zeros(19), r + r * 0.88 * np.sin(t)], 0.008, "chrome", 3, caps=False)
-            for i in range(6):
-                a = i * math.pi / 6
-                quad(p, x - 0.0015, 0, x + 0.0015, 0.001, "chrome")
-                p.tube([(x + r * 0.88 * math.cos(a), 0, r + r * 0.88 * math.sin(a)), (x - r * 0.88 * math.cos(a), 0, r - r * 0.88 * math.sin(a))], 0.0016, "chrome", 3, caps=False)
-        for a, b, w in (((-0.5, 0, r), (-0.1, 0, r - 0.02), 0.011), ((-0.1, 0, r - 0.02), (0.36, 0, 0.68), 0.017), ((-0.1, 0, r - 0.02), (-0.24, 0, 0.72), 0.014), ((-0.2, 0, 0.62), (0.34, 0, 0.73), 0.015), ((-0.5, 0, r), (-0.2, 0, 0.62), 0.01),
-                        ((0.5, 0, r), (0.33, 0, 0.78), 0.014)):
-            p.tube([a, b], w, "car", 6, red, caps=False)
-        p.tube([(0.33, 0, 0.78), (0.31, 0, 0.86), (0.33, -0.2, 0.93), (0.24, -0.27, 0.92)], 0.01, "chrome", 5, caps=False)
-        p.tube([(0.31, 0, 0.86), (0.33, 0.2, 0.93), (0.24, 0.27, 0.92)], 0.01, "chrome", 5, caps=False)
+            t = np.linspace(0, 2 * math.pi, 29)
+            p.tube(np.c_[x + r * np.cos(t), np.zeros(29), r + r * np.sin(t)], 0.021, "rubber", 8, caps=False)
+            p.tube(np.c_[x + r * 0.895 * np.cos(t), np.zeros(29), r + r * 0.895 * np.sin(t)], 0.0095, "chrome", 5, caps=False)
+            for i in range(8):
+                a = i * math.pi / 8 + 0.1
+                for s in (-1, 1):
+                    p.tube([(x + r * 0.88 * math.cos(a), 0, r + r * 0.88 * math.sin(a)), (x + 0.012 * math.cos(a + 1.4), s * 0.022, r + 0.012 * math.sin(a + 1.4))], 0.0014, "chrome", 3, caps=False)
+                    p.tube([(x - r * 0.88 * math.cos(a), 0, r - r * 0.88 * math.sin(a)), (x - 0.012 * math.cos(a + 1.4), s * 0.022, r - 0.012 * math.sin(a + 1.4))], 0.0014, "chrome", 3, caps=False)
+            p.tube([(x, -0.045, r), (x, 0.045, r)], 0.014, "chrome", 9)
+        for s in (-1, 1):  # the fork and the stays on both sides of the wheels
+            p.tube([(-0.5, s * 0.042, r), (-0.3, s * 0.034, r - 0.012), (-0.1, s * 0.012, r - 0.02)], 0.0085, "car", 7, red, caps=False)
+            p.tube([(-0.5, s * 0.042, r), (-0.32, s * 0.03, 0.49), (-0.21, s * 0.01, 0.64)], 0.0075, "car", 7, red, caps=False)
+            p.tube([(0.5, s * 0.04, r), (0.47, s * 0.04, 0.4), (0.41, s * 0.034, 0.6), (0.4, s * 0.012, 0.66)], 0.011, "car", 8, red, caps=False)
+        for a, b, w in (((-0.1, 0, r - 0.02), (0.385, 0, 0.64), 0.018), ((-0.1, 0, r - 0.02), (-0.245, 0, 0.74), 0.0155), ((-0.215, 0, 0.64), (0.37, 0, 0.7), 0.0155), ((0.402, 0, 0.62), (0.355, 0, 0.79), 0.0175)):
+            p.tube([a, b], w, "car", 10, red, caps=False)
+        p.tube([(-0.245, 0, 0.72), (-0.262, 0, 0.8)], 0.011, "chrome", 8, chrome)
+        p.tube([(0.355, 0, 0.78), (0.34, 0, 0.87)], 0.0115, "chrome", 8, chrome)
+        p.tube([(0.22, -0.28, 0.955), (0.3, -0.25, 0.955), (0.35, -0.13, 0.9), (0.352, 0, 0.88), (0.35, 0.13, 0.9), (0.3, 0.25, 0.955), (0.22, 0.28, 0.955)], 0.0095, "chrome", 8, chrome, caps=False)
         for s in (-1, 1):
-            p.tube([(0.3, s * 0.23, 0.925), (0.19, s * 0.28, 0.915)], 0.016, "rubber", 5)
-            for i in range(4):  # streamers
-                p.tube([(0.19, s * 0.28, 0.915), (0.14 - 0.01 * i, s * (0.29 + 0.02 * i), 0.8 - 0.02 * i)], 0.003, "plastic", 3, srgb(("#c8a020", "#d8d4c8")[i % 2], "plastic"), caps=False)
-        puff(p, (-0.38, -0.07, 0.74), (-0.12, 0.07, 0.81), 0.035, "plastic", srgb("#d8d4c8", "plastic"), 0.01)
-        p.lathe([(0.05, -0.01), (0.05, 0.01)], "chrome", 10, (-0.1, 0, r - 0.02))
+            p.tube([(0.25, s * 0.272, 0.955), (0.24, s * 0.275, 0.955), (0.16, s * 0.29, 0.948), (0.15, s * 0.291, 0.947)], [0.012, 0.0165, 0.0165, 0.02], "rubber", 9)
+            for i in range(5):  # streamers
+                p.tube([(0.15, s * 0.291, 0.945), (0.11 - 0.008 * i, s * (0.295 + 0.012 * i), 0.88), (0.115 - 0.02 * i, s * (0.29 + 0.026 * i), 0.78 - 0.02 * (i % 3))], 0.0028, "plastic", 3, srgb(("#c8a020", "#d8d4c8", "#b01c1c")[i % 3], "plastic"), caps=False)
+        with at(p, (-0.262, 0, 0.785)):  # its saddle, long and white
+            n = 13
+            s = np.linspace(0, 1, n)
+            half, top = np.interp(s, [0, 0.12, 0.4, 0.7, 1], [0.045, 0.074, 0.06, 0.036, 0.024]), 0.052 + 0.02 * (1 - s) ** 2 + 0.006 * np.sin(s * 6)
+            a = np.linspace(-0.25, math.pi + 0.25, 9)
+            v = np.vstack([np.c_[np.full(9, -0.13 + 0.29 * s[i]), half[i] * np.cos(a), top[i] - 0.034 + 0.034 * np.sin(a)] for i in range(n)])
+            p.add(v, [(i * 9 + j, (i + 1) * 9 + j, (i + 1) * 9 + j + 1, i * 9 + j + 1) for i in range(n - 1) for j in range(8)], "plastic", srgb("#d8d4c8", "plastic"), smooth=True)
+            for i, turn in ((0, -1), (n - 1, 1)):
+                p.poly(v[i * 9 : i * 9 + 9][::turn], "plastic", srgb("#b8b4a8", "plastic"))
+        # Crank, pedals, the guard over its chain, the stand
+        p.tube([(-0.1, -0.05, r - 0.02), (-0.1, 0.05, r - 0.02)], 0.02, "chrome", 10)
+        for s in (-1, 1):
+            p.tube([(-0.1, s * 0.05, r - 0.02), (-0.1 + s * 0.09, s * 0.058, r - 0.02 - s * 0.055)], 0.0075, "chrome", 7)
+            p.bevel_box((-0.1 + s * 0.09 - 0.035, min(s * 0.06, s * 0.13), r - 0.032 - s * 0.055), (-0.1 + s * 0.09 + 0.035, max(s * 0.06, s * 0.13), r - 0.01 - s * 0.055), 0.004, "rubber")
+        with at(p, (0, -0.036, 0)):
+            slab(p, [(-0.5, r - 0.028), (-0.1, r - 0.085), (-0.03, r - 0.05), (-0.028, r + 0.02), (-0.09, r + 0.055), (-0.5, r + 0.022)], 0.004, "car", dim(red, 1.1))
+        p.tube([(-0.2, 0.02, r - 0.03), (-0.22, 0.14, 0.0)], 0.008, "chrome", 7)
         if wrapped:
-            paper, back = srgb("#c9b88c", "paper"), (0.8, 0.78, 0.72, 0)
-            for s in (-1, 1):  # two sheets taped round the wheel, creased
-                n = 9
+            paper, white = srgb("#23508a", "paper"), (0.82, 0.8, 0.74, 0)
+            for s in (-1, 1):  # two sheets round the wheel, meeting at its rim, drawn in folds toward the hub, tape across them
+                n = 26
                 q = np.arange(n) / n * 2 * math.pi
-                rr = 0.36 + 0.03 * np.sin(q * 3 + s)
-                v = np.vstack([[(0.5, s * 0.07, r)], np.c_[0.5 + rr * np.cos(q), np.full(n, s * 0.03) + 0.02 * s * np.cos(q * 4), np.maximum(r + rr * np.sin(q), 0.004)]])
-                p.add(v, [(0, 1 + i, 1 + (i + 1) % n) if s < 0 else (0, 1 + (i + 1) % n, 1 + i) for i in range(n)], "paper", np.array([dim(paper, 1.1), *[dim(paper, 0.75 + 0.35 * (i % 2)) for i in range(n)]]))
-            for i in range(6):
-                quad(p, 0.42 + 0.03 * (i % 3) * 2, 0.16 + 0.09 * i, 0.44 + 0.03 * (i % 3) * 2, 0.18 + 0.09 * i, "paper", srgb("#8c1a1c", "paper"), -0.074)
-            f = lambda u, v: np.c_[0.02 - 0.34 * u + 0.05 * v, -0.03 - 0.35 * v * v - 0.02 * np.sin(u * 9), 0.7 - 0.68 * np.sin(np.clip(v * 1.4, 0, 1) * math.pi / 2)]
-            p.grid(f, 5, 6, "paper", paper)
-            p.grid(lambda u, v: f(1 - u, v), 5, 6, "paper", back)
+                fold = np.where(np.arange(n) % 2, 1.0, -1.0)
+                rows = [np.c_[0.5 + rr * np.cos(q + 0.03 * fold * w), s * (y + 0.006 * fold * w), np.maximum(r + rr * np.sin(q + 0.03 * fold * w), 0.003)] for rr, y, w in ((0.318 + 0.012 * np.sin(q * 3 + s), 0.012, 0.3), (0.3, 0.034, 1.0), (0.17, 0.05, 1.0), (0.05, 0.062, 0.8))]
+                v = np.vstack([*rows, [(0.5, s * 0.064, r)]])
+                f = [(j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i) for j in range(3) for i in range(n)] + [(3 * n + i, 3 * n + (i + 1) % n, 4 * n) for i in range(n)]
+                tone = np.r_[np.tile(np.where(np.arange(n) % 2, 1.12, 0.78), 4), 1.0]
+                p.add(v, f if s < 0 else [g[::-1] for g in f], "paper", np.c_[np.clip(np.outer(tone, paper[:3]), 0, 1), np.zeros(len(v))], smooth=False)
+                for i in range(16):
+                    a, rr = i * 2.4, 0.07 + 0.21 * math.sqrt((i + 0.5) / 16)
+                    y = float(np.interp(rr, [0.05, 0.17, 0.3], [0.062, 0.05, 0.034])) + 0.0085
+                    with at(p, (0.5 + rr * math.cos(a), s * y, r + rr * math.sin(a)), 0 if s < 0 else 180, roll=25 * i):
+                        things.star(p, 0.017, "paper", srgb("#d8c070", "paper"))
+                for i in range(4):
+                    with at(p, (0.5 + 0.17 * math.cos(i * 1.7 + 0.5), s * 0.0605, r + 0.17 * math.sin(i * 1.7 + 0.5)), 0 if s < 0 else 180, roll=70 * i):
+                        quad(p, -0.045, -0.009, 0.045, 0.009, "plastic", (0.72, 0.7, 0.62, 0))
+            # The second sheet: over the top tube, down on the near side, along the floor to its roll
+            path = np.array([(0.10, 0.36), (0.075, 0.5), (0.045, 0.64), (0.0, 0.705), (-0.05, 0.66), (-0.1, 0.45), (-0.15, 0.2), (-0.22, 0.035), (-0.36, 0.006), (-0.56, 0.008), (-0.74, 0.03)])
+            m, w_ = len(path), 7
+            u = np.linspace(-1, 1, w_)
+            rows = [np.c_[0.07 + 0.2 * u + 0.02 * i / m, np.full(w_, y) + 0.018 * np.sin(u * 3 + i * 0.8) * (0 < i < m - 1), np.maximum(z + 0.012 * np.sin(u * 5 + i) * (z > 0.05), 0.004) + 0.045 * u * (0.1 < z < 0.69)] for i, (y, z) in enumerate(path)]
+            v = np.vstack(rows)
+            f = [(i * w_ + j, i * w_ + j + 1, (i + 1) * w_ + j + 1, (i + 1) * w_ + j) for i in range(m - 1) for j in range(w_ - 1)]
+            p.add(v, f, "paper", white, smooth=True)
+            q = v.reshape(m, w_, 3)
+            way = np.cross(np.gradient(q, axis=1), np.gradient(q, axis=0))
+            way /= np.maximum(np.linalg.norm(way, axis=-1, keepdims=True), 1e-9)
+            p.add((q - 0.003 * way).reshape(-1, 3), [g[::-1] for g in f], "paper", paper, smooth=True)  # its printed side, a hair behind the plain one
     if wrapped:
-        p.tube([(-0.32, -0.55, 0.035), (0.2, -0.5, 0.035)], 0.034, "paper", 8, srgb("#c9b88c", "paper"))
-        with at(p, (0.42, -0.42, 0.012), 30):  # tape
-            p.lathe([(0.042, 0), (0.042, 0.018), (0.03, 0.018), (0.03, 0)], "plastic", 10, tint=srgb("#b8a878", "plastic"))
+        p.tube([(-0.2, -0.56, 0.036), (0.3, -0.56, 0.036)], 0.035, "paper", 14, srgb("#23508a", "paper"))
+        for x, turn in ((-0.2005, -1), (0.3005, 1)):
+            p.poly([(x, -0.56 + 0.02 * math.cos(q), 0.036 + 0.02 * math.sin(q)) for q in np.arange(12)[::turn] / 12 * 6.283], "paper", (0.2, 0.17, 0.13, 0))
+        with at(p, (0.44, -0.38, 0.0), 30):  # tape, scissors, a ribbon
+            p.lathe([(0.042, 0), (0.043, 0.002), (0.043, 0.017), (0.042, 0.019), (0.03, 0.019), (0.03, 0)], "plastic", 20, tint=srgb("#b8a878", "plastic"))
+        with at(p, (0.5, -0.56, 0.004), 62):
+            shears(p)
 
 
 def pizza(p: Mesh, rng: Rng, left: int = 3) -> None:
@@ -476,26 +669,25 @@ def frames(p: Mesh, rng: Rng, spots: Sequence[tuple[float, float, float]], kinds
 def telephone(p: Mesh, dye: str = "#b8a478", cord: Sequence[Sequence[float]] = ()) -> None:
     """With a dial. cord: where it runs."""
     t = srgb(dye, "plastic")
-    p.poly([(-0.1, -0.08, 0.0), (0.1, -0.08, 0.0), (0.075, 0.04, 0.085), (-0.075, 0.04, 0.085)], "plastic", t)
-    for s in (-1, 1):
-        p.poly([(s * 0.1, -0.08, 0), (s * 0.1, 0.08, 0), (s * 0.075, 0.06, 0.085), (s * 0.075, 0.04, 0.085)][::s], "plastic", dim(t, 0.8))
-    level(p, -0.075, 0.04, 0.075, 0.06, 0.085, "plastic", t)
-    with at(p, (0, -0.025, 0.041), pitch=35):
-        disc(p, (0, 0, 0.004), 0.047, "plastic", dim(t, 1.5), 12)
+    # Its body: a wedge whose edges are all soft
+    prof = [(-0.082, 0.0), (-0.086, 0.01), (-0.078, 0.022), (0.025, 0.08), (0.045, 0.086), (0.066, 0.08), (0.082, 0.02), (0.084, 0.0)]
+    m = len(prof)
+    rows = [np.c_[np.full(m, s * w), [y * k + (1 - k) * 0.0 for y, _ in prof], [z * k2 for _, z in prof]] for s, w, k, k2 in ((-1, 0.1, 0.93, 0.9), (-1, 0.088, 1.0, 1.0), (1, 0.088, 1.0, 1.0), (1, 0.1, 0.93, 0.9))]
+    v = np.vstack(rows)
+    p.add(v, [(j * m + i, (j + 1) * m + i, (j + 1) * m + i + 1, j * m + i + 1) for j in range(3) for i in range(m - 1)], "plastic", t, smooth=True)
+    p.poly(rows[0][::-1], "plastic", dim(t, 0.9)), p.poly(rows[3], "plastic", dim(t, 0.9))
+    with at(p, (0, -0.025, 0.0525), pitch=29.5):
+        p.lathe([(0.052, 0.0), (0.05, 0.004), (0.046, 0.0045), (0.0005, 0.0045)], "plastic", 18, tint=dim(t, 1.5))
         for i in range(10):
-            disc(p, (0.034 * math.cos(i * 0.55), 0.034 * math.sin(i * 0.55), 0.0055), 0.0065, "plastic", (0.05, 0.05, 0.05, 0), 5)
-    p.tube([(-0.115, 0.05, 0.1), (-0.09, 0.05, 0.122), (0.09, 0.05, 0.122), (0.115, 0.05, 0.1)], [0.028, 0.016, 0.016, 0.028], "plastic", 7, t)
+            disc(p, (0.036 * math.cos(i * 0.55), 0.036 * math.sin(i * 0.55), 0.0052), 0.0066, "plastic", (0.05, 0.05, 0.05, 0), 6)
+        disc(p, (0, 0, 0.0052), 0.019, "paper", (0.95, 0.92, 0.84, 0), 9)
+    p.tube([(-0.122, 0.05, 0.088), (-0.116, 0.05, 0.1), (-0.085, 0.05, 0.121), (0, 0.05, 0.127), (0.085, 0.05, 0.121), (0.116, 0.05, 0.1), (0.122, 0.05, 0.088)], [0.026, 0.028, 0.017, 0.0145, 0.017, 0.028, 0.026], "plastic", 9, t)
     if len(cord):
         p.tube(cord, 0.004, "plastic", 3, dim(t, 0.7), caps=False)
 
 
 def doily(p: Mesh, r: float, z: float = 0.002) -> None:
-    n = 20
-    a = np.arange(n) / n * 2 * math.pi
-    p.poly([((r if i % 2 else r * 0.88) * math.cos(t), (r if i % 2 else r * 0.88) * math.sin(t), z) for i, t in enumerate(a)], "cloth_plain", (1.0, 0.95, 0.84, 0))
-    for i in range(n // 2):
-        t = i * 4 * math.pi / n
-        disc(p, (r * 0.7 * math.cos(t), r * 0.7 * math.sin(t), z + 0.0008), r * 0.07, "cloth_plain", (0.4, 0.36, 0.3, 0), 5)
+    things.doily(p, r, z)
 
 
 def steam_iron_lamp(p: Mesh, reach: float = 0.42, up: float = 0.5, dye: str = "#2f5a44") -> tuple[float, float, float]:
@@ -536,3 +728,256 @@ def ribbon(p: Mesh, points: Sequence[Sequence[float]], w: float, dye: str) -> No
     t = srgb(dye, "paper")
     for a, b in pairwise(range(len(q))):
         p.poly([q[a] - s[a] * w / 2, q[b] - s[b] * w / 2, q[b] + s[b] * w / 2, q[a] + s[a] * w / 2], "paper", dim(t, 1.1 if a % 2 else 0.8))
+
+
+def shears(p: Mesh, dye: str = "#c8501c") -> None:
+    """Scissors, a little open, lying along x, points to the right."""
+    for s in (-1, 1):
+        with at(p, (0, 0, 0.0018 * (s > 0)), 7 * s):
+            p.add(np.array([(-0.012, -0.006, 0), (0.1, 0.0005 * s, 0), (0.095, 0.004 * s, 0.0008), (-0.012, 0.007, 0), (-0.012, -0.006, 0.0022), (0.1, 0.0005 * s, 0.0016), (0.095, 0.004 * s, 0.0016), (-0.012, 0.007, 0.0022)]),
+                  [(4, 5, 6, 7) if s > 0 else (7, 6, 5, 4), (0, 1, 5, 4), (2, 3, 7, 6)] if s > 0 else [(4, 7, 6, 5), (0, 1, 5, 4), (2, 3, 7, 6)], "chrome")
+            q = np.linspace(0, 2 * math.pi, 15)
+            p.tube(np.c_[-0.056 + 0.026 * np.cos(q) - 0.004, -s * (0.017 + 0.004 * np.cos(q)) + 0.0155 * np.sin(q), np.full(15, 0.0045)], 0.0042, "plastic", 7, srgb(dye, "plastic"), caps=False)
+            p.tube([(-0.036, -s * 0.013, 0.0045), (-0.012, 0.0, 0.003)], [0.0055, 0.0048], "plastic", 7, srgb(dye, "plastic"))
+    p.lathe([(0.0042, 0.003), (0.0038, 0.0052), (0.0005, 0.0056)], "chrome", 8, (0.004, 0, 0))
+
+
+def spilt(p: Mesh, c: Sequence[float], r: float, tint: Tint, seed: int = 0) -> None:
+    """Flour, sugar, a puddle: thin at its ragged edge, with a few specks beside it."""
+    own = np.random.default_rng(seed + 60)
+    n = 14
+    a = np.arange(n) / n * 2 * math.pi
+    k = r * (1 + 0.16 * np.sin(a * 2 + seed) + 0.1 * np.sin(a * 5 + 2 * seed) + own.uniform(-0.07, 0.07, n))
+    p.poly([(c[0] + e * math.cos(q), c[1] + e * 0.8 * math.sin(q), c[2]) for q, e in zip(a, k)], "trim", tint)
+    for _ in range(4):
+        q, e, s = float(own.uniform(0, 6.28)), r * float(own.uniform(1.15, 1.7)), r * float(own.uniform(0.04, 0.12))
+        x, y = c[0] + e * math.cos(q), c[1] + e * 0.8 * math.sin(q)
+        p.poly([(x - s, y, c[2]), (x, y - s, c[2]), (x + s, y, c[2]), (x, y + s, c[2])], "trim", tint)
+
+
+def brushed(p: Mesh, w: float, h: float, tint: Tint, seed: int = 0) -> None:
+    """A patch of paint tried out on a wall: some strokes of a brush beside each other, no two of a length."""
+    own = np.random.default_rng(seed + 40)
+    n = 6
+    lo, hi = -h / 2 + own.uniform(-0.03, 0.03, n), h / 2 + own.uniform(-0.035, 0.035, n)
+    x = np.linspace(-w / 2, w / 2, n + 1) + np.r_[0, own.uniform(-0.008, 0.008, n - 1), 0]
+    low, high = [], []
+    for i in range(n):  # each ends round, where the brush was lifted
+        for u in (0.02, 0.3, 0.7, 0.98):
+            e = 0.016 * (2 * u - 1) ** 2
+            low.append((x[i] + (x[i + 1] - x[i]) * u, 0, lo[i] + e))
+            high.append((x[i] + (x[i + 1] - x[i]) * u, 0, hi[i] - e))
+    m = len(low)
+    v = np.array(low + high)
+    k = np.r_[0.92 + 0.1 * np.sin(np.arange(m) * 1.7 + seed), 1.02 + 0.06 * np.sin(np.arange(m) * 2.1)]
+    p.add(v, [(i, i + 1, m + i + 1, m + i) for i in range(m - 1)], "plaster", np.c_[np.clip(np.outer(k, tint[:3]), 0, 1), np.zeros(2 * m)])
+
+
+def carrot(p: Mesh) -> None:
+    """Lying along x, its green end to the right; somebody has bitten off the point."""
+    x = np.array([-0.078, -0.076, -0.05, -0.02, 0.01, 0.034, 0.044, 0.047])
+    r = np.array([0.0075, 0.0095, 0.0112, 0.0135, 0.0158, 0.017, 0.013, 0.004])
+    orange = srgb("#d06a1c")
+    p.tube(np.c_[x, 0.003 * np.sin(x * 30), x * 0], r, "paint", 12, orange, caps=False)
+    for q in range(6):  # rings round it
+        e = -0.06 + 0.017 * q + 0.004 * math.sin(q * 3)
+        rr = float(np.interp(e, x, r)) + 0.0002
+        a = np.linspace(q, q + 2.2, 6)
+        p.tube(np.c_[np.full(6, e), 0.003 * math.sin(e * 30) + rr * np.cos(a), rr * np.sin(a)], 0.0004, "paint", 3, dim(orange, 0.55), caps=False)
+    a = np.arange(10) / 10 * 2 * math.pi
+    bite = np.vstack([[(-0.07, 0, 0)], np.c_[-0.078 + 0.003 * np.sin(a * 5), 0.0078 * np.cos(a), 0.0078 * np.sin(a)]])
+    p.add(bite, [(0, 1 + (i + 1) % 10, 1 + i) for i in range(10)], "paint", srgb("#e8a050"), smooth=False)
+    green = srgb("#3f7a30")
+    for i in range(7):
+        s, up = (i - 3) * 0.012, 0.004 + 0.007 * (i % 3)
+        p.tube([(0.044, 0, 0.002), (0.075, s * 0.6, 0.006 + up), (0.118 + 0.012 * (i % 2), s * 1.7, up)], [0.0026, 0.0018, 0.0011], "paint", 4, green, caps=False)
+        for e in (0.55, 0.72, 0.88):  # and fronds on its stalks
+            c = np.array((0.044, 0, 0.002)) * (1 - e) + np.array((0.118 + 0.012 * (i % 2), s * 1.7, up + 0.002)) * e
+            for t in (-1, 1):
+                p.poly([c, c + (0.004, t * 0.004, 0.001), c + (0.014, t * 0.009, 0.003)][::t], "paint", dim(green, 1.2))
+
+
+def biscuit(p: Mesh, c: Sequence[float], yaw: float, kind: str, seed: int = 0, r: float = 0.034) -> None:
+    """Lying at c, as thick as a pencil, brown at its rim, iced or not: star, round, heart, tree."""
+    n = 10 if kind in ("star", "round") else 14
+    a = np.arange(n) / n * 2 * math.pi
+    if kind == "star":
+        k = np.where(np.arange(n) % 2, 0.5, 1.0)
+    elif kind == "heart":
+        k = 0.86 + 0.2 * np.abs(np.sin(a / 2 + math.pi / 4)) ** 0.5 - 0.42 * np.exp(-(((a - math.pi / 2 + math.pi) % (2 * math.pi) - math.pi) ** 2) / 0.06)
+    elif kind == "tree":
+        k = np.interp(a, [0, 0.5, 1.0, math.pi / 2, 2.14, 2.64, math.pi, 3.8, 4.4, 4.71, 5.02, 5.6, 2 * math.pi], [0.62, 0.72, 0.62, 1.15, 0.62, 0.72, 0.62, 1.05, 0.62, 0.66, 0.62, 1.05, 0.62])
+    else:
+        k = 1 + 0.025 * np.sin(a * 5 + seed)
+    out = np.c_[r * k * np.cos(a), r * k * np.sin(a)]
+    brown, gold = srgb("#8a4c22"), srgb("#c89a58")
+    with at(p, c, yaw):
+        v = np.vstack([np.c_[out, np.zeros(n)], np.c_[out * 0.95, np.full(n, 0.0072)], [(0, 0, 0.0085)]])
+        ink = np.vstack([np.tile(brown, (n, 1)), np.tile(gold, (n, 1)), [dim(gold, 1.08)]])
+        p.add(v, [*((i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)), *((n + i, n + (i + 1) % n, 2 * n) for i in range(n))], "paint", ink, smooth=True)
+        if seed % 3:
+            t = srgb(("#d8d0c0", "#a82020", "#2f7a3a", "#d8d0c0")[seed % 4])
+            w = np.vstack([np.c_[out * 0.76, np.full(n, 0.0088)], [(0, 0, 0.0105)]])
+            p.add(w, [(i, (i + 1) % n, n) for i in range(n)], "trim" if seed % 4 in (0, 3) else "paint", t, smooth=True)
+            for i in range(3 * (seed % 2)):
+                q = i * 1.9 + seed
+                p.box((0.013 * math.cos(q) - 0.0014, 0.013 * math.sin(q) - 0.0014, 0.009), (0.013 * math.cos(q) + 0.0014, 0.013 * math.sin(q) + 0.0014, 0.0118), "plastic", srgb(("#c8a020", "#2050a0", "#c02020", "#d8d0c0")[i], "plastic"), skip="b")
+
+
+def cookie_tin(p: Mesh, r: float = 0.11, h: float = 0.075, name: str = "cookie_tin") -> None:
+    """Round, its lid off and leaning on it, the picture on the lid; paper cups inside."""
+    t = srgb("#1f3a5a", "paint")
+    p.lathe([(r * 0.985, 0.0), (r, 0.003), (r, h - 0.002), (r * 0.985, h), (r * 0.97, h - 0.002), (r * 0.97, 0.03)], "paint", 24, tint=t)
+    disc(p, (0, 0, 0.03), r * 0.97, "paper", (0.9, 0.86, 0.76, 0), 24)
+    for i in range(7):
+        q = i * 1.047
+        s = 0.062 if i < 6 else 0.0
+        biscuit(p, (s * math.cos(q), s * math.sin(q), 0.034 + 0.008 * (i % 2)), 50 * i, ("round", "star", "heart")[i % 3], i, 0.031)
+    with at(p, (0.03, -r - 0.052, 0.004), -10, pitch=-26), at(p, (0, 0, r * 1.02), pitch=90):
+        a = np.arange(28) / 28 * 2 * math.pi
+        u0, v0, u1, v1 = where("wares", name, 1, 1)
+        uv = np.c_[(u0 + u1) / 2 + (u1 - u0) / 2 * 0.98 * np.cos(a), (v0 + v1) / 2 + (v1 - v0) / 2 * 0.98 * np.sin(a)]
+        p.add(np.c_[r * 1.01 * np.cos(a), r * 1.01 * np.sin(a), np.zeros(28)], [range(28)], material("wares", name), PLAIN, uv)
+        p.lathe([(r * 1.02, -0.018), (r * 1.022, -0.002), (r * 1.01, 0.0)], "paint", 28, tint=t)
+
+
+def cutlery(p: Mesh, kind: str, long: float = 0.19) -> None:
+    """Lying along y, its business end away from whoever sits there: knife, fork, spoon. Silver plate, thin at the waist, its handle broadening."""
+    s = np.array([0, 0.04, 0.2, 0.42, 0.56, 0.62])
+    half = np.array([0.003, 0.0062, 0.0058, 0.0032, 0.0026, 0.0028]) if kind != "knife" else np.array([0.003, 0.0062, 0.0068, 0.0058, 0.005, 0.0052])
+    high = 0.0032 + 0.0026 * np.sin(s * 4.2)
+    if kind == "spoon":
+        q = np.linspace(0, 1, 7)
+        s, half, high = np.r_[s, 0.66 + 0.34 * q], np.r_[half, 0.0155 * np.sin(0.18 + q * 2.8) ** 0.7], np.r_[high, 0.0035 + 0.004 * (2 * q - 1) ** 2]
+    elif kind == "knife":
+        s, half, high = np.r_[s, 0.63, 0.8, 0.94, 1.0], np.r_[half, 0.0075, 0.0085, 0.0075, 0.0015], np.r_[high, 0.004, 0.0035, 0.003, 0.003]
+    else:
+        s, half, high = np.r_[s, 0.7, 0.76], np.r_[half, 0.0095, 0.011], np.r_[high, 0.0045, 0.004]
+    y = (s - 0.5) * long
+    m = len(s)
+    dip = -0.0022 if kind == "spoon" else 0.0008
+    v = np.vstack([np.c_[-half, y, high], np.c_[half * 0, y, high + dip * (s > 0.62) + 0.0008 * (s < 0.62)], np.c_[half, y, high]])
+    p.add(v, [(j * m + i, (j + 1) * m + i, (j + 1) * m + i + 1, j * m + i + 1) for j in range(2) for i in range(m - 1)], "chrome", smooth=True)
+    if kind == "fork":
+        for i in range(4):
+            x = -0.0093 + 0.0062 * i
+            p.add(np.array([(x - 0.0013, y[-1], 0.004), (x + 0.0013, y[-1], 0.004), (x + 0.001, long * 0.42, 0.0032), (x + 0.0006, long * 0.5, 0.0062), (x - 0.0006, long * 0.5, 0.0062), (x - 0.001, long * 0.42, 0.0032)]), [(0, 1, 2, 5), (5, 2, 3, 4)], "chrome", smooth=True)
+
+
+def bowl(p: Mesh, r: float, h: float, dye: str, inside: str = "#e8e0cc", band: str = "", sides: int = 18) -> None:
+    """Glazed, on a foot, with a wall as thick as a finger is not; band: a line painted round it."""
+    t = srgb(dye, "glaze")
+    p.lathe(rounded([(r * 0.5, 0.0), (r * 0.52, h * 0.09), (r * 0.62, h * 0.2), (r * 0.88, h * 0.55), (r * 0.985, h * 0.92), (r, h)], 1), "glaze", sides, tint=t)
+    p.lathe([(r, h), (r * 0.985, h * 1.015), (r * 0.955, h * 0.97), (r * 0.84, h * 0.58), (r * 0.5, h * 0.22), (0.0005, h * 0.18)], "glaze", sides, tint=srgb(inside, "glaze"))
+    if band:
+        p.lathe([(r * 0.935, h * 0.7), (r * 0.962, h * 0.8)], "glaze", sides, tint=srgb(band, "glaze"))
+
+
+def helping(p: Mesh, r: float, z: float, dye: str, kind: str, seed: int = 0) -> None:
+    """What is in a dish of radius r, filled to z: mash (swirled, a lump of butter running in it), berries, beans, carrots."""
+    own = np.random.default_rng(seed + 9)
+    t = srgb(dye)
+    if kind == "mash":
+        n, m = 16, 5
+        a = np.arange(n) / n * 2 * math.pi
+        rows = [np.c_[r * k * np.cos(a), r * k * np.sin(a), z + 0.034 * (1 - k**2) + 0.006 * np.sin(a * 2 + k * 9) * (0.2 < k < 0.95)] for k in np.linspace(1, 0.12, m)]
+        ink = np.vstack([np.tile(dim(t, 0.86 + 0.03 * j), (n, 1)) * np.c_[np.tile((1 + 0.07 * np.sin(a * 2 + j * 1.8 + 1))[:, None], (1, 3)), np.ones(n)] for j in range(m)])
+        v = np.vstack([*rows, [(0, 0, z + 0.03)]])
+        p.add(v, [*((j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i) for j in range(m - 1) for i in range(n)), *(((m - 1) * n + i, (m - 1) * n + (i + 1) % n, m * n) for i in range(n))], "paint", np.vstack([ink, [dim(t, 1)]]), smooth=True)
+        with at(p, (0.01, -0.008, z + 0.031), 24, pitch=6):
+            p.bevel_box((-0.015, -0.011, 0), (0.015, 0.011, 0.012), 0.004, "plastic", srgb("#d8a838", "plastic"))
+        return
+    disc(p, (0, 0, z - 0.004), r, "paint", dim(t, 0.45), 18)
+    count = {"berries": 26, "beans": 26, "carrots": 20}[kind]
+    for i in range(count):
+        q, k = i * 2.4 + float(own.uniform(-0.3, 0.3)), r * 0.9 * math.sqrt((i + 0.5) / count)
+        c = (k * math.cos(q), k * math.sin(q), z + 0.02 * (1 - (k / r) ** 2) + 0.004 * float(own.uniform(0, 1)))
+        tone = dim(t, float(own.uniform(0.75, 1.25)))
+        if kind == "berries":
+            ball(p, c, 0.0122, "glaze", tone, 6, 3)
+        elif kind == "beans":
+            w = float(own.uniform(0, 3.14))
+            d = np.array((math.cos(w), math.sin(w), float(own.uniform(-0.1, 0.1)))) * 0.034
+            p.tube([np.array(c) - d, np.array(c) + (0, 0, 0.004), np.array(c) + d], [0.003, 0.0052, 0.003], "paint", 4, tone, caps=False)
+        else:
+            with at(p, c, float(own.uniform(0, 360)), pitch=float(own.uniform(-35, 35))):
+                p.lathe([(0.0135, -0.004), (0.0135, 0.004), (0.0005, 0.0048)], "paint", 7, tint=tone)
+
+
+def bird(p: Mesh) -> None:
+    """Roast, on its platter among greens: breast, thighs, drumsticks with paper cuffs, the skin darker where it stood out toward the fire."""
+    p.lathe(rounded([(0.12, 0.0), (0.13, 0.005), (0.2, 0.014), (0.225, 0.024), (0.222, 0.027), (0.19, 0.017), (0.0005, 0.012)], 1), "chrome", 28, tint=(0.5, 0.5, 0.52, 0))
+    brown = srgb("#9a5a20")
+    n, m = 14, 9
+    s = np.linspace(0, 1, m)
+    a = np.arange(n) / n * 2 * math.pi
+    fat = np.array([0.012, 0.05, 0.078, 0.093, 0.099, 0.095, 0.08, 0.05, 0.012])
+    rows, ink = [], []
+    for j in range(m):
+        keel = 1 + 0.13 * np.exp(-((a - math.pi / 2) ** 2) / 0.5) * (0.3 < s[j] < 0.95) - 0.05 * np.exp(-((a - math.pi / 2) ** 2) / 0.02)
+        z = 0.085 + 0.012 * math.sin(s[j] * 3) + fat[j] * 0.86 * np.sin(a) * keel
+        rows.append(np.c_[np.full(n, -0.14 + 0.27 * s[j]), fat[j] * np.cos(a), np.maximum(z, 0.013)])
+        k = (0.74 + 0.42 * np.clip(np.sin(a), 0, 1)) * (1 + 0.1 * np.sin(a * 5 + j * 2.1))
+        ink.append(np.c_[np.outer(k, brown[:3]) * (1.0, 1 - 0.1 * np.sin(j * 1.3) ** 2, 0.9), np.zeros(n)])
+    p.add(np.vstack(rows), [(j * n + i, (j + 1) * n + i, (j + 1) * n + (i + 1) % n, j * n + (i + 1) % n)[::-1] for j in range(m - 1) for i in range(n)], "glaze", np.clip(np.vstack(ink), 0, 1) * (0.75, 0.75, 0.75, 1), smooth=True)
+    skin = (*(0.75 * v for v in brown[:3]), 0.0)
+    for q in (-1, 1):
+        p.tube([(0.03, q * 0.075, 0.075), (0.075, q * 0.098, 0.078), (0.115, q * 0.09, 0.088), (0.155, q * 0.065, 0.104), (0.19, q * 0.046, 0.118)], [0.024, 0.045, 0.04, 0.022, 0.0105], "glaze", 10, dim(skin, 0.92), caps=False)
+        with at(p, (0.19, q * 0.046, 0.118), 0):
+            p.tube([(-0.004, 0, -0.001), (0.026, -q * 0.008, 0.008)], [0.0125, 0.0165], "paper", 9, (0.95, 0.93, 0.88, 0))
+        p.tube([(-0.055, q * 0.08, 0.1), (-0.09, q * 0.108, 0.082), (-0.05, q * 0.118, 0.066), (-0.02, q * 0.112, 0.06)], [0.02, 0.018, 0.014, 0.008], "glaze", 8, dim(skin, 0.82))
+    for i in range(14):  # greens and a few onions round it
+        q = i * 0.449
+        c = np.array((0.178 * math.cos(q), 0.158 * math.sin(q), 0.017))
+        if i % 3 == 0:
+            ball(p, c + (0, 0, 0.011), 0.017, "glaze", srgb("#c89a58", "glaze"), 9, 5, 0.9)
+        else:
+            for t in (-1, 0, 1):
+                w = q + t * 0.9
+                p.poly([c, c + (0.022 * math.cos(w - 0.4), 0.022 * math.sin(w - 0.4), 0.014), c + (0.036 * math.cos(w), 0.036 * math.sin(w), 0.006), c + (0.022 * math.cos(w + 0.4), 0.022 * math.sin(w + 0.4), 0.014)], "paint", dim(srgb("#3f6a28"), 0.8 + 0.3 * (t == 0)))
+
+
+def record(p: Mesh, name: str) -> None:
+    """A record in its sleeve, standing on z 0 with its back at y 0; the disc looks out a little at its side."""
+    s = 0.315
+    p.box((-s / 2, -0.0045, 0), (s / 2, 0, s), "paper", srgb("#c8c0ac", "paper"), skip="fk")
+    with at(p, (0, -0.0045, s / 2)):
+        hang(p, "wares", name, s, s, 0.0)
+    a = np.linspace(-0.9, 0.9, 13)
+    p.poly([(s / 2 - 0.11 + 0.15 * math.cos(q), -0.002, s / 2 + 0.15 * math.sin(q)) for q in a], "plastic", srgb("#0c0c0e", "plastic"))
+
+
+def frost(p: Mesh, wide: float, long: float) -> None:
+    """Snow lying on the shoulders and upper arms of a coat that hangs from the origin (as `coat` makes it, so wide and so long), blown into its collar and caught here and there in its cloth."""
+    k = 1 / max(1.0, 0.6 / max(long * 0.8, 0.3))
+    for s in (-1, 1):
+        path = np.array([(s * wide * u, y, z * k, r) for u, y, z, r in ((0.1, -0.056, -0.018, 0.026), (0.17, -0.056, -0.035, 0.03), (0.36, -0.06, -0.085, 0.05), (0.47, -0.066, -0.17, 0.054), (0.53, -0.069, -0.27, 0.053))])
+        n, m = 12, 7
+        line = np.stack([np.interp(np.linspace(0, 4, n), np.arange(5), path[:, c]) for c in range(4)], -1)
+        d = np.gradient(line[:, :3], axis=0)
+        d /= np.linalg.norm(d, axis=1, keepdims=True)
+        front = np.array([0, -1.0, 0])
+        up = np.cross(d, front) * s
+        up *= np.sign(up[:, 2:3] + 1e-9)
+        a = np.linspace(math.radians(-8), math.radians(168), m + 1)
+        rows = []
+        for i in range(n):
+            e = math.sin(math.pi * min(1.0, 0.1 + 0.94 * i / (n - 1))) ** 0.45
+            t = (0.026 * np.sin((a - a[0]) / (a[-1] - a[0]) * math.pi) ** 0.6 * e * (1 + 0.25 * math.sin(i * 2.1 + s) * np.cos(a * 2)) - 0.004)
+            r = line[i, 3] + t
+            q = a + 0.1 * math.sin(i * 1.7 + s)
+            rows.append(line[i, :3] + r[:, None] * (np.cos(q)[:, None] * front + np.sin(q)[:, None] * up[i]))
+        v = np.vstack(rows)
+        w = m + 1
+        f = [(i * w + j, i * w + j + 1, (i + 1) * w + j + 1, (i + 1) * w + j) for i in range(n - 1) for j in range(m)]
+        c = v[list(f[len(f) // 2])]
+        if np.cross(c[1] - c[0], c[2] - c[0]) @ (c.mean(0) - line[n // 2, :3]) < 0:
+            f = [g[::-1] for g in f]
+        p.add(v, f, "snow", (0.5, 0.5, 0.5, 0), smooth=True)
+    own = np.random.default_rng(4)
+    for _ in range(26):  # in its cloth, more of it high up
+        x, z = float(own.uniform(-0.42, 0.42)) * wide, -0.09 - 0.62 * float(own.uniform(0, 1)) ** 1.8
+        y = -(0.05 + 0.1 * math.cos(x / (wide / 2) * math.pi / 2)) - 0.012
+        r = 0.0045 + 0.008 * float(own.uniform(0, 1)) ** 2
+        ball(p, (x, y, z), r, "snow", (0.5, 0.5, 0.5, 0), 5, 3, 0.9)
+    p.tube([(-0.07, -0.06, 0.012), (-0.03, -0.083, 0.016), (0.03, -0.085, 0.015), (0.072, -0.06, 0.012)], [0.008, 0.016, 0.015, 0.007], "snow", 7, (0.5, 0.5, 0.5, 0))  # along its collar

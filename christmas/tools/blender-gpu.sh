@@ -12,5 +12,10 @@ if [ -z "${VANTAGE_BLENDER:-}" ]; then
   exec 9>"${XDG_RUNTIME_DIR:-/tmp}/vantage-blender.lock" || exit 1
   flock -n 9 || { echo "Waiting for another Blender to finish" >&2; flock 9 || exit 1; }
 fi
+# And not beside the page's pictures or a bake either: together they do not fit into the card's 4 GB, and a bake that finds it full dies. The gpu wrapper and shoot.mjs hold this lock and say so.
+if [ -z "${VANTAGE_GPU:-}" ]; then
+  exec 8>"${XDG_RUNTIME_DIR:-/tmp}/vantage-gpu.lock" && flock 8
+  export VANTAGE_GPU=1
+fi
 # This shell holds the lock and Blender does not, so a stray helper process cannot keep it. If the shell dies, Blender goes with it.
-setpriv --pdeathsig TERM nice -n 19 "$root"/out/blender-cuda/blender-*/blender -t "${BLENDER_THREADS:-4}" "$@" 9>&-
+setpriv --pdeathsig TERM nice -n 19 "$root"/out/blender-cuda/blender-*/blender -t "${BLENDER_THREADS:-4}" "$@" 9>&- 8>&-

@@ -6,13 +6,14 @@ import { AMBIENCE, LATER, MUSIC, Shelf } from './shelf';
 import { type Listener, Soundscape } from './soundscape';
 import type { Surface, Underfoot } from './steps';
 
+export { heard } from './heard';
 export type { World } from './neighborhood';
 export type { Kind, Source } from './place';
 export type { Surface, Underfoot } from './steps';
 export type { Lot } from './stories';
 
-/** Seconds without the pointer before the sound goes to sleep. */
-const PATIENCE = 45;
+/** Seconds without the pointer before the sound goes to sleep; and in how many power cuts the payphone rings, after the first one it can be heard in. */
+const PATIENCE = 45, AGAIN = 0.28;
 
 /**
  * The page's sound. It wakes on the click that takes the pointer, because browsers allow no sound before one, and sleeps while
@@ -30,6 +31,8 @@ export class Sound {
   /** What was said before there was anything to say it to. */
   private taping = false;
   private within = 0;
+  /** Whether the payphone has rung in this visit. */
+  private rang = false;
   private events = new AbortController();
 
   constructor(private element: HTMLElement, private world: World) {
@@ -115,13 +118,21 @@ export class Sound {
   inside(how: number): void { this.within = how; if (this.scape) this.scape.home.within = how; }
 
   /** The power goes: call it at the very moment. Every circuit is silent until `back` names it, or `mains` is seen to bring it up from nothing. */
-  cut(): void { this.mains.cut(); if (this.running) this.scape?.cut(this.listener); }
+  cut(): void { this.mains.cut(); if (this.running && this.scape?.cut(this.listener, !this.rang || Math.random() < AGAIN)) this.rang = true; }
+
+  /** True while somebody rings the payphone in the dark, or is about to: until then no house should have its light back. Never without sound. */
+  get calling(): boolean { return this.running && !!this.scape?.calling; }
 
   /** One circuit has power again. */
-  back(circuit: number): void { if (this.mains.back(circuit) && this.running) this.scape?.back(circuit, this.listener); }
+  back(circuit: number): void { if (!this.mains.back(circuit)) return; if (this.running) this.scape?.back(circuit, this.listener); else this.scape?.hush(); }
 
   /** Something passes very high up and far off for so many seconds. `from` is the side it comes from, counted as the walker's yaw is, or a place it comes over. */
   bells(from: number | { x: number; z: number }, seconds: number): void { if (this.running) this.scape?.bells(from, seconds, this.listener); }
+
+  /** Whether the bell could strike this very moment. */
+  get tolls(): boolean { return this.running && !!this.scape?.tolls; }
+  /** Midnight strikes in the next town, once: twelve strokes in 42 seconds, and the last rings for twenty more. `from` is where it lies, counted as yaw is; it has a place of its own without. Best when nobody is `calling`. */
+  twelve(from?: number): void { if (this.running) this.scape?.twelve(from); }
 
   /**
    * Call every frame, before the steps of the next one. `gust` is the wind against its mean, about 0.3 to 1.7. `cover` is 0 in the open street and 1

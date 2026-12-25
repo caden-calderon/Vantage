@@ -114,6 +114,14 @@ export function earlier(world: Place): Stamp[] {
   walk([at('ladder', -3.5, 1.2), at('ladder', -2.8, 2.0)], 0.1, 0.06);
   // Someone came down the couple's walk, looked at the street, and went in again.
   walk([at('couple', 0.2, 2), at('couple', 0.4, 10.6), at('couple', 0.9, 10.9)], 0.09, 0.35); walk([at('couple', 1.0, 10.6), at('couple', 0.9, 6), at('couple', 0.5, 2)], 0.09, 0.33);
+  // Nobody builds a snowman and leaves the lawn untouched: from the steps to it, round and round it, and home. Hours ago, so half snowed in; the balls were rolled up over there, and left lanes.
+  const builders = (house: string, x: number, z: number, door: number, many: number) => {
+    for (let k = 0; k < many; k++) {
+      const small = boot(0.62 + 0.1 * k), turns = 1.6 + rand(), start = rand() * 6.3, round = Array.from({ length: 11 }, (_, i) => { const q = start + (i / 10) * turns * 6.3, r = 0.95 + 0.22 * k + 0.16 * Math.sin(i * 1.9 + k); return at(house, x + r * Math.cos(q), z + r * Math.sin(q)); });
+      walk([at(house, door + 0.3 * k, 2.2), at(house, (door + x) / 2 + normal() * 0.4, z * 0.62 + 0.5), ...round, at(house, (door + x) / 2 + 0.6 + normal() * 0.4, z * 0.55 + 0.6), at(house, door - 0.2 * k, 2.4)], 0.12, 0.42 + 0.2 * rand(), small);
+    }
+  };
+  builders('show', -4.6, 8.0, 0.4, 3); builders('den', -5.2, 6.8, 0.6, 1);
   // The park: in from the south to the tree and round it, over to the pond, up through the gap to the sled hill.
   const shoes = [boot(), boot(0.95), boot(0.75), boot(0.7)];
   shoes.forEach((s, i) => walk([[2 + i * 0.6, 33], [3 + i * 0.5, 24], [5 + i * 0.3, 15 + i * 0.3], [9 + i * 0.2, 13.8 + i * 0.3], [13.8 + 0.2 * i, 8.5], [10, 2.6 - 0.3 * i], [3.5 - 0.2 * i, 4.5], [-1.8, 9 + i * 0.4], [-3.4, 12]], 0.1, 0.42 + 0.05 * i, s, 0.62));

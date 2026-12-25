@@ -23,7 +23,7 @@ wp.config.quiet = True
 wp.init()
 wp.set_module_options({"enable_backward": False})
 CARD = "cuda:0" if wp.is_cuda_available() else "cpu"
-CIRCUITS = 20
+CIRCUITS = 21
 Each = wp.types.vector(length=CIRCUITS, dtype=wp.float32)
 UP = wp.constant(wp.vec3(0.0, 1.0, 0.0))
 C0, C1 = wp.constant(CONE[0]), wp.constant(CONE[1])
@@ -280,6 +280,7 @@ def straight(id: wp.uint64, t: Tree, p: wp.vec3, n: wp.vec3, flat: float, soft: 
             i += 1
             continue
         k = int(i)
+        node = int(i)
         if not leaf:
             k = member(t, i, wp.randf(rng))
             v = shift(t.at[k] - p)
@@ -291,8 +292,8 @@ def straight(id: wp.uint64, t: Tree, p: wp.vec3, n: wp.vec3, flat: float, soft: 
         face = facing(much[3], v / far, n, flat)
         most = brightest(much) * face / (4.0 * PI * wp.max(far * far, nearest))
         # What gives much of the light here gets many rays, spread over the lamp, or its half shadows come out as specks.
-        shots = wp.clamp(wp.int32(most / faint * t.small * 24.0), 1, 12)
-        gain = 1.0 / wp.float32(shots)
+        shots = wp.clamp(wp.int32(most / faint * t.small * 24.0), wp.where(t.small < 0.001 and (t.size[k] > 0.015 or not leaf), 7, 1), 12)
+        gain = wp.float32(1.0)
         if most < faint:
             due += wp.max(most, 0.0) / faint
             if due < 1.0:
@@ -300,24 +301,41 @@ def straight(id: wp.uint64, t: Tree, p: wp.vec3, n: wp.vec3, flat: float, soft: 
             due -= 1.0
             gain = faint / most
         turn = wp.randf(rng)
-        for shot in range(shots):
-            to = v + ball((wp.float32(shot) + wp.randf(rng)) / wp.float32(shots), turn + wp.float32(shot) * 0.618034) * t.size[k]
+        sum, way, way_s = wp.vec4(), wp.vec3(), wp.vec3()
+        all, all_s, fallen = wp.float32(0.0), wp.float32(0.0), wp.float32(0.0)
+        through = wp.int32(0)
+        shot = wp.int32(0)
+        many = int(shots)
+        while shot < many:
+            if not leaf and shot > 0:  # each ray to another of the branch's lights: a string half hidden by a door frame is half as bright, not here all and there none of it
+                k = member(t, node, wp.randf(rng))
+                v = shift(t.at[k] - p)
+            to = v + ball((wp.float32(shot % shots) + wp.randf(rng)) / wp.float32(shots), turn + wp.float32(shot) * 0.618034) * t.size[k]
+            shot += 1
             away = wp.max(wp.length(to), 1.0e-4)
             d = to / away
             face = facing(much[3], d, n, flat)
-            if face <= 0.0:
-                continue
             end = away - t.gap[k]
-            if end > lift and blocked(id, p + d * lift, d, end - lift):
-                continue
-            w = much * (gain / (4.0 * PI * wp.max(away * away, nearest)))
-            g.light += w * face
-            lum = 0.2126 * w[0] + 0.7152 * w[1] + 0.0722 * w[2]
-            g.toward += d * lum
-            g.all += lum
-            g.toward_s += d * w[3]
-            g.all_s += w[3]
-            g.each[circuit] += (lum + 0.3985 * w[3]) * face
+            if face > 0.0 and not (end > lift and blocked(id, p + d * lift, d, end - lift)):
+                through += 1
+                w = much / (4.0 * PI * wp.max(away * away, nearest))
+                sum += w * face
+                lum = 0.2126 * w[0] + 0.7152 * w[1] + 0.0722 * w[2]
+                way += d * lum
+                all += lum
+                way_s += d * w[3]
+                all_s += w[3]
+                fallen += (lum + 0.3985 * w[3]) * face
+            # Seen in part: a dozen rays cannot say how large a part, and a wall in half shade comes out as sand. There, and only there, five times as many.
+            if shot == shots and many == shots and shots >= 7 and t.small < 0.001 and through > 0 and through < shots:
+                many = shots * 6
+        gain = gain / wp.float32(many)
+        g.light += sum * gain
+        g.toward += way * gain
+        g.all += all * gain
+        g.toward_s += way_s * gain
+        g.all_s += all_s * gain
+        g.each[circuit] += fallen * gain
     return g
 
 

@@ -13,7 +13,7 @@ import { type Stamp, earlier } from './tracks';
 export const LOWEST = 0.16;
 /** Three pictures of the trodden snow. Two are windows round the walker, in cells that are drawn again as they come into them; the last holds the whole tile, coarsely. */
 export const SHARP = { side: 8, px: 2048, cells: 8 }, MIDDLE = { side: 64, px: 3072, cells: 8 };
-const WIDE = { w: 4096, h: 3584, cell: 16 };
+const WIDE = { w: 14 * W, h: 14 * D, cell: 16 };
 /** Metres to a side of the squares in which prints are looked up. */
 const BIN = 4, ACROSS = W / BIN, DOWN = D / BIN;
 /** Seconds for new snow to fill most of a fresh print. */
@@ -153,11 +153,11 @@ fn pressed(uv: vec2f, sort: vec4f, sheet: texture_2d<f32>, smp: sampler, soften:
   }
 
   /** `deep`: how far a boot sinks here, in metres. */
-  add(s: { x: number; z: number; heading: number; left: boolean }, deep: number): void {
-    const r = this.rand, stamp: Stamp = { x: s.x, z: s.z, heading: s.heading + (s.left ? 0.1 : -0.1) + (r() - 0.5) * 0.12, size: 1.02 + deep * 1.2, mirror: s.left ? -1 : 1, cell: 0, fill: 0, depth: deep * (0.9 + 0.2 * r()), born: performance.now() / 1000 };
+  add(s: { x: number; z: number; heading: number; left: boolean; size?: number }, deep: number): void {
+    const r = this.rand, stamp: Stamp = { x: s.x, z: s.z, heading: s.heading + (s.left ? 0.1 : -0.1) + (r() - 0.5) * 0.12, size: (s.size ?? 1) * (1.02 + deep * 1.2), mirror: s.left ? -1 : 1, cell: 0, fill: 0, depth: deep * (0.9 + 0.2 * r()), born: performance.now() / 1000 };
     this.press(stamp);
     // Lifted out again, the boot drags a little snow along.
-    if (deep > 0.05) this.press({ ...stamp, x: s.x - Math.sin(s.heading) * 0.13, z: s.z - Math.cos(s.heading) * 0.13, cell: CELLS.scuff, size: 0.75, depth: deep * 0.4 });
+    if (deep > 0.05) this.press({ ...stamp, x: s.x - Math.sin(s.heading) * 0.13, z: s.z - Math.cos(s.heading) * 0.13, cell: CELLS.scuff, size: 0.75 * (s.size ?? 1), depth: deep * 0.4 });
     while (this.own.length > MOST_OWN) {
       const gone = this.own.shift()!;
       this.bins(gone, (b) => { const i = this.shelf[b].indexOf(gone); if (i >= 0) this.shelf[b].splice(i, 1); });

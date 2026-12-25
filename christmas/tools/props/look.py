@@ -1,6 +1,6 @@
 """Looks at many props in one go: each named one from a few sides, on one sheet. night.py's light, but one Blender for all, so the card is held briefly.
 
-usage: tools/blender-gpu.sh -b --factory-startup -P tools/props/look.py -- NAME[:VIEW,VIEW] ... [--day] [--far] [--sodium] [--size 480x400] [--samples 24] [--across 4] [--out sheet]
+usage: tools/blender-gpu.sh -b --factory-startup -P tools/props/look.py -- NAME[:VIEW,VIEW] ... [--day] [--far] [--sodium] [--size 480x400] [--samples 24] [--across 4] [--out sheet] [--cpu]
 VIEW: front, left, right, back, close, three (the front three-quarter, at eye height), or x,y,z>x,y,z@FOV written with / instead of commas.
 """
 
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -16,8 +17,12 @@ import numpy as np
 from mathutils import Vector
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "kit")]
+import kit
 import night
-from kit import KIT, ROOT, Mesh, fresh, load
+from kit import ROOT, Mesh, fresh, load
+
+if "PROPS_OUT" in os.environ:
+    kit.KIT = Path(os.environ["PROPS_OUT"])
 
 SIDES = {"front": (0, -1, 0.15), "left": (-0.8, -0.75, 0.25), "right": (0.8, -0.75, 0.25), "back": (0.4, 1, 0.3), "side": (1, 0, 0.12), "rear": (0.62, 0.78, 0.22), "three": (-0.62, -0.78, 0.22), "high": (-0.5, -0.7, 0.8)}
 
@@ -52,7 +57,7 @@ def main() -> None:
             tint = tint.reshape(-1, 4)
             tint[white, 2] = tint[white, 0]
             o.data.color_attributes["tint"].data.foreach_set("color", tint.ravel())
-        info = json.loads((KIT / f"{name}.json").read_text())
+        info = json.loads((kit.KIT / f"{name}.json").read_text())
         ground = Mesh()
         ground.box((-60, -60, -0.4), (60, 60, 0), "snow", skip="b")
         sc.collection.objects.link(ground.object("ground"))
@@ -70,7 +75,8 @@ def main() -> None:
             if "--sodium" in flags:
                 night.point("sodium", Vector((-7, -9, 8.2)), (12, 3.1, 0.0), 0.12)
         sc.render.engine = "CYCLES"
-        night.gpu()
+        if "--cpu" not in flags:
+            night.gpu()
         c = sc.cycles
         c.samples, c.use_denoising, c.max_bounces, c.sample_clamp_indirect = int(opt["--samples"]), True, 4, 3
         sc.render.resolution_x, sc.render.resolution_y = w, h
@@ -100,7 +106,7 @@ def main() -> None:
                 e = b + Vector(SIDES[v]).normalized() * size * 1.62
                 e.z = max(e.z, 0.35)
             cam.location, cam.rotation_euler, cam.data.angle, cam.data.clip_start = e, (b - e).to_track_quat("-Z", "Y").to_euler(), math.radians(fov), 0.02
-            sc.render.filepath = f"/tmp/vantage-look-{len(shots)}.png"
+            sc.render.filepath = f"/tmp/vantage-look-{os.getpid()}-{len(shots)}.png"
             bpy.ops.render.render(write_still=True)
             i = bpy.data.images.load(sc.render.filepath)
             shots.append(np.array(i.pixels, np.float32).reshape(h, w, 4))

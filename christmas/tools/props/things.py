@@ -151,4 +151,16 @@ def wire(m: Fine, points: Sequence[Vec], r: float, far: bool, color: str = "#163
     return p
 
 
-__all__ = ["drift", "heap", "icicle", "line", "log", "ridge", "scanned", "turned", "wire"]
+MAPLE = np.array([(90, 1.0), (75, 0.6), (47, 0.94), (31, 0.55), (3, 0.74), (-32, 0.4), (-90, 0.24), (212, 0.4), (177, 0.74), (149, 0.55), (133, 0.94), (105, 0.6)], float) * (np.pi / 180, 1)
+"""The outline of a maple leaf round the place where its stem meets it: angle and how far out, its tip up."""
+
+
+def leaf_lines(rng: np.random.Generator) -> tuple[Array, Array, Array]:
+    """One leaf of size 1, flat: x and y of its corners, and how far each has curled up as it dried: the points most, one side more than the other."""
+    a, r = MAPLE.T
+    r = r * rng.uniform(0.85, 1.12, len(r))
+    x, y = np.cos(a) * r * rng.uniform(0.75, 0.95), np.sin(a) * r + 0.1
+    return x, y, np.clip(rng.uniform(0.15, 0.6) * np.abs(x) ** 1.5 + rng.uniform(-0.1, 0.45) * x + rng.uniform(0, 0.4) * np.maximum(y, 0) ** 2, 0.02, 0.8)
+
+
+__all__ = ["drift", "heap", "icicle", "leaf_lines", "line", "log", "ridge", "scanned", "turned", "wire"]

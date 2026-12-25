@@ -53,7 +53,7 @@ try {
   await Promise.all([send('Runtime.enable'), send('Page.enable'), send('Log.enable'), send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false })]);
   await send('Page.navigate', { url: `${base}?test&${process.env.QUERY ?? ''}` });
   const t0 = Date.now(); let state = {};
-  while (Date.now() - t0 < 15000 && !state.ready && !state.error) {
+  while (Date.now() - t0 < Number(process.env.WAIT ?? 15000) && !state.ready && !state.error) {
     await sleep(100);
     state = JSON.parse(await read('JSON.stringify(window.vantage ?? {})') ?? '{}');
   }
@@ -62,9 +62,9 @@ try {
   const moves = await read('vantage.moves') ?? ['walk'];
   // EVAL runs in the page before the first job; `scene` is the bridge.
   if (process.env.EVAL) await read(`((scene) => { ${process.env.EVAL} })(vantage.inside())`);
-  // HOUSE:x,z[,turn[,pitch]] stands on a lot, in its own metres: x as in tools/plan.py, z out from the front, looking at the house and turned by so many radians.
+  // HOUSE:x,z[,turn[,pitch[,up]]] stands on a lot (up: metres over the lot's ground, for the floor upstairs), in its own metres: x as in tools/plan.py, z out from the front, looking at the house and turned by so many radians.
   const { lots } = JSON.parse(readFileSync(new URL('../plan/plan.json', import.meta.url)));
-  const stand = (v) => { const [name, rest] = v.split(':'); if (!rest) return v; const l = lots.find((o) => o.name === name), [x, z, turn = 0, pitch = 0] = rest.split(',').map(Number), c = Math.cos(l.yaw), s = Math.sin(l.yaw); return [l.x + x * c + z * s, l.z - x * s + z * c, l.yaw + turn, pitch].map((n) => n.toFixed(3)).join(','); };
+  const stand = (v) => { const [name, rest] = v.split(':'); if (!rest) return v; const l = lots.find((o) => o.name === name), [x, z, turn = 0, pitch = 0, up] = rest.split(',').map(Number), c = Math.cos(l.yaw), s = Math.sin(l.yaw); return [l.x + x * c + z * s, l.z - x * s + z * c, l.yaw + turn, pitch, ...(up === undefined ? [] : [l.y + up])].map((n) => n.toFixed(3)).join(','); };
   for (const job of jobs) {
     const [name, spec] = job.split('='), [kind, place = name, extra = '', strike = process.env.STRIKE] = spec.split('@'), [said, mood] = place.split('~'), where = stand(said), at = where.includes(',') ? `[${where}]` : `'${where}'`;
     const t1 = Date.now();

@@ -7,11 +7,39 @@ from collections.abc import Callable
 from itertools import pairwise
 
 import numpy as np
+from girl import (
+    body,
+    bulk,
+    buttoned,
+    collar,
+    front,
+    garment,
+    give,
+    height,
+    in_sight,
+    knob,
+    lamp,
+    lay,
+    mattress,
+    over_chair,
+    pair_of,
+    piped,
+    pleated,
+    plump,
+    pressed,
+    seen_only,
+    show,
+    sleeve,
+    slipper,
+    spare,
+    wired,
+)
 from kit import PLAIN, Asset, Mesh, Tint, srgb
-from layout import CEIL
+from layout import CEIL, FLOOR
 from living import woven
+from prints import covered
 from rooms import digits
-from small import PAPER, flatly, ink, photo, write
+from small import PAPER, cable, flatly, ink, photo, write
 from things import (
     at,
     ball,
@@ -23,15 +51,16 @@ from things import (
     level,
     picture,
     present,
+    puff,
     quad,
     rod,
 )
-from walls import DOORS, TRIM, on
+from walls import DOORS, TRIM, on, outlet
 
 Rng = np.random.Generator
 Fn = Callable[[np.ndarray, np.ndarray], np.ndarray]
 WOOD: Tint = (0.44, 0.33, 0.25, 0)
-LINEN: Tint = (0.98, 0.92, 0.8, 0)
+LINEN: Tint = (0.55, 0.52, 0.45, 0)
 
 BED = 6.435
 """Middle of the bed. The door's leaf stands into the room up to y 5.12, so the bed keeps to the window side of the wall: 0.64 m are left between the two."""
@@ -44,115 +73,74 @@ def cloth2(p: Mesh, fn: Fn, nu: int, nv: int, mat: str, tint: Callable[[int, int
     cells(p, lambda u, v: fn(1 - u, v) - (0, 0, 0.0016), nu, nv, mat, lambda i, j: (lining or tint)(nu - 1 - i, j), smooth)
 
 
-def pillow_flat(p: Mesh, w: float, d: float, h: float, tint: Tint, dent: float = 0, seed: int = 0) -> None:
-    """Lying on z 0, its opening to the right. dent: how deep the head has left its place."""
-    def f(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-        a, b = np.sin((u - 0.5) * math.pi), np.sin((v - 0.5) * math.pi)
-        fat = ((1 - a**2) * (1 - b**2)).clip(0) ** 0.27
-        pinch = 1 - 0.07 * (1 - np.abs(a) ** 2) * np.abs(b) ** 6 - 0.0 * u
-        z = h * fat - dent * np.exp(-(((a - 0.08) / 0.42) ** 2) - (((b + 0.1) / 0.45) ** 2)) + 0.006 * np.sin(a * 9 + seed) * np.sin(b * 7 + seed * 2) * fat
-        return np.c_[a * w / 2 * (1 - 0.05 * (1 - b**2) * np.abs(a) ** 6), b * d / 2 * pinch, z]
-    cells(p, f, 8, 6, "cloth_plain", lambda i, j: dim(tint, 0.93 if i == 7 else 1.0))
-
-
-def mound(p: Mesh, x0: float, y0: float, x1: float, y1: float, z: float, tall: float, tint: Tint, seed: int = 0) -> None:
-    """Folded linen seen from above: a low swelling, steep at its edges."""
-    def f(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-        a, b = np.sin((u - 0.5) * math.pi), np.sin((v - 0.5) * math.pi)
-        fat = ((1 - a**4) * (1 - b**4)).clip(0) ** 0.4
-        return np.c_[x0 + (x1 - x0) * (a + 1) / 2, y0 + (y1 - y0) * (b + 1) / 2, z + tall * fat * (1 + 0.07 * np.sin(a * 3 + b * 4 + seed))]
-    cells(p, f, 4, 4, "cloth_plain", lambda i, j: tint)
-
-
-def slipper(p: Mesh, tint: Tint, left: bool) -> None:
-    """Open at the heel, toe to -y, trodden flat."""
-    s = -1 if left else 1
-    st = ((0.13, 0.036), (0.06, 0.04), (-0.03, 0.045), (-0.09, 0.043), (-0.125, 0.025))
-    edge = [(w, y) for y, w in st] + [(-w, y) for y, w in st[::-1]]
-    n = len(edge)
-    o = np.array(edge) + np.c_[s * 0.01 * np.clip(-np.array(edge)[:, 1] * 6, 0, 1), np.zeros(n)]
-    p.add(np.vstack([np.c_[o, np.zeros(n)], np.c_[o, np.full(n, 0.018)]]), [*[((i + 1) % n, i, n + i, n + (i + 1) % n) for i in range(n)], [n + i for i in range(n)][::-1]], "wool", dim(tint, 0.7))
-    a = np.linspace(0, math.pi, 6)
-    v = np.vstack([np.c_[w * 1.05 * np.cos(a) + s * 0.01 * min(1, max(0, -y * 6)), np.full(6, y) - 0.008 * np.sin(a) * (k == 0), 0.014 + h * np.sin(a) ** 0.7] for k, (y, w, h) in enumerate(((0.0, 0.043, 0.058), (-0.05, 0.047, 0.05), (-0.1, 0.041, 0.034), (-0.132, 0.02, 0.01)))])
-    p.add(v, [(k * 6 + i, k * 6 + i + 1, (k + 1) * 6 + i + 1, (k + 1) * 6 + i) for k in range(3) for i in range(5)], "wool", tint, smooth=True)
-    p.tube([(0.045 * math.cos(q), 0.003, 0.014 + 0.056 * math.sin(q) ** 0.7) for q in np.linspace(0.02, math.pi - 0.02, 6)], 0.009, "wool", 3, (0.85, 0.82, 0.75, 0), caps=False)
-
-
 QUILT = ("#2f4a3c", "#c9bc9a", "#7c2a2c", "#40586e", "#b98a3c", "#c9bc9a", "#5e6f4c")
 
 
-def bed(p: Mesh) -> None:
-    """Head at the wall on y 0, foot toward -y; x < 0 is her side, by the door. Better than the one in rooms.py: two halves, one slept in."""
-    x = WIDE / 2
-    p.box((-x, -LONG, 0.1), (x, 0, 0.3), "walnut", WOOD, skip="btk")
+def bed(p: Mesh) -> np.ndarray:
+    """Head at the wall on y 0, foot toward -y; x < 0 is her side, by the door: two halves, one slept in. Gives how the quilt lies."""
+    x, rail = WIDE / 2, Mesh()
     for s in (-1, 1):
-        p.box((s * x - 0.03, -LONG - 0.03, 0), (s * x + 0.03, -LONG + 0.03, 0.34), "walnut", WOOD, skip="b")
-    p.bevel_box((-x + 0.01, -LONG + 0.015, 0.27), (x - 0.01, -0.01, TOP - 0.012), 0.045, "cloth_plain", dim(LINEN, 0.9))
-    # The bottom sheet on her side, creased from one who slept badly, by day
-    def sheet_(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-        s, t = -x + 0.01 + u * (x + 0.12), 0.05 + v * 1.25
-        body = np.exp(-(((s + 0.36) / 0.2) ** 2)) * np.exp(-(((t - 0.8) / 0.5) ** 2))
-        return np.c_[s, -t, TOP + 0.004 - 0.012 * body + 0.006 * np.sin(s * 23 + t * 9 + 2 * np.sin(t * 7)) * np.sin(t * 11 + s * 4) + 0.006]
-    cells(p, lambda u, v: sheet_(1 - u, v), 8, 8, "cloth_plain", lambda i, j: LINEN)
+        a, b = sorted((s * (x - 0.014), s * (x + 0.014)))
+        p.bevel_box((a, -LONG, 0.12), (b, -0.03, 0.3), 0.005, "walnut", WOOD)
+        p.lathe([(0.02, 0), (0.03, 0.025), (0.034, 0.1), (0.034, 0.325), (0.026, 0.345), (0.0005, 0.35)], "walnut", 14, (s * x, -LONG + 0.01, 0), WOOD)
+        p.lathe([(0.024, 0), (0.033, 0.03), (0.034, 1.0), (0.021, 1.025), (0.02, 1.04), (0.037, 1.075), (0.028, 1.108), (0.0005, 1.12)], "walnut", 14, (s * (x + 0.035), -0.036, 0), WOOD)
+        rail.box((a - 0.004, -LONG, 0.1), (b + 0.004, 0, 0.32), "walnut")
+    p.bevel_box((-x, -LONG - 0.014, 0.12), (x, -LONG + 0.014, 0.3), 0.005, "walnut", WOOD)
+    rail.box((-x, -LONG - 0.018, 0.1), (x, -LONG + 0.018, 0.32), "walnut")
+    # The headboard: rails with a moulded cap, two fields between them
+    for z0, z1 in ((0.46, 0.56), (0.93, 1.0)):
+        p.bevel_box((-x - 0.01, -0.052, z0), (x + 0.01, -0.012, z1), 0.006, "walnut", WOOD)
+    p.bevel_box((-x - 0.012, -0.062, 0.995), (x + 0.012, -0.002, 1.022), 0.009, "walnut", dim(WOOD, 1.1))
+    p.bevel_box((-0.045, -0.05, 0.555), (0.045, -0.012, 0.935), 0.005, "walnut", WOOD)
+    for x0, x1 in ((-x, -0.045), (0.045, x)):
+        front(p, x0, 0.56, x1, 0.93, -0.032, "walnut", dim(WOOD, 1.05), field=True)
+    soft = mattress(WIDE, LONG, 0.27, TOP - 0.012, dim(LINEN, 0.92))
+    give(p, soft, lambda c: c[1] > -1.0 or c[2] < 0.36)
+    # The bottom sheet, creased on her side by one who slept badly, by day
+    under, rest = lay(lambda u, v: np.c_[-x - 0.09 + (WIDE + 0.18) * u, -1.36 + 1.28 * v, TOP + 0.03 + 0.025 * np.sin(u * 14 + v * 6) - 0.02 * np.exp(-(((u - 0.25) / 0.1) ** 2))], 26, 24, bulk(soft), 1.045, seconds=1.6, stiff=0.25, rub=0.7, seed=6)
+    show(p, *spare(under, rest, 13, 10), "trim", LINEN, thick=0.003, back=False, rim=False)
+    # The quilt, pulled straight on his side; it falls first as it lies, and then its corner on her side is thrown back over it
+    nu, nv, over = 24, 24, 0.27
+    edge = lambda u: -0.575 + 0.02 * np.sin(u * 8 + 1) - 0.03 * (1 - u)
+    start = lambda u, v: np.c_[-x - over + (WIDE + 2 * over) * u, (-LONG - over) * (1 - v) + edge(u) * v, TOP + 0.075 + 0.02 * np.sin(u * 9 + v * 7) * np.sin(v * 6)]
+    lies, rest = lay(start, nu, nv, bulk(soft, rail, body(under)), 1.04, floor=0.0, seconds=2.0, stiff=0.3, rub=0.74, thick=0.011, seed=8)
     dyes = [srgb(k, "cloth_plain") for k in QUILT]
-    over, z = 0.27, TOP + 0.012
+    line = srgb("#b7a98c", "cloth_plain")
 
-    def ridge(s: np.ndarray) -> np.ndarray:
-        """How far down the quilt is thrown back, across the bed."""
-        q = np.clip((0.12 - s) / 0.42, 0, 1)
-        return 0.62 * q * q * (3 - 2 * q) + 0.05 * np.clip(-s - 0.3, 0, 1)
+    def tone(i: int, j: int) -> Tint:  # squares in rows along the slant, a bound edge
+        if j == nv - 1 or i in (0, nu - 1):
+            return dim(dyes[2], 1.05)
+        a, b = i // 2, j // 2
+        return dim(dyes[(a + 2 * b) % len(dyes)], 1.05 if (a * 3 + b * 5) % 4 else 0.88)
+    show(p, lies, rest, "cloth_plain", hue=tone, thick=0.013, sewn=2, puffed=0.0045, back=False)
+    lip, t_ = lies[-1], np.linspace(0, 1, nu + 1)
+    far_ = 0.09 + 0.50 * np.clip(1 - t_ * 1.55, 0, 1) ** 0.85
 
-    def lie(s: np.ndarray, run: np.ndarray, up: np.ndarray) -> np.ndarray:
-        """A place on the quilt, from its middle and from its head end, laid over the mattress."""
-        flat_ = np.clip(s, -x - 0.012, x + 0.012)
-        side = np.abs(s) - np.abs(flat_)
-        end = LONG - 0.40 + 0.012
-        r = np.minimum(run, end)
-        foot = np.maximum(run - r, 0)
-        hang = np.maximum(side, foot)
-        wave = 0.018 * np.sin((s * 11 if True else s) + run * 9) * np.clip(hang * 6, 0, 1)
-        swell = 0.007 * np.sin(s * 42) * np.sin(run * 42) + 0.008 * np.sin(s * 6 + run * 4)
-        return np.c_[flat_ + np.sign(s) * np.where(side > 0, 0.012 + np.abs(wave), 0), -0.40 - r - np.where(foot > 0, 0.012 + np.abs(wave), 0), z + 0.022 + swell - hang + up]
-
-    nu, na, nb = 13, 3, 11
-    long = LONG - 0.40 + over
-    def main(u: np.ndarray, v: np.ndarray) -> np.ndarray:  # what lies the right way up, from the fold to the foot
-        s = (u * 2 - 1) * (x + over)
-        t0 = ridge(s)
-        return lie(s, t0 + v * (long - t0), 0.014 * np.clip(1 - v * 6, 0, 1) * (t0 > 0.05))
-    def tone(i: int, j: int) -> Tint:  # squares in rows along the slant
-        k = (i + 2 * j) % len(dyes)
-        return dim(dyes[k], 1.05 if (i * 3 + j * 5) % 4 else 0.88)
-    cells(p, lambda u, v: main(1 - u, v), nu, nb, "cloth_plain", lambda i, j: tone(nu - 1 - i, j + 3))
-    # and the part that was thrown back, showing its lining
-    m = 7
-    def back(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-        s = -(x + over) + u * (x + over + 0.10)
-        t0 = ridge(s)
-        run = t0 + v * t0 * 0.86
-        puffed = 0.05 * np.sin(np.clip(v * 1.05, 0, 1) * math.pi) ** 0.6 + 0.012 * np.sin(s * 14 + v * 5) * v
-        s2 = s + 0.10 * v * (s < 0.1)
-        return lie(np.where(s2 < -x, -x - (np.abs(s2) - x) * 0.92, s2), run, 0.012 + puffed)
-    line: Tint = srgb("#b7a98c", "cloth_plain")
-    cells(p, lambda u, v: back(1 - u, v), m, na + 2, "cloth_plain", lambda i, j: dim(dyes[2], 1.1) if j == na + 1 else dim(line, 0.94 if (i + j) % 2 else 1.03))
-    # Pillows
-    with at(p, (0.34, -0.235, TOP + 0.015), 2):
-        pillow_flat(p, 0.6, 0.39, 0.15, LINEN, 0, 1)
-    with at(p, (-0.33, -0.25, TOP + 0.018), -11):
-        pillow_flat(p, 0.6, 0.4, 0.13, dim(LINEN, 0.97), 0.055, 4)
-        with at(p, (0.15, -0.11, 0.105), 24, pitch=-20, roll=8):  # against the daylight
-            for s in (-1, 1):
-                p.poly([(s * 0.004, -0.02, 0.004), (s * 0.05, -0.042, 0.002), (s * 0.095, -0.012, -0.004), (s * 0.095, 0.024, -0.004), (s * 0.05, 0.036, 0.002), (s * 0.004, 0.024, 0.004)][::s], "cloth_plain", srgb("#2a2c4a", "cloth_plain"))
-            p.tube([(-0.095, 0.0, -0.002), (-0.11, 0.07, 0.0), (0.0, 0.1, 0.002), (0.11, 0.06, 0.0), (0.095, 0.0, -0.002)], 0.003, "cloth_plain", 3, srgb("#17171f", "cloth_plain"), caps=False)
-    # The headboard: posts, two fields
-    p.box((-x - 0.02, -0.045, 0.3), (x + 0.02, 0, 1.0), "walnut", WOOD, skip="kb")
-    p.bevel_box((-x - 0.05, -0.06, 0.985), (x + 0.05, 0.0, 1.025), 0.012, "walnut", dim(WOOD, 1.1))
-    for i in (0, 1):
-        a = -x + 0.05 + (x - 0.02) * i
-        quad(p, a, 0.66, a + x - 0.08, 0.95, "walnut", dim(WOOD, 0.5), -0.0455)
-        quad(p, a + 0.012, 0.672, a + x - 0.092, 0.938, "walnut", dim(WOOD, 1.15), -0.047)
-    for s in (-1, 1):
-        p.lathe([(0.032, 0), (0.032, 1.03), (0.018, 1.05), (0.036, 1.09), (0.001, 1.12)], "walnut", 6, (s * (x + 0.035), -0.035, 0), WOOD)
+    def turned(u: np.ndarray, v: np.ndarray) -> np.ndarray:
+        q = np.stack([np.interp(u, t_, lip[:, k]) for k in range(3)], -1)
+        t = (1 - v) * np.interp(u, t_, far_)
+        q[:, 1] -= np.maximum(t - 0.035, 0) - 0.02 * np.sin(np.clip(t / 0.035, 0, 1) * math.pi)
+        q[:, 0] += np.clip(0.45 - u, 0, 1) * t * 0.8
+        q[:, 2] = np.maximum(q[:, 2], TOP - 0.02 + 0 * t) * np.clip(t / 0.05, 0, 1) + q[:, 2] * (1 - np.clip(t / 0.05, 0, 1)) + 0.05 * np.clip(t / 0.03, 0, 1) + 0.004
+        return q
+    back_, rest = lay(turned, nu, 9, bulk(soft, rail, body(lies)), 1.03, lambda u, v: v > 1 - 1e-6, floor=0.0, seconds=1.5, stiff=0.35, rub=0.72, thick=0.013, seed=9)
+    show(p, *spare(back_, rest, 17, 6), "cloth_plain", hue=lambda i, j: dim(dyes[2], 1.05) if j == 0 or i == 0 else dim(line, (1.0, 0.95)[(i // 2 + j // 2) % 2]), lining=lambda i, j: tone(i, nv - 1 - j // 2), thick=0.013)
+    # Pillows: his plumped up, hers with the hollow of a head, a mask against the daylight on it
+    with at(p, (0.34, -0.285, TOP + 0.016), 2, pitch=3):
+        piped(p, plump(p, 0.62, 0.42, LINEN, 0.125, 18, 12, None, 1, "trim", hem=dim(LINEN, 0.85)), "trim", dim(LINEN, 0.88))
+    with at(p, (-0.335, -0.31, TOP + 0.016), -11, pitch=3):
+        lie = plump(p, 0.62, 0.43, dim(LINEN, 0.97), 0.125, 18, 12, (0.02, -0.03, 0.31, 0.235), 4, "trim", hem=dim(LINEN, 0.84))
+        piped(p, lie, "trim", dim(LINEN, 0.86))
+        silk = srgb("#2a2c4a", "cloth_plain")
+        rim = [(0.0, -0.016), (0.03, -0.034), (0.066, -0.038), (0.096, -0.018), (0.098, 0.016), (0.07, 0.034), (0.03, 0.032), (0.0, 0.024), (-0.03, 0.032), (-0.07, 0.034), (-0.098, 0.016), (-0.096, -0.018), (-0.066, -0.038), (-0.03, -0.034)]
+        c, s = math.cos(0.42), math.sin(0.42)
+        ground = lambda u, v: (0.10 + u * c - v * s, -0.09 + u * s + v * c, height(lie, 0.10 + u * c - v * s, -0.09 + u * s + v * c))
+        on_it = [np.array(ground(u, v)) for u, v in rim]
+        mid = [np.array(ground(u * 0.6, v * 0.6)) + (0, 0, 0.012) for u, v in rim]
+        n = len(rim)
+        p.add(np.vstack([np.array(on_it) + (0, 0, 0.003), mid, [np.array(ground(0, 0)) + (0, 0, 0.0125)]]), [*[(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)], *[(n + i, n + (i + 1) % n, 2 * n) for i in range(n)]], "cloth_plain", silk, smooth=True)
+        p.tube([np.array(ground(u, v)) + (0, 0, 0.005) for u, v in ((-0.097, 0.0), (-0.115, 0.05), (-0.05, 0.1), (0.04, 0.095), (0.12, 0.05), (0.098, 0.0))], 0.0035, "cloth_plain", 4, srgb("#17171f", "cloth_plain"), caps=False)
+    return lies
 
 
 def curtains(p: Mesh) -> None:
@@ -160,48 +148,44 @@ def curtains(p: Mesh) -> None:
     y, tint = 7.42 - 0.10, srgb("#8f9a7e", "curtain")
     with at(p, (0, y, 0)):
         rod(p, -4.24, -2.76, 2.14, srgb("#8a6a34", "metal"))
-        for a, b, k in ((-4.27, -3.60, 6), (-3.03, -2.74, 4)):
-            cells(p, lambda u, v, a=a, b=b, k=k: np.c_[a + (b - a) * u + 0.012 * np.sin(u * 11 + v * 4), (0.036 - 0.014 * v) * np.sin(u * k * 6.283 + 0.5 * np.sin(v * 4)), 0.66 + 1.49 * v + 0.008 * np.sin(u * 6) * (1 - v)],
-                  k * 4, 2, "curtain", lambda i, j: dim(tint, (0.72, 1.0, 1.08, 0.9)[i % 4]), True)
+        for a, b, k, seed, lean in ((-4.25, -3.62, 7, 4, 0.02), (-3.04, -2.74, 4, 9, -0.008)):
+            pleated(p, a, b, 0.80, 2.14, tint, folds=k, deep=0.055, seed=seed, lean=lean)
 
 
-def lamp(a: Asset, k: float, much: float) -> None:
-    """The pair from her mother: rose-coloured china under a pleated shade. much 0: off."""
-    p = a.near
-    p.lathe([(r * k, z * k) for r, z in ((0.07, 0), (0.062, 0.026), (0.1, 0.11), (0.104, 0.18), (0.055, 0.275), (0.012, 0.315), (0.012, 0.42))], "plastic", 8, tint=srgb("#b07a78", "plastic"))
-    if much:
-        n = 28  # fourteen pleats, each with a bright and a dim side
-        t, odd = np.arange(n + 1) / n * 2 * math.pi, np.arange(n + 1) % 2
-        rings = [np.c_[(x * k - 0.004 + 0.008 * odd) * np.cos(t), (x * k - 0.004 + 0.008 * odd) * np.sin(t), np.full(n + 1, z * k)] for x, z in ((0.205, 0.38), (0.167, 0.50), (0.12, 0.64))]
-        light = [np.array([glow(c, 1.7 * m * (1.12 if q else 0.74)) for q in odd]) for c, m in (("#ffb45c", 0.6), ("#ffc070", 1.0), ("#ffb45c", 0.5))]
-        p.add(np.vstack(rings), [(j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i) for j in range(2) for i in range(n)], "lit", np.vstack(light), smooth=True)
-        a.lamp("table", (0, 0, 0.5 * k), much, room="parents", size=0.03)
-        return
-    prof = ((0.205, 0.38), (0.12, 0.64))
-    p.lathe([(r * k, z * k) for r, z in prof], "curtain", 14, tint=PLAIN)
+ROSE = ((0.07, 0), (0.062, 0.026), (0.1, 0.11), (0.104, 0.18), (0.055, 0.275), (0.014, 0.315), (0.012, 0.42))
+"""The foot of the pair of lamps from her mother: rose-coloured china under a pleated shade."""
 
 
 def stand(p: Mesh, w: float, d: float = 0.42, h: float = 0.54) -> None:
     """A night table of two drawers, its back at y 0."""
-    p.box((-w / 2, -d, 0.04), (w / 2, 0, h - 0.025), "walnut", WOOD, skip="kbt")
-    p.bevel_box((-w / 2 - 0.012, -d - 0.016, h - 0.025), (w / 2 + 0.012, 0, h), 0.008, "walnut", dim(WOOD, 1.08))
-    for z0, z1 in ((0.07, 0.275), (0.29, 0.495)):
-        p.box((-w / 2 + 0.018, -d - 0.016, z0), (w / 2 - 0.018, -d, z1), "walnut", dim(WOOD, 1.05), skip="k")
-        quad(p, -w / 2 + 0.04, z0 + 0.024, w / 2 - 0.04, z1 - 0.024, "walnut", dim(WOOD, 0.45), -d - 0.0165)
-        quad(p, -w / 2 + 0.047, z0 + 0.031, w / 2 - 0.047, z1 - 0.031, "walnut", dim(WOOD, 1.18), -d - 0.0175)
-        ball(p, (0, -d - 0.03, (z0 + z1) / 2), 0.0155, "chrome", srgb("#b08a40", "chrome"), 6, 2)
+    x = w / 2
+    p.box((-x, -d + 0.004, 0.03), (x, 0, h - 0.022), "walnut", WOOD, skip="kbtf")
+    p.bevel_box((-x - 0.012, -d - 0.014, h - 0.022), (x + 0.012, 0, h), 0.007, "walnut", dim(WOOD, 1.08))
+    for s in (-1, 1):
+        a, b = sorted((s * x, s * (x - 0.02)))
+        p.box((a, -d, 0.0), (b, -d + 0.03, h - 0.022), "walnut", WOOD, skip="bt")
+    p.box((-x + 0.02, -d + 0.02, 0.0), (x - 0.02, -d + 0.03, 0.05), "walnut", dim(WOOD, 0.4), skip="bktlr")
+    for z0, z1 in ((0.04, 0.062), (0.272, 0.286), (0.5, h - 0.022)):
+        quad(p, -x + 0.02, z0, x - 0.02, z1, "walnut", dim(WOOD, 0.95), -d)
+    for z0, z1 in ((0.062, 0.272), (0.286, 0.5)):
+        front(p, -x + 0.02, z0, x - 0.02, z1, -d, "walnut", dim(WOOD, 1.1), field=w > 0.3)
+        knob(p, 0, -d - 0.0125, (z0 + z1) / 2, 0.0155)
 
 
 def chair_(p: Mesh) -> None:
     """From the dining room set, one that wobbles; front to -y, its seat at 0.485."""
     for s in (-1, 1):
-        p.tube([(s * 0.195, -0.18, 0.43), (s * 0.20, -0.20, 0)], [0.022, 0.014], "walnut", 4, WOOD, caps=False)
-        p.tube([(s * 0.185, 0.24, 0), (s * 0.185, 0.2, 0.45), (s * 0.18, 0.265, 1.0)], [0.015, 0.02, 0.015], "walnut", 4, WOOD, caps=False)
-        p.tube([(s * 0.197, -0.19, 0.2), (s * 0.185, 0.22, 0.2)], 0.009, "walnut", 3, WOOD, caps=False)
+        p.tube([(s * 0.195, -0.18, 0.43), (s * 0.197, -0.19, 0.22), (s * 0.20, -0.20, 0)], [0.021, 0.017, 0.012], "walnut", 6, WOOD, caps=False)
+        p.tube([(s * 0.185, 0.24, 0), (s * 0.185, 0.2, 0.45), (s * 0.183, 0.225, 0.74), (s * 0.18, 0.268, 1.0), (s * 0.18, 0.27, 1.012)], [0.014, 0.019, 0.017, 0.014, 0.006], "walnut", 6, WOOD)
+        p.tube([(s * 0.197, -0.19, 0.2), (s * 0.185, 0.22, 0.2)], 0.0085, "walnut", 5, WOOD, caps=False)
     p.box((-0.2, -0.2, 0.375), (0.2, 0.2, 0.44), "walnut", WOOD, skip="bt")
-    p.bevel_box((-0.225, -0.22, 0.43), (0.225, 0.2, 0.485), 0.02, "cloth_plain", srgb("#6a4a48", "cloth_plain"))
+    puff(p, (-0.225, -0.22, 0.43), (0.225, 0.2, 0.485), 0.025, "cloth_plain", srgb("#6a4a48", "cloth_plain"), 0.006, 2, skip="b")
     for z in (0.6, 0.76, 0.92):
-        p.box((-0.18, 0.215 + 0.07 * (z - 0.6), z), (0.18, 0.232 + 0.07 * (z - 0.6), z + 0.075), "walnut", WOOD)
+        y = 0.213 + 0.2 * max(0.0, z - 0.72) * 0.75
+        bow = lambda u, v, z=z, y=y, k=1: np.c_[(u - 0.5) * 0.36, y + 0.022 * np.sin(u * math.pi) + 0.012 * v, z + 0.07 * v + 0.008 * np.sin(u * math.pi) * v]
+        p.grid(bow, 5, 1, "walnut", WOOD)
+        p.grid(lambda u, v, bow=bow: bow(1 - u, v) + (0, 0.014, 0), 5, 1, "walnut", WOOD)
+        p.grid(lambda u, v, bow=bow: bow(u, 1 + 0 * v) + np.c_[0 * u, 0.014 * v, 0 * u], 5, 1, "walnut", dim(WOOD, 1.1))
 
 
 def closet(a: Asset, rng: Rng) -> None:
@@ -235,32 +219,13 @@ def disc_ring(p: Mesh, r: float) -> None:
 
 
 # --- Cloth and shoes
-def hung(p: Mesh, w: float, long: float, tint: Tint, seed: int = 0, mat: str = "cloth_plain", sleeves: float = 0.5, deep: float = 0.045, flare: float = 1.0, n: int = 8, sides: tuple[int, ...] = (-1, 1), waist: float = 0) -> None:
-    """On a wire hanger, its hook over the origin, seen from -y: a closed sleeve of cloth from neck to hem, in few faces, for a rail full of them."""
-    p.tube([(0.016, 0, -0.004), (0.002, 0, 0.018), (0, 0, -0.07)], 0.002, "metal", 3, caps=False)
-    t = np.arange(n + 1) / n * 2 * math.pi
-    rows = ((-0.075, 0.10, 0.5), (-0.10, 0.40, 0.55), (-0.145, 1.0, 0.75), (-0.145 - long * 0.38, 0.90, 1.0), (-0.1 - long, 1.02 * flare, 1.15))
-    if waist:  # belted: drawn in, and in pleats below
-        rows = (*rows[:3], (-0.1 - long * 0.40, waist, 0.8), (-0.1 - long * 0.47, waist * 1.12, 0.95), (-0.1 - long, 1.08 * flare, 1.5))
-    v, e = [], []
-    for k, (z, a, b) in enumerate(rows):
-        fold = 1 + ((0.17 if not waist else 0.3 * (k > 3)) * np.sin(t * (n // 2) + seed + 0.4 * k) if k > 2 else 0 * t)
-        v.append(np.c_[a * w / 2 * np.sign(np.cos(t)) * np.abs(np.cos(t)) ** 0.75, b * deep * np.sin(t) * fold, np.full(n + 1, z) + 0.012 * np.sin(t * 2 + seed) * (k > 3)])
-        e.append(np.c_[np.outer(np.where(np.sin(t * (n // 2) + seed) < -0.3, 0.8, 1.0) if k > 2 else 0 * t + 1, tint[:3]), 0 * t])
-    m = n + 1
-    p.add(np.vstack(v), [(k * m + i + 1, k * m + i, (k + 1) * m + i, (k + 1) * m + i + 1) for k in range(len(rows) - 1) for i in range(n)], mat, np.clip(np.vstack(e), 0, 1), smooth=True)
-    if sleeves:
-        for s in sides:
-            p.tube([(s * w * 0.42, 0, -0.145), (s * w * 0.55, 0, -0.17 - sleeves * 0.45), (s * w * 0.53, -0.012, -0.16 - sleeves)], [0.05, 0.05, 0.038], mat, 5, dim(tint, 0.9), caps=False)
-
-
 def shoe(p: Mesh, tint: Tint, left: bool, long: float = 0.26, sole: Tint | None = None, heel: float = 0.0, plain: bool = False, mat: str = "plastic") -> None:
     """Low, laced, its toe to -y."""
     s = -1 if left else 1
     st = ((0.5, 0.030, 0.052), (0.40, 0.035, 0.074), (0.0, 0.039, 0.076), (-0.26, 0.046, 0.050), (-0.42, 0.036, 0.040), (-0.5, 0.012, 0.022))
-    a = np.linspace(0, math.pi, 5)
-    v = np.vstack([np.c_[w * np.cos(a) + s * 0.012 * math.sin(max(0, -y) * 5), np.full(5, y * long), 0.02 + heel * max(0, y + 0.1) + (h - 0.02) * np.sin(a) ** 0.6] for y, w, h in st])
-    p.add(v, [(k * 5 + i, k * 5 + i + 1, (k + 1) * 5 + i + 1, (k + 1) * 5 + i) for k in range(len(st) - 1) for i in range(4)], mat, tint, smooth=True)
+    a = np.linspace(0, math.pi, 7)
+    v = np.vstack([np.c_[w * np.cos(a) + s * 0.012 * math.sin(max(0, -y) * 5), np.full(7, y * long), 0.02 + heel * max(0, y + 0.1) + (h - 0.02) * np.sin(a) ** 0.6] for y, w, h in st])
+    p.add(v, [(k * 7 + i, k * 7 + i + 1, (k + 1) * 7 + i + 1, (k + 1) * 7 + i) for k in range(len(st) - 1) for i in range(6)], mat, tint, smooth=True)
     if plain:
         p.poly([(0.02 * math.cos(q), long * 0.29 + 0.042 * math.sin(q), 0.0785 + heel * 0.35 + 0.004 * math.sin(q)) for q in np.arange(6) * math.pi / 3], "cloth_plain", srgb("#2a2420", "cloth_plain"))
         return
@@ -346,10 +311,11 @@ def dollhouse(p: Mesh) -> None:
         del a
 
 
-def wrapping(p: Mesh, rng: Rng) -> None:
+def wrapping(p: Mesh, rng: Rng, lies: np.ndarray) -> None:
     """On his half of the quilt: the roll, the paper run out from it under the house, scissors, tape, a card with nothing on it yet."""
     red, gold = ink(RED), ink(GOLD)
-    with at(p, (-4.80, 6.705, TOP + 0.052), 24):
+    up = lambda x, y: height(lies, y - BED, -6.15 - x) + 0.011
+    with at(p, (-4.80, 6.705, max(up(-4.80 + a, 6.705 + b) for a in np.linspace(-0.36, 0.26, 7) for b in np.linspace(-0.3, 0.3, 7)) + 0.006), 24):
         dollhouse(p)
         x0, x1 = -0.37, 0.27
         def run(u: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -365,17 +331,16 @@ def wrapping(p: Mesh, rng: Rng) -> None:
             t = np.arange(10) * 0.6283 * s
             p.poly([(x, 0.297 - 0.029 * math.cos(k), 0.028 + 0.029 * math.sin(k)) for k in t][::-1], "paper", PAPER)
             p.poly([(x - s * 0.001, 0.297 - 0.018 * math.cos(k), 0.028 + 0.018 * math.sin(k)) for k in t][::-1], "paper", ink("#3a2a1c"))
-    z = TOP + 0.052
-    with at(p, (-4.455, 6.50, z), 118):
+    with at(p, (-4.455, 6.50, up(-4.455, 6.50)), 118):
         scissors(p)
-    with at(p, (-4.43, 6.70, z - 0.002), -52):
+    with at(p, (-4.43, 6.70, up(-4.43, 6.70) - 0.002), -52):
         dispenser(p)
-    with at(p, (-4.40, 6.89, z), 14):  # the card, and a pen across it
+    with at(p, (-4.40, 6.89, up(-4.40, 6.89)), 14):  # the card, and a pen across it
         p.box((-0.045, -0.03, 0), (0.045, 0.03, 0.002), "paper", PAPER, skip="b")
         p.poly([(0.038 * math.cos(q) - 0.024, 0.013 * math.sin(q) + 0.012, 0.0028) for q in np.arange(6)], "paper", ink("#2c5a34"))
         p.tube([(-0.06, -0.018, 0.007), (0.05, 0.012, 0.007), (0.066, 0.0165, 0.006)], [0.004, 0.004, 0.001], "plastic", 5, srgb("#1c3a7a", "plastic"))
     for k, (x, y, yaw) in enumerate(((-4.62, 6.36, 34), (-4.50, 6.30, -12))):  # off-cuts, curling
-        with at(p, (x, y, z - 0.004), yaw):
+        with at(p, (x, y, up(x, y) - 0.004), yaw):
             cloth2(p, lambda u, v, k=k: np.c_[(u - 0.5) * 0.2, (v - 0.5) * 0.035, 0.003 + 0.032 * (2 * u - 1) ** 2 * (1 + 0.5 * k)], 5, 1, "paper", lambda i, j: red, lambda i, j: PAPER)
     with at(p, (-3.93, 6.44, 0)):
         crumple(p, 0.05, red, 9)
@@ -416,10 +381,7 @@ def hers(p: Mesh) -> None:
         for s in (-1, 1):
             p.poly([(0, -0.085, 0.034), (s * 0.112, -0.085, 0.003), (s * 0.112, 0.085, 0.003), (0, 0.085, 0.034)][::s], "paper", ink("#3a5a78"))
             p.poly([(0, -0.084, 0.030), (s * 0.106, -0.084, 0.0), (s * 0.106, -0.0841, 0.0045), (0, -0.0841, 0.034)][::s], "paper", PAPER)
-        n = np.array([0.031, 0, 0.112]) / math.hypot(0.031, 0.112)
-        lay = lambda x, y: (0.112 * x, y, 0.034 - 0.031 * x + 0.001 * n[2])
-        p.poly([lay(0.12, -0.05), lay(0.88, -0.05), lay(0.88, 0.02), lay(0.12, 0.02)], "paper", ink("#c8a860"))
-        p.poly([lay(0.2, 0.04), lay(0.8, 0.04), lay(0.8, 0.055), lay(0.2, 0.055)], "paper", ink("#e0d8c0"))
+        covered(p, "wares", "cover_love", 0.112, 0.17, lambda u, v: np.c_[0.112 * u, -0.085 + 0.17 * v, 0.0348 - 0.031 * u], 1, 1)
     with at(p, (0.075, -0.285, 0), -28):  # hand cream, squeezed from the middle
         v = [(0.0125, -0.045, 0.012), (0.016, -0.01, 0.010), (0.021, 0.055, 0.003)]
         p.tube([(0, y, z) for _, y, z in v], [r for r, _, _ in v], "plastic", 8, srgb("#c9b2a4", "plastic"))
@@ -431,7 +393,7 @@ def hers(p: Mesh) -> None:
             p.poly([(-0.0008, 0, 0.0078), (0.0008, 0, 0.0078), (0.0008 + k * math.cos(q), k * math.sin(q), 0.0078), (-0.0008 + k * math.cos(q), k * math.sin(q), 0.0078)], "paper", ink("#141414"))
         p.box((-0.003, 0.018, 0.001), (0.003, 0.034, 0.003), "chrome", skip="b")
         p.bevel_box((-0.016, 0.032, 0), (0.016, 0.040, 0.005), 0.002, "chrome")
-    p.lathe([(0.024, 0), (0.03, 0.088), (0.025, 0.05), (0.0005, 0.049)], "ice", 8, (-0.165, -0.13, 0), (0.75, 0.78, 0.74, 0))
+    p.lathe([(0.024, 0), (0.03, 0.088), (0.025, 0.05), (0.0005, 0.049)], "ice", 16, (-0.165, -0.13, 0), (0.75, 0.78, 0.74, 0))
 
 
 def his(p: Mesh) -> None:
@@ -453,28 +415,50 @@ def his(p: Mesh) -> None:
 def chest(p: Mesh) -> None:
     """Back at y 0, 1.04 wide, 0.84 high, six drawers; one was left in a hurry."""
     w, d, h = 0.52, 0.42, 0.84
-    p.box((-w, -d, 0.05), (w, 0, h - 0.03), "walnut", WOOD, skip="kbt")
-    p.bevel_box((-w - 0.02, -d - 0.022, h - 0.03), (w + 0.02, 0, h), 0.009, "walnut", dim(WOOD, 1.08))
-    for s in (-1, 1):
-        p.box((s * w - 0.03 * (s > 0), -d - 0.004, 0), (s * w + 0.03 * (s < 0), -d + 0.05, 0.05), "walnut", dim(WOOD, 0.8), skip="bt")
+    p.box((-w, -d + 0.004, 0.05), (w, 0, h - 0.026), "walnut", WOOD, skip="kbtf")
+    p.bevel_box((-w - 0.02, -d - 0.022, h - 0.026), (w + 0.02, 0, h), 0.008, "walnut", dim(WOOD, 1.08))
+    p.bevel_box((-w - 0.008, -d - 0.01, 0.045), (w + 0.008, 0, 0.075), 0.005, "walnut", dim(WOOD, 1.02))
+    for s in (-1, 1):  # bracket feet
+        a, b = sorted((s * (w + 0.004), s * (w - 0.07)))
+        p.box((a, -d - 0.006, 0), (b, -d + 0.02, 0.046), "walnut", dim(WOOD, 0.85), skip="bt")
+    p.box((-w + 0.07, -d + 0.03, 0), (w - 0.07, -d + 0.04, 0.05), "walnut", dim(WOOD, 0.2), skip="bktlr")
+    cols, rows = (-w, -w + 0.022, -0.011, 0.011, w - 0.022, w), (0.075, 0.095, 0.325, 0.341, 0.571, 0.587, 0.806, h - 0.026)
+    for k in (0, 2, 4):
+        quad(p, cols[k], rows[0], cols[k + 1], rows[-1], "walnut", WOOD, -d)
+    for i in (1, 3):
+        for k in (0, 2, 4, 6):
+            quad(p, cols[i], rows[k], cols[i + 1], rows[k + 1], "walnut", WOOD, -d)
     for j in range(3):
         for i in (0, 1):
-            x0, x1 = -w + 0.02 + 0.5 * i, -w + 0.51 + 0.5 * i
-            z0, z1 = 0.08 + 0.24 * j, 0.306 + 0.24 * j
-            pull = 0.105 if (i, j) == (0, 2) else 0
+            x0, x1, z0, z1 = cols[1 + 2 * i], cols[2 + 2 * i], rows[1 + 2 * j], rows[2 + 2 * j]
+            pull = 0.105 if (i, j) == (0, 2) else 0.012 if (i, j) == (1, 1) else 0
             y = -d - pull
             if pull:
-                p.box((x0 + 0.01, y, z0 + 0.012), (x1 - 0.01, -d, z1 - 0.022), "walnut", dim(WOOD, 0.8), skip="ktf")
-                level(p, x0 + 0.01, y, x1 - 0.01, -d + 0.001, z1 - 0.07, "oak", (0.2, 0.16, 0.12, 0))
-                for a, b, q, c in ((0.03, 0.2, 0.012, "#c9b6ae"), (0.19, 0.33, -0.004, "#6a7a94"), (0.32, 0.44, 0.006, "#d8d0bc")):
-                    mound(p, x0 + a, y + 0.004, x0 + b, -d + 0.03, z1 - 0.07, 0.056 + q, srgb(c, "cloth_plain"), round(a * 100))
-                cells(p, lambda u, v, x0=x0, y=y, z1=z1: np.c_[x0 + 0.24 + 0.035 * (0.5 - u) * (1 + 0.6 * np.sin(v * 5)) + 0.02 * v * v, np.where(v < 0.25, y + 0.03 - 0.16 * v, y - 0.027 + 0.004 * np.sin(v * 13)), np.where(v < 0.25, z1 + 0.004, z1 + 0.004 - (v - 0.25) * 0.36)],
-                       2, 6, "cloth_plain", lambda i, j: srgb("#b08a74", "cloth_plain"))
-            p.box((x0 + 0.004, y - 0.018, z0), (x1 - 0.004, y, z1), "walnut", dim(WOOD, 1.05), skip="k" if not pull else "")
-            quad(p, x0 + 0.03, z0 + 0.026, x1 - 0.03, z1 - 0.026, "walnut", dim(WOOD, 0.45), y - 0.0185)
-            quad(p, x0 + 0.038, z0 + 0.034, x1 - 0.038, z1 - 0.034, "walnut", dim(WOOD, 1.18), y - 0.0195)
-            for x in ((x0 + x1) / 2 - 0.11, (x0 + x1) / 2 + 0.11):
-                ball(p, (x, y - 0.032, (z0 + z1) / 2), 0.016, "chrome", srgb("#b08a40", "chrome"), 4, 2)
+                quad(p, x0, z0, x1, z1, "walnut", (0.02, 0.015, 0.01, 0), -d - 0.0004)
+            front(p, x0, z0, x1, z1, y, "walnut", dim(WOOD, 1.1), field=True) if not pull else open_front(p, x0, z0, x1, z1, y)
+            for x in (x0 + 0.13, x1 - 0.13):
+                knob(p, x, y - 0.0125, (z0 + z1) / 2, 0.0165)
+            if pull > 0.1:
+                for x in (x0 + 0.008, x1 - 0.016):
+                    p.box((x, y + 0.008, z0 + 0.012), (x + 0.008, -d, z1 - 0.03), "oak", (0.4, 0.32, 0.25, 0), skip="kb")
+                level(p, x0 + 0.01, y, x1 - 0.01, -d, z1 - 0.09, "oak", (0.2, 0.16, 0.12, 0))
+                hard = Mesh()
+                hard.box((x0 - 0.02, y - 0.004, z0), (x1 + 0.02, y + 0.012, z1 + 0.001), "oak")
+                for a, b, c, up in ((0.02, 0.17, "#c9b6ae", 0.0), (0.17, 0.31, "#6a7a94", 0.012), (0.31, 0.46, "#d8d0bc", -0.006)):  # folded, and dug through
+                    with at(p, (x0 + (a + b) / 2, y + 0.118 + 6 * abs(up) * 0.4, z1 - 0.088), 300 * up):
+                        pressed(p, b - a - 0.006, 0.2, 4, 0.0185 + up / 4, "cloth_plain", srgb(c, "cloth_plain"), seed=round(a * 100), wob=0.005)
+                hard.box((x0 + 0.02, y + 0.012, z0), (x1, -d + 0.03, z1 - 0.004), "oak")
+                x, rest = lay(lambda u, v, x0=x0, y=y, z1=z1: np.c_[x0 + 0.20 + 0.07 * u + 0.02 * v, y - 0.17 + 0.25 * v, z1 + 0.03 + 0.01 * np.sin(u * 5)], 4, 10, bulk(hard), 1.04, lambda u, v: v > 0.95, seconds=1.2, stiff=0.15, rub=0.6, seed=3)  # a stocking caught in it
+                show(p, x, rest, "cloth_plain", srgb("#b08a74", "cloth_plain"), thick=0.004)
+
+
+def open_front(p: Mesh, x0: float, z0: float, x1: float, z1: float, y: float) -> None:
+    """A drawer's front that has come out of its opening: one sees its edges."""
+    p.bevel_box((x0 + 0.003, y - 0.0065, z0 + 0.003), (x1 - 0.003, y + 0.012, z1 - 0.003), 0.0025, "walnut", dim(WOOD, 1.1))
+    m, t = 0.036, dim(WOOD, 1.1)
+    for g, h, k in ((0.0, 0.0069, 0.42), (0.005, 0.0072, 1.0)):
+        quad(p, x0 + m + g, z0 + m + g, x1 - m - g, z1 - m - g, "walnut", dim(t, k), y - h)
+    quad(p, x0 + m + 0.019, z0 + m + 0.019, x1 - m - 0.019, z1 - m - 0.019, "walnut", dim(t, 1.05), y - 0.0076)
 
 
 def mirror(p: Mesh, w: float, h: float) -> None:
@@ -485,14 +469,15 @@ def mirror(p: Mesh, w: float, h: float) -> None:
     n = len(loops[0])
     for k, m in ((0, 0.8), (1, 1.25), (2, 0.85)):
         p.add(np.vstack(loops[k : k + 2]), [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)], "metal", dim(gilt, m), smooth=True)
-    p.poly(loops[3], "chrome", (0.6, 0.61, 0.61, 0))
+    mid = loops[3].mean(0)
+    p.add(np.vstack([loops[3], mid + (loops[3] - mid) * 0.9]), [*[(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)], tuple(range(n, 2 * n))], "chrome", np.array([(0.62, 0.58, 0.5, 0)] * n + [(0.94, 0.95, 0.95, 0)] * n))
 
 
 def on_chest(p: Mesh) -> None:
     """z 0 its top, front -y; mirror behind."""
-    n = 18
-    t = np.arange(n) / n * 2 * math.pi  # a runner of lace
-    p.poly([(0.30 * math.cos(q) * (1 if i % 2 else 0.95), -0.2 + 0.135 * math.sin(q) * (1 if i % 2 else 0.93), 0.0015) for i, q in enumerate(t)], "cloth_plain", (1.0, 0.94, 0.8, 0))
+    # A runner of lace, its end over the edge
+    q = np.array([(-0.36, 0.0014, -0.06), (0.36, 0.0014, -0.06), (0.36, 0.0014, -0.36), (-0.36, 0.0014, -0.36)])
+    p.poly([(x, y, z) for x, z, y in q[::-1]], "lace", PLAIN, np.array([(x, y) for x, _, y in q[::-1]]))
     with at(p, (-0.27, -0.15, 0.002), 14):  # the jewellery box, open
         a, b, c = 0.105, 0.07, 0.06
         box, velvet = (0.36, 0.2, 0.16, 0), srgb("#6a1c2a", "cloth_plain")
@@ -531,19 +516,20 @@ def on_chest(p: Mesh) -> None:
 
 def yesterday(p: Mesh) -> None:
     """On the chair: his flannel shirt over its back, work trousers, the belt with his tools, where the seat is at 0.485."""
-    def shirt(u: np.ndarray, v: np.ndarray) -> np.ndarray:  # over the top slat, longer behind
-        s = (v - 0.42) * 0.92
-        x = (u - 0.5) * (0.43 + 0.05 * np.cos(v * 7)) + 0.012 * np.sin(v * 9)
-        y = np.where(s < 0, 0.203, np.where(s < 0.05, 0.203 + s * 1.5, 0.283)) + 0.012 * np.sin(u * 17 + v * 3) * (np.abs(s - 0.02) > 0.06) - np.where(s < 0, 0.05 * np.clip(-s, 0, 1), 0)
-        z = 1.012 - np.where(s < 0, -s, np.where(s < 0.05, 0, s - 0.05)) + 0.012 * np.sin(u * math.pi)
-        return np.c_[x, y, z]
-    cells(p, shirt, 8, 10, "cloth_plain", lambda i, j: srgb(("#a02422", "#5a1a1a", "#1a1516")[i % 2 + j % 2], "cloth_plain"))
-    p.tube([(-0.2, 0.185, 0.97), (-0.245, 0.165, 0.80), (-0.225, 0.14, 0.60)], [0.045, 0.045, 0.034], "cloth_plain", 6, srgb("#6a1c1c", "cloth_plain"))
-    with at(p, (0.01, -0.02, 0.485), 6):
-        p.bevel_box((-0.175, -0.15, 0), (0.175, 0.15, 0.05), 0.022, "cloth_plain", srgb("#34435a", "cloth_plain"))
-        p.grid(lambda u, v: np.c_[-0.13 + 0.15 * (1 - u), -0.145 - 0.035 * np.sin(np.clip(v * 3, 0, 1.57)), 0.045 - 0.36 * v + 0.004 * np.sin(u * 9)], 3, 5, "cloth_plain", srgb("#2e3c52", "cloth_plain"))
+    check = lambda i, j: srgb(("#a02422", "#5a1a1a", "#1a1516")[i % 2 + j % 2], "cloth_plain")
+    red = srgb("#6a1c1c", "cloth_plain")
+    skin = over_chair(p, "cloth_plain", red, half=0.212, top=1.03, low=0.555, y=0.247, lean=0.15, thick=0.056, tone=check, n=24, even=14, seed=5, sleeves=0.44, cuff=dim(red, 0.8))
+    collar(p, skin, "cloth_plain", dim(red, 1.15))
+    buttoned(p, skin, "cloth_plain", dim(red, 1.1), 2, 14)
+    with at(p, (0.01, -0.02, 0.485), 6):  # work trousers folded in four, one leg slid off in front
+        jeans = srgb("#34435a", "cloth_plain")
+        pressed(p, 0.35, 0.28, 4, 0.0145, "cloth_plain", jeans, seed=3, wob=0.006, hem=dim(jeans, 0.85))
+        seat = Mesh()
+        puff(seat, (-0.24, -0.205, -0.06), (0.24, 0.2, 0.001), 0.022, "cloth_plain", PLAIN, 0.004, 2)
+        x, rest = lay(lambda u, v: np.c_[-0.155 + 0.15 * u, -0.10 - 0.44 * (1 - v), 0.011 + 0.002 * np.sin(u * 7)], 5, 11, bulk(seat), 1.0, lambda u, v: v > 0.92, floor=-0.48, seconds=1.2, stiff=0.3, thick=0.011, seed=2)
+        show(p, x, rest, "cloth_plain", dim(jeans, 0.95), thick=0.012)
     hide = srgb("#7a4a26", "plastic")
-    with at(p, (0.06, -0.05, 0.54), -14):  # the belt
+    with at(p, (0.06, -0.05, 0.547), -14):  # the belt
         t = np.linspace(-0.6, 3.9, 13)
         for a, b in pairwise(t):
             q, o = ([(m * math.cos(k), (m - 0.05) * math.sin(k)) for k in (a, b)] for m in (0.15, 0.147))
@@ -572,18 +558,17 @@ def fill(p: Mesh, rng: Rng) -> None:
     """The closet: her dresses, his few shirts, and what the children must not find."""
     rail = -2.2
     hers_, his_ = ("#7a2a3a", "#3a5a6a", "#c9b48c", "#2c3a34", "#8a5a6a"), ("#c8c4b8", "#6a7a90", "#8a7a5a", "#3a3a44")
-    y = 4.62
-    for k in range(3):  # most of these hang behind the leaves: only the near sleeve of each is made
-        y += 0.2 + 0.012 * (k % 3)
-        with at(p, (rail, y, 1.68), 7 * (-1) ** k):
-            hung(p, 0.42, 0.62, srgb(his_[k % 4], "cloth_plain"), k, sleeves=0.5, deep=0.06, n=4, sides=(-1,))
     y = 5.36
-    for k, (long, sl, hue) in enumerate(zip((1.02, 0.86, 1.08, 0.9, 1.0), (0.5, 0.0, 0.2, 0.46, 0.0), hers_)):
-        y += 0.128
+    for k, (long, arm, hue) in enumerate(zip((1.02, 0.86, 1.08, 0.9), (0.5, 0.0, 0.2, 0.46), hers_)):
+        y += 0.155
         with at(p, (rail, y, 1.68), (-14, 10, -7, 13, -4)[k]):
-            hung(p, 0.39, long, srgb(hue, "cloth_plain"), k * 2 + 1, "floral" if k == 2 else "cloth_plain", sl, 0.052, 1.12, 6, (-1,))
-    with at(p, (rail - 0.17, 5.435, 1.655)):  # ties over one hanger, knotted for good
-        p.tube([(-0.1, 0, 0), (0.12, 0, 0)], 0.003, "metal", 3, caps=False)
+            pair_of(p, 0.39, long, 0.07, "floral" if k == 2 else "cloth_plain", srgb(hue, "cloth_plain"), wide=0.80, seed=k + 11, nu=14, waist=0.36, sleeves=((0.05, -0.02, arm + 0.06), (0.05, 0.02, arm + 0.04)) if arm else (), round_=0.044)
+    for k, hue in enumerate(his_[:2]):  # his few, pushed to the dark end
+        with at(p, (rail, 4.85 + 0.25 * k, 1.68), 7 * (-1) ** k):
+            pair_of(p, 0.42, 0.62, 0.07, "cloth_plain", srgb(hue, "cloth_plain"), wide=0.70, seed=k + 21, nu=16, sleeves=((0.05, -0.02, 0.5),))
+    with at(p, (rail - 0.01, 5.33, 1.605)):  # ties over one hanger, knotted for good
+        p.tube([(-0.11, 0, 0), (0.13, 0, 0)], 0.003, "metal", 4, caps=False)
+        p.tube([(-0.006, 0, 0.078), (0.01, 0, 0.094), (0.026, 0, 0.078), (0.012, 0, 0.05), (0.01, 0, 0.0)], 0.0022, "metal", 4, caps=False)
         for k, hue in enumerate(("#7a1c22", "#2a3e6a", "#8a7a34")):
             x = -0.075 + 0.055 * k
             cells(p, lambda u, v, x=x, k=k: np.c_[x + (u - 0.5) * np.interp(v, [0, 0.06, 0.6, 1], [0.0, 0.07, 0.045, 0.034]), -0.012 - 0.006 * k + 0 * u, 0.004 - (0.66 - 0.05 * k) * (1 - v)], 1, 4, "cloth_plain", lambda i, j, k=k, hue=hue: dim(srgb(hue, "cloth_plain"), 1.25 if j % 2 == k % 2 else 0.95))
@@ -613,38 +598,32 @@ def fill(p: Mesh, rng: Rng) -> None:
     for x, y, w, d, h, k in boxes:
         with at(p, (x, y, 0), -90):
             present(p, w, d, h, rng, k, bow=False, pattern="plain" if k == 2 else "stripes")
-    def cover(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-        x, y = np.where(v < 0.01, -2.402, -2.402 + 0.45 * (v - 1 / 7)), 6.185 - 0.68 * u
-        z = np.full(len(u), 0.02)
-        for bx, by, w, d, h, _ in boxes:
-            out = np.maximum(np.abs(x - bx) - d / 2, 0) + np.maximum(np.abs(y - by) - w / 2, 0)
-            z = np.maximum(z, h + 0.014 - out * 3.2)
-        front = v < 0.01  # it hangs a hand down over their fronts and no further
-        z = z - front * (0.075 + 0.03 * np.sin(y * 21) + 0.02 * np.sin(y * 47))
-        return np.c_[x - front * (0.034 + 0.006 * np.sin(y * 40)), y, np.maximum(z, 0.012) + 0.005 * np.sin(x * 30 + y * 17)]
-    cells(p, lambda u, v: cover(np.interp(u, np.linspace(0, 1, 13), CUTS), v), 12, 7, "cloth_plain", lambda i, j: dim((0.8, 0.8, 0.78, 0), 1.0 if (i + j) % 3 else 0.93))
-
-
-CUTS = np.array([0, 0.03, 0.16, 0.24, 0.265, 0.29, 0.42, 0.55, 0.585, 0.62, 0.78, 0.94, 1.0])
-"""Where the cloth over the presents is folded across: at the edges of the boxes under it."""
+    hard = Mesh()
+    for x, y, w, d, h, _ in boxes:
+        hard.box((x - d / 2, y - w / 2, 0), (x + d / 2, y + w / 2, h), "paper")
+    x, rest = lay(lambda u, v: np.c_[-2.47 + 0.50 * u, 5.50 + 0.72 * v, 0.47 + 0.015 * np.sin(u * 7 + v * 9)], 12, 17, bulk(hard), 1.03, floor=0.0, seconds=2.0, stiff=0.12, rub=0.55, seed=5)
+    show(p, *spare(x, rest, 8, 11), "trim", (0.5, 0.5, 0.485, 0), thick=0.004, back=False)
 
 
 def corner(p: Mesh) -> None:
     """Behind the door on her side: the other uniform, ironed, and the shoes she has just whitened."""
     with on(p, "W", -6.15, 4.83, 1.80):
         ball(p, (0, -0.012, 0.018), 0.014, "metal", srgb("#8a7650", "metal"), 6, 3)
-        white: Tint = (0.60, 0.60, 0.58, 0)
+        white: Tint = (0.58, 0.58, 0.56, 0)
         with at(p, (0, -0.075, 0)):
-            hung(p, 0.43, 0.92, white, 3, "trim", sleeves=0.17, deep=0.055, flare=1.1, n=12, waist=0.72)
-            for s in (-1, 1):  # collar, open at the throat
-                p.poly([(s * 0.004, -0.044, -0.20), (s * 0.075, -0.046, -0.155), (s * 0.07, -0.034, -0.10), (s * 0.022, -0.030, -0.082)][::s], "trim", dim(white, 1.12))
-            t = np.linspace(math.pi, 2 * math.pi, 9)
-            belt = [np.c_[0.159 * np.cos(t), 0.050 * np.sin(t), np.full(9, -0.465 - q)] for q in (0.034, 0.0)]
-            p.add(np.vstack(belt), [(q, q + 1, 10 + q, 9 + q) for q in range(8)], "trim", dim(white, 0.8), smooth=True)
-            for k in range(3):
-                quad(p, -0.006, -0.226 - 0.075 * k, 0.006, -0.214 - 0.075 * k, "trim", (0.36, 0.35, 0.32, 0), -0.0465 - 0.001 * k)
-            quad(p, -0.13, -0.27, -0.07, -0.262, "plastic", srgb("#2a4a7a", "plastic"), -0.048)
-            quad(p, -0.13, -0.262, -0.07, -0.245, "plastic", (0.9, 0.9, 0.88, 0), -0.048)
+            p.tube([(0.016, 0, -0.004), (0.002, 0, 0.018), (0, 0, -0.07)], 0.002, "metal", 4, caps=False)
+            rows = ((-0.07, 0.058, 0.02, 0.0), (-0.082, 0.105, 0.028, 0.0), (-0.115, 0.182, 0.036, 0.002), (-0.2, 0.196, 0.042, 0.004), (-0.3, 0.186, 0.046, 0.005), (-0.43, 0.152, 0.036, 0.006), (-0.48, 0.152, 0.036, 0.008), (-0.6, 0.198, 0.044, 0.012), (-0.8, 0.224, 0.046, 0.020), (-1.03, 0.244, 0.048, 0.026))
+            skin = garment(p, [(*q, 0.012) for q in rows], "trim", white, n=26, fine=2, seed=3, drapes=4, wall=0.07)
+            for s in (-1, 1):  # short sleeves, turned up once
+                sleeve(p, [(s * 0.13, 0.012, -0.112), (s * 0.196, 0.01, -0.15), (s * 0.226, 0.006, -0.22), (s * 0.236, 0.002, -0.29)], [0.03, 0.058, 0.06, 0.057], "trim", dim(white, 0.97), 3 + s, 11, 2, 0.6)
+                sleeve(p, [(s * 0.232, 0.003, -0.262), (s * 0.237, 0.002, -0.294)], [0.0605, 0.0615], "trim", white, 0, 11, 2, 0.6, shut=True)
+            collar(p, skin, "trim", white, 0.026, 1.7)
+            buttoned(p, skin, "trim", dim(white, 1.06), 3, 17, 0.032, 7, (0.4, 0.39, 0.36, 0))
+            belt = [np.c_[skin[r_, :, 0] * 1.03, 0.012 + (skin[r_, :, 1] - 0.012) * 1.08, np.full(27, z)] for r_, z in ((12, -0.482), (10, -0.436))]
+            p.add(np.vstack(belt), [(q, q + 1, 28 + q, 27 + q) for q in range(26)], "trim", dim(white, 0.86), smooth=True)
+            chest_y = float(skin[7, 9, 1]) - 0.004
+            p.box((-0.125, chest_y, -0.262), (-0.063, chest_y + 0.004, -0.232), "plastic", (0.9, 0.9, 0.88, 0), skip="k")  # her badge
+            quad(p, -0.123, -0.246, -0.065, -0.235, "plastic", srgb("#2a4a7a", "plastic"), chest_y - 0.0006)
     with at(p, (-5.86, 4.86, 0.001), -78):
         for k, (dx, yaw) in enumerate(((0, 0), (0.05, 9))):
             with at(p, (dx, 0.02 * k, 0.002 * k), yaw):
@@ -665,23 +644,27 @@ def corner(p: Mesh) -> None:
 def parents(a: Asset) -> None:
     p, rng, first = a.near, np.random.default_rng(64), len(a.near.faces)
     with on(p, "W", -6.15, BED):
-        bed(p)
+        lies = bed(p)
     a.solid_box(-6.15, BED - WIDE / 2 - 0.03, -4.2, BED + WIDE / 2 + 0.03, 0.6)
     # Her table, and his, which has only what room there was
     with on(p, "W", -6.15, 5.49):
         stand(p, 0.44)
         with at(p, (-0.03, -0.15, 0.54)):
-            lamp(a, 0.76, 0.4)
+            lamp(a, "parents", srgb("#b07a78", "glaze"), 0.5, 0.4, foot=ROSE, pleats=11)
         with at(p, (0, 0, 0.541)):
             hers(p)
-    a.solid_box(-6.15, 5.25, -5.70, 5.73, 0.6)
+    outlet(p, "W", -6.15, 5.13)
+    wired(p, "W", -6.15, 5.13, [(-6.07, 5.44, 0.55), (-6.115, 5.35, 0.5435), (-6.138, 5.262, 0.5425), (-6.14, 5.247, 0.52), (-6.14, 5.235, 0.38), (-6.132, 5.18, 0.25)])
+    cable(p, [(-6.07, 5.60, 0.56), (-6.115, 5.61, 0.5435), (-6.14, 5.60, 0.5435), (-6.147, 5.60, 0.52)], 0.0028, srgb("#2a2018", "plastic"))
+    a.solid_box(-6.15, 5.25, -5.72, 5.73, 0.6)
     with on(p, "W", -6.15, 7.27):
         stand(p, 0.25)
         with at(p, (0.0, -0.14, 0.54)):
-            lamp(a, 0.63, 0)
+            lamp(a, "parents", srgb("#b07a78", "glaze"), 0.42, foot=ROSE, pleats=9, on_=False)
         with at(p, (0, 0, 0.541)):
             his(p)
-    a.solid_box(-6.15, 7.13, -5.70, 7.42, 0.6)
+    wired(p, "N", -5.5, 7.42, [(-6.05, 7.325, 0.55), (-5.98, 7.385, 0.5435), (-5.93, 7.411, 0.538), (-5.88, 7.413, 0.4), (-5.74, 7.41, 0.16), (-5.58, 7.405, 0.2)])
+    a.solid_box(-6.15, 7.13, -5.72, 7.42, 0.6)
     # Chest and mirror on the hall wall
     with on(p, "S", -3.82, 4.40):
         chest(p)
@@ -690,7 +673,7 @@ def parents(a: Asset) -> None:
         with at(p, (0, 0, 1.02)):
             mirror(p, 0.60, 0.82)
     a.solid_box(-4.36, 4.40, -3.28, 4.84, 0.9)
-    with at(p, (-2.97, 6.95, 0), -37):
+    with at(p, (-3.04, 6.82, 0), -37):
         chair_(p)
         a.solid_box(-0.22, -0.22, 0.22, 0.28, 1.0)
         yesterday(p)
@@ -699,7 +682,7 @@ def parents(a: Asset) -> None:
     curtains(p)
     closet(a, rng)
     fill(p, rng)
-    wrapping(p, rng)
+    wrapping(p, rng, lies)
     corner(p)
     for x, y, yaw, left in ((-5.30, 5.60, 97, True), (-5.23, 5.45, 74, False)):  # hers, as she stepped out of them
         with at(p, (x, y, 0), yaw):
@@ -712,6 +695,9 @@ def parents(a: Asset) -> None:
     with on(p, "E", -2.6, 6.72, 1.55, roll=-0.6):
         photo(p, 0.28, 0.22, "camp", "walnut", border=0.018, mount=0.015)
     with at(p, (-4.4, 5.9, CEIL), pitch=180):  # the light in the ceiling, off
-        p.lathe([(0.17, 0), (0.16, 0.035), (0.10, 0.082), (0.0005, 0.098)], "trim", 12, tint=(0.56, 0.54, 0.48, 0))
+        p.lathe([(0.178, 0), (0.18, 0.01), (0.17, 0.016)], "chrome", 14, tint=srgb("#b08a40", "chrome"))
+        p.lathe([(0.168, 0.014), (0.158, 0.045), (0.12, 0.076), (0.06, 0.095), (0.0005, 0.1)], "enamel", 14, tint=(0.82, 0.78, 0.68, 0))
         ball(p, (0, 0, 0.104), 0.012, "chrome", srgb("#b08a40", "chrome"), 6, 3)
     woven(p, first)
+    seen_only(p, first, (-6.1, 4.45, FLOOR + 1.0, -2.65, 7.38, FLOOR + 1.9), (-6.0, 3.35, FLOOR + 1.2, -4.5, 4.4, FLOOR + 1.9), (-8, 7.6, 1.2, 1, 14, 2.1))
+    in_sight(p, first, (-5.95, 4.6, FLOOR + 1.0, -2.8, 7.2, FLOOR + 1.8), (-5.5, 3.45, FLOOR + 1.2, -4.6, 4.3, FLOOR + 1.8), (-5, 7.9, 1.3, -2, 11, 2.1), lamps=[k for k in a.lamps if k["room"] == "parents"])

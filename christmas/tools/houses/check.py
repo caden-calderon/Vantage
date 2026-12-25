@@ -13,7 +13,13 @@ from mathutils import geometry
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kit"))
+import os
+
+import kit
 from kit import fresh, load
+
+if "HOUSES_OUT" in os.environ:
+    kit.KIT = Path(os.environ["HOUSES_OUT"])
 
 for name in sys.argv[sys.argv.index("--") + 1 :]:
     fresh()

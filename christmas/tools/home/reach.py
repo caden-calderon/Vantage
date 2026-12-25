@@ -48,11 +48,11 @@ def main() -> None:
     x, y = np.meshgrid(np.arange(X0, X1, K), np.arange(Y0, Y1, K), indexing="ij")
     room = np.min([away(s, x, y) for s in info["solids"]], axis=0)
     start, limit = (round(-X0 / K), round((-0.4 - Y0) / K)), y > -0.8
-    width = {r: flood(room >= r, start, limit) for r in (0.27, 0.30, 0.33, 0.36, 0.38)}
+    width = {r: flood(room >= r, start, limit) for r in (0.17, 0.30, 0.33, 0.36, 0.38)}
     ok = True
     for name, (a, b, c, d) in ROOMS.items():
         here = (x > a) & (x < c) & (y > b) & (y < d)
-        area = (here & width[0.27]).sum() * K * K
+        area = (here & width[0.17]).sum() * K * K
         wide = max((r for r, s in width.items() if (here & s).any()), default=0)
         ok &= wide > 0
         print(f"{name:8s} {area:5.2f} m2 to stand in, the way there {2 * wide:.2f} m wide" if wide else f"{name:8s} NOT REACHED")

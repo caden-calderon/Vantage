@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import sys
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
@@ -24,9 +25,12 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import clash
 from palette import BULB, LUMENS, NUMBER, PALETTE, SIZE, strength
 
 ROOT = Path(__file__).resolve().parents[2]
+WATCH = bool(os.environ.get("CLASH"))
+"""Whether to look for things that stand in one another: see clash.py."""
 KIT, TEX = ROOT / "out/kit", ROOT / "out/kit/tex"
 Vec = Sequence[float]
 Tint = tuple[float, ...]
@@ -87,6 +91,7 @@ class Mesh:
         v = np.asarray(verts, float) @ m[:3, :3].T + m[:3, 3]
         flip = np.linalg.det(m[:3, :3]) < 0
         t = np.asarray(tint, float)
+        faces = list(faces)
         for f in faces:
             f = tuple(int(i) for i in f)
             if flip:
@@ -99,6 +104,8 @@ class Mesh:
             self.smooth.append(smooth)
         self.verts.append(v)
         self.count += len(v)
+        if WATCH:
+            clash.remember(self, v, [f[::-1] for f in faces] if flip else faces)
 
     def poly(self, points: Sequence[Vec], mat: str, tint: Tint = PLAIN, uv: np.ndarray | None = None) -> None:
         """One flat face, counterclockwise from outside."""
@@ -180,6 +187,22 @@ class Mesh:
         uv = np.vstack([np.stack([a * max(q[:, 0].max(), 1e-4), np.full(sides + 1, s)], -1) for s in run])
         n = sides + 1
         self.add(v, [(i * n + k, i * n + k + 1, (i + 1) * n + k + 1, (i + 1) * n + k) for i in range(len(q) - 1) for k in range(sides)], mat, tint, uv, smooth=True)
+
+    through: Mesh | None = None
+    """Where clear glass goes, in the insides one can walk into: a mesh of its own that the page draws last."""
+
+    def clear(self, profile: Sequence[tuple[float, float]] = (), sides: int = 14, points: Sequence[Vec] = ()) -> bool:
+        """Clear glass, in the frame that is current: turned round z as `lathe` does, or one flat pane. False where there is none to be had; then draw its rims alone."""
+        if self.through is None:
+            return False
+        g = self.through
+        g.frames.append(self.frames[-1])
+        if len(profile):
+            g.lathe(profile, "glass_dark", sides)
+        if len(points):
+            g.poly(points, "glass_dark")
+        g.frames.pop()
+        return True
 
     def grid(self, fn: Callable[[np.ndarray, np.ndarray], np.ndarray], nu: int, nv: int, mat: str, tint: Tint = PLAIN, smooth: bool = True) -> None:
         """A sheet: fn(u, v), both 0 to 1, gives points (n, 3). The outside is where u crossed with v points."""
@@ -332,6 +355,8 @@ class Asset:
     def __init__(self, name: str, house: bool = False) -> None:
         self.name, self.house = name, house
         self.near, self.far, self.pane = Mesh(), Mesh(), Mesh()
+        if name.endswith("_in"):
+            self.near.through = self.pane
         self.bulbs: list[dict] = []
         self.lamps: list[dict] = []
         self.solids: list[dict] = []
@@ -351,14 +376,23 @@ class Asset:
         """Light that is not a string's: porch, table, ceiling, candle, fire, tv, figure, sodium. much: against a 60 W table lamp."""
         self.lamps.append({"kind": kind, "at": [round(float(v), 4) for v in self.near.world(at)], "much": much, "color": list(color), "size": size, "room": room})
 
+    upper: float | None = None
+    """In a house with rooms upstairs: how high over the ground (the asset's z) that floor lies. Solids built in a frame from there on up stop only who is up there, the others only who is below."""
+
+    def _level(self) -> dict[str, float]:
+        if self.upper is None:
+            return {}
+        z = float(self.near.world((0, 0, 0))[2])
+        return {"z": round(self.upper if z > self.upper - 0.3 else self.near.frames[1][2, 3], 3)}
+
     def solid_box(self, x0: float, y0: float, x1: float, y1: float, top: float = 9) -> None:
         self.solid_poly([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], top)
 
     def solid_poly(self, points: Sequence[tuple[float, float]], top: float = 9) -> None:
-        self.solids.append({"poly": [[round(float(v), 3) for v in self.near.world((*p, 0))[:2]] for p in points], "top": top})
+        self.solids.append({"poly": [[round(float(v), 3) for v in self.near.world((*p, 0))[:2]] for p in points], "top": top, **self._level()})
 
     def solid_circle(self, at: tuple[float, float], r: float, top: float = 9) -> None:
-        self.solids.append({"at": [round(float(v), 3) for v in self.near.world((*at, 0))[:2]], "r": r, "top": top})
+        self.solids.append({"at": [round(float(v), 3) for v in self.near.world((*at, 0))[:2]], "r": r, "top": top, **self._level()})
 
     def floor(self, poly: Sequence[tuple[float, float]], z: float, kind: str = "carpet") -> None:
         """Where one can walk inside a house, and what is underfoot: carpet, wood, lino, tile, concrete, snow."""
@@ -372,6 +406,8 @@ class Asset:
         self._ratio = ratio
 
     def save(self, picture: int = 2048) -> None:
+        if WATCH:
+            clash.report(self.name, self.near, KIT)
         col = bpy.data.collections.new(self.name)
         bpy.context.scene.collection.children.link(col)
         made: dict[str, bpy.types.Object] = {}

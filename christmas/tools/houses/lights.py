@@ -221,7 +221,7 @@ def lantern(h: House, x: float, z: float, y: float = 0.0, tall: float = 0.36, ti
     if not hang:
         m.box((x - 0.045, y - 0.02, z - 0.12), (x + 0.045, y, z + 0.1), "metal", t, skip="k")
         m.tube([(x, y, z + 0.06), (x, y - 0.06, z + 0.13 * s), (x, c, z + 0.2 * s)], 0.01, "metal", 5 if h.fine else 3, t, caps=False)
-    m.lathe([(0.085 * s, 0), (0.1 * s, 0.01), (0.03 * s, 0.075 * s), (0.012, 0.09 * s), (0.016, 0.105 * s), (0, 0.12 * s)], "metal", n, (x, c, base + 0.2 * s), t)
+    m.lathe([(0.0, 0.002), (0.085 * s, 0), (0.1 * s, 0.01), (0.03 * s, 0.075 * s), (0.012, 0.09 * s), (0.016, 0.105 * s), (0, 0.12 * s)], "metal", n, (x, c, base + 0.2 * s), t)
     m.lathe([(0, -0.045 * s), (0.014, -0.035 * s), (0.05 * s, -0.01 * s), (0.055 * s, 0), (0, 0.002)], "metal", n, (x, c, base), t)
     top, low = 0.083 * s, 0.053 * s
     a = np.arange(n) / n * 2 * math.pi
@@ -231,7 +231,7 @@ def lantern(h: House, x: float, z: float, y: float = 0.0, tall: float = 0.36, ti
             r = q + 2 * math.pi / n
             h.a.pane.poly([(x + low * math.cos(q), c + low * math.sin(q), base), (x + low * math.cos(r), c + low * math.sin(r), base), (x + top * math.cos(r), c + top * math.sin(r), base + 0.2 * s), (x + top * math.cos(q), c + top * math.sin(q), base + 0.2 * s)], "glass_dark")
     glow = (1.0, 0.5, 0.17, min(1.0, 1.1 * much)) if much > 0 else (0.2, 0.2, 0.18, 0.0)
-    m.lathe([(0.01, 0), (0.016, 0.02), (0.03, 0.055), (0.026, 0.08), (0, 0.098)], "lit" if much > 0 else "plastic", 8 if h.fine else 4, (x, c, base + 0.012), glow)
+    m.lathe([(0.01, 0), (0.016, 0.02), (0.03, 0.055), (0.026, 0.08), (0, 0.098)], "lit" if much > 0 else "plastic", 12 if h.fine else 4, (x, c, base + 0.012), glow)
     if much > 0 and h.fine:
         # In front of the glass bulb, not inside it, where it would be shut in.
         h.a.lamp("porch", (x, c - 0.045, base + 0.1 * s), much * 0.55, (1, 0.42, 0.10), 0.05)
@@ -240,7 +240,7 @@ def lantern(h: House, x: float, z: float, y: float = 0.0, tall: float = 0.36, ti
             h.a.lamp("porch", (x + side * 0.12 * s, c - 0.12, base + 0.11 * s), much * 0.225, (1, 0.42, 0.10), 0.07)
     if snow and h.fine and not hang:
         first = len(m.faces)
-        m.lathe([(0.1 * s, -0.035 * s), (0.108 * s, -0.01), (0.085 * s, 0.03), (0.045 * s, 0.055), (0, 0.062)], "snow", 8, (x, c, base + 0.24 * s))
+        m.lathe([(0.106 * s, -0.032 * s), (0.113 * s, -0.01), (0.085 * s, 0.03), (0.045 * s, 0.055), (0, 0.062)], "snow", 14, (x, c, base + 0.24 * s))
         rimmed(m, first)
 
 

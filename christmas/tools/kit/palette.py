@@ -19,6 +19,10 @@ class Stuff(NamedTuple):
     kind: str = "matt"
     """matt; snow (its own shading); lit (gives light: tint is its colour, tint alpha its strength over 8); screen (a television); cloth (lets light through, for curtains and shades);
     leaf (cut out: the relief's blue is how solid it is, not roughness)"""
+    calm: float = 0.0
+    """How far the photograph's own light and dark is drawn toward its mean: old varnish and faded paper have less of it than a scan under studio lamps."""
+    turned: bool = False
+    """The photograph lies on its side."""
 
 
 PALETTE: dict[str, Stuff] = {
@@ -48,16 +52,16 @@ PALETTE: dict[str, Stuff] = {
     "ice": Stuff(3.0, "Ice003", (150, 170, 185), 0.1, 0.4),
     # Indoors
     "plaster": Stuff(2.0, "PaintedPlaster017", (214, 206, 190), 0.9, 0.4),
-    "wallpaper": Stuff(1.0, "floral_jacquard", (196, 180, 150), 0.9, 0.2),
-    "panelling": Stuff(1.6, "weathered_planks", (118, 74, 40), 0.55, 0.6),  # the basement's
+    "wallpaper": Stuff(0.62, "floral_jacquard", (196, 180, 150), 0.82, 0.12, calm=0.55, turned=True),
+    "panelling": Stuff(1.6, "weathered_planks", (118, 74, 40), 0.42, 0.45, calm=0.4),  # the basement's
     "carpet": Stuff(0.9, "Carpet016", (172, 152, 122), 0.98, 1.0),
-    "oak": Stuff(1.2, "oak_veneer_01", (164, 108, 58), 0.45, 0.4),
-    "walnut": Stuff(1.2, "Wood066", None, 0.45, 0.4),
+    "oak": Stuff(0.9, "oak_veneer_01", (164, 108, 58), 0.4, 0.3, calm=0.45),
+    "walnut": Stuff(0.8, "Wood066", None, 0.36, 0.3, calm=0.62),
     "floral": Stuff(0.7, "quatrefoil_jacquard_fabric", (168, 128, 104), 0.95, 0.8),
-    "plaid": Stuff(0.5, "Fabric051", None, 0.95, 0.8),
+    "plaid": Stuff(0.5, "Fabric051", None, 0.95, 0.8, calm=0.5),
     "cloth_plain": Stuff(0.6, None, (128, 128, 128), 0.95, 0.8),  # to be tinted
     "wool": Stuff(0.35, "knitted_fleece", (140, 140, 140), 1.0, 1.0),  # scarves, mittens, blankets; to be tinted
-    "linoleum": Stuff(1.2, None, (190, 180, 160), 0.4, 0.2),
+    "linoleum": Stuff(1.2, None, (190, 180, 160), 0.3, 0.2),
     "paper": Stuff(1.0, "Paper003", (150, 150, 150), 0.7, 0.3),  # wrapping paper, books, cards, pictures: colour by tint
     "plastic": Stuff(1.0, None, (128, 128, 128), 0.32, 0.2),
     "tinsel": Stuff(0.2, None, (190, 190, 195), 0.2, 1.0),
@@ -68,6 +72,25 @@ PALETTE: dict[str, Stuff] = {
     # Sprays of needles cut out of a picture, for evergreens within reach. The tile is the whole picture, so `tile` coordinates run 0 to 1 over it: three sprays, stem at the right, tip at the
     # left (u and v up from the lower left): small 0.29..0.71 x 0.73..0.94, middle 0.075..0.895 x 0.39..0.69, large 0.04..0.93 x 0.02..0.36. The page leaves out what lies between the needles.
     "sprig": Stuff(1.0, "LeafSet019", (52, 74, 50), 0.7, 0.8, "leaf"),
+    # Since round three. Glazed clay (lamp feet, cups, basins), baked enamel (stoves, refrigerators, tubs), both to be tinted; tiles behind a sink; a small print for wallpaper; crochet, cut out like sprigs.
+    "glaze": Stuff(1.0, None, (128, 128, 128), 0.1, 0.12),
+    "enamel": Stuff(1.0, None, (205, 202, 192), 0.2, 0.2),
+    "tile": Stuff(0.6, None, (200, 196, 184), 0.14, 0.5),  # four by four, joints of 4 mm
+    "wallpaper_small": Stuff(0.42, None, (206, 192, 164), 0.82, 0.1),  # sprigs on a stripe
+    "lace": Stuff(0.24, None, (226, 218, 200), 0.95, 0.6, "leaf"),  # white cotton rounds, joined: doilies, tablecloths, covers, curtains that hide nothing
+    # Whole pictures, sixteen to a sheet: `tile` runs 0 to 1 over it, row 0 at the top. tools/kit/prints.py says which is where. Tint 0.5 leaves them as they are.
+    "prints": Stuff(1.0, "prints", None, 0.6, 0.3),
+    "snaps": Stuff(1.0, "snaps", None, 0.35, 0.1),
+    "wares": Stuff(1.0, "wares", None, 0.45, 0.2),  # packaging, papers, posters, children's drawings
+    # Since round four: more of the same, six sheets
+    "snaps2": Stuff(1.0, "snaps2", None, 0.35, 0.1),
+    "snaps3": Stuff(1.0, "snaps3", None, 0.35, 0.1),
+    "snaps4": Stuff(1.0, "snaps4", None, 0.35, 0.1),
+    "snaps5": Stuff(1.0, "snaps5", None, 0.35, 0.1),
+    "prints2": Stuff(1.0, "prints2", None, 0.6, 0.3),
+    "wares2": Stuff(1.0, "wares2", None, 0.45, 0.2),
+    # For the trees of the woods, which have it in the place of `sprig` (src/world/trees.ts): it covers more, and less has to be drawn behind it. Close to a lamp the other is finer.
+    "sprig_wild": Stuff(1.0, "SpruceSet", (52, 74, 50), 0.7, 0.8, "leaf"),
 }
 NUMBER = {name: i for i, name in enumerate(PALETTE)}
 

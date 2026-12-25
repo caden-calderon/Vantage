@@ -8,6 +8,14 @@ const home = {
   zoom: [[39.5, 0.52, 0.27]], cut: 48.8,
 };
 
+/** Another long one, in the grandmother's house: the empty chair through the lace, in at the door, along the hundred faces, and round to what she had been waiting beside. */
+const visit = {
+  at: 'grandmother:4.6,12.5', seconds: 57.5, clock: 64, age: 0,
+  look: [[0, 0, 'grandmother:2.4,0,1.9'], [4.5, 8.5, 'grandmother:3.7,-1.2,1.35'], [13, 16, 'grandmother:0,0,1.75'], [21, 25, 'grandmother:-0.4,-6,1.65'], [28.5, 31.5, 'grandmother:-0.95,-3.3,1.8'], [35.5, 38.5, 'grandmother:1.2,-0.9,1.6'], [40, 43, 'grandmother:4.3,-1.9,1.35'], [44.5, 48, 'grandmother:3.36,-1.33,0.78']],
+  go: [[1, ['grandmother:4.2,5.2'], 0.75], [14.5, ['grandmother:3,5.3', 'grandmother:0.4,4.4', 'grandmother:0,2.8', 'grandmother:0,-0.75', 'grandmother:-0.33,-1.35'], 0.75], [31, ['grandmother:-0.36,-2.3'], 0.36], [36, ['grandmother:-0.42,-1.25', 'grandmother:-0.4,-0.8', 'grandmother:0.3,-0.82', 'grandmother:1.7,-0.86', 'grandmother:2.4,-1.2', 'grandmother:2.62,-1.9', 'grandmother:3.05,-2.4'], 0.52]],
+  zoom: [[8.5, 0.24, 0.25], [13, 0, 0.6], [49.5, 0.3, 0.2]], cut: 56,
+};
+
 /** The walk round. */
 const main = {
   lamp: { at: [33, 35], seconds: 9, clock: 30, age: 0, look: [[0, 0, { to: [1.25, 0.05] }], [2, 6, { to: [1.36, 0.02] }]], go: [[-2, [[10, 42]], 0.6]] },
@@ -39,7 +47,7 @@ const power = {
   look: [[0, 0, [8, 8, 4]], [12, 14.8, { to: [-1.45, 0.88] }], [23.5, 26.5, [8, 8, 3.2]]], zoom: [[29, 0.07, 0.08]],
 };
 
-export const takes = { home, power, ...main, ...windows };
+export const takes = { home, visit, power, ...main, ...windows };
 
 const POST = [2160, 2700];
 /** For the wall: what eyes would have seen, at 4K. Those cut for a phone say so. */

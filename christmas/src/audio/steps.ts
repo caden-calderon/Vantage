@@ -1,3 +1,4 @@
+import type { Board } from './open';
 import { Deck, type Row, type Shelf, clamp, db, release, smooth } from './shelf';
 import type { Listener } from './soundscape';
 
@@ -19,9 +20,16 @@ const FLOORS: Record<Floor, { loud: number; rate: number; bright: number; until:
   tile: { loud: -5.5, rate: 0.98, bright: 2, until: 0.36, wet: -12 }, concrete: { loud: -6, rate: 0.97, bright: 2, until: 0.34, wet: -11 },
 };
 
+/** What a house adds to a step in it: how its floors sound against others, whether its creaking boards are known, and the one just trodden on. */
+export interface Tread { loud: number; rate: number; boards: boolean; board: { board: Board; how: number } | null;
+  /** A stair: carpet on a box of thin boards. */
+  hollow?: boolean }
+
 interface Touch { loud: number; rate: number; bright: number; side: number; from?: number; until?: number; rise?: number;
   /** Hz and Q of a narrow voice in it: snow that squeaks. */
-  squeak?: number }
+  squeak?: number;
+  /** Which of the recorded ones, where it is always the same. */
+  which?: number }
 
 /**
  * Boots. On the packed road each step is two real ones laid over each other: the heel going in, then the ball of another step rolling over it.
@@ -37,6 +45,8 @@ export class Steps {
   private wet = 1;
   private soaked = 1;
   private drop = 0;
+  /** The board one stands on, if it is one that talks. */
+  private stood: { board: Board; how: number } | null = null;
 
   constructor(private ctx: BaseAudioContext, private shelf: Shelf, private out: AudioNode, private random: () => number) {
     const deck = (row: Row) => new Deck(shelf.cuts(row).map((_, i) => i), random);
@@ -45,8 +55,8 @@ export class Steps {
 
   private spread(by: number): number { return 1 + (this.random() - 0.5) * 2 * by; }
 
-  private crunch(row: keyof Steps['decks'], when: number, { loud, rate, bright, side, from = 0, until = 9, rise = from ? 0.035 : 0.009, squeak }: Touch): void {
-    const { ctx } = this, cut = this.shelf.cuts(row)[this.decks[row].draw()];
+  private crunch(row: keyof Steps['decks'], when: number, { loud, rate, bright, side, from = 0, until = 9, rise = from ? 0.035 : 0.009, squeak, which }: Touch): void {
+    const { ctx } = this, cut = this.shelf.cuts(row)[which ?? this.decks[row].draw()];
     const source = this.shelf.source(ctx, row), tone = ctx.createBiquadFilter(), gain = ctx.createGain(), pan = ctx.createStereoPanner();
     const skip = cut.for * from, length = Math.min((cut.for - skip) / rate, until + 0.1);
     source.playbackRate.value = rate;
@@ -73,16 +83,27 @@ export class Steps {
   }
 
   /** Heel and sole on a floor. */
-  private tread(on: Floor, now: number, effort: number, brisk: number, foot: number, side: number): void {
-    const { random } = this, f = FLOORS[on], hard = on !== 'carpet';
+  private tread(on: Floor, now: number, effort: number, brisk: number, foot: number, side: number, house: Tread | null): void {
+    const { random } = this, { loud = 0, rate = 1 } = house ?? {}, f = { ...FLOORS[on], loud: FLOORS[on].loud + loud, rate: FLOORS[on].rate * rate }, hard = on !== 'carpet';
     this.crunch(on, now, { loud: effort * db(f.loud + 2.5 * brisk) * this.spread(0.2), rate: foot * f.rate * this.spread(0.05) * (1 + 0.06 * brisk), bright: f.bright - SOFT - 4 + 2 * (random() - 0.5), side, until: f.until - 0.1 * brisk, rise: 0.004 });
     if (this.wet > 0.06) this.crunch('wet', now + 0.02 + 0.03 * random(), { loud: effort * db(f.wet) * this.wet ** 0.7 * this.spread(0.3), rate: (hard ? 1.15 : 0.8) * this.spread(0.1), bright: hard ? 2 : -9, side: side * 1.1, until: 0.12 + 0.12 * this.wet, rise: 0.02 });
+    if (house?.hollow && this.shelf.has('wood')) this.crunch('wood', now + 0.012, { loud: effort * db(f.loud - 4) * this.spread(0.25), rate: foot * 0.66 * this.spread(0.04), bright: -14 - SOFT, side, until: 0.26, rise: 0.012 });
+    if (house?.boards) this.board(house.board, now, effort, side);
     // Now and then a board under it gives a little.
-    if (on !== 'concrete' && on !== 'tile' && random() < 0.07) this.crunch('creak', now + 0.06, { loud: effort * db(-23) * this.spread(0.4), rate: 0.75 * this.spread(0.12), bright: -5, side, until: 0.35, rise: 0.05 });
+    else if (on !== 'concrete' && on !== 'tile' && random() < 0.07) this.crunch('creak', now + 0.06, { loud: effort * db(-23) * this.spread(0.4), rate: 0.75 * this.spread(0.12), bright: -5, side, until: 0.35, rise: 0.05 });
     this.wet *= 0.7;
   }
 
-  land(step: { x: number; z: number; left: boolean }, under: Underfoot, who: Listener, surface: Surface = 'snow'): void {
+  /** A house whose boards are known: what gives here gave here before, and sighs again as the foot leaves it. */
+  private board(to: { board: Board; how: number } | null, now: number, effort: number, side: number): void {
+    const left = this.stood, say = ({ board, how }: { board: Board; how: number }, when: number, loud: number, rate: number, from: number) =>
+      this.crunch('creak', when, { which: board.voice, loud: effort * db(board.loud + loud) * how * this.spread(0.12), rate: board.rate * rate * this.spread(0.02), bright: -SOFT - 5, side: side * 0.6, from, until: 0.6, rise: 0.03 });
+    this.stood = to;
+    if (left && left.board !== to?.board) say(left, now + 0.1, -9, 1.16, 0.3);
+    if (to) say(to, now + 0.05, left?.board === to.board ? -7 : 0, 1, 0);
+  }
+
+  land(step: { x: number; z: number; left: boolean }, under: Underfoot, who: Listener, surface: Surface = 'snow', house: Tread | null = null): void {
     const now = this.ctx.currentTime, { random } = this;
     const pace = who.speed / WALK, brisk = smooth(1.25, 1.8, pace), foot = step.left ? 0.985 : 1.02;
     // First and last steps are only half taken.
@@ -90,7 +111,8 @@ export class Steps {
     const side = ((step.x - who.x) * Math.cos(who.yaw) - (step.z - who.z) * Math.sin(who.yaw)) * 1.7;
     this.landed = now;
     this.on = surface === 'snow' || this.shelf.has(surface) ? surface : 'snow';
-    if (this.on !== 'snow') { this.tread(this.on, now, effort, brisk, foot, side); return; }
+    if (this.on !== 'snow') { this.tread(this.on, now, effort, brisk, foot, side, house); return; }
+    this.stood = null;
     this.wet = Math.min(1, this.wet + 0.4); this.soaked = 1;
     const on = this.draw(under);
     if (on === 'ice') {

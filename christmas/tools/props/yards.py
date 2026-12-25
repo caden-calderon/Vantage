@@ -8,24 +8,20 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 
+from boots import boot, fallen, low
+from card import carton
+from drape import shapes, throw
+from lying import combed, crushed, scrap, settle, stamp, torn
+from pieces import soft_box
 from shape import (
     Array,
     Asset,
-    Coat,
-    Field,
     Fine,
-    Sculpt,
     Vec,
     both,
     clay,
-    either,
-    grown,
-    lay,
     np,
     plain,
-    rgb,
-    settled,
-    snowed,
 )
 from things import drift, heap, wire
 
@@ -51,27 +47,6 @@ def sheet(m: Fine, fn: Callable[[Array, Array], Array], nu: int, nv: int, mat: s
 
 def bar(m: Fine, a: Vec, b: Vec, r: float, mat: str, tint: Tint, far: bool, n: int = 7) -> None:
     m.tube([a, b], r, mat, 3 if far else n, tint, caps=not far)
-
-
-def carton(m: Fine, size: Vec, tint: Tint, far: bool, open_: bool = True, flaps: Sequence[float] = (0.7, 0.3, -0.5, 0.9), deep: float = 0.02) -> None:
-    """A cardboard box standing on its frame's floor; flaps: how far each hangs, front, right, back, left."""
-    w, d, h = size[0] / 2, size[1] / 2, size[2]
-    dark = tuple(v * 0.62 for v in tint[:3]) + (tint[3],)
-    c = [(-w, -d), (w, -d), (w, d), (-w, d)]
-    for p, q in zip(c, c[1:] + c[:1]):
-        s = [(*p, 0), (*q, 0), (*q, h), (*p, h)]
-        m.poly(s, "paper", tint)
-        if open_:
-            m.poly([(x * 0.985, y * 0.985, z) for x, y, z in s][::-1], "paper", dark)
-    if not open_:
-        m.poly([(*p, h) for p in c], "paper", tint)
-        return
-    m.poly([(*p, deep) for p in c], "paper", dark)
-    for p, q, o, drop, long in zip(c, c[1:] + c[:1], ((0, -1), (1, 0), (0, 1), (-1, 0)), flaps, (d, w, d, w)):
-        a, b = np.array((*p, h)), np.array((*q, h))
-        t = np.array([o[0], o[1], -drop]) / np.hypot(1, drop) * min(long, 0.24)
-        m.poly([tuple(x) for x in (a + t, b + t, b, a)], "paper", tint)
-        m.poly([tuple(x - np.array((0, 0, 0.003))) for x in (a, b, b + t, a + t)], "paper", dark)
 
 
 def strung(a: Asset, path: Array, at: Sequence[float], kind: str, rng: np.random.Generator, string: int = 0, blink: int = 0, dead: Sequence[int] = (), skip: Callable[[Array], bool] = lambda q: False, up: float = 0.5,
@@ -161,123 +136,169 @@ def show_chair() -> Asset:
 def figure_boxes() -> Asset:
     """The cartons the plastic figures came in, each with its picture on the front: eight of them, for nine figures."""
     a = Asset("figure_boxes")
-    card, ink = plain("#a4835a", "paper"), {"red": plain("#9c2620", "paper"), "white": plain("#cbc7ba", "paper"), "green": plain("#2d5a37", "paper"), "brown": plain("#6a4526", "paper"), "gold": plain("#b98a2e", "paper")}
-
-    def disc(m: Fine, x: float, z: float, r: float, y: float, col: str, up: float = 1.0) -> None:
-        t = np.arange(10) / 10 * 2 * np.pi
-        m.poly([(x + r * np.cos(q), y, z + up * r * np.sin(q)) for q in t], "paper", ink[col])
+    card, ink = plain("#a4835a", "paper"), {"red": plain("#9c2620", "paper"), "white": plain("#cbc7ba", "paper"), "green": plain("#2d5a37", "paper"), "brown": plain("#6a4526", "paper"), "gold": plain("#b98a2e", "paper"), "dark": plain("#1d1a1a", "paper"), "skin": plain("#c9966e", "paper")}
 
     def picture(m: Fine, kind: str, w: float, d: float, h: float) -> None:
-        y = -d / 2 - 0.002
-        m.poly([(-w * 0.4, y, h * 0.08), (w * 0.4, y, h * 0.08), (w * 0.4, y, h * 0.92), (-w * 0.4, y, h * 0.92)], "paper", ink[{"snowman": "green", "santa": "gold"}.get(kind, "white")])
-        y -= 0.002
-        s = min(w * 0.75, h * 0.8)
+        """What is in it, printed in four flat colours; places in shares of the picture's own height, from its middle and its foot."""
+        y = [-d / 2 - 0.0016]
+        s = min(w * 0.78, h * 0.80)
+        if kind == "candle":
+            s = h * 0.8
+        foot = h * 0.5 - s * 0.5
+
+        def shape(pts: Sequence[tuple[float, float]], col: str) -> None:
+            y[0] -= 0.0005
+            p = np.array(pts)
+            turn = 1 if np.sum(p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1]) > 0 else -1
+            m.poly([(x * s, y[0], foot + z * s) for x, z in pts[::turn]], "paper", ink[col])
+
+        def disc(x: float, z: float, r: float, col: str, up: float = 1.0, n: int = 14) -> None:
+            shape([(x + r * np.cos(q), z + up * r * np.sin(q)) for q in np.arange(n) / n * 2 * np.pi], col)
+
+        def flip(pts: Sequence[tuple[float, float]], col: str) -> None:
+            shape(pts, col)
+            shape([(-x, z) for x, z in pts[::-1]], col)
+        m.poly([(-w * 0.41, y[0], h * 0.06), (w * 0.41, y[0], h * 0.06), (w * 0.41, y[0], h * 0.94), (-w * 0.41, y[0], h * 0.94)], "paper", ink[{"snowman": "green", "santa": "gold"}.get(kind, "white")])
         if kind == "santa":
-            disc(m, 0, h * 0.36, s * 0.25, y, "red", 1.15)
-            disc(m, 0, h * 0.62, s * 0.14, y - 0.001, "white")
-            m.poly([(-s * 0.13, y - 0.002, h * 0.66), (s * 0.13, y - 0.002, h * 0.66), (s * 0.05, y - 0.002, h * 0.88)], "paper", ink["red"])
+            flip([(0.03, 0.02), (0.17, 0.02), (0.17, 0.09), (0.03, 0.12)], "dark")
+            shape([(-0.24, 0.10), (0.24, 0.10), (0.27, 0.30), (0.20, 0.56), (-0.20, 0.56), (-0.27, 0.30)], "red")
+            flip([(0.18, 0.54), (0.24, 0.28), (0.34, 0.27), (0.32, 0.44)], "red")
+            flip([(0.23, 0.29), (0.24, 0.24), (0.35, 0.23), (0.345, 0.28)], "white")
+            shape([(-0.25, 0.08), (0.25, 0.08), (0.25, 0.14), (-0.25, 0.14)], "white")
+            shape([(-0.255, 0.26), (0.255, 0.26), (0.26, 0.32), (-0.26, 0.32)], "dark")
+            shape([(-0.04, 0.255), (0.04, 0.255), (0.04, 0.325), (-0.04, 0.325)], "gold")
+            disc(0, 0.66, 0.13, "skin")
+            shape([(-0.15, 0.68), (-0.13, 0.52), (0, 0.40), (0.13, 0.52), (0.15, 0.68), (0.06, 0.61), (0, 0.63), (-0.06, 0.61)][::1], "white")
+            shape([(-0.15, 0.73), (0.15, 0.73), (0.10, 0.88), (-0.02, 0.98), (-0.16, 0.90), (-0.04, 0.90)][:4] + [(-0.10, 0.88)], "red")
+            shape([(-0.165, 0.70), (0.165, 0.70), (0.165, 0.755), (-0.165, 0.755)], "white")
+            disc(0.0, 0.965, 0.035, "white", n=9)
+            for x in (-0.045, 0.045):
+                disc(x, 0.675, 0.012, "dark", n=6)
+            disc(0, 0.645, 0.018, "red", n=7)
         elif kind == "snowman":
-            for z, r in ((0.27, 0.22), (0.52, 0.16), (0.7, 0.11)):
-                disc(m, 0, h * z, s * r, y, "white")
-            m.poly([(-s * 0.1, y - 0.002, h * 0.77), (s * 0.1, y - 0.002, h * 0.77), (s * 0.1, y - 0.002, h * 0.89), (-s * 0.1, y - 0.002, h * 0.89)], "paper", ink["brown"])
+            for z, r in ((0.20, 0.21), (0.47, 0.16), (0.68, 0.115)):
+                disc(0, z, r, "white")
+            shape([(-0.12, 0.565), (0.12, 0.565), (0.12, 0.61), (-0.12, 0.61)], "red")
+            shape([(0.03, 0.58), (0.09, 0.58), (0.13, 0.40), (0.07, 0.39)][::-1], "red")
+            shape([(-0.16, 0.765), (0.16, 0.765), (0.16, 0.795), (-0.16, 0.795)], "dark")
+            shape([(-0.095, 0.79), (0.095, 0.79), (0.085, 0.97), (-0.085, 0.97)], "dark")
+            shape([(-0.094, 0.80), (0.094, 0.80), (0.093, 0.83), (-0.093, 0.83)], "red")
+            for x, z in ((-0.04, 0.715), (0.04, 0.715), (0, 0.50), (0, 0.42), (0, 0.24)):
+                disc(x, z, 0.014, "dark", n=7)
+            shape([(0, 0.665), (0.0, 0.69), (-0.10, 0.665)], "gold")
         elif kind == "deer":
-            disc(m, 0, h * 0.45, s * 0.25, y, "brown", 0.5)
-            for x in (-0.2, -0.12, 0.12, 0.2):
-                m.poly([(s * x - 0.008, y, h * 0.14), (s * x + 0.008, y, h * 0.14), (s * x + 0.008, y, h * 0.42), (s * x - 0.008, y, h * 0.42)], "paper", ink["brown"])
-            m.poly([(s * 0.14, y - 0.001, h * 0.45), (s * 0.24, y - 0.001, h * 0.45), (s * 0.3, y - 0.001, h * 0.78), (s * 0.22, y - 0.001, h * 0.78)], "paper", ink["brown"])
+            for x, lean in ((-0.20, -0.02), (-0.13, 0.015), (0.12, -0.01), (0.19, 0.02)):
+                shape([(x + lean, 0.02), (x + lean + 0.022, 0.02), (x + 0.032, 0.36), (x - 0.016, 0.36)], "brown")
+            shape([(-0.25, 0.44), (-0.22, 0.34), (-0.05, 0.31), (0.14, 0.33), (0.23, 0.40), (0.24, 0.50), (0.10, 0.51), (-0.16, 0.52)], "brown")
+            shape([(0.12, 0.46), (0.23, 0.40), (0.29, 0.70), (0.21, 0.72)], "brown")
+            shape([(0.19, 0.68), (0.36, 0.64), (0.37, 0.685), (0.27, 0.765), (0.20, 0.755)], "brown")
+            shape([(0.21, 0.735), (0.215, 0.765), (0.13, 0.775)], "brown")
+            disc(0.365, 0.665, 0.016, "red", n=8)
+            disc(0.275, 0.715, 0.009, "dark", n=6)
+            for a, b, w_ in (((0.225, 0.75), (0.17, 0.95), 0.010), ((0.195, 0.86), (0.25, 0.96), 0.008), ((0.245, 0.75), (0.30, 0.93), 0.010), ((0.275, 0.85), (0.36, 0.91), 0.008), ((0.205, 0.82), (0.12, 0.88), 0.008)):
+                shape([(a[0] - w_, a[1]), (a[0] + w_, a[1]), (b[0] + w_ * 0.4, b[1]), (b[0] - w_ * 0.4, b[1])], "brown")
+            shape([(-0.245, 0.50), (-0.30, 0.55), (-0.235, 0.455)][::-1], "white")
         else:
-            m.poly([(-w * 0.16, y, h * 0.12), (w * 0.16, y, h * 0.12), (w * 0.16, y, h * 0.7), (-w * 0.16, y, h * 0.7)], "paper", ink["red"])
-            disc(m, 0, h * 0.8, w * 0.12, y, "gold", 1.6)
+            shape([(-0.13, 0.0), (0.13, 0.0), (0.115, 0.05), (-0.115, 0.05)], "gold")
+            shape([(-0.085, 0.05), (0.085, 0.05), (0.085, 0.68), (-0.085, 0.68)], "red")
+            shape([(-0.085, 0.68), (-0.085, 0.56), (-0.055, 0.50), (-0.03, 0.60), (0.01, 0.62), (0.03, 0.46), (0.06, 0.60), (0.085, 0.58), (0.085, 0.68)], "white")
+            shape([(0, 0.70), (0.055, 0.79), (0.045, 0.86), (0, 0.99), (-0.045, 0.86), (-0.055, 0.79)], "gold")
+            shape([(0, 0.72), (0.026, 0.78), (0, 0.88), (-0.026, 0.78)], "white")
 
     def draw(m: Fine, far: bool) -> None:
-        for k, (x, y, z, yaw, size, kind, open_) in enumerate((
-            (-0.45, 0.05, -0.03, 6, (0.62, 0.5, 0.95), "santa", True), (0.2, 0.0, -0.03, -8, (0.56, 0.5, 0.9), "snowman", False), (0.2, 0.02, 0.87, 14, (0.52, 0.46, 0.4), "deer", True), (0.86, 0.12, -0.03, 10, (0.52, 0.52, 0.5), "deer", False),
-                (0.88, 0.1, 0.47, -5, (0.5, 0.5, 0.52), "deer", True), (1.3, -0.35, -0.02, 38, (0.3, 0.3, 0.86), "candle", True))):
+        first = len(m.faces)
+        wet = lambda q: 0.62 + 0.38 * np.clip((q[:, 2] - 0.02) / 0.12, 0, 1)
+        # The lower ones are taped shut again, as far as anybody could: they carry the next.
+        for x, y, z, yaw, size, kind, open_, flaps in ((-0.47, 0.05, -0.03, 6, (0.60, 0.48, 0.95), "santa", True, (0.9, 1.6, -0.5, 0.6)), (0.2, 0.0, -0.03, -6, (0.56, 0.5, 0.9), "snowman", False, ()), (0.2, 0.02, 0.873, 12, (0.50, 0.44, 0.4), "deer", True, (0.7, 1.4, -0.8, 1.7)),
+                                                       (0.83, 0.12, -0.03, 8, (0.52, 0.52, 0.5), "deer", False, ()), (0.85, 0.1, 0.473, -5, (0.5, 0.5, 0.52), "deer", True, (0.4, 0.9, 0.5, -0.9)), (1.36, -0.35, -0.02, 34, (0.3, 0.3, 0.86), "candle", True, (1.5, 0.8, 0.5, 2.0))):
             m.push((x, y, z), yaw=yaw)
-            carton(m, size, card, far, open_, ((0.7, 0.3, -0.5, 0.9), (0.2, 1.4, 0.6, -0.3))[k % 2])
+            carton(m, size, card, far, open_, flaps, wet if z < 0.2 else None)
             if not far:
                 picture(m, kind, *size)
-            elif kind in ("santa", "candle"):
-                m.box((-0.12, -size[1] / 2 - 0.004, 0.2), (0.12, -size[1] / 2 - 0.001, 0.6), "paper", ink["red"], skip="k")
+            else:  # From afar a picture is its ground and one patch of colour.
+                w_, h_, y_ = size[0] * 0.41, size[2], -size[1] / 2 - 0.003
+                for k, (u, z0_, z1_, col) in enumerate(((w_, 0.06, 0.94, {"snowman": "green", "santa": "gold"}.get(kind, "white")), (w_ * (0.3 if kind == "candle" else 0.5), 0.25, 0.65, {"snowman": "white", "deer": "brown"}.get(kind, "red")))):
+                    m.poly([(-u, y_ - 0.003 * k, h_ * z0_), (u, y_ - 0.003 * k, h_ * z0_), (u, y_ - 0.003 * k, h_ * z1_), (-u, y_ - 0.003 * k, h_ * z1_)], "paper", ink[col])
             m.pop()
-        # One fell over, one was thrown after it; polystyrene and a bag blew out.
-        for x, y, z, yaw, pitch, size, kind in ((-0.2, -0.95, 0.27, 24, 90, (0.5, 0.52, 0.8), "snowman"), (0.75, -0.85, 0.16, -50, 97, (0.3, 0.3, 0.8), "candle")):
-            m.push((x, y, z), yaw=yaw, pitch=pitch)
-            carton(m, size, card, far, True, (-0.4, 0.4, 0.5, 0.1))
+        # One fell over, one was thrown after it: they lie on their backs, mouths toward the road.
+        for x, y, yaw, size, kind, flaps in ((-0.2, -0.62, 24, (0.5, 0.42, 0.78), "snowman", (0.2, 0.4, -0.35, 0.1)), (0.72, -0.60, -38, (0.3, 0.3, 0.8), "candle", (0.6, 0.3, -0.2, 0.5))):
+            m.push((x, y, size[1] / 2 - 0.02), yaw=yaw, pitch=90)
+            carton(m, size, card, far, True, flaps)
+            if not far:  # Its picture looks at the sky.
+                m.push((0, 0, 0), yaw=180)
+                picture(m, kind, *size)
+                m.pop()
             m.pop()
-        white = plain("#dcdad2")
         if not far:
-            m.push((-0.72, -0.86, 0.0), yaw=30, roll=12)
-            slab(m, (-0.2, -0.13, -0.02), (0.2, 0.13, 0.05), 0.012, "plastic", white, far)
-            slab(m, (-0.2, -0.13, 0.04), (-0.12, 0.13, 0.11), 0.012, "plastic", white, far)
+            # Polystyrene that held a snowman, hollow where his belly was; a bag blew out and lies where it caught.
+            white = plain("#dcdad2")
+            m.push((-0.86, -0.72, 0.0), yaw=30, roll=8)
+            soft_box(m, (-0.2, -0.13, -0.03), (0.2, 0.13, 0.035), 0.012, "plastic", white)
+            for x, w in ((-0.17, 0.03), (0.02, 0.02), (0.18, 0.02)):
+                soft_box(m, (x - w, -0.13, 0.02), (x + w, 0.13, 0.095), 0.010, "plastic", white, steps=1)
             m.pop()
-            sheet(m, lambda u, v: np.stack([0.1 + 0.42 * u, -1.5 + 0.4 * v + 0.05 * np.sin(u * 5), 0.02 + 0.05 * np.abs(np.sin(u * 7 + v * 4)) * np.sin(np.pi * v)], -1), 9, 6, "plastic", plain("#b9bec4"))
-            dusting(m, (0.63, -0.12), (0.8, 0.34), 0.47, 0.02, far)
-            dusting(m, (-0.42, -1.1), (0.05, -0.55), 0.53, 0.035, far, 3)
+            rng = np.random.default_rng(5)
+            m.push((1.15, -1.02, 0.0), yaw=15)
+            scrap(m, crushed(torn(rng, 0.44, 0.34, 0.01, 4), 7, rng, (30, 100)), "plastic", plain("#b9bec4"), plain("#a9aeb4"))
+            m.pop()
+            # An hour's snow, on what lies open to it; it fell into the open ones too.
+            v, q = shapes(m, range(first, len(m.faces)))
+            settle(m, v, q, 0.035, 0.045, 0.86, 0.05, 0.05, 11, wide=0.12)
         drift(m, (0.95, 0.24), 0.2, 0.06, far, 3, 0.4, (0.35, 0.05, 0))
+        for k, (x, y, r) in enumerate(((-0.02, -1.0, (0.3, 0.36)), (0.47, -0.92, (0.3, 0.26)), (1.36, -0.35, (0.16, 0.16)))):
+            drift(m, r, 0.12, 0.05, far, 40 + k, 0.6, (x, y, 0))
     both(a, draw)
-    a.solid_box(-0.8, -0.25, 1.15, 0.35, 1.0)
-    a.solid_box(-0.5, -1.25, 0.95, -0.55, 0.6)
+    a.solid_box(-0.8, -0.22, 1.13, 0.35, 1.0)
+    a.solid_circle((1.36, -0.35), 0.17, 0.86)
     return a
 
 
 # --- party: everybody is in
-def boot(m: Fine, far: bool, tall: float, long: float, tint: Tint, sole: Tint, mat: str = "rubber", cuff: Tint | None = None, fat: float = 1.0) -> None:
-    """One boot, its sole on z = 0, its toe toward -y, dark inside."""
-    n = 4 if far else 7
-    s = long / 0.29
-    if tall > 0.1:
-        z0 = 0.06 * s
-        m.tube([(0, 0.055 * s, z0), (0, 0.045 * s, z0 + (tall - z0) * 0.35), (0, 0.05 * s, tall)] if not far else [(0, 0.05 * s, z0), (0, 0.05 * s, tall)], [0.044 * s * fat, 0.043 * s * fat, 0.053 * s * fat] if not far else 0.048 * s * fat, mat, n, tint, caps=False)
-        t = np.arange(n) / n * 2 * np.pi
-        m.add(np.array([(0.05 * s * fat * np.cos(q), 0.05 * s + 0.05 * s * fat * np.sin(q), tall - 0.001) for q in t]), [range(n)], "rubber", plain("#0c0b0b", "rubber"))
-        if cuff and not far:
-            m.tube([(0, 0.05 * s, tall - 0.035), (0, 0.05 * s, tall + 0.004)], [0.06 * s * fat, 0.06 * s * fat], "wool", n, cuff, caps=False)
-    m.push((0, 0, 0), scale=(1, 1, 0.95))
-    m.tube([(0, 0.105 * s, 0.048 * s), (0, 0.07 * s, 0.052 * s), (0, -0.06 * s, 0.05 * s), (0, -0.14 * s, 0.038 * s), (0, -0.178 * s, 0.03 * s)] if not far else [(0, 0.1 * s, 0.045 * s), (0, -0.17 * s, 0.035 * s)],
-           np.array([0.03, 0.043 * fat, 0.046 * fat, 0.042 * fat, 0.018]) * s if not far else 0.042 * s, mat, n, tint)
-    m.pop()
-    if not far:
-        o = [(-0.03, 0.115), (-0.045, -0.06), (-0.036, -0.155), (0.0, -0.185), (0.036, -0.155), (0.045, -0.06), (0.03, 0.115)]
-        for (x0, y0), (x1, y1) in zip(o, o[1:] + o[:1]):
-            m.poly([(x0 * s * fat, y0 * s, 0), (x1 * s * fat, y1 * s, 0), (x1 * s * fat, y1 * s, 0.024 * s), (x0 * s * fat, y0 * s, 0.024 * s)], "rubber", sole)
-        m.poly([(x * s * fat, y * s, 0.024 * s) for x, y in o], "rubber", sole)
-
-
 def party_step() -> Asset:
-    """Twenty pairs of boots on both sides of the door and down the step, in the order people came: the first ones neat, the last ones kicked off. An iron scraper with a brush."""
+    """Fourteen pairs of boots on both sides of the door and down the step, in the order people came: the first ones neat, the last ones kicked off. An iron scraper with a brush."""
     a = Asset("party_step")
-    z = 0.352
-    kinds = [(0.30, 0.31, "#4c5046", "#8a7a52", "rubber", None, 1.1), (0.26, 0.28, "#96542e", "#241a14", "cloth_plain", "#c9bda2", 1.0), (0.34, 0.27, "#3a2e3c", "#1c1a1e", "rubber", None, 0.95), (0.18, 0.19, "#b3262a", "#d6cfc0", "rubber", None, 1.1),
-             (0.24, 0.30, "#8e7a54", "#2a2018", "cloth_plain", None, 1.1), (0.22, 0.27, "#c6c2ba", "#8b8982", "cloth_plain", "#5a78a6", 1.5), (0.17, 0.17, "#2f62a4", "#d8d2c4", "rubber", None, 1.1), (0.05, 0.30, "#4a2c1c", "#14100e", "cloth_plain", None, 0.95),
-             (0.28, 0.26, "#7a2a48", "#1e1618", "rubber", "#b8a894", 1.0), (0.2, 0.2, "#d0a22c", "#4a3a1c", "rubber", None, 1.1), (0.27, 0.29, "#52663e", "#1d1f1a", "rubber", None, 1.05), (0.24, 0.25, "#a48fb4", "#5a5064", "cloth_plain", "#d8d4d0", 1.45)]
-    left = [(-0.63 - 0.24 * i, -0.17 - 0.33 * j) for j in range(4) for i in range(3)]
-    right = [(0.98 + 0.24 * i, -0.17 - 0.33 * j) for j in range(3) for i in range(2)]
-    spots = [(x, y, z, 0.05) for x, y in (left[:6] + right[:3] + left[6:9] + right[3:5] + left[9:11])] + [(0.95, -1.28, z, 0.5), (0.36, -1.68, 0.2, 0.3), (0.68, -1.64, 0.2, 0.1), (1.0, -1.67, 0.2, 0.5)]
+    top, tread = 0.361, 0.186
+    # Whose: what kind, colour, how tall, how large, how far its ankles have given.
+    his, hers = 1.0, 0.86
+    pairs = [("rubber", "#465238", 0.31, his, 0.0), ("fur", "#5d3a26", 0.235, hers, 0.0), ("pac", "#80603a", 0.25, his, 0.0), ("rubber", "#a8201f", 0.25, 0.62, 0.0), ("work", "#96602e", 0.165, his, 0.0), ("moon", "#8a7cb4", 0.215, 0.7, 0.0),
+             ("cowboy", "#5c2b18", 0.31, his, 0.0), ("rubber", "#1f4f94", 0.25, 0.56, 0.0), ("fur", "#a39c92", 0.235, hers, 0.55), ("pac", "#3c4a3a", 0.25, 1.03, 0.0), ("moon", "#8d2f5c", 0.215, 0.66, 0.0), ("work", "#2a2422", 0.165, 0.97, 0.0),
+             ("rubber", "#c99a1e", 0.25, 0.6, 0.4), ("cowboy", "#2c2320", 0.31, 0.9, 0.0)]
+    left = [(-0.62 - 0.235 * i, -0.20 - 0.335 * j) for j in range(3) for i in range(3)]
+    right = [(0.80 + 0.25 * i, -0.20 - 0.335 * j) for j in range(2) for i in range(2)]
+    neat = [*left[:3], *right[:2], *left[3:5], left[6], *right[2:], left[7]]
+    # Each boot: which pair, side, where, turn, fallen. The last three came late and in a hurry.
+    rng = np.random.default_rng(20)
+    stand = []
+    for i, (x, y) in enumerate(neat):
+        turn, gap = (180 if rng.uniform() < 0.7 else 0) + rng.normal(0, 3), {"moon": 0.071, "pac": 0.064}.get(pairs[i][0], 0.060) * pairs[i][3]
+        for s in (-1, 1):
+            stand.append((i, s, x + s * gap * (-1 if abs(turn) > 90 else 1) + rng.normal(0, 0.003), y + (0.035 if abs(turn) > 90 else -0.035) * -1 + rng.normal(0, 0.012), top, turn + rng.normal(0, 3), False))
+    stand += [(11, 1, 0.93, -0.99, top, 152, False), (11, -1, 1.15, -1.06, top, 74, True), (12, 1, 0.62, -1.655, tread, -38, False), (12, -1, 0.80, -1.655, tread, 112, True), (13, -1, 0.98, -1.34, top, -160, False), (13, 1, 1.09, -1.69, tread, 86, True)]
 
     def draw(m: Fine, far: bool) -> None:
-        rng = np.random.default_rng(20)
         m.push((0, -DOOR, 0))
-        for i, (x, y, h, loose) in enumerate(spots):
-            tall, long, col, sole, mat, cuff, fat = kinds[i % len(kinds)]
-            turn = 180 if rng.uniform() < 0.72 else 0  # Most were stepped out of facing the door.
-            fall = loose >= 0.5
-            for s in (-1, 1):
-                roll = 78 * s if fall and s == 1 else rng.uniform(-3, 3)
-                m.push((x + s * 0.052 + rng.normal(0, 0.008 + loose * 0.03), y + rng.normal(0, 0.012 + loose * 0.06), h + 0.012 + (0.045 if fall and s == 1 else 0)), yaw=turn + rng.normal(0, 4 + loose * 50), roll=roll)
-                boot(m, far, tall, long, plain(col, mat), plain(sole, "rubber"), mat, plain(cuff, "wool") if cuff else None, fat)
-                if not far and rng.uniform() < 0.45 and not fall:  # Snow that came in with them, on the instep.
-                    heap(m, (0, -0.07 * long / 0.29, 0.078 * long / 0.29), (0.035, 0.055), 0.016, True, i, n=7)
+
+        def shoe(i: int, s: int, x: float, y: float, z: float, turn: float, down: bool) -> None:
+            kind, colour, tall, size, sag = pairs[i]
+            m.push((x, y, z), yaw=turn, scale=(s * size, size, size))
+            if far:
+                m.push(roll=88 if down else 0)
+                low(m, colour, "#17120f", 0.06 if down else tall)
                 m.pop()
+            else:
+                stamp(m, fallen(kind, colour, tall) if down else boot(kind, colour, tall, sag, i in (0, 2, 6, 9, 13)))
+            m.pop()
+        for one in stand:
+            shoe(*one)
         # The scraper, bolted to the step's lower edge.
         iron = plain("#1d1d1f", "metal")
-        m.push((-0.98, -1.66, 0.188), yaw=0)
+        m.push((-0.98, -1.66, tread + 0.002), yaw=0)
         m.box((-0.15, -0.004, 0.0), (0.15, 0.004, 0.07), "metal", iron)
         for s in (-1, 1):
-            bar(m, (s * 0.15, 0, -0.01), (s * 0.15, 0, 0.12), 0.009, "metal", iron, far, 6)
+            bar(m, (s * 0.15, 0, -0.01), (s * 0.15, 0, 0.12), 0.009, "metal", iron, far, 8)
             if not far:
                 t = np.linspace(-0.3, 4.4, 9)
-                m.tube([(s * 0.15 + s * 0.022 * (1 - np.cos(q)), 0, 0.12 + 0.022 * np.sin(q)) for q in t], 0.006, "metal", 5, iron)
+                m.tube([(s * 0.15 + s * 0.022 * (1 - np.cos(q)), 0, 0.12 + 0.022 * np.sin(q)) for q in t], 0.006, "metal", 6, iron)
                 slab(m, (s * 0.12 - 0.02, -0.06, 0.0), (s * 0.12 + 0.02, 0.06, 0.05), 0.008, "wool", plain("#6b4a28", "wool"), far)
         m.pop()
         m.pop()
@@ -286,52 +307,66 @@ def party_step() -> Asset:
 
 
 # --- blue: a quiet man on his own
-def coat() -> tuple[Field, list[Coat], Field]:
-    """A woman's winter coat, hung up by its collar: page axes, the collar at the origin."""
-    c = Sculpt((-0.36, -1.12, -0.04), (0.36, 0.16, 0.26), 0.009)
-    c.limb([(-0.17, -0.085, 0.07, 0.045), (0, 0.03, 0.07, 0.05), (0.17, -0.085, 0.07, 0.045)], 0.03)
-    c.blob((0, -0.2, 0.075), (0.2, 0.2, 0.062), k=0.04)
-    c.limb([(0, -0.3, 0.075, 0.1), (0, -0.62, 0.075, 0.1), (0, -1.0, 0.075, 0.1)], 0.05)
-    c.block((0, -0.7, 0.07), (0.215, 0.33, 0.055), round_=0.05, k=0.08)
-    for s in (-1, 1):
-        c.limb([(s * 0.17, -0.1, 0.075, 0.056), (s * 0.215, -0.36, 0.085, 0.052), (s * 0.205, -0.66, 0.1, 0.05)], 0.014)
-    x, y, z = (np.broadcast_to(v, c.shape) for v in c.axes())
-    c.f = (c.f + 0.016 * (1 - np.abs(np.sin(x * 26 + 0.8 * np.sin(y * 5)))) * np.clip((-0.15 - y) / 0.6, 0, 1) * (z > 0.03)).astype(np.float32)
-    collar = c.limb([(-0.085, 0.02, 0.1, 0.03), (-0.06, -0.06, 0.14, 0.034), (0, -0.14, 0.15, 0.024)], 0.008), c.limb([(0.085, 0.02, 0.1, 0.03), (0.06, -0.06, 0.14, 0.034), (0, -0.14, 0.15, 0.024)], 0.008)
-    seam_ = lambda p: np.maximum(np.abs(p[:, 0] - 0.02) - 0.004, np.maximum(p[:, 1] + 0.13, 0.08 - p[:, 2]))
-    f = c.field()
-    coats = [Coat(grown(either(*collar), 0.002), "wool", rgb("#a99c86", "wool"), 0.02), Coat(seam_, "wool", rgb("#1d2b45", "wool"), 0.01, False)]
-    white = settled(f, 0.032, round_=0.03, lip=0.004, steep=1.5, seed=3)
-    return f, coats, white
-
-
 def blue_step() -> Asset:
-    """Two dishes the neighbours left on the step: one from tonight under foil and a tea towel, one snowed in for days."""
+    """Two dishes the neighbours left on the step: one from tonight under foil, wrapped in a tea towel against the cold, a note on it; one snowed in for days."""
     a = Asset("blue_step")
-    z = 0.47
+    z = 0.484
 
     def draw(m: Fine, far: bool) -> None:
         m.push((0, -DOOR, 0))
-        # Tonight's dish.
-        m.push((-0.52, -0.62, z), yaw=14)
-        foil = (0.95, 0.95, 0.98, 0)
-        slab(m, (-0.19, -0.13, 0.0), (0.19, 0.13, 0.06), 0.022, "ice", plain("#b7a27a", "ice"), far)
-        rng = np.random.default_rng(4)
-        crumple = clay.smooth(rng.uniform(-1, 1, (12, 1)), 60)[:, 0]
-        m.grid(lambda u, v: np.stack([(u - 0.5) * 0.41, (v - 0.5) * 0.29, 0.066 + 0.01 * np.interp(u * 40 + v * 17, np.arange(60), crumple) - 0.02 * (np.maximum(np.abs(u - 0.5), np.abs(v - 0.5)) > 0.46)], -1), 3 if far else 11, 2 if far else 8, "chrome", foil, smooth=False)
-        # Tea towel, checked, tied on top.
-        for k, col in enumerate(("#c9c3b4", "#a8302a", "#c9c3b4", "#a8302a", "#c9c3b4")):
-            m.grid(lambda u, v, k=k: np.stack([-0.075 + 0.026 * (k + u), (v - 0.5) * 0.34, 0.082 - 0.09 * np.clip(np.abs(v - 0.5) * 2 - 0.78, 0, 1) / 0.22 + 0.004 * np.sin(v * 21 + k)], -1), 1, 3 if far else 10, "cloth_plain", plain(col, "cloth_plain"))
+        # Tonight's: an oblong dish of blue enamel with two ears.
+        m.push((-0.36, -0.74, z), yaw=14)
+        n = 12 if far else 40
+        t = np.arange(n + 1) / n * 2 * np.pi
+        c, s_ = np.sign(np.cos(t)) * np.abs(np.cos(t)) ** 0.42, np.sign(np.sin(t)) * np.abs(np.sin(t)) ** 0.42
+
+        def rings(rows: Sequence[tuple[float, float, float]], mat: str, tint: Tint, rough: float = 0.0, smooth: bool = True) -> None:
+            """Rows of half sizes and heights, from the middle of the bottom outward, up, and in again."""
+            rng = np.random.default_rng(4)
+            p = []
+            for x, y, h in rows:
+                k = rng.normal(0, rough, (n, 3)) * min(1, x / 0.1)
+                k = np.vstack([k, k[:1]])
+                p.append(np.stack([x * c, y * s_, np.full(n + 1, h)], -1) + k * (1, 1, 1.4))
+            v = np.vstack(p)
+            j = n + 1
+            m.add(v, [(i * j + q, i * j + q + 1, (i + 1) * j + q + 1, (i + 1) * j + q) for i in range(len(rows) - 1) for q in range(n)], mat, tint, v[:, :2], smooth)
+        blue = plain("#33558a", "enamel")
+        rings([(0.13, 0.085, 0.0), (0.15, 0.1, 0.006), (0.168, 0.117, 0.05), (0.181, 0.130, 0.054), (0.182, 0.131, 0.058), (0.172, 0.121, 0.060)], "enamel", blue)
         if not far:
             for s in (-1, 1):
-                m.tube([(-0.01, 0, 0.085), (-0.01 + s * 0.05, 0.03, 0.125), (-0.01 + s * 0.1, 0.02, 0.1)], [0.012, 0.022, 0.008], "cloth_plain", 5, plain("#c9c3b4", "cloth_plain"))
-            m.poly([(0.08, -0.06, 0.081), (0.165, -0.04, 0.081), (0.15, 0.02, 0.083), (0.065, 0.0, 0.083)], "paper", plain("#d8d2c2", "paper"))  # A folded note.
+                m.tube(clay.smooth([(s * 0.172, -0.045, 0.054), (s * 0.206, -0.036, 0.057), (s * 0.206, 0.036, 0.057), (s * 0.172, 0.045, 0.054)], 9), 0.0062, "enamel", 6, blue)
+        # Foil pressed over it: folded down round the rim, crumpled, a little domed by what is under it.
+        first = len(m.faces)
+        rings([(0.187, 0.136, 0.040), (0.189, 0.138, 0.052), (0.184, 0.133, 0.0625), (0.160, 0.112, 0.0635), (0.125, 0.086, 0.074), (0.08, 0.055, 0.082), (0.035, 0.024, 0.084), (0.0, 0.0, 0.084)] if not far else [(0.187, 0.136, 0.04), (0.18, 0.13, 0.064), (0.0, 0.0, 0.082)], "chrome", (0.95, 0.95, 0.98, 0), 0.0 if far else 0.0028, smooth=False)
+        # The towel, checked red, laid over one end and hanging down on both sides.
+        cream, red = plain("#cbc5b6", "cloth_plain"), plain("#a8302a", "cloth_plain")
+        if far:
+            m.grid(lambda u, v: np.stack([-0.17 + 0.17 * u, (v - 0.5) * 0.30, 0.09 - 0.085 * (np.abs(v - 0.5) > 0.45)], -1), 1, 4, "cloth_plain", cream)
+        else:
+            throw(m, lambda u, v: np.stack([-0.175 + 0.20 * u + 0.03 * v, -0.235 + 0.44 * v, 0.098 + 0.004 * np.sin(u * 7 + v * 5)], -1), 10, 20, "cloth_plain", onto=range(first, len(m.faces)), hue=lambda i, j: red if i in (1, 3, 8) or j in (1, 3, 18) else cream, thick=0.004, floor=0.001, stiff=0.12,
+                  seconds=1.2, seed=2)
+            # The note: a card folded once, standing on the foil like a roof.
+            for s in (-1, 1):
+                m.push((0.095, 0.0, 0.084), yaw=78)
+                p = [(-0.045, 0, 0.052), (0.045, 0, 0.052), (0.045, s * 0.032, 0.0), (-0.045, s * 0.032, 0.0)]
+                for w, q in ((1, p), (-1, [(x, y - s * 0.0008, h) for x, y, h in p])):
+                    m.poly(q[::w * -s], "paper", plain("#d8d2c2", "paper"))
+                m.pop()
         m.pop()
-        # Last week's: a pie dish, only its rim and the handle of a spoon out of the snow.
-        m.push((-0.56, -0.24, z - 0.01), yaw=-20)
+        # Last week's: a pie plate, its fluted rim out of the snow, the handle of a spoon.
+        m.push((-0.62, -0.30, z - 0.004), yaw=-20)
         if not far:
-            m.lathe([(0.1, 0.0), (0.138, 0.05), (0.15, 0.052)], "ice", 14, tint=plain("#c08a62", "ice"))
-        heap(m, (0.0, 0.0, 0.03), (0.136, 0.132), 0.085, far, 7)
+            t = np.arange(33) / 32 * 2 * np.pi
+            flute = 1 + 0.018 * np.where(np.arange(33) % 2, 1, -1)
+            v = np.vstack([np.stack([r * np.cos(t) * (flute if k > 1 else 1), r * np.sin(t) * (flute if k > 1 else 1), np.full(33, h)], -1) for k, (r, h) in enumerate(((0.09, 0.0), (0.112, 0.014), (0.142, 0.046), (0.148, 0.047), (0.124, 0.030)))])
+            m.add(v, [(j * 33 + i, j * 33 + i + 1, (j + 1) * 33 + i + 1, (j + 1) * 33 + i) for j in range(4) for i in range(32)], "glaze", plain("#b07a50", "glaze"), smooth=True)
+            m.tube(clay.smooth([(0.05, 0.02, 0.05), (0.13, 0.055, 0.075), (0.2, 0.085, 0.09)], 7), [0.004, 0.004, 0.0045, 0.005, 0.006, 0.0066, 0.005], "chrome", 6, (0.62, 0.62, 0.64, 0))
+            first = len(m.faces)
+            m.lathe([(0.134, 0.036), (0.128, 0.052), (0.10, 0.070), (0.055, 0.080), (0.0, 0.082)], "snow", 24)
+            combed(m, first)
+        else:
+            heap(m, (0.0, 0.0, 0.0), (0.146, 0.142), 0.08, far, 7)
         m.pop()
         m.pop()
     both(a, draw, 0)
@@ -339,9 +374,8 @@ def blue_step() -> Asset:
 
 
 def shovel_left() -> Asset:
-    """He stopped shovelling here. The shovel stands in the snow in mid path, and over its grip hangs her blue coat, with fresh snow on its shoulders: from the road it looks like somebody."""
+    """He stopped shovelling here: the shovel stands in the snow in mid path, his gloves beside it. (Until round four her coat hung over it; it hangs by the door now, where one can go in.)"""
     a = Asset("shovel_left")
-    f, coats, white = coat()
 
     def draw(m: Fine, far: bool) -> None:
         wood = (0.74, 0.58, 0.38, 0.3)
@@ -360,16 +394,8 @@ def shovel_left() -> Asset:
         if not far:
             m.box((-0.205, -0.03, 0.29), (0.205, 0.0, 0.305), "metal", steel)
             m.lathe([(0.017, 0.16), (0.02, 0.18), (0.02, 0.42), (0.0165, 0.44)], "metal", 9, tint=steel)
-        # Her coat, over the grip by its collar, facing the street; it has been snowed on for an hour.
-        m.push((0.0, 0.085, 1.325), roll=5)
-        lay(m, f, 300 if far else 2100, "wool", rgb("#4668a4", "wool"), coats, far=far)
-        snowed(m, f, 70 if far else 480, white, far)
-        if not far:
-            for h in (-0.24, -0.4, -0.56):
-                m.push((-0.035, -0.158, h), pitch=90)
-                m.lathe([(0.014, -0.01), (0.015, 0.0), (0.009, 0.006), (0, 0.006)], "plastic", 9, tint=plain("#16233c"))
-                m.pop()
-        m.pop()
+        # A cap of snow on its grip: it has stood here for an hour.
+        heap(m, (0.0, 0.0, 1.342), (0.062, 0.02), 0.03, far, 3)
         m.pop()
         # His gloves, dropped.
         for x, y, turn in ((-0.42, -0.2, 40), (-0.52, -0.02, 110)):

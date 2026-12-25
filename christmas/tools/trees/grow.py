@@ -70,6 +70,8 @@ class Shape:
     snow: float = 1.0
     ground: tuple[float, float, float] = (0.0, 0.0, 1.0)
     scale: float = 1.0
+    stands: bool = False
+    """It stands about as a thing and not in the woods: the page draws fronts only of those, so all its wood is round and all its snow closed."""
     budget: tuple[int, int, int] = (32500, 2800, 250)
     """Triangles for near, far and speck, all in all."""
 

@@ -1,6 +1,6 @@
 // Films takes from film/takes.mjs, and makes the pictures listed there, offscreen on the NVIDIA GPU: every field of the tape, with the sound that belongs to it. Needs no running dev server.
 // usage: node scripts/film.mjs OUT_DIR SHAPE NAME ...    SHAPE is wide (2560x1440), tape (1920x1440, 4:3), tall (1088x1920) or WIDTHxHEIGHT; NAME a take, or still:NAME, or still for all of them
-//        DRAFT=1 is small, 30 frames a second and has a sheet of one picture a second beside it. SOUND=0 leaves the sound out, SOUND=music adds NAME.music.wav, the tune alone.
+//        DRAFT=1 is small, 30 frames a second (DRAFT=12 keeps one frame in 12, to see a route) and has a sheet of one picture a second beside it. SOUND=0 leaves the sound out, SOUND=music adds NAME.music.wav, the tune alone.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as listen } from 'node:http';
@@ -17,7 +17,7 @@ if (!process.env.VANTAGE_GPU) {
 
 const [, , out, shape, ...asked] = process.argv, draft = !!process.env.DRAFT, wants = process.env.SOUND ?? '1';
 const full = { wide: '2560x1440', tape: '1920x1440', tall: '1088x1920' }[shape] ?? shape, small = { wide: '960x540', tape: '768x576', tall: '576x1024' }[shape];
-const [w, h] = (draft && small ? small : full).split('x').map(Number), every = draft ? 2 : 1;
+const [w, h] = (draft && small ? small : full).split('x').map(Number), every = draft ? Math.max(2, Number(process.env.DRAFT)) : 1;
 const names = asked.flatMap((n) => (n === 'still' ? Object.keys(stills).map((s) => `still:${s}`) : [n]));
 for (const n of names) if (!(n.startsWith('still:') ? stills[n.slice(6)] : takes[n])) throw new Error(`No such take: ${n}`);
 mkdirSync(out, { recursive: true });
@@ -103,6 +103,8 @@ try {
     const said = await read(`vantage.take(${JSON.stringify(take)}, ${w}, ${h}, '${into}', ${every})`);
     await done();
     console.log(`${name}: ${said.frames} frames, ${said.steps} steps, ends at ${said.at.map((x) => x.toFixed(1))}, ${since()}`);
+    // Where it went, second by second, for finding what it caught on.
+    if (every > 4) console.log((await read('trace.moments.filter((_, i) => i % 60 === 0).map((m) => [m.x, m.z, m.speed])')).map((m, i) => `${i - Math.round(take.warm ?? 2.5)}: ${m.map((x) => x.toFixed(2)).join(' ')}`).join('\n'));
     for (const music of wants === '0' ? [] : wants === 'music' ? [false, true] : [false]) {
       const { wav, bad } = await read(`vantage.score(${music})`);
       writeFileSync(`${file}${music ? '.music' : ''}.wav`, Buffer.from(wav, 'base64'));

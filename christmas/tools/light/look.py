@@ -198,8 +198,8 @@ class Scene:
                 kinds[k], light[k] = 2, e + b[:, :1] * SKY + b[:, 1:2] * AMBER + b[:, 2:3] * np.array(json.loads((LIGHT / f"{thing.asset}.json").read_text())["television"])
             else:  # By the air round it, as trees are lit.
                 x, y, z = ((p[k, 0] + W / 2) % W).astype(int), np.clip(((p[k, 1] + 1.2) / 0.6).astype(int), 0, 31), ((p[k, 2] + D / 2) % D).astype(int)
-                v = self.air[y, z % 224, x % 256]
-                kinds[k], light[k] = 4, 0.5 * (v[:, :3] + v[:, 3:] * AMBER) + 0.6 * self.airsky[y, z % 224, x % 256][:, None] * SKY
+                v = self.air[y, z % int(D), x % int(W)]
+                kinds[k], light[k] = 4, 0.5 * (v[:, :3] + v[:, 3:] * AMBER) + 0.6 * self.airsky[y, z % int(D), x % int(W)][:, None] * SKY
         shine = np.array([v in ("lit", "screen") for v in KIND])[mat] & (owner > 0)
         out[hit] = np.where(shine[:, None], tint[:, :3] * tint[:, 3:] * 8, tone * light * NIGHT)
         what[hit] = np.where(shine, 9, kinds)

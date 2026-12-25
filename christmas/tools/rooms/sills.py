@@ -50,7 +50,7 @@ def cloth(m: Mesh, fine: bool, x0: float, x1: float, z0: float, z1: float, y: fl
         a = wave(u, v)
         x = x0 + u * w + 0.22 * fold * np.cos(a) * np.interp(v, [0, 1], [0.9, 0.35])
         if tie:
-            pull = 1 - keep * np.exp(-(((v - hold) / 0.2) ** 2)) - keep * 0.5 * np.clip((hold - v) / 0.26, 0, 1)
+            pull = 1 - keep * np.where(v > hold, np.exp(-(((v - hold) / 0.27) ** 2)), 0.6 + 0.4 * np.exp(-(((v - hold) / 0.09) ** 2)))
             x = np.where(tie < 0, x0 + (x - x0) * pull, x1 - (x1 - x) * pull)
         z = z0 + tall * v - sag * np.sin(np.pi * np.clip(u, 0, 1)) * v ** 6 + 0.012 * np.sin(u * 5 + s) * (1 - v) ** 4
         return np.stack([x, y - much * (np.sin(a) + 0.22 * np.sin(2 * a + 0.6)), z], -1)
@@ -66,8 +66,13 @@ def cloth(m: Mesh, fine: bool, x0: float, x1: float, z0: float, z1: float, y: fl
 
     if fine:
         us = np.linspace(0, 1, n * (4 if tie else 5) + 1)
-        vs = np.r_[0, low * 0.97, low * 1.03, np.linspace(0.2, 0.86, 5), 1] if tie else np.r_[0, low * 0.97, low * 1.03, 0.5, 0.93, 1]
+        vs = np.r_[0, low * 0.97, low * 1.03, hold - 0.1, hold - 0.03, hold + 0.02, hold + 0.1, hold + 0.22, 0.8, 0.94, 1] if tie else np.r_[0, low * 0.97, low * 1.03, 0.5, 0.93, 1]
         sheet(m, shape, us, vs, mat, shade)
+        if tie:  # the band that holds it
+            q = shape(np.linspace(0, 1, 9), np.full(9, hold))
+            c, wide = (q[:, 0].min() + q[:, 0].max()) / 2, np.ptp(q[:, 0]) / 2 + 0.006
+            e = np.linspace(math.pi, 2 * math.pi, 7)
+            m.tube(np.c_[c + wide * np.cos(e), y + (deep * 0.9 + 0.012) * np.sin(e), z0 + tall * hold - 0.012 * np.sin(e) * -1 + 0.012 * np.cos(e) * tie], 0.011, "cloth_plain", 4, dim(tint, 0.9), caps=False)
     else:
         us, vs = np.linspace(0, 1, max(3, min(10, n)) + 1), np.array([0, low * 1.5, hold, 0.7, 1] if tie else [0, low * 1.5, 1])
         flat = lambda u, v: np.where(np.array([0, 1, 0], bool), y, shape(u, v))
@@ -154,20 +159,28 @@ def cat(m: Mesh, fine: bool, seed: int, tint: Tint = (0.07, 0.055, 0.045, 0)) ->
     """Sitting with its back to the room, looking out at whoever stands there."""
     if not fine:
         return card(m, CAT, tint, "wool")
-    with at(m, scale=(1, 0.62, 1)):
-        m.lathe([(0.085, 0.0), (0.105, 0.045), (0.096, 0.11), (0.066, 0.18), (0.046, 0.225), (0.03, 0.24)], "wool", 9, tint=tint)
-    with at(m, (0.004, -0.025, 0.262)):
-        ball(m, (0, 0, 0), 0.05, "wool", tint, 8, 5, 0.86)
-        ball(m, (0, -0.04, -0.012), 0.021, "wool", dim(tint, 2.4), 5, 3, 0.8)
+    white = dim(tint, 2.4)
+    with at(m, scale=(1, 0.62, 1)):  # haunches, a back that narrows toward the shoulders
+        m.lathe([(0.082, 0.0), (0.104, 0.02), (0.108, 0.055), (0.094, 0.11), (0.069, 0.165), (0.054, 0.205), (0.046, 0.23), (0.0005, 0.25)], "wool", 14, tint=tint)
+    m.poly([(0.0, -0.047, 0.2), (-0.022, -0.049, 0.18), (-0.014, -0.0575, 0.13), (0.0, -0.06, 0.115), (0.016, -0.0575, 0.13), (0.023, -0.049, 0.18)], "wool", white)
+    with at(m, (0.004, -0.025, 0.262), roll=5):
+        ball(m, (0, 0, 0), 0.05, "wool", tint, 13, 8, 0.86)
         for s in (-1, 1):
-            m.poly([(s * 0.044, -0.006, 0.02), (s * 0.012, -0.012, 0.038), (s * 0.037, 0.0, 0.074)][::s], "wool", tint)
-            m.poly([(s * 0.012, -0.012, 0.038), (s * 0.044, -0.006, 0.02), (s * 0.037, 0.0, 0.074)][::s], "wool", tint)
-            disc_(m, s * 0.02, -0.0465, 0.008, 0.0075, "plastic", srgb("#8a9a3a", "plastic"))
-            m.poly([(s * 0.02 - 0.0018, -0.0475, 0.0015), (s * 0.02 + 0.0018, -0.0475, 0.0015), (s * 0.02 + 0.0018, -0.0475, 0.0145), (s * 0.02 - 0.0018, -0.0475, 0.0145)], "plastic", (0.02, 0.02, 0.02, 0))
+            ball(m, (s * 0.0095, -0.042, -0.014), 0.0135, "wool", white, 7, 4, 0.8)
+            v = np.array([(s * 0.046, -0.002, 0.018), (s * 0.012, -0.01, 0.038), (s * 0.028, 0.012, 0.03), (s * 0.038, -0.002, 0.077)])  # an ear, hollow in front
+            m.add(v, [f[::s] for f in ((0, 1, 3), (1, 2, 3), (2, 0, 3))], "wool", tint)
+            m.poly([(s * 0.0415, -0.0068, 0.027), (s * 0.018, -0.0108, 0.0405), (s * 0.036, -0.0058, 0.066)][::s], "wool", dim(tint, 1.9))
+            m.add(np.vstack([[(s * 0.0195, -0.0492, 0.008)], [(s * 0.0195 + 0.0088 * math.cos(q), -0.0462 + 0.002 * abs(math.cos(q)), 0.008 + 0.0068 * math.sin(q)) for q in np.arange(10) * math.pi / 5]]), [(0, 1 + i, 1 + (i + 1) % 10) for i in range(10)], "glaze", srgb("#a8b040", "glaze"), smooth=True)
+            m.poly([(s * 0.0195, -0.0498, 0.0015), (s * 0.0195 + 0.0019, -0.0497, 0.008), (s * 0.0195, -0.0498, 0.0145), (s * 0.0195 - 0.0019, -0.0497, 0.008)], "plastic", (0.02, 0.02, 0.02, 0))
+            for i in range(3):  # whiskers
+                m.tube([(s * 0.014, -0.053, -0.012 - 0.003 * i), (s * 0.055, -0.056, -0.006 - 0.009 * i)], 0.0004, "plastic", 3, (0.7, 0.68, 0.62, 0), caps=False)
+        m.poly([(-0.0042, -0.0562, -0.0065), (0.0, -0.0566, -0.0115), (0.0042, -0.0562, -0.0065)], "paint", srgb("#b06a68"))
     for s in (-1, 1):  # forepaws
-        m.tube([(s * 0.026, -0.052, 0.16), (s * 0.027, -0.066, 0.02)], [0.02, 0.016], "wool", 5, tint, caps=False)
-        ball(m, (s * 0.027, -0.072, 0.012), 0.017, "wool", dim(tint, 2.4) if s > 0 else tint, 5, 3, 0.7)
-    m.tube([(0.08, 0.02, 0.02), (0.15, 0.0, 0.016), (0.19, -0.03, 0.014), (0.16, -0.06, 0.014)], [0.018, 0.016, 0.014, 0.009], "wool", 5, tint)
+        m.tube([(s * 0.03, -0.034, 0.18), (s * 0.028, -0.052, 0.12), (s * 0.026, -0.064, 0.05), (s * 0.027, -0.067, 0.014)], [0.024, 0.021, 0.0155, 0.0165], "wool", 8, tint, caps=False)
+        ball(m, (s * 0.027, -0.076, 0.0105), 0.0165, "wool", white if s > 0 else tint, 8, 4, 0.66)
+        ball(m, (s * 0.07, -0.035, 0.02), 0.03, "wool", tint, 9, 5, 0.75)
+    t = np.linspace(0, 1, 8)
+    m.tube(np.c_[0.075 + 0.115 * np.sin(t * 2.2), 0.03 - 0.1 * t, 0.018 + 0.004 * np.sin(t * 6)], np.interp(t, [0, 0.8, 1], [0.018, 0.0145, 0.008]), "wool", 8, tint)
 
 
 def disc_(m: Mesh, x: float, y: float, z: float, r: float, mat: str, tint: Tint, sides: int = 6) -> None:
@@ -344,16 +357,16 @@ def ship(m: Mesh, fine: bool, seed: int) -> None:
 def clock(m: Mesh, fine: bool, seed: int) -> None:
     """An alarm clock with two bells."""
     red = srgb("#8a2220")
-    disc_(m, 0, -0.022, 0.075, 0.06, "paint", red, 14 if fine else 8)
-    disc_(m, 0, -0.0235, 0.075, 0.051, "trim", PLAIN, 12 if fine else 8)
+    disc_(m, 0, -0.022, 0.075, 0.06, "paint", red, 20 if fine else 8)
+    disc_(m, 0, -0.0235, 0.075, 0.051, "trim", PLAIN, 18 if fine else 8)
     if not fine:
         return
     with at(m, (0, 0.02, 0.075), pitch=90):
-        m.lathe([(0.052, 0), (0.06, 0.012), (0.06, 0.04)], "paint", 12, tint=red)
+        m.lathe([(0.052, 0), (0.06, 0.012), (0.06, 0.04)], "paint", 18, tint=red)
     for a, long in ((2.1 + seed, 0.028), (0.4 + seed * 1.7, 0.04)):
         m.poly([(0.003 * math.sin(a), -0.0245, 0.075 - 0.003 * math.cos(a)), (long * math.cos(a), -0.0245, 0.075 + long * math.sin(a)), (-0.003 * math.sin(a), -0.0245, 0.075 + 0.003 * math.cos(a))], "plastic", (0.03, 0.03, 0.03, 0))
     for s in (-1, 1):
-        ball(m, (s * 0.032, 0, 0.142), 0.021, "chrome", PLAIN, 7, 3, 0.7)
+        ball(m, (s * 0.032, 0, 0.142), 0.021, "chrome", PLAIN, 10, 5, 0.7)
         m.tube([(s * 0.03, 0, 0.025), (s * 0.045, 0, 0)], 0.005, "chrome", 4, caps=False)
 
 
@@ -362,7 +375,7 @@ def vase(m: Mesh, fine: bool, seed: int) -> None:
     rng = np.random.default_rng(seed)
     if not fine:
         return card(m, [(-0.04, 0), (0.04, 0), (0.05, 0.08), (0.025, 0.15), (0.14, 0.33), (0.03, 0.27), (0.02, 0.42), (-0.03, 0.28), (-0.13, 0.36), (-0.025, 0.15), (-0.05, 0.08)], srgb("#3a4a38"))
-    m.lathe([(0.036, 0), (0.052, 0.05), (0.048, 0.09), (0.024, 0.13), (0.03, 0.155)], "paint", 9, tint=(srgb("#d0c8b0"), srgb("#48708a"))[seed % 2])
+    m.lathe([(0.036, 0), (0.052, 0.05), (0.048, 0.09), (0.024, 0.13), (0.03, 0.155)], "paint", 14, tint=(srgb("#d0c8b0"), srgb("#48708a"))[seed % 2])
     for i in range(6):
         way = np.array([(-0.5, -0.28, -0.05, 0.12, 0.34, 0.55)[i], rng.uniform(-0.12, 0.12), 1.0])
         long = float(rng.uniform(0.18, 0.3))
@@ -379,10 +392,10 @@ def radio(m: Mesh, fine: bool, seed: int) -> None:
     body = (srgb("#c8bca0", "plastic"), srgb("#5a2a20", "plastic"), srgb("#2f4f44", "plastic"))[seed % 3]
     m.box((-0.14, -0.045, 0), (0.14, 0.04, 0.16), "plastic", body, skip="bk")
     if fine:
-        disc_(m, -0.07, -0.0465, 0.08, 0.056, "cloth_plain", srgb("#3a3028", "cloth_plain"), 12)
+        disc_(m, -0.07, -0.0465, 0.08, 0.056, "cloth_plain", srgb("#3a3028", "cloth_plain"), 18)
         quad(m, 0.005, 0.09, 0.125, 0.135, "lit", glow("#ffb050", 0.7), -0.0465)
         for x in (0.04, 0.095):
-            disc_(m, x, -0.048, 0.045, 0.018, "chrome", srgb("#b08a40", "chrome"), 8)
+            disc_(m, x, -0.048, 0.045, 0.018, "chrome", srgb("#b08a40", "chrome"), 12)
         m.tube([(0.12, 0.02, 0.16), (0.2, 0.02, 0.42)], 0.002, "chrome", 3, caps=False)
 
 
@@ -390,14 +403,14 @@ def bowl(m: Mesh, fine: bool, seed: int) -> None:
     """A goldfish, awake."""
     if not fine:
         return card(m, [(-0.05, 0), (0.05, 0), (0.09, 0.05), (0.09, 0.1), (0.06, 0.15), (-0.06, 0.15), (-0.09, 0.1), (-0.09, 0.05)], srgb("#5a7a80"))
-    m.lathe([(0.05, 0.004), (0.082, 0.035), (0.05, 0.03), (0.001, 0.032)], "paint", 10, tint=srgb("#8a7a5a"))
+    m.lathe([(0.05, 0.004), (0.082, 0.035), (0.05, 0.03), (0.001, 0.032)], "paint", 16, tint=srgb("#8a7a5a"))
     for q in np.arange(9) / 9 * 2 * math.pi:
         m.tube([(r * math.cos(q), r * math.sin(q) * 0.75, z) for r, z in ((0.05, 0), (0.088, 0.04), (0.094, 0.08), (0.08, 0.125), (0.062, 0.145))], 0.0012, "chrome", 3, caps=False)
-    m.lathe([(0.062, 0.143), (0.066, 0.147)], "chrome", 12)
+    m.lathe([(0.062, 0.143), (0.066, 0.147)], "chrome", 20)
     for z in (0.118,):
-        m.lathe([(0.082, z), (0.0815, z + 0.002)], "chrome", 12, tint=(0.4, 0.45, 0.5, 0))
+        m.lathe([(0.082, z), (0.0815, z + 0.002)], "chrome", 20, tint=(0.4, 0.45, 0.5, 0))
     with at(m, (0.02, -0.02, 0.078), 14):
-        ball(m, (0, 0, 0), 0.017, "paint", srgb("#d0601c"), 6, 4, 0.75)
+        ball(m, (0, 0, 0), 0.017, "paint", srgb("#d0601c"), 9, 6, 0.75)
         for s in (1, -1):
             m.poly([(-0.012, 0, 0), (-0.045, 0, 0.018), (-0.038, 0, 0), (-0.045, 0, -0.018)][::s], "paint", srgb("#d0601c"))
 
@@ -445,20 +458,26 @@ def stand(a: Asset, m: Mesh, fine: bool, what: str, seed: int, string: Callable[
 # --- The slice of a room behind the cloth
 
 def lampshade(m: Mesh, fine: bool, much: float, tall: float = 0.2, r: float = 0.13, foot: float = 0.24, hue: str = "#ffb860", pot: Tint | None = None) -> None:
-    """Middle of the shade at the origin, foot below it."""
-    n = 14 if fine else 6
+    """Middle of the shade at the origin, foot below it. Hot where its bulb is, a little below the middle, and redder toward its rims."""
+    n = 16 if fine else 6
     a = np.arange(n + 1) / n * 2 * math.pi
     v, t = [], []
     c = np.array(glow(hue, 1)[:3])
-    for s, e in ((-0.5, 0.65), (0.0, 1.1), (0.5, 0.55)) if fine else ((-0.5, 0.8), (0.5, 0.7)):
+    for s, e in ((-0.5, 0.62), (-0.3, 0.92), (-0.08, 1.15), (0.2, 0.88), (0.5, 0.48)) if fine else ((-0.5, 0.8), (0.5, 0.7)):
         rr = r * (0.8 - 0.4 * s)
+        k = min(1.0, e)
         v.append(np.c_[rr * np.cos(a), rr * np.sin(a), np.full(n + 1, s * tall)])
-        t.append(np.tile([*c, min(1.0, much * e / 8)], (n + 1, 1)))
+        t.append(np.c_[np.tile(c * [1, 0.82 + 0.18 * k, 0.55 + 0.45 * k], (n + 1, 1)), np.clip(much * e * (1 + (0.09 * np.cos(a * n / 2) if fine else 0 * a)) / 8, 0, 1)])
     k = n + 1
     m.add(np.vstack(v), [(j * k + i, j * k + i + 1, (j + 1) * k + i + 1, (j + 1) * k + i) for j in range(len(v) - 1) for i in range(n)], "lit", np.vstack(t), smooth=True)
     if foot:
-        prof = [(0.06, -tall / 2 - foot), (0.06, -tall / 2 - foot + 0.015), (0.03, -tall / 2 - foot + 0.03), (0.055, -tall / 2 - foot * 0.55), (0.012, -tall / 2 - 0.02), (0.01, -tall / 2 + 0.02)]
-        m.lathe(prof if fine else prof[::2], "plastic", 8 if fine else 4, tint=pot or srgb("#7a5a34", "plastic"))
+        z0, z1 = -tall / 2 - foot, -tall / 2 + 0.02
+        at_ = lambda q: z0 + (z1 - z0) * q
+        if foot > 0.2:  # a jar, and a neck of brass over it
+            prof = [(0.05, z0), (0.052, z0 + 0.012), (0.04, z0 + 0.02), (0.068, at_(0.26)), (0.074, at_(0.42)), (0.058, at_(0.6)), (0.024, at_(0.74)), (0.011, at_(0.8)), (0.009, z1)]
+        else:
+            prof = [(0.05, z0), (0.05, z0 + 0.01), (0.018, z0 + 0.022), (0.03, at_(0.45)), (0.012, at_(0.75)), (0.009, z1)]
+        m.lathe(prof if fine else prof[::3], "glaze", 10 if fine else 4, tint=pot or srgb("#8a6a40", "glaze"))
 
 
 def slice_of(m: Mesh, fine: bool, what: str, x0: float, x1: float, y0: float, y1: float, z0: float, z1: float, seed: int, tint: Tint) -> None:

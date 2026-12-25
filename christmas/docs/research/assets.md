@@ -42,7 +42,7 @@ All CC0 1.0. Tiling was not tested on a wall.
 | snow_05 | tyre tracks | <https://polyhaven.com/a/snow_05> | 1K | `textures/snow_05/` | ○ Reference for ruts; mud shows through, tracks are better modelled |
 | Ice003 | pond | <https://ambientcg.com/view?id=Ice003> | 1K | `textures/Ice003/` | ○ Cracks are good; too green and clear, needs dusting with snow |
 | winter_leaves | forest floor where bare | <https://polyhaven.com/a/winter_leaves> | 1K | `textures/winter_leaves/` | ○ |
-| LeafSet019 | conifer branch cards | <https://ambientcg.com/view?id=LeafSet019> | 2K | `textures/LeafSet019/` | ★ Three needle sprays with opacity, closest thing to a spruce atlas |
+| LeafSet019 | conifer branch cards | <https://ambientcg.com/view?id=LeafSet019> | 2K | `textures/LeafSet019/` | ★ Three needle sprays with opacity, closest thing to a spruce atlas | (until round four; since then `tools/trees/sprig/draw.py` draws our own)
 | Foliage002 | reeds and dead grass at the pond | <https://ambientcg.com/view?id=Foliage002> | 2K | `textures/Foliage002/` | ★ Four dry seed heads with opacity |
 | Foliage003 | dead weeds | <https://ambientcg.com/view?id=Foliage003> | 1K | `textures/Foliage003/` | ○ |
 | Foliage005 | dry blades | <https://ambientcg.com/view?id=Foliage005> | 1K | `textures/Foliage005/` | ○ Three blades only |

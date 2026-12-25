@@ -6,6 +6,10 @@ import { D, W } from './layout';
 
 /** Circuits: 1 to 13 are the houses, then the park, then the street lamps. 0 is nothing. */
 export const MOST = 24;
+/** Street lamps, each a circuit after the park's. */
+const LAMPS = 5;
+/** Seconds the first house may be kept waiting. */
+const LONGEST = 100;
 /** The one bulb in the house whose people are away hangs on a timer: seconds it burns, and seconds it does not. */
 const BURNS = 100, RESTS = 45;
 /** Seconds a sodium lamp stays dark before it strikes again, and how long it takes to come up. Really minutes; the walker is not kept that long. */
@@ -25,6 +29,9 @@ export class Power {
   readonly circuits: DataTexture;
   /** 0 to 1, by circuit. */
   readonly up = new Float32Array(MOST).fill(1);
+/** While somebody's telephone rings out there, nobody has found the fault yet: the first house waits. */
+  held = false;
+  private waited = 0;
   onCut: () => void = () => {};
   onBack: (circuit: number) => void = () => {};
   /** Some seconds into the dark, on the scene's own clock: when one might look up. */
@@ -60,7 +67,7 @@ export class Power {
   /** The whole street at once, and back house by house: one alone at first, then a few together, the great tree among the last. `haste` below 1 brings them sooner. */
   cut(seed = 0, haste = 1): void {
     if (this.since >= 0) return;
-    this.since = 0;
+    this.since = this.waited = 0;
     this.told.clear();
     const rand = seeded(900 + seed), order = Array.from({ length: this.houses }, (_, i) => i + 1).sort(() => rand() - 0.5);
     let t = 21;
@@ -86,11 +93,14 @@ export class Power {
   update(dt: number): void {
     this.timer = (this.timer + dt) % (BURNS + RESTS);
     if (this.since < 0) { this.click(dt); return; }
-    this.since += dt;
+    // Held, but not for ever, whatever happens out there.
+    if (this.held && this.since >= 20 && this.waited < LONGEST) this.waited += dt; else this.since += dt;
     const t = this.since;
     if (t >= LULL && t - dt < LULL) this.onLull();
     let rest = 0;
     for (let c = 1; c < MOST; c++) {
+      // One small tree hangs on nobody's wires, and goes on burning.
+      if (c > this.park + LAMPS) continue;
       const lamp = c > this.park, o = c * 4;
       if (lamp) {
         // Dark, then a cold blue flicker, then sodium's yellow, then its old orange.
@@ -102,7 +112,8 @@ export class Power {
         if (c === this.park + 1) this.sodium.value.set(run < 0 && t > 0.2 ? 0.7 : 1, run < 0 && t > 0.2 ? 0.8 : mix(0.8, 0.26, ease(0.02, 0.6, run)) + (t <= 0.2 ? -0.54 : 0), run < 0 && t > 0.2 ? 1 : t <= 0.2 ? 0 : mix(0.9, 0, ease(0.02, 0.22, run)));
         continue;
       }
-      const v = this.volts(c, t), x = v ** 0.38;
+      // The bulb on a timer stays off through all of it if it was off.
+      const v = c === this.timed && this.timer >= BURNS ? 0 : this.volts(c, t), x = v ** 0.38;
       // Light of a wire at x of its full heat, by what passes red, green and blue glass.
       const at = (wave: number) => (x < 0.3 ? 0 : Math.exp((14388 / (wave * 2450)) * (1 - 1 / x)));
       this.colour[o] = at(0.62); this.colour[o + 1] = at(0.545); this.colour[o + 2] = at(0.46);
@@ -133,7 +144,7 @@ export class Power {
     for (let i = 0; i < c.length; i++) own[i] = half(c[i]);
     this.circuits.needsUpdate = true;
     let lamps = 0, n = 0;
-    for (let k = this.park + 1; k < this.park + 6; k++) { lamps += c[k * 4 + 3]; n++; }
+    for (let k = this.park + 1; k <= this.park + LAMPS; k++) { lamps += c[k * 4 + 3]; n++; }
     const sodium = half(lamps / n);
     for (let z = 0, i = 0; z < D; z += 2) for (let x = 0; x < W; x += 2, i += 4) {
       const a = (z * W + x) * 3, p = s[a] * 4, q = s[a + 1] * 4, f = s[a + 2] / 255;

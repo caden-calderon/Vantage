@@ -138,3 +138,19 @@ def bands() -> list[tuple[str, float, float, float, float]]:
                     a = v
             out.append((along, lo, hi, a, b))
     return out
+
+
+def mirrors() -> list[dict]:
+    """The boxes in which the page takes each room's reflections: corners, and the spot from which it looks round, in the page's axes (y up, the street at +z)."""
+    out = []
+    for name, room in ROOMS.items():
+        if "closet" in name or name == "coats":
+            continue
+        xs, ys = [q[0] for q in room.poly], [q[1] for q in room.poly]
+        x, y = MIDDLE.get(name, ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2))
+        out.append({"lo": [min(xs), FLOOR, -max(ys)], "hi": [max(xs), FLOOR + CEIL, -min(ys)], "at": [round(x, 3), FLOOR + 1.35, round(-y, 3)]})
+    return out
+
+
+MIDDLE = {"girl": (-7.2, 1.4)}
+"""Where the middle of a room is not a good place to stand."""

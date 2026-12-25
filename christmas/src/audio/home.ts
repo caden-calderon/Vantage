@@ -1,8 +1,10 @@
 import { Indoors } from './indoors';
+import { type Answer, EARS, type House, Rooms, type Where } from './open';
 import { loop } from './outdoors';
-import { type Air, type Source, type Threshold, round } from './place';
+import { type Air, type Bearing, type Source, type Threshold, round } from './place';
 import { Deck, Dial, type Shelf, clamp, db, grains, release, smooth } from './shelf';
 import type { Listener } from './soundscape';
+import type { Surface, Tread } from './steps';
 import { type Lot, into } from './stories';
 
 /**
@@ -24,6 +26,8 @@ export class Blower extends Indoors {
   constructor(ctx: BaseAudioContext, private shelf: Shelf, out: AudioNode, source: Source, private random: () => number) {
     super(ctx, out, source, 17);
     this.base = -34; this.close = -15; this.wall = [160, 200, 500, 700];
+    // Without its motor the wheel in it goes on for a while.
+    this.ends = 1.4;
     this.much = ctx.createGain(); this.much.gain.value = 0;
     this.fan = loop(ctx, shelf, 'blower', 0.7, random());
     this.fan.connect(this.much).connect(this.input);
@@ -93,7 +97,7 @@ export class Strings extends Indoors {
 
   constructor(ctx: BaseAudioContext, out: AudioNode, source: Source) {
     super(ctx, out, source, 6);
-    this.base = -66; this.close = -52; this.wall = [300, 300, 900, 900];
+    this.base = -66; this.close = -55; this.wall = [300, 300, 900, 900];
     this.wire = ctx.createOscillator();
     const partials = Float32Array.from({ length: 40 }, (_, n) => (n === 0 ? 0 : (n % 2 ? 1 : 0.55) * n ** -0.7 * (n % 3 ? 1 : -1)));
     this.wire.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(partials.length), partials));
@@ -127,32 +131,39 @@ export class Draft extends Indoors {
   override stop(): void { this.wind.stop(); this.wind.disconnect(); this.much.disconnect(); super.stop(); }
 }
 
-/** The lines the inner walls lie on, in the house's own axes: right of the living room, left of it, and between front and back. */
-const RIGHT = 1, LEFT = -4.45, MIDDLE = 4.35;
-/** Which side of a wall something is on, with a step's width of doorway between. */
-const side = (at: number, wall: number) => smooth(wall - 0.5, wall + 0.5, at);
+/** For what stands in a house at the other end of the street. */
+const AWAY: Threshold = { within: 0, ajar: 0, apart: 0 };
 
 /**
- * The walls of the house one can walk into. Whatever is out there comes in dulled through them, and clearer by the open front door; what sounds in here gets the short, soft answer of rooms
- * full of carpet and curtains. In the cold the frame lets go of itself with a crack every so often.
+ * The walls of a house one can walk into, of whichever is nearest. Whatever is out there comes in dulled through them, and clearer by the open front door; what sounds in here gets the short, soft answer of rooms
+ * full of carpet and curtains, or a longer one where nothing hangs. In the cold the frame lets go of itself with a crack every so often.
  */
 export class Home {
-  /** Everything that stands in the house goes here. */
+  /** Everything that stands in such a house goes here. */
   readonly input: GainNode;
   /** 0 outside to 1 inside. */
   within = 0;
-  readonly at: Threshold = { within: 0, ajar: 0, apart: 0 };
+  private at: Threshold = { within: 0, ajar: 0, apart: 0 };
   private nodes: AudioNode[] = [];
-  private dials: Record<'open' | 'walls' | 'door' | 'tone' | 'pan' | 'room' | 'boots', Dial>;
-  private room: { send: GainNode; boots: GainNode; answer: ConvolverNode };
+  private dials: Record<'open' | 'walls' | 'dull' | 'door' | 'tone' | 'pan' | 'room' | 'boots' | 'bare' | 'heels', Dial>;
+  /** What answers in rooms full of cloth, and in bare ones. */
+  private soft: ConvolverNode;
+  private hard: ConvolverNode;
+  /** Until when each of them is to be heard: 0 for not at all. */
+  private answers: { node: ConvolverNode; hard: boolean; until: number }[];
+  private made = new Map<Answer, AudioBuffer>();
   private answering = false;
   /** What lets the world in: only there while one is inside, since all of it costs something. */
   private ways: AudioNode[];
   private creaks: Deck<number>;
   private crack: number;
-  private here: [number, number] = [0, 0];
+  private here: [right: number, back: number, up: number] = [0, 0, 0];
+  private houses: { lot: Lot; rooms: Rooms }[];
+  /** The nearest of them, and the room in it. */
+  private now: { lot: Lot; rooms: Rooms } | undefined;
 
-  constructor(private ctx: BaseAudioContext, private shelf: Shelf, private out: AudioNode, readonly near: AudioNode, private world: AudioNode, private lot: Lot | undefined, private tile: readonly [number, number], private random: () => number) {
+  constructor(private ctx: BaseAudioContext, private shelf: Shelf, private out: AudioNode, readonly near: AudioNode, private world: AudioNode, private inside: Map<Source, Lot>, houses: [Lot, House][], private tile: readonly [number, number], private random: () => number) {
+    this.houses = houses.map(([lot, house]) => ({ lot, rooms: new Rooms(house) }));
     const keep = <T extends AudioNode>(n: T): T => { this.nodes.push(n); return n; }, gain = (v = 0) => { const g = keep(ctx.createGain()); g.gain.value = v; return g; };
     const lowpass = (f: number, q = 0.4) => { const l = keep(ctx.createBiquadFilter()); l.type = 'lowpass'; l.frequency.value = f; l.Q.value = q; return l; };
     this.input = gain(1);
@@ -165,65 +176,136 @@ export class Home {
     door.channelCount = 1; door.channelCountMode = 'explicit';
     door.connect(tone).connect(pan).connect(out);
     this.ways = [brick, door];
-    const send = gain(), boots = gain(), answer = keep(ctx.createConvolver());
-    answer.buffer = this.carpeted();
-    this.input.connect(send); near.connect(boots);
-    send.connect(answer); boots.connect(answer);
-    this.room = { send, boots, answer };
-    this.dials = { open: new Dial(open.gain, 0.12), walls: new Dial(walls.gain, 0.12), door: new Dial(door.gain, 0.15), tone: new Dial(tone.frequency, 0.15, true), pan: new Dial(pan.pan, 0.1), room: new Dial(send.gain, 0.1), boots: new Dial(boots.gain, 0.1) };
+    const send = gain(), boots = gain(), bare = gain(), heels = gain();
+    this.soft = keep(ctx.createConvolver()); this.hard = keep(ctx.createConvolver());
+    this.answers = [{ node: this.soft, hard: false, until: 0 }, { node: this.hard, hard: true, until: 0 }];
+    this.input.connect(send); near.connect(boots); this.input.connect(bare); near.connect(heels);
+    send.connect(this.soft); boots.connect(this.soft); bare.connect(this.hard); heels.connect(this.hard);
+    this.dials = { open: new Dial(open.gain, 0.12), walls: new Dial(walls.gain, 0.12), dull: new Dial(brick.frequency, 0.2, true), door: new Dial(door.gain, 0.15), tone: new Dial(tone.frequency, 0.15, true), pan: new Dial(pan.pan, 0.1), room: new Dial(send.gain, 0.1), boots: new Dial(boots.gain, 0.1), bare: new Dial(bare.gain, 0.1), heels: new Dial(heels.gain, 0.1) };
     this.dials.open.set(1, ctx.currentTime);
-    for (const k of ['walls', 'door', 'room', 'boots'] as const) this.dials[k].set(0, ctx.currentTime);
+    for (const k of ['walls', 'door', 'room', 'boots', 'bare', 'heels'] as const) this.dials[k].set(0, ctx.currentTime);
     this.creaks = new Deck(shelf.cuts('creak').map((_, i) => i), random);
     this.crack = ctx.currentTime + 18;
+    this.move(this.houses[0]);
   }
 
-  /** The answer of a small furnished room: a few near walls, then a quarter of a second of nothing much, duller as it goes. */
-  private carpeted(): AudioBuffer {
-    const { ctx } = this, grain = grains(11), n = Math.round(ctx.sampleRate * 0.3), b = ctx.createBuffer(2, n, ctx.sampleRate);
+  /** Another house, and other rooms. */
+  private move(to: Home['now']): void {
+    this.now = to;
+    if (!to) return;
+    const { soft, hard } = to.rooms.house;
+    this.soft.buffer = this.answer(soft);
+    if (hard) this.hard.buffer = this.answer(hard);
+  }
+
+  /** The answer of a small furnished room: a few near walls, then a quarter of a second of nothing much, duller as it goes. A tiled one goes on for longer, and brighter. */
+  private answer(how: Answer): AudioBuffer {
+    const made = this.made.get(how);
+    if (made) return made;
+    const { ctx } = this, grain = grains(11), n = Math.round(ctx.sampleRate * how.long), b = ctx.createBuffer(2, n, ctx.sampleRate);
     for (let ear = 0; ear < 2; ear++) {
       const x = b.getChannelData(ear);
       let dull = 0;
       for (let i = 0; i < n; i++) {
-        const t = i / ctx.sampleRate, open = 0.5 * Math.exp(-t / 0.06) + 0.05;
-        dull += open * (grain() * Math.exp(-t / 0.052) * smooth(0.003, 0.012, t) - dull);
+        const t = i / ctx.sampleRate, open = how.open * Math.exp(-t / 0.06) + 0.05;
+        dull += open * (grain() * Math.exp(-t / how.fades) * smooth(0.003, 0.012, t) - dull);
         x[i] = dull * (1 - i / n);
       }
-      for (const [at, loud] of [[0.0052, 0.5], [0.0081, -0.36], [0.0127, 0.3], [0.0189, 0.2]]) x[Math.round((at + ear * 0.0009) * ctx.sampleRate)] += loud * (1 + 0.2 * grain());
+      for (const [at, loud] of how.first) x[Math.round((at + ear * 0.0009) * ctx.sampleRate)] += loud * (1 + 0.2 * grain());
     }
+    this.made.set(how, b);
     return b;
   }
 
-  /** How many inner walls lie between these ears and something in the house. */
-  between(s: Source): number {
-    if (!this.lot) return 0;
-    const [right, back] = into(this.lot, round(s.x - this.lot.x, this.tile[0]), round(s.z - this.lot.z, this.tile[1])), [r, b] = this.here;
-    return Math.abs(side(r, RIGHT) - side(right, RIGHT)) + Math.abs(side(r, LEFT) - side(right, LEFT)) + Math.abs(side(b, MIDDLE) - side(back, MIDDLE));
+  holds(s: Source): boolean { return this.inside.has(s); }
+
+  /** Where these ears are against the house that something stands in, or nothing for what stands in none. */
+  of(s: Source): Threshold | null {
+    const lot = this.inside.get(s), { now, at } = this;
+    if (!lot) return null;
+    if (lot !== now?.lot) return AWAY;
+    const { apart, far } = now.rooms.between(this.standing(), this.place(lot, s));
+    at.apart = apart;
+    // From outside it is as far again as to the door.
+    at.far = far === undefined ? undefined : far + this.before();
+    return at;
+  }
+
+  /** From where something in the house comes: out of the doorway it has found, unless that is right here. */
+  seen(s: Source, at: Bearing, who: Listener): Bearing {
+    const { now } = this, lot = this.inside.get(s);
+    if (!lot || lot !== now?.lot || this.at.within < 0.5) return at;
+    const { from } = now.rooms.between(this.here, this.place(lot, s));
+    if (!from) return at;
+    const [r, b] = this.here, u = from[0] - r, v = from[1] - b, flat = Math.hypot(u, v), turned = smooth(0.1, 1.3, flat), c = Math.cos(who.yaw - lot.yaw), n = Math.sin(who.yaw - lot.yaw), away = Math.max(flat, 0.3);
+    return { ...at, right: at.right + ((u * c + v * n) / away - at.right) * turned, ahead: at.ahead + ((v * c - u * n) / away - at.ahead) * turned };
+  }
+
+  private place(lot: Lot, s: Source): Where { return [...into(lot, round(s.x - lot.x, this.tile[0]), round(s.z - lot.z, this.tile[1])), s.y - lot.y - (this.now?.rooms.house.floor ?? 0)]; }
+  /** The spot in the house from which one hears it: before the front door that is the door. */
+  private standing(): Where { const { here, now } = this; return now?.rooms.house.ways && here[1] < 0.18 ? [now.rooms.house.door[0], 0.18] : here; }
+  private before(): number { const s = this.standing(); return Math.hypot(s[0] - this.here[0], s[1] - this.here[1]); }
+
+  /** What a floor is made of there, as far as the plan knows. */
+  floor(x: number, z: number): Surface {
+    const { now, tile } = this;
+    return now ? now.rooms.surface(...into(now.lot, round(x - now.lot.x, tile[0]), round(z - now.lot.z, tile[1])), this.here[2]) : 'snow';
+  }
+
+  /** A foot comes down in the house: what that does to the floor. */
+  tread(x: number, z: number): Tread | null {
+    const { now } = this;
+    if (!now || this.within < 0.02) return null;
+    const { rooms, lot } = now, [right, back] = into(lot, round(x - lot.x, this.tile[0]), round(z - lot.z, this.tile[1]));
+    return { loud: 0, rate: 1, ...rooms.house.tread, boards: !!rooms.house.boards, board: back > 0 ? rooms.board(right, back, this.here[2]) : null, hollow: rooms.at(right, back, this.here[2]) === 'stairs' };
   }
 
   update(who: Listener, now: number): void {
-    const { dials, at, random, lot } = this, w = clamp(this.within);
-    at.within = w;
-    // From where to where the door is: it stands at the middle of the front.
-    let off = 3, across = 0;
-    if (lot) {
-      const dx = round(lot.x - who.x, this.tile[0]), dz = round(lot.z - who.z, this.tile[1]);
-      this.here = into(lot, -dx, -dz);
-      off = Math.hypot(dx, dz); across = (dx * Math.cos(who.yaw) - dz * Math.sin(who.yaw)) / Math.max(off, 0.4);
-      at.ajar = this.here[1] < 0.5 ? smooth(8, 0.8, off) * (0.5 + 0.5 * smooth(-0.2, 0.7, -this.here[1] / Math.max(off, 0.3))) : 0;
+    const { dials, at, random } = this, w = clamp(this.within);
+    if (this.houses.length > 1) {
+      const off = ({ lot }: { lot: Lot }) => Math.hypot(round(lot.x - who.x, this.tile[0]), round(lot.z - who.z, this.tile[1])), near = this.houses.reduce((a, b) => (off(b) < off(a) ? b : a));
+      if (near !== this.now) this.move(near);
     }
-    const past = lot ? Math.abs(side(this.here[0], RIGHT)) + Math.abs(side(this.here[0], LEFT) - 1) + side(this.here[1], MIDDLE) : 0;
+    at.within = w;
+    // From where to where the door is.
+    let off = 3, across = 0, past = 0, live = 0, dull = 330, walls = -7, roof = 0;
+    const lot = this.now?.lot, rooms = this.now?.rooms, house = rooms?.house, soft = house?.soft ?? { room: -11, boots: -8 }, hard = house?.hard;
+    if (lot && rooms && house) {
+      const [right, front] = house.door, dx = round(lot.x - who.x, this.tile[0]), dz = round(lot.z - who.z, this.tile[1]);
+      this.here = [...into(lot, -dx, -dz), house.above ? clamp(who.y - EARS - lot.y - house.floor, 0, house.above) : 0];
+      const [r, b, up] = this.here, u = right - r, v = front - b, turn = who.yaw - lot.yaw, way = rooms.between(this.here, [right, front, EARS]), [fu, fv] = way.from ? [way.from[0] - r, way.from[1] - b] : [u, v];
+      off = Math.hypot(u, v); across = (fu * Math.cos(turn) + fv * Math.sin(turn)) / Math.max(Math.hypot(fu, fv), 0.4);
+      at.ajar = b < 0.5 ? smooth(8, 0.8, off) * (0.5 + 0.5 * smooth(-0.2, 0.7, v / Math.max(off, 0.3))) : 0;
+      past = way.apart; off = way.far ?? off;
+      live = house.rooms[rooms.at(r, b, up)].live;
+      const through = ({ hz, loud, panes = [] }: House['shell']): [hz: number, loud: number] => {
+        let f = hz, l = loud;
+        for (const p of panes) { const near = smooth(2.8, 0.5, Math.hypot(p.at[0] - r, p.at[1] - b)); if (near > 0) { f *= (p.hz / hz) ** near; l += (p.loud - loud) * near; } }
+        return [f, l];
+      };
+      [dull, walls] = through(house.shell);
+      roof = house.above && house.attic ? smooth(0.4, 0.95, up / house.above) : 0;
+      if (roof > 0) { const [f, l] = through(house.attic!); dull *= (f / dull) ** roof; walls += (l - walls) * roof; }
+    }
     dials.open.set((1 - w) ** 1.5, now);
-    dials.walls.set(db(-7) * w, now);
+    dials.walls.set(db(walls) * w, now); dials.dull.set(dull, now);
     dials.door.set(w * db(-4 - 14 * Math.log10(Math.max(off, 0.6) / 0.6) - 4 * past), now);
     dials.tone.set((900 + 8000 * smooth(5, 0.4, off)) * 0.5 ** past, now);
     dials.pan.set(clamp(across * 0.7 * smooth(0.3, 1.8, off), -0.7, 0.7), now);
-    dials.room.set(w * db(-11), now); dials.boots.set(w * db(-8), now);
-    if (w > 0 !== this.answering) {
-      this.answering = w > 0;
-      if (this.answering) { this.room.answer.connect(this.out); for (const way of this.ways) this.world.connect(way); } else { this.room.answer.disconnect(); for (const way of this.ways) this.world.disconnect(way); }
-    }
+    // One kind of room at a time: two answers at once cost twice as much, and nobody hears the second.
+    const bare = !!hard && live > 0.35, much = bare ? 0 : w, more = bare ? w * Math.sqrt(live) : 0;
+    dials.room.set(much * db(soft.room), now); dials.boots.set(much * db(soft.boots), now);
+    if (hard) { dials.bare.set(more * db(hard.room), now); dials.heels.set(more * db(hard.boots), now); }
+    this.answers.forEach((r) => {
+      // Where nothing answers any more, nothing is worked out.
+      if ((r.hard ? more : much) > 0) { if (!r.until) r.node.connect(this.out); r.until = Infinity; }
+      else if (r.until === Infinity) r.until = now + (w > 0 ? 1 : 0);
+      if (r.until && now >= r.until) { r.node.disconnect(); r.until = 0; }
+    });
+    if (w > 0 !== this.answering) { this.answering = w > 0; for (const way of this.ways) if (this.answering) this.world.connect(way); else this.world.disconnect(way); }
     if (now < this.crack) return;
-    this.crack = now + 22 + 50 * random();
+    // Rafters say it oftener than walls.
+    this.crack = now + (22 + 50 * random()) * (1 - 0.45 * roof);
     if (w > 0.5 && this.shelf.has('creak')) this.let(now);
   }
 

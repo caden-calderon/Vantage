@@ -7,14 +7,14 @@
 usage: ~/.cache/vantage-agents/gpu uv run tools/light/air.py [--stand-ins] [--quick | --careful]
 --stand-ins: what is not built yet is taken as tools/pack.py stands in for it; otherwise it is left out, and named. --quick: fewer rays. --careful: more.
 
-out/light/ground.npz    ground float16 (1792, 2048, 5)   light on the snow: electric rgb, sky (1 is all of it), sodium; row 0 at z = -D/2, column 0 at x = -W/2, texel centres
-                        toward float16 (896, 1024, 8)    where electric light comes from (x, z, up; unit) and how evenly from all round (0 one way, 1 all); then the same for sodium
-                        shares uint8 (224, 256, 3)       electric light alone: the two strongest circuits (0 none, 1 to 13 the lots, 14 the park), and the first one's share of
+out/light/ground.npz    ground float16 (8 D, 8 W, 5)   light on the snow: electric rgb, sky (1 is all of it), sodium; row 0 at z = -D/2, column 0 at x = -W/2, texel centres
+                        toward float16 (4 D, 4 W, 8)    where electric light comes from (x, z, up; unit) and how evenly from all round (0 one way, 1 all); then the same for sodium
+                        shares uint8 (D, W, 3)       electric light alone: the two strongest circuits (0 none, 1 to 13 the lots, 14 the park, 20 the little tree in the woods), and the first one's share of
                                                          the two, over 255. As src/world/power.ts mixes them.
-                        shares_all uint8 (224, 256, 3)   the same with the street lamps (15 on) among them, and the first's share of all the light there is
-                        cover float16 (896, 1024)        height of the lowest roof over the spot (indoors: of the topmost), inf where the sky is open
-out/light/air.npz       air float16 (32, 224, 256, 4)    light passing through: electric rgb, sodium; cells of 0.6 m from y = -1.2, then z, then x
-                        sky uint8 (32, 224, 256)         how much of the sky each cell sees, over 255
+                        shares_all uint8 (D, W, 3)   the same with the street lamps (15 on) among them, and the first's share of all the light there is
+                        cover float16 (4 D, 4 W)        height of the lowest roof over the spot (indoors: of the topmost), inf where the sky is open
+out/light/air.npz       air float16 (32, D, W, 4)    light passing through: electric rgb, sodium; cells of 0.6 m from y = -1.2, then z, then x
+                        sky uint8 (32, D, W)         how much of the sky each cell sees, over 255
 out/light/air.json      how it was made. Units: world.py.
 """
 
@@ -36,8 +36,8 @@ from rays import CARD, Tree, ball, direct, look, over
 from world import LIGHT, SNOW, D, W, everything, heights, indoors, lights, solid
 
 wp.set_module_options({"enable_backward": False})
-FINE, NX, NZ = 8, 2048, 1792
-AX, AZ, AY, LOW, TALL = 256, 224, 32, -1.2, 0.6
+FINE, NX, NZ = 8, int(W * 8), int(D * 8)
+AX, AZ, AY, LOW, TALL = int(W), int(D), 32, -1.2, 0.6
 UP = rays.UP
 PI = rays.PI
 TW, TD = rays.TW, rays.TD
@@ -410,7 +410,9 @@ def main() -> None:
         share = top[..., 0] / np.maximum(v.sum(-1) if of_all else top.sum(-1), 1e-12)
         return np.stack([np.where(top[..., 0] > 0, best[..., 0], 0), np.where(top[..., 1] > 0, best[..., 1], 0), np.round(share * 255)], -1).astype(np.uint8)
 
-    shares, shares_all = strongest(tally[..., :15], False), strongest(tally, True)
+    wired = tally.copy()
+    wired[..., 15:20] = 0  # the street lamps
+    shares, shares_all = strongest(wired, False), strongest(tally, True)
 
     solidly = ~outside
     air = air + glow

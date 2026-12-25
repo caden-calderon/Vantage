@@ -2,6 +2,15 @@
 
 from __future__ import annotations
 
+import itertools
+
+from car_seen import unseen
+from card import KRAFT, carton
+from drape import fall
+from drape import sheet as spread
+from lying import combed, settle, split
+from pieces import bow, mitten, ribbon, rolled, soft_box
+from pressed import adorn, cap, case, plate, rounded, screw
 from shape import (
     Asset,
     Coat,
@@ -15,8 +24,11 @@ from shape import (
     plain,
     settled,
     snowed,
+    thin,
 )
 from things import drift, heap, icicle, line, log, ridge, turned, wire
+
+from film import block, sack
 
 SODIUM = (1.0, 0.26, 0.0)
 ORDER = ("red", "blue", "green", "orange", "amber")
@@ -79,44 +91,78 @@ def streetlamp() -> Asset:
         m.grid(stripe, 2 if far else 5, 6 if far else 34, "snow")
     both(a, draw)
     a.lamp("sodium", (0, -reach - 0.11, high - 0.08), 11.5, SODIUM, 0.09)
-    a.solid_circle((0, 0), 0.17)
+    a.solid_circle((0, 0), 0.14)
     a.sound("hum", (0, -reach, high))
     return a
 
 
-def box_body(m: Fine, far: bool, tint: tuple[float, ...], long: float = 0.49, wide: float = 0.17, tall: float = 0.225) -> None:
-    """The arched tin box, its floor on z = 0, door toward -y, a flag on its right side."""
-    n = 4 if far else 11
+def box_body(m: Fine, far: bool, tint: tuple[float, ...], long: float = 0.49, wide: float = 0.17, tall: float = 0.225, digits: str = "") -> None:
+    """The arched tin box, its floor on z = 0, door toward -y: rolled sheet with pressed ribs, a door with a turned rim on a hinge, the latch over it. digits: stuck on its side."""
     r = wide / 2
-    prof = [(-r, 0.0), (r, 0.0), *[(r * np.cos(t), tall - r + r * np.sin(t)) for t in np.linspace(0, np.pi, n)]]
-    k = len(prof)
-
-    def ring(y: float, s: float = 1.0) -> np.ndarray:
-        return np.array([(x * s, y, tall / 2 + (z - tall / 2) * s) for x, z in prof])
-    y0, y1 = -long / 2, long / 2
-    v = np.vstack([ring(y0), ring(y1)])
-    m.add(v, [(k + i, k + (i + 1) % k, (i + 1) % k, i) for i in range(k)], "metal", tint, smooth=True)
-    m.add(ring(y1), [range(k)[::-1]], "metal", tint)
+    tin = np.array(tint)
     if far:
-        m.add(ring(y0), [range(k)], "metal", tint)
+        prof = [(-r, 0.0), (r, 0.0), *[(r * np.cos(t), tall - r + r * np.sin(t)) for t in np.linspace(0, np.pi, 5)]]
+        k = len(prof)
+        ring = lambda y: np.array([(x, y, z) for x, z in prof])
+        m.add(np.vstack([ring(-long / 2), ring(long / 2)]), [(k + i, k + (i + 1) % k, (i + 1) % k, i) for i in range(k)], "metal", tint, smooth=True)
+        m.add(ring(long / 2), [range(k)[::-1]], "metal", tint)
+        m.add(ring(-long / 2), [range(k)], "metal", tint)
         return
-    # Door: a pressed panel with a rolled rim, a latch above and a pull.
-    a, b, c = ring(y0 - 0.012, 1.035), ring(y0 + 0.02, 1.035), ring(y0 - 0.006, 0.86)
-    m.add(np.vstack([a, b]), [(k + i, k + (i + 1) % k, (i + 1) % k, i) for i in range(k)], "metal", tint, smooth=True)
-    m.add(np.vstack([a, c]), [((i + 1) % k, k + (i + 1) % k, k + i, i) for i in range(k)], "metal", tint)
-    m.add(c, [range(k)], "metal", tint)
-    m.bevel_box((-0.013, y0 - 0.034, tall - 0.03), (0.013, y0 - 0.008, tall + 0.012), 0.004, "metal", (0.4, 0.4, 0.4, 0.2))
-    m.bevel_box((-0.022, y0 - 0.026, 0.075), (0.022, y0 - 0.006, 0.09), 0.004, "metal", (0.4, 0.4, 0.4, 0.2))
-    for y in (y0 + 0.16, y1 - 0.1):
-        rib = np.vstack([ring(y, 1.012), ring(y + 0.012, 1.012)])
-        m.add(rib, [(k + i, k + (i + 1) % k, (i + 1) % k, i) for i in range(k)], "metal", tint, smooth=True)
+    shape = lambda s, n=7: np.array([(-r * s + 0.006, 0.0 - (s - 1) * 0.08), (r * s - 0.006, 0.0 - (s - 1) * 0.08), (r * s, 0.006), *[(r * s * np.cos(t), tall - r + r * s * np.sin(t)) for t in np.linspace(0, np.pi, n + 1)], (-r * s, 0.006)])
+    y0, y1 = -long / 2, long / 2
+    # The barrel with two ribs rolled into it: each ring of the sheet carries its own outward normal, so that light runs along the crown.
+    base = shape(1.0, 9)
+    d = np.roll(base, -1, 0) - np.roll(base, 1, 0)
+    n = np.stack([d[:, 1], -d[:, 0]], -1) / np.linalg.norm(d, axis=1, keepdims=True)
+    k = len(base)
+    dent = lambda x, y, z: 0.013 * np.exp(-(((y - 0.07) / 0.06) ** 2 + ((z - 0.13) / 0.045) ** 2)) * (x > 0) + 0.008 * np.exp(-(((y + 0.12) / 0.05) ** 2 + ((z - 0.19) / 0.04) ** 2)) * (x < 0)
+    ys = [(y0, 0), (y0 + 0.13, 0), (y0 + 0.137, 1), (y0 + 0.147, 1), (y0 + 0.154, 0), (0.07, 0), (y1 - 0.094, 0), (y1 - 0.087, 1), (y1 - 0.077, 1), (y1 - 0.07, 0), (y1, 0)]
+    v, normal, col = [], [], []
+    for y, out in ys:
+        p = base + n * (0.0035 * out)
+        x = p[:, 0] - np.sign(p[:, 0]) * dent(p[:, 0], y, p[:, 1])
+        v.append(np.stack([x, np.full(k, y), p[:, 1]], -1))
+        normal.append(np.stack([n[:, 0], np.zeros(k), n[:, 1]], -1))
+        # Rust creeps up from the floor's seam; the crown is bleached.
+        rust = np.clip((0.03 - p[:, 1]) / 0.03, 0, 1)[:, None] * (0.45 + 0.35 * np.sin(y * 31))
+        col.append(np.c_[tin[:3] * (0.82 + 0.35 * np.clip(p[:, 1:] / tall, 0, 1)) * (1 - rust) + np.array((0.28, 0.14, 0.08)) * rust, np.full(k, 0.3)])
+    faces = [(j * k + i, j * k + (i + 1) % k, (j + 1) * k + (i + 1) % k, (j + 1) * k + i)[::-1] for j in range(len(ys) - 1) for i in range(k)]
+    adorn(m, np.vstack(v), faces, np.vstack(normal), "metal", np.vstack(col))
+    m.push((0, 0, 0), yaw=180)
+    plate(m, shape(1.02), -y1 - 0.004, -y1 + 0.012, 0.003, "metal", tuple(tin * (0.9, 0.9, 0.9, 1)), back=False)
+    m.pop()
+    # Door: its rim turned over the barrel, its face pressed inward, a shade off true.
+    m.push((0, 0, 0), roll=0.6, pitch=-0.8)
+    plate(m, shape(1.045), y0 - 0.012, y0 + 0.020, 0.0045, "metal", tuple(tin * (1.05, 1.05, 1.05, 1)), back=False)
+    inner = (shape(1.0) - (0, tall / 2)) * 0.82 + (0, tall / 2)
+    plate(m, inner, y0 - 0.0165, y0 - 0.010, 0.0035, "metal", tuple(tin * (0.96, 0.96, 0.96, 1)), back=False)
+    m.pop()
+    dull = (0.34, 0.33, 0.33, 0.3)
+    case(m, (-0.014, y0 - 0.032, tall - 0.034), (0.014, y0 - 0.014, tall + 0.014), 0.004, "metal", dull)
+    case(m, (-0.012, y0 - 0.020, tall + 0.006), (0.012, y0 + 0.030, tall + 0.013), 0.002, "metal", dull)
+    m.tube([(-0.026, y0 - 0.014, 0.088), (-0.024, y0 - 0.032, 0.086), (0.024, y0 - 0.032, 0.086), (0.026, y0 - 0.014, 0.088)], 0.0038, "metal", 5, dull, caps=False)
+    m.tube([(-r * 0.95, y0 - 0.004, -0.002), (r * 0.95, y0 - 0.004, -0.002)], 0.0045, "metal", 6, dull)
+    if digits:  # Bought by the piece, black on silver, one of them slipped.
+        from kerb import write
+        for s in (-1, 1):
+            m.push((s * (r + 0.0012), 0, 0), yaw=90 * s)
+            for i, ch in enumerate(digits):
+                x = 0.02 + 0.045 * i - 0.045 * len(digits) / 2 + (0.06 if s > 0 else 0.05)
+                z = 0.066 - 0.006 * (i == 1)
+                m.poly([(x - 0.004, -0.0008, z - 0.008), (x + 0.034, -0.0008, z - 0.008), (x + 0.034, -0.0008, z + 0.052), (x - 0.004, -0.0008, z + 0.052)], "paper", plain("#b4b1a6", "paper"))
+                write(m, ch, x + 0.004, z, -0.0016, 0.044, "paper", plain("#17181a", "paper"), 0.2)
+            m.pop()
 
 
 def flag(m: Fine, x: float, up: bool = True) -> None:
+    """Pressed red tin on a rivet."""
+    m.push((x, 0.0, 0.13), pitch=0 if up else 88, yaw=0)
+    m.push((0.004, 0, 0), yaw=90)
     red = plain("#b01c18", "paint")
-    m.push((x, 0.0, 0.13), pitch=0 if up else 88)
-    m.box((0, -0.011, -0.03), (0.004, 0.011, 0.25), "paint", red)
-    m.box((0, -0.011, 0.19), (0.004, 0.075, 0.25), "paint", red)
+    plate(m, rounded(-0.012, -0.03, 0.012, 0.25, 0.006, 1), 0.0, 0.004, 0.0012, "paint", red)
+    plate(m, rounded(-0.012, 0.185, 0.078, 0.25, 0.010, 2), -0.0006, 0.0046, 0.0012, "paint", red)
+    screw(m, 0.0, -0.012, 0.0, 0.007, "metal", (0.4, 0.4, 0.4, 0.2))
+    m.pop()
     m.pop()
 
 
@@ -128,39 +174,49 @@ def mailbox() -> Asset:
         tin = (0.72, 0.72, 0.7, 0.3)
         wood = (0.5, 0.45, 0.4, 0.4)
         m.push(yaw=0, roll=1.8, pitch=-1)
-        post = m.box if far else (lambda lo, hi, *q: m.bevel_box(lo, hi, 0.008, *q))
+        post = m.box if far else (lambda lo, hi, *q: case(m, lo, hi, 0.007, *q))
         post((-0.05, -0.02, -0.12), (0.05, 0.08, 1.06), "wood_raw", wood)
         post((-0.045, -0.25, 1.0), (0.045, 0.2, 1.045), "wood_raw", wood)
         if not far:
             m.push((0, -0.015, 0.7), pitch=33)
-            m.bevel_box((-0.032, -0.028, 0.0), (0.032, 0.03, 0.36), 0.006, "wood_raw", wood)
+            case(m, (-0.032, -0.028, 0.0), (0.032, 0.03, 0.36), 0.006, "wood_raw", wood)
             m.pop()
+            # A crack down the post, two bolts through the brace, a cable staple nobody pulled.
+            for x0, z0, x1, z1, w in ((-0.012, 0.30, -0.004, 0.52, 0.0035), (-0.004, 0.52, -0.010, 0.70, 0.0026), (0.022, 0.12, 0.020, 0.34, 0.0024)):
+                m.poly([(x0 - w, -0.0208, z0), (x0 + w, -0.0208, z0), (x1 + w * 0.4, -0.0208, z1), (x1 - w * 0.4, -0.0208, z1)], "rubber", (0.35, 0.3, 0.28, 0))
+            for z in (0.735, 0.770):
+                screw(m, 0.0, z - 0.09, -0.021, 0.008, "metal", (0.26, 0.2, 0.16, 0.4))
         m.push((0, 0, 1.05), yaw=-2)
-        box_body(m, far, tin)
+        box_body(m, far, tin, digits="17")
         if not far:
-            flag(m, 0.092)
+            flag(m, 0.099)
+
         # A loaf of snow, thickest behind the ridge's middle, lapping over the door; down each side it thins out where it slid.
         def loaf(u: np.ndarray, v: np.ndarray) -> np.ndarray:
             ease = lambda x: x + 0.13 * np.sin(2 * np.pi * x) * -1
             u, v = ease(u), ease(v)
             t, y = np.pi * (0.17 + 0.66 * u) + 0.05 * np.sin(v * 9), -0.262 + 0.51 * v + 0.012 * np.sin(u * 8)
-            e = np.minimum(np.minimum(v, 1 - v) * 0.51, np.minimum(u, 1 - u) * 0.19) / 0.062
+            e = np.minimum(np.minimum(v, 1 - v) * 0.51, np.minimum(u, 1 - u) * 0.19) / 0.050
             k = np.sqrt(np.clip(1 - (1 - np.clip(e, 0, 1)) ** 2, 0, 1))
             r = 0.087 + (0.022 + 0.078 * np.sin(t) ** 3) * k * (1 + 0.13 * np.sin(y * 13 + 1) + 0.06 * np.sin(y * 31))
             return np.stack([r * np.cos(t), y, 0.14 + r * np.sin(t) - 0.004 * (e < 1e-6)], -1)
-        m.grid(lambda u, v: loaf(1 - u, v), 4 if far else 11, 3 if far else 12, "snow")
+        m.grid(lambda u, v: loaf(1 - u, v), 4 if far else 13, 3 if far else 17, "snow")
         m.pop()
-        drift(m, (0.05, 0.06), 0.26, 0.12, far, 9, at=(0, 0.03, 0))
-        # A red bow, tied on for the season.
+        drift(m, (0.05, 0.06), 0.30, 0.13, far, 9, at=(0, 0.03, 0))
+        if not far:
+            cap(m, np.array([(-0.04, -0.245), (0.04, -0.245), (0.04, -0.235), (-0.04, -0.235)]), 1.045, 0.010, far, 2, 0.002, bites=0)
+        # A red bow, tied on for the season: a ribbon round the post, over the brace.
         if not far:
             red = plain("#a01c1e", "cloth_plain")
-            m.lathe([(0.079, 0.86), (0.083, 0.875), (0.079, 0.89)], "cloth_plain", 4, (0, 0.03, 0), red)
-            for s in (-1, 1):
-                m.tube([(0, -0.035, 0.875), (s * 0.05, -0.05, 0.91), (s * 0.09, -0.045, 0.89), (s * 0.06, -0.048, 0.86), (0, -0.035, 0.875)], [0.006, 0.013, 0.012, 0.012, 0.006], "cloth_plain", 6, red)
-                m.tube([(0, -0.04, 0.87), (s * 0.03, -0.045, 0.81), (s * 0.05, -0.04, 0.75)], [0.006, 0.012, 0.01], "cloth_plain", 5, red)
+            for q in ([(-0.052, -0.022, 0.60), (0.052, -0.022, 0.60)], [(0.052, -0.022, 0.60), (0.052, 0.082, 0.60)], [(0.052, 0.082, 0.60), (-0.052, 0.082, 0.60)], [(-0.052, 0.082, 0.60), (-0.052, -0.022, 0.60)]):
+                p, w = np.array(q), np.array((0, 0, 0.0175))
+                m.poly([p[0] - w, p[1] - w, p[1] + w, p[0] + w], "cloth_plain", red)
+            m.push((0, -0.022, 0.60))
+            bow(m, 0.115, "cloth_plain", red, 0.036, (0.16, 0.20))
+            m.pop()
         m.pop()
     both(a, draw)
-    a.solid_circle((0, 0), 0.14, 1.2)
+    a.solid_circle((0, 0.03), 0.07, 1.2)
     return a
 
 
@@ -168,12 +224,35 @@ def mailbox_brick() -> Asset:
     a = Asset("mailbox_brick")
 
     def draw(m: Fine, far: bool) -> None:
-        m.box((-0.3, -0.3, -0.12), (0.3, 0.3, 1.24), "brick", (0.5, 0.5, 0.5, 0.2), skip="b")
+        brick = (0.5, 0.5, 0.5, 0.2)
         cast = (0.55, 0.53, 0.5, 0.3)
         if far:
+            m.box((-0.3, -0.3, -0.12), (0.3, 0.3, 1.24), "brick", brick, skip="b")
             m.box((-0.345, -0.345, 1.24), (0.345, 0.345, 1.32), "concrete", cast)
         else:
-            m.bevel_box((-0.345, -0.345, 1.24), (0.345, 0.345, 1.32), 0.015, "concrete", cast)
+            # Walls cut up, so that a lamp's light falls off across them; the mouth of the box and the paper's slot are real holes.
+            holes = [(-0.098, 0.852, 0.098, 1.112), (-0.12, 0.52, 0.12, 0.68)]
+            zs = [-0.12, 0.2, 0.52, 0.68, 0.852, 1.112, 1.24]
+            for turn in range(4):
+                m.push(yaw=90 * turn)
+                xs = [-0.3, -0.12, -0.098, 0.098, 0.12, 0.3] if turn == 0 else [-0.3, 0.0, 0.3]
+                for x0, x1 in itertools.pairwise(xs):
+                    for z0, z1 in itertools.pairwise(zs):
+                        if turn == 0 and any(h[0] <= x0 and x1 <= h[2] and h[1] <= z0 and z1 <= h[3] for h in holes):
+                            continue
+                        m.poly([(x0, -0.3, z0), (x1, -0.3, z0), (x1, -0.3, z1), (x0, -0.3, z1)], "brick", brick)
+                m.pop()
+            for (x0, z0, x1, z1), deep in zip(holes, (0.05, 0.26), strict=True):
+                dark = (0.3, 0.29, 0.28, 0.3)
+                for q in ([(x0, -0.3, z0), (x0, -0.3 + deep, z0), (x1, -0.3 + deep, z0), (x1, -0.3, z0)], [(x0, -0.3, z1), (x1, -0.3, z1), (x1, -0.3 + deep, z1), (x0, -0.3 + deep, z1)],
+                          [(x0, -0.3, z0), (x0, -0.3, z1), (x0, -0.3 + deep, z1), (x0, -0.3 + deep, z0)], [(x1, -0.3, z0), (x1, -0.3 + deep, z0), (x1, -0.3 + deep, z1), (x1, -0.3, z1)]):
+                    p = np.array(q)
+                    mid = np.array(((x0 + x1) / 2, -0.3 + deep / 2, (z0 + z1) / 2))
+                    m.poly(q if np.cross(p[1] - p[0], p[2] - p[0]) @ (mid - p.mean(0)) > 0 else q[::-1], "concrete", dark)
+                m.poly([(x0, -0.3 + deep, z0), (x1, -0.3 + deep, z0), (x1, -0.3 + deep, z1), (x0, -0.3 + deep, z1)], "concrete", (0.16, 0.15, 0.15, 0.3))
+            # Cast cap in two steps, a chip off one corner of it.
+            case(m, (-0.325, -0.325, 1.225), (0.325, 0.325, 1.275), 0.008, "concrete", cast, skip="t")
+            case(m, (-0.345, -0.345, 1.258), (0.345, 0.345, 1.32), 0.014, "concrete", cast)
         # The box let into it, only its door and a frame to be seen.
         m.push((0, -0.105, 0.86))
         box_body(m, far, plain("#26282b", "metal"), 0.46, 0.18, 0.24)
@@ -182,15 +261,20 @@ def mailbox_brick() -> Asset:
             m.push((0.13, -0.315, 0.82))
             flag(m, 0.05, False)
             m.pop()
-            # A slot for the paper and a cast number plate, blank with frost.
-            m.box((-0.12, -0.304, 0.52), (0.12, -0.299, 0.68), "rubber", (0.3, 0.3, 0.3, 0))
-            for lo, hi in (((-0.135, 0.505), (0.135, 0.52)), ((-0.135, 0.68), (0.135, 0.695)), ((-0.135, 0.52), (-0.12, 0.68)), ((0.12, 0.52), (0.135, 0.68))):
-                m.box((lo[0], -0.312, lo[1]), (hi[0], -0.3, hi[1]), "concrete", cast)
-            ridge(m, line((-0.11, -0.302, 0.522), (0.11, -0.302, 0.522), 7), 0.03, 0.022, far, 4)
-        m.snow([(-0.335, -0.335, 1.32), (0.335, -0.335, 1.32), (0.335, 0.335, 1.32), (-0.335, 0.335, 1.32)], 0.125, 0.022, 0.4 if far else 0.085, 0.03, 6)
+            # A frame round the paper's slot, a paper in it since this morning, and a cast number plate, blank with frost.
+            for lo, hi in (((-0.140, 0.500), (0.140, 0.522)), ((-0.140, 0.678), (0.140, 0.700)), ((-0.140, 0.516), (-0.118, 0.684)), ((0.118, 0.516), (0.140, 0.684))):
+                case(m, (lo[0], -0.314, lo[1]), (hi[0], -0.296, hi[1]), 0.004, "concrete", cast, skip="k")
+            m.push((0.012, -0.092, 0.5605), yaw=3, roll=40)
+            rolled(m, 0.0385, 0.215)
+            m.pop()
+            plate(m, rounded(-0.09, 0.735, 0.09, 0.805, 0.014, 2), -0.310, -0.299, 0.004, "metal", (0.24, 0.23, 0.22, 0.3), back=False)
+            for x in (-0.076, 0.076):
+                screw(m, x, 0.770, -0.310, 0.005, "metal", (0.4, 0.38, 0.36, 0.2))
+            ridge(m, line((-0.115, -0.306, 0.522), (0.10, -0.306, 0.522), 7), 0.03, 0.022, far, 4)
+        cap(m, rounded(-0.342, -0.342, 0.342, 0.342, 0.02, 2), 1.318, 0.125, far, 6, 0.022, (0.10, 0.15))
         drift(m, 0.3, 0.34, 0.13, far, 20, 0.35)
     both(a, draw)
-    a.solid_box(-0.32, -0.32, 0.32, 0.32, 1.4)
+    a.solid_box(-0.3, -0.3, 0.3, 0.3, 1.4)
     return a
 
 
@@ -295,9 +379,10 @@ def ladder_leaning() -> Asset:
                 strung.append((q, d / np.linalg.norm(d), i))
         # Left on a rung: a hammer? No, a mitten.
         if not far:
-            m.push((0.1, -out + np.sin(np.radians(lean)) * 1.4 - 0.03, np.cos(np.radians(lean)) * 1.4 - 0.09), yaw=20, roll=8)
             red = plain("#8c2430", "wool")
-            m.lathe([(0.0, 0.0), (0.03, 0.01), (0.044, 0.05), (0.042, 0.1), (0.034, 0.13), (0.038, 0.18), (0.0, 0.18)], "wool", 10, tint=red)
+            k = 0.2 + 4 * 0.3  # Folded over the fifth rung, its cuff on this side.
+            m.push((0.09, -out + np.sin(np.radians(lean)) * k, np.cos(np.radians(lean)) * k), yaw=4)
+            mitten(m, [(0, -0.044, -0.086), (0, -0.034, -0.024), (0, 0.0, 0.0335), (0, 0.034, -0.022), (0, 0.040, -0.106)], 1.0, red, plain("#c9c0ac", "wool"), 1, 0.28)
             m.pop()
     both(a, draw)
     sockets(a, strung, 0)
@@ -328,21 +413,11 @@ def lightbox() -> Asset:
     path = clay.smooth(pts, 300)
 
     def draw(m: Fine, far: bool) -> None:
-        card, dark = (0.62, 0.42, 0.24, 0.3), (0.42, 0.28, 0.16, 0.3)
-        w, d, h = 0.26, 0.2, 0.31
+        from kerb import write
         m.push((0, 0, -0.03), yaw=0, roll=2)
-        for p0, p1 in (((-w, -d), (w, -d)), ((w, -d), (w, d)), ((w, d), (-w, d)), ((-w, d), (-w, -d))):
-            q = [(*p0, 0), (*p1, 0), (*p1, h), (*p0, h)]
-            m.poly(q, "paper", card)
-            m.poly([(x * 0.98, y * 0.98, z) for x, y, z in q][::-1], "paper", dark)
-        m.poly([(-w, -d, 0.06), (w, -d, 0.06), (w, d, 0.06), (-w, d, 0.06)], "paper", dark)
-        # Flaps, soft with wet.
-        for p0, p1, o, drop in (((-w, -d), (w, -d), (0, -1), 0.6), ((w, -d), (w, d), (1, 0), 0.25), ((w, d), (-w, d), (0, 1), -0.75), ((-w, d), (-w, -d), (-1, 0), 0.8)):
-            e = [np.array((*p1, h)), np.array((*p0, h))]
-            t = np.array([o[0], o[1], -drop]) / np.hypot(1, drop) * 0.19
-            q = [e[1], e[0], e[0] + t, e[1] + t]
-            m.poly([tuple(x) for x in q[::-1]], "paper", card)
-            m.poly([tuple(x - np.array([0, 0, 0.003])) for x in q], "paper", dark)
+        carton(m, (0.52, 0.40, 0.31), plain(KRAFT, "paper"), far, True, (0.8, 0.35, -0.9, 1.1), lambda q: 0.6 + 0.4 * np.clip((q[:, 2] - 0.01) / 0.11, 0, 1))
+        if not far:
+            write(m, "XMAS LITES", -0.215, 0.115, -0.2065, 0.062, "paper", plain("#1f2a55", "paper"), 0.17, 0.55, np.random.default_rng(3))
         m.pop()
         p = path[:: 5 if far else 1]
         m.tube(p, 0.0034 if not far else 0.005, "rubber", 3 if far else 4, plain(GREEN_WIRE, "rubber"), caps=False)
@@ -358,12 +433,18 @@ def lightbox() -> Asset:
             # Its lid of snow along the rim and a spare carton of bulbs beside it.
             ridge(m, line((-0.25, 0.2, 0.285), (0.25, 0.2, 0.275), 8), 0.03, 0.02, far, 2)
             m.push((-0.42, -0.24, -0.01), yaw=24)
-            m.box((-0.09, -0.055, 0), (0.09, 0.055, 0.045), "paper", plain("#8a2420", "paper"), skip="b")
-            m.snow([(-0.085, -0.05, 0.045), (0.085, -0.05, 0.045), (0.085, 0.05, 0.045), (-0.085, 0.05, 0.045)], 0.02, 0.003, 0.06, 0.003)
+            # Spare bulbs in their sleeve, four windows, one of them empty.
+            m.box((-0.09, -0.055, 0), (0.09, 0.055, 0.036), "paper", plain("#8a2420", "paper"), skip="b")
+            for i, col in enumerate(("#a02018", "#1d3f8c", None, "#c9861c")):
+                x = -0.063 + 0.042 * i
+                m.poly([(x - 0.015, -0.034, 0.0363), (x + 0.015, -0.034, 0.0363), (x + 0.015, 0.034, 0.0363), (x - 0.015, 0.034, 0.0363)], "paper", plain("#17120f", "paper"))
+                if col:
+                    m.push((x, -0.022, 0.0365), pitch=-90)
+                    m.lathe([(0.0, 0.0), (0.006, 0.003), (0.0105, 0.016), (0.008, 0.032), (0.005, 0.036), (0.006, 0.037), (0.006, 0.048), (0, 0.048)], "glaze", 8, tint=plain(col, "glaze"))
+                    m.pop()
             m.pop()
     both(a, draw)
     sockets(a, many, 1, (4, 17))
-    a.solid_box(-0.28, -0.22, 0.28, 0.22, 0.35)
     return a
 
 
@@ -377,11 +458,19 @@ def newspapers() -> Asset:
             m.push((x, y, 0.033 + sunk), yaw=yaw, pitch=rng.uniform(-3, 6))
             n = 6 if far else 12
             m.push(pitch=90)
-            grey = plain("#b4b0a4", "paper")
-            m.lathe([(0.0, -0.165), (0.042, -0.165), (0.042, -0.1)] if far else [(0.0, -0.165), (0.037, -0.165), (0.043, -0.15), (0.043, 0.15), (0.037, 0.165), (0.0, 0.165)], "paper", n, tint=grey)
-            # The bag, blue or clear, twisted shut at one end.
+            if far:
+                m.lathe([(0.0, -0.165), (0.042, -0.165), (0.042, -0.1)], "paper", n, tint=plain("#b4b0a4", "paper"))
+            else:
+                m.push((0, 0, 0.12), pitch=-90, yaw=90 * i)
+                rolled(m, 0.0425, 0.285, n=n, band=False)
+                m.pop()
+            # The bag, blue or clear, twisted shut at one end, ragged at the other.
             bag = plain("#4a6a96" if i % 2 else "#c9c39a")
-            m.lathe([(0.0445, -0.1), (0.045, 0.155), (0.009, 0.205), (0.026, 0.25)] if far else [(0.0445, -0.1), (0.046, 0.0), (0.045, 0.155), (0.03, 0.185), (0.009, 0.205), (0.013, 0.225), (0.026, 0.25)], "plastic", n, tint=bag)
+            rag = lambda t, z, i=i: 0.0022 * np.sin(5 * t + i) * (z < -0.09) + 0.0016 * np.sin(9 * t) * np.exp(-(((z - 0.19) / 0.04) ** 2))
+            if far:
+                m.lathe([(0.0445, -0.1), (0.045, 0.155), (0.009, 0.205), (0.026, 0.25)], "plastic", n, tint=bag)
+            else:
+                turned(m, [(0.0475, -0.112), (0.0462, -0.092), (0.0465, 0.0), (0.0455, 0.13), (0.032, 0.172), (0.0095, 0.202), (0.013, 0.222), (0.027, 0.252)], "plastic", n, lambda t, z, r, c=bag: np.tile(c[:3], (len(t), 1)), rag)
             m.pop()
             m.pop()
             m.push((x, y, 0.0), yaw=yaw)
@@ -397,19 +486,30 @@ def cooler() -> Asset:
 
     def draw(m: Fine, far: bool) -> None:
         red, white = plain("#a5241f"), plain("#d6d2c8")
-        box = (lambda lo, hi, r, *q: m.box(lo, hi, *q)) if far else m.bevel_box
-        m.push(yaw=0)
-        box((-0.29, -0.17, -0.02), (0.29, 0.17, 0.3), 0.022, "plastic", red)
-        m.push((0, 0, 0.3), roll=1.5)
-        box((-0.305, -0.185, 0.0), (0.305, 0.185, 0.07), 0.02, "plastic", white)
-        m.snow([(-0.295, -0.175, 0.07), (0.295, -0.175, 0.07), (0.295, 0.175, 0.07), (-0.295, 0.175, 0.07)], 0.085, 0.01, 0.4 if far else 0.09, 0.006, 3)
+        soft_box(m, (-0.29, -0.17, -0.02), (0.29, 0.17, 0.302), 0.030, "plastic", red, far, 3)
+        m.push((0, 0, 0.298), roll=1.2)
+        soft_box(m, (-0.303, -0.183, 0.0), (0.303, 0.183, 0.062), 0.024, "plastic", white, far, 3)
+        if far:
+            m.snow([(-0.285, -0.165, 0.062), (0.285, -0.165, 0.062), (0.285, 0.165, 0.062), (-0.285, 0.165, 0.062)], 0.07, 0.006, 0.4, 0.006, 3)
+        else:
+            # Pressed in: a tray on its lid, for cups. The snow has a dent where somebody put one.
+            u, w = np.meshgrid(np.linspace(-0.285, 0.285, 20), np.linspace(-0.165, 0.165, 12), indexing="ij")
+            v = np.stack([u, w, np.full(u.shape, 0.0615)], -1).reshape(-1, 3)
+            settle(m, v, [(i * 12 + j, (i + 1) * 12 + j, (i + 1) * 12 + j + 1, i * 12 + j + 1) for i in range(19) for j in range(11)], 0.062, 0.030, 0.7, 0.02, 0.06, 3, lambda x, y, z: 1 - 1.2 * (np.hypot(x - 0.13, y + 0.04) < 0.055))
+            m.lathe([(0.0, 0.0), (0.046, 0.0), (0.050, 0.012), (0.053, 0.030)][::-1], "snow", 12, (0.13, -0.04, 0.064))
         m.pop()
         if not far:
-            m.bevel_box((-0.23, -0.178, 0.05), (0.23, -0.168, 0.24), 0.004, "plastic", plain("#8e1e1a"))
-            for s in (-1, 1):
-                m.tube([(s * 0.292, -0.08, 0.2), (s * 0.325, -0.075, 0.215), (s * 0.325, 0.075, 0.215), (s * 0.292, 0.08, 0.2)], 0.009, "plastic", 6, white)
-            m.bevel_box((-0.03, -0.196, 0.27), (0.03, -0.182, 0.335), 0.004, "plastic", white)
-        m.pop()
+            soft_box(m, (-0.235, -0.176, 0.045), (0.235, -0.160, 0.238), 0.007, "plastic", plain("#8e1e1a"), steps=1)
+            for s in (-1, 1):  # Handles that swing, on bosses.
+                for y in (-0.082, 0.082):
+                    m.push((s * 0.289, y, 0.205), roll=90 * s)
+                    m.lathe([(0.017, 0.0), (0.017, 0.008), (0.013, 0.012), (0.0, 0.012)], "plastic", 10, tint=white)
+                    m.pop()
+                m.tube(clay.smooth([(s * 0.297, -0.082, 0.205), (s * 0.312, -0.080, 0.150), (s * 0.322, -0.045, 0.118), (s * 0.322, 0.045, 0.118), (s * 0.312, 0.080, 0.150), (s * 0.297, 0.082, 0.205)], 13), 0.0075, "plastic", 7, white)
+            soft_box(m, (-0.032, -0.194, 0.262), (0.032, -0.178, 0.332), 0.007, "plastic", white, steps=1)
+            m.push((0.24, -0.171, 0.035), pitch=90)  # The plug it drains by.
+            m.lathe([(0.014, 0.0), (0.014, 0.010), (0.009, 0.013), (0.0, 0.013)], "plastic", 9, tint=white)
+            m.pop()
         for i, (x, y, lean, yaw, col) in enumerate(((0.45, -0.12, 9, 30, "#3a2210"), (0.53, -0.02, -7, 80, "#1d3a22"), (0.43, 0.06, 5, 200, "#3a2210"), (-0.42, -0.1, 14, 120, "#1d3a22"))):
             m.push((x, y, -0.07), yaw=yaw, pitch=lean)
             glass = plain(col, "plastic")
@@ -420,7 +520,6 @@ def cooler() -> Asset:
         for x0, y0, x1, y1, s in ((-0.32, -0.17, 0.32, -0.19, 1), (-0.3, 0.18, 0.3, 0.2, 2)):
             ridge(m, line((x0, y0, -0.02), (x1, y1, -0.02), 4 if far else 9), 0.17, 0.08, far, s)
     both(a, draw)
-    a.solid_box(-0.31, -0.19, 0.31, 0.19, 0.4)
     return a
 
 
@@ -430,7 +529,7 @@ def trashcan() -> Asset:
 
     def draw(m: Fine, far: bool) -> None:
         rng = np.random.default_rng(6)
-        n = 9 if far else 44
+        n = 9 if far else 48
         spangle = rng.uniform(0.86, 1.12, n + 1)
         spangle[-1] = spangle[0]
 
@@ -452,29 +551,40 @@ def trashcan() -> Asset:
             turned(m, [(0.225, -0.04), (0.272, 0.64)], "metal", n, zinc)
         else:
             groove = lambda t, z: dent(t, z) + 0.0065 * np.where(np.round(t / (2 * np.pi) * n) % 2, 1, -1)
-            turned(m, [(0.228, -0.04), (0.236, 0.075), (0.228, 0.085)], "metal", 22, zinc, dent)
-            turned(m, [(0.232, 0.08), (0.246, 0.34), (0.262, 0.59)], "metal", n, zinc, groove, smooth=False)
-            turned(m, [(0.262, 0.585), (0.274, 0.6), (0.272, 0.655)], "metal", 22, zinc, dent)
+            turned(m, [(0.226, -0.04), (0.233, 0.066), (0.239, 0.072), (0.239, 0.080), (0.226, 0.092)], "metal", n, zinc, dent)
+            turned(m, [(0.2315, 0.066), (0.239, 0.20), (0.247, 0.34), (0.255, 0.47), (0.2635, 0.602)], "metal", n, zinc, groove)
+            turned(m, [(0.262, 0.585), (0.271, 0.592), (0.273, 0.600), (0.269, 0.607), (0.270, 0.640), (0.277, 0.644), (0.277, 0.652), (0.270, 0.655)], "metal", 24, zinc, dent)
+            # The seam down one side where the sheet was joined.
+            m.push(yaw=118)
+            for z0, z1, r in ((0.09, 0.34, 0.241), (0.34, 0.585, 0.256)):
+                case(m, (r - 0.001, -0.007, z0), (r + 0.010, 0.007, z1), 0.002, "metal", (0.36, 0.36, 0.37, 0.4), skip="l")
+            m.pop()
         m.push((0.014, -0.01, 0.652), roll=5, pitch=-4)
-        turned(m, [(0.288, -0.04), (0.0, 0.07)] if far else [(0.286, -0.042), (0.297, -0.034), (0.292, 0.004), (0.24, 0.032)], "metal", 9 if far else 22, lambda t, z, r: zinc(t, z + 0.7, r) * 1.05)
+        turned(m, [(0.288, -0.04), (0.0, 0.07)] if far else [(0.281, -0.036), (0.284, -0.043), (0.292, -0.043), (0.2955, -0.036), (0.2935, 0.000), (0.287, 0.008), (0.262, 0.012), (0.255, 0.019), (0.20, 0.042)], "metal", 9 if far else 24, lambda t, z, r: zinc(t, z + 0.7, r) * 1.05)
         if not far:
-            m.tube([(-0.065, 0, 0.055), (-0.058, 0, 0.155), (0.058, 0, 0.158), (0.065, 0, 0.055)], 0.008, "metal", 5, (0.36, 0.36, 0.37, 0.3), caps=False)
+            m.tube(clay.smooth([(-0.070, 0, 0.040), (-0.066, 0, 0.098), (-0.045, 0, 0.128), (0.045, 0, 0.130), (0.066, 0, 0.098), (0.070, 0, 0.040)], 13), 0.0075, "metal", 6, (0.36, 0.36, 0.37, 0.3), caps=False)
 
         def load(u: np.ndarray, v: np.ndarray) -> np.ndarray:
             t, q = u * 2 * np.pi, 1 - v
             # Slid a little toward the front, where it hangs over the edge.
             r = q**0.75 * (0.272 + 0.028 * np.cos(t + 1.3) + 0.012 * np.sin(3 * t + 1) + 0.008 * np.sin(7 * t))
-            z = 0.018 + 0.125 * np.clip(1 - q**3, 0, 1) ** 0.6 * (1 + 0.16 * np.cos(t + 1.0) * q + 0.07 * np.sin(3 * t) * q) - 0.03 * np.clip(np.cos(t + 1.3), 0, 1) * q**6
+            z = 0.018 + 0.100 * np.clip(1 - q**4, 0, 1) ** 0.6 * (1 + 0.24 * np.cos(t + 1.0) * q + 0.07 * np.sin(3 * t) * q) - 0.03 * np.clip(np.cos(t + 1.3), 0, 1) * q**6
             return np.stack([r * np.cos(t), r * np.sin(t), z], -1)
-        m.grid(load, 8 if far else 20, 1 if far else 5, "snow")
+        first = len(m.faces)
+        m.grid(load, 8 if far else 26, 1 if far else 8, "snow")
+        combed(m, first)
         m.pop()
         if not far:
             for s in (-1, 1):
-                m.box((min(s * 0.255, s * 0.268), -0.075, 0.46), (max(s * 0.255, s * 0.268), 0.075, 0.5), "metal", (0.3, 0.3, 0.31, 0.3), skip="bk")
-                m.tube([(s * 0.262, -0.055, 0.485), (s * 0.292, -0.05, 0.405), (s * 0.292, 0.05, 0.405), (s * 0.262, 0.055, 0.485)], 0.0065, "metal", 5, (0.36, 0.36, 0.37, 0.3), caps=False)
+                case(m, (min(s * 0.250, s * 0.270), -0.075, 0.46), (max(s * 0.250, s * 0.270), 0.075, 0.505), 0.004, "metal", (0.3, 0.3, 0.31, 0.3), skip="l" if s > 0 else "r")
+                m.push(yaw=90 * s)
+                for x in (-0.062, 0.062):
+                    screw(m, x, 0.483, -0.270, 0.006, "metal", (0.4, 0.38, 0.36, 0.3))
+                m.pop()
+                m.tube([(s * 0.262, -0.055, 0.485), (s * 0.292, -0.05, 0.405), (s * 0.292, 0.05, 0.405), (s * 0.262, 0.055, 0.485)], 0.0065, "metal", 6, (0.36, 0.36, 0.37, 0.3), caps=False)
         drift(m, 0.225, 0.26, 0.12, far, 5)
     both(a, draw)
-    a.solid_circle((0, 0), 0.3, 0.8)
+    a.solid_circle((0, 0), 0.26, 0.8)
     return a
 
 
@@ -482,56 +592,74 @@ def firewood() -> Asset:
     """Split logs between two posts, 1.7 m of them: pale faces with a dark rim of bark, halves and quarters lying any way round. The hatchet is still in the block beside it, chips on the snow."""
     a = Asset("firewood")
 
-    def billet(m: Fine, far: bool, x: float, z: float, r: float, kind: int, turn: float, y0: float, y1: float, rng: np.random.Generator) -> None:
-        """kind 0 a round one, 2 a half, 4 a quarter."""
-        n = 6 if far else 9
-        if kind == 0:
-            t = np.arange(n) / n * 2 * np.pi
-            q, bark = np.stack([np.cos(t), np.sin(t)], -1) * rng.uniform(0.93, 1.04, (n, 1)), np.ones(n, bool)
-        else:
-            wide = 2 * np.pi / kind
-            k = n - 3 if kind == 4 else n - 2
-            t = np.linspace(-wide / 2, wide / 2, k)
-            arc = np.stack([np.cos(t), np.sin(t)], -1) * (1.55 if kind == 4 else 1.25)
-            q = np.vstack([arc, [(0.06, 0.0)]]) if kind == 4 else arc
-            q = q - q.mean(0)
-            bark = np.arange(len(q)) < k - 1
-        c, s = np.cos(turn), np.sin(turn)
-        q = q @ np.array([[c, s], [-s, c]]) * r
+    # A pile somebody took trouble with: every piece turned until it fitted. Its cross section is cut into as many cells as there are logs, each a hair smaller than its place, its corners taken off.
+    pick = np.random.default_rng(21)
+    skyline = lambda x: 0.745 + 0.035 * np.sin(x * 4.1 + 0.6) + 0.02 * np.sin(x * 9.7)
+    lo, hi = np.array((-0.858, 0.048)), np.array((0.858, 0.86))
+    seeds = np.array([(x + 0.07 * (j % 2) + pick.normal(0, 0.024), 0.105 + 0.124 * j + pick.normal(0, 0.018)) for j in range(7) for x in np.linspace(-0.80, 0.74, 11)])
+    logs = []
+    for i, c in enumerate(seeds):
+        if c[1] > skyline(c[0]):
+            continue
+        cell = np.array([lo, (hi[0], lo[1]), hi, (lo[0], hi[1])])
+        for o in seeds[np.argsort(np.linalg.norm(seeds - c, axis=1))[1:15]]:
+            d = o - c
+            got = split(cell, (c + o) / 2, np.array((-d[1], d[0])))[0]
+            if got is not None:
+                cell = got
+        cells = [cell]
+        kind = "round" if pick.uniform() < 0.24 else "split"
+        if kind == "split" and pick.uniform() < 0.62:  # Halves lie on each other as they fell apart.
+            t = pick.uniform(0, np.pi)
+            cells = [q for q in split(cell, cell.mean(0) + pick.normal(0, 0.008, 2), np.array((np.cos(t), np.sin(t)))) if q is not None]
+        for cell in cells:
+            cell = cell[np.linalg.norm(cell - np.roll(cell, 1, 0), axis=1) > 0.006]
+            mid = cell.mean(0)
+            if kind == "round":  # As large as fits.
+                e = np.roll(cell, -1, 0) - cell
+                r = np.min(np.abs(e[:, 0] * (mid - cell)[:, 1] - e[:, 1] * (mid - cell)[:, 0]) / np.linalg.norm(e, axis=1))
+                t = np.arange(11) / 11 * 2 * np.pi
+                logs.append((mid + np.stack([np.cos(t), np.sin(t)], -1) * (r - 0.0015) * pick.uniform(0.95, 1.0, (11, 1)), np.ones(11, bool), mid))
+                continue
+            a_, b_ = np.roll(cell, 1, 0) - cell, np.roll(cell, -1, 0) - cell
+            q = np.stack([cell + w * np.minimum(0.24, 0.010 / np.maximum(np.linalg.norm(w, axis=1, keepdims=True), 1e-6)) for w in (a_, b_)], 1).reshape(-1, 2)
+            q = mid + (q - mid) * (1 - 0.0022 / np.maximum(np.linalg.norm(q - mid, axis=1, keepdims=True), 1e-6))
+            # Bark on the side that was outside, one or two of its faces.
+            turn = np.arctan2(*(q - mid).T[::-1])
+            logs.append((q, np.cos(turn - pick.uniform(0, 6.28)) > 0.62, mid))
+    top_ = np.array([max((q[:, 1].max() for q, _, c in logs if abs(c[0] - x) < 0.075), default=0.7) for x in np.linspace(-0.84, 0.84, 34)])
+
+    def billet(m: Fine, far: bool, q: np.ndarray, bark: np.ndarray, mid: np.ndarray, rng: np.random.Generator) -> None:
         k = len(q)
-        tip = rng.normal(0, 0.012, 2)
-        front = np.stack([q[:, 0] + x, np.full(k, y0), q[:, 1] + z], -1)
-        back = np.stack([q[:, 0] + x + tip[0], np.full(k, y1), q[:, 1] + z + tip[1]], -1)
+        y0, y1 = -0.2 + rng.normal(0, 0.014), 0.2 + rng.normal(0, 0.014)
         pale = rng.uniform(0.6, 0.95)
         face = np.array((pale, pale * rng.uniform(0.62, 0.7), pale * rng.uniform(0.32, 0.4)))
+        front, back = (np.stack([q[:, 0], np.full(k, y), q[:, 1]], -1) for y in (y0, y1))
         for i in range(k):
             j = (i + 1) % k
-            m.add(np.array([front[i], front[j], back[j], back[i]]), [(0, 1, 2, 3)[::-1]], "bark_maple" if bark[i] else "paper", (0.55, 0.5, 0.46, 0) if bark[i] else (*(face * 0.8), 0.2))
+            on = bark[i] and bark[j]
+            m.add(np.array([front[i], front[j], back[j], back[i]]), [(3, 2, 1, 0)], "bark_maple" if on else "paper", (0.55, 0.5, 0.46, 0) if on else (*(face * 0.72), 0.2))
         for ring, w in ((front, 1), (back, -1)):
-            mid = ring.mean(0) * 0.85 + ring[0] * 0.15
-            inner = mid + (ring - mid) * 0.9
-            if far:
+            if far or w < 0:  # Behind, nobody can go.
                 m.add(ring, [range(k)[::w]], "paper", (*face, 0.2))
                 continue
-            shade = np.vstack([np.tile((*(face * 0.42), 0.4), (k, 1)), np.tile((*face, 0.2), (k, 1)), [(*(face * 0.7), 0.3)]])
+            c = np.array((mid[0], ring[0, 1], mid[1])) * (1, 1, 1) + np.array((0.12 * (ring[0, 0] - mid[0]), 0, 0.12 * (ring[0, 2] - mid[1])))
+            inner = c + (ring - c) * 0.90
+            shade = np.vstack([[(*(face * (0.42 if bark[i] else 0.85)), 0.4) for i in range(k)], np.tile((*face, 0.2), (k, 1)), [(*(face * 0.62), 0.3)]])
             faces = [(i, (i + 1) % k, k + (i + 1) % k, k + i)[::w] for i in range(k)] + [(k + i, k + (i + 1) % k, 2 * k)[::w] for i in range(k)]
-            m.add(np.vstack([ring, inner, [mid + (0, -0.002 * w, 0)]]), faces, "paper", shade)
+            m.add(np.vstack([ring, inner, [c + (0, 0.0025 * w, 0)]]), faces, "paper", shade)
+            if w > 0 and rng.uniform() < 0.4:  # A crack from drying, from the heart outward.
+                e = inner[rng.integers(k)]
+                n = np.array((-(e - c)[2], 0, (e - c)[0]))
+                n *= 0.0022 / max(np.linalg.norm(n), 1e-6)
+                y = np.array((0, -0.0012, 0))
+                m.poly([c - n + y, e + y, c + n + y], "paper", (*(face * 0.22), 0.3))
 
     def draw(m: Fine, far: bool) -> None:
-        rng = np.random.default_rng(21)
-        tops = np.zeros(34)  # How high the pile has grown, along x.
+        rng = np.random.default_rng(22)
+        for q, bark, mid in logs:
+            billet(m, far, q[:: 2 if far and len(q) > 9 else 1], bark[:: 2 if far and len(q) > 9 else 1], mid, rng)
         at = np.linspace(-0.84, 0.84, 34)
-        for _ in range(120 if not far else 60):
-            r = rng.uniform(0.062, 0.088) * (1.35 if far else 1)
-            low = np.array([tops[np.abs(at - x) < r * 0.8].max() for x in at])
-            ok = np.abs(at) < 0.86 - r
-            i = int(np.where(ok, low + rng.uniform(0, 0.012, 34), 9).argmin())
-            z = low[i] + r * 0.86
-            if z > 0.80:
-                break
-            kind = int(rng.choice([0, 2, 4, 4]))
-            billet(m, far, at[i], z + 0.04, r, kind, rng.uniform(0, 6.28), -0.2 + rng.normal(0, 0.018), 0.2 + rng.normal(0, 0.018), rng)
-            tops[np.abs(at - at[i]) < r * 0.8] = z + r * 0.8
         for s in (-1, 1):
             for y in (-0.12, 0.12):
                 m.tube([(s * 0.89, y, -0.1), (s * 0.915, y, 1.02)], 0.026, "wood_raw", 4 if far else 7, (0.5, 0.42, 0.34, 0.2))
@@ -539,14 +667,13 @@ def firewood() -> Asset:
         for y in (-0.13, 0.13):
             m.box((-0.95, y - 0.035, -0.05), (0.95, y + 0.035, 0.045), "wood_raw", (0.4, 0.34, 0.28, 0.2))
         # The snow follows the pile's own top.
-        most = np.array([tops[max(0, i - 2) : i + 3].max() for i in range(34)])
-        high = np.maximum(np.convolve(np.pad(most, 3, "edge"), np.ones(7) / 7, "valid"), 0.66)
+        high = np.convolve(np.pad(top_, 3, "edge"), np.ones(7) / 7, "valid")
 
         def cap(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-            x, y = -0.75 + 1.5 * u, -0.225 + 0.45 * v
-            e = np.minimum(np.minimum(u, 1 - u) * 1.5, np.minimum(v, 1 - v) * 0.45) / 0.11
+            x, y = -0.85 + 1.70 * u, -0.222 + 0.444 * v
+            e = np.minimum(np.minimum(u, 1 - u) * 1.7, np.minimum(v, 1 - v) * 0.45) / 0.11
             k = np.sqrt(np.clip(1 - (1 - np.clip(e, 0, 1)) ** 2, 0, 1))
-            return np.stack([x, y - 0.012 * np.sin(x * 11) * (v < 0.5), np.interp(x, at, high) + 0.045 + (0.12 + 0.02 * np.sin(x * 7 + 1)) * k - 0.02 * (e < 1e-6)], -1)
+            return np.stack([x, y - 0.012 * np.sin(x * 11) * (v < 0.5), np.interp(x, at, high) - 0.012 + (0.12 + 0.02 * np.sin(x * 7 + 1)) * k - 0.02 * (e < 1e-6)], -1)
         m.grid(cap, 8 if far else 24, 3 if far else 8, "snow")
         ridge(m, line((-0.92, -0.2, -0.03), (0.92, -0.2, -0.03), 5 if far else 13), 0.26, 0.12, far, 8)
         # The block, the hatchet, what flew off.
@@ -568,44 +695,64 @@ def firewood() -> Asset:
                 m.pop()
     both(a, draw)
     a.solid_box(-0.95, -0.24, 0.95, 0.24, 0.95)
-    a.solid_circle((0.55, -0.72), 0.17, 0.35)
     return a
 
 
 def paper_bag() -> Asset:
-    """A canvas paper-round bag set down by its owner, strap trailing, a few papers still in it."""
+    """A canvas paper-round bag set down by its owner, slumped round what is left in it: five papers, one fallen out; its strap trailing in the snow."""
     a = Asset("paper_bag")
+    rng = np.random.default_rng(6)
+    # The papers stand in it as he packed them; the canvas falls round them.
+    roll = [(-0.115, 0.012, 4, -9, 0.0), (-0.040, -0.016, -5, 5, 0.012), (0.036, 0.020, 7, -4, -0.008), (0.110, -0.010, -4, 10, 0.006)]
+    filling = [(*block((0.36, 0.11, 0.05), (0, 0, 0.035)),)]
+    for x, y, pitch, lean, up in roll:
+        n = 10
+        t = np.arange(n) / n * 2 * np.pi
+        c = np.vstack([np.stack([0.037 * np.cos(t), 0.037 * np.sin(t), np.full(n, z)], -1) for z in (0.03 + up, 0.31 + up)])
+        m = Fine()
+        m.push((x, y, 0.02), pitch=pitch, roll=lean)
+        filling.append((c @ m.frames[-1][:3, :3].T + m.frames[-1][:3, 3], [tuple(range(n))[::-1], tuple(range(n, 2 * n)), *[(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)]]))
+    v, f = sack(filling, (0.225, 0.105), 0.265, slack=1.10, around=52, up=20, frames=60, seed=3, bend=1.4, open_=True, mass=0.35)
 
     def draw(m: Fine, far: bool) -> None:
-        canvas, dark = plain("#b9a57c", "cloth_plain"), plain("#5c5140", "cloth_plain")
-
-        def side(u: np.ndarray, v: np.ndarray, off: float = 0.0) -> np.ndarray:
-            t = u * 2 * np.pi
-            w, d = 0.235 - 0.02 * v, 0.095 - 0.03 * v
-            c, s = np.cos(t), np.sin(t)
-            x, y = np.sign(c) * np.abs(c) ** 0.6 * (w - off), np.sign(s) * np.abs(s) ** 0.7 * (d - off)
-            sag = 0.022 * np.sin(3 * t + 1) * v * (1 - 0.4 * v) + 0.012 * np.sin(7 * t) * np.sin(v * 5)
-            return np.stack([x * (1 + 0.1 * np.sin(v * np.pi)) + 0.03 * v, y + sag + 0.055 * v, 0.34 * v - 0.03 - 0.03 * v * np.cos(2 * t + 0.6)], -1)
-        nu, nv = (8, 2) if far else (30, 8)
-        m.grid(side, nu, nv, "cloth_plain", canvas)
-        m.grid(lambda u, v: side(1 - u, 1 - 0.7 * v, 0.004)[:, :] * 1.0, nu, 1 if far else 3, "cloth_plain", dark)
-        rng = np.random.default_rng(6)
-        for i, x in enumerate((-0.13, -0.06, 0.02, 0.09, 0.15)):
-            m.push((x + 0.02, 0.045 + 0.02 * (i % 2), 0.12), yaw=rng.uniform(-20, 20), pitch=rng.uniform(-8, 4), roll=rng.uniform(-9, 9))
-            m.lathe([(0.034, 0.0), (0.035, 0.255), (0.024, 0.258), (0.018, 0.25), (0.0, 0.252)] if not far else [(0.034, 0.05), (0.035, 0.255), (0, 0.25)], "paper", 6 if far else 12, tint=plain("#aeaa9e", "paper"))
-            if not far:
-                m.lathe([(0.0362, 0.12), (0.0362, 0.135)], "rubber", 12, tint=plain("#a5532a", "rubber"))
+        canvas, inner = plain("#b9a57c", "cloth_plain"), plain("#7a6b4e", "cloth_plain")
+        m.push((0, 0, -0.018))
+        if far:
+            p, q = thin(v, f, 150)
+            m.add(p, q.tolist(), "cloth_plain", canvas, smooth=True)
+        else:
+            # Damp at its foot, bleached at the folds.
+            c = np.c_[np.asarray(canvas[:3]) * (0.62 + 0.38 * np.clip((v[:, 2:] - 0.02) / 0.10, 0, 1)), np.full(len(v), 0.3)]
+            m.add(v, f.tolist(), "cloth_plain", c, smooth=True)
+            up = v[f][:, :, 2].mean(1) > 0.13
+            m.add(v, [tuple(q[::-1]) for q in f[up]], "cloth_plain", inner, smooth=True)
+            rim = v[-52:]
+            m.tube(np.vstack([rim, rim[:1]]), 0.0034, "cloth_plain", 4, canvas, caps=False)  # Its hem.
+        for k, (x, y, pitch, lean, up) in enumerate(roll):
+            m.push((x, y, 0.02), pitch=pitch, roll=lean)
+            m.push((0, 0, 0.31 + up), pitch=90, roll=40 * k)
+            if far:
+                rolled(m, 0.036, 0.2, True)
+            else:
+                rolled(m, 0.036, 0.285)
             m.pop()
-        strap = clay.smooth([(-0.2, 0.05, 0.29), (-0.27, 0.02, 0.24), (-0.31, -0.09, 0.06), (-0.22, -0.25, 0.012), (0.02, -0.31, 0.012), (0.24, -0.24, 0.014), (0.31, -0.06, 0.05), (0.27, 0.04, 0.22), (0.23, 0.06, 0.28)], 9 if far else 40)
-        way = np.gradient(strap, axis=0)
-        across = np.cross(way, (0, 0, 1.0))
-        across /= np.linalg.norm(across, axis=1, keepdims=True)
-        v = np.concatenate([strap - across * 0.021, strap + across * 0.021])
-        k = len(strap)
-        for turn in (1, -1):
-            m.add(v, [(i, i + k, i + k + 1, i + 1)[::turn] for i in range(k - 1)], "cloth_plain", canvas, smooth=True)
-        heap(m, (0.1, 0.05, 0.3), (0.12, 0.055), 0.05, far, 2)
+            m.pop()
+        m.pop()
+        m.push((0.33, -0.20, 0.030), yaw=64)
+        rolled(m, 0.037, 0.285, far, print_="newspaper")
+        m.pop()
+        # The strap, sewn to both ends, fallen in front: webbing, one turn over in it.
+        hi, lo = v[-52] + (0, 0, -0.018), v[-26] + (0, 0, -0.018)
+        ends = [tuple(lo + (-0.002, 0, -0.03)), tuple(lo + (-0.012, -0.004, 0.0)), (-0.30, -0.05, 0.10), (-0.30, -0.17, 0.020), (-0.13, -0.27, 0.012), (0.06, -0.30, 0.016), (0.17, -0.40, 0.012), (0.36, -0.42, 0.014), (0.47, -0.22, 0.016), (0.40, -0.04, 0.05), tuple(hi + (0.014, -0.004, -0.004)), tuple(hi + (0.002, 0, -0.03))]
+        # Flat on the snow, upright where it comes down from the bag.
+        way = np.array([(0, 1, 0.1), (0, 1, 0.2), (0.4, 1, 0.3), (1, 0.4, 0.05), (0.3, 1, 0), (0.1, 1, 0.1), (0.2, 1, 0), (-0.4, 1, 0), (-1, 0.1, 0.05), (-0.6, 1, 0.3), (0, 1, 0.2), (0, 1, 0.1)], float)
+        ribbon(m, ends, 0.040, way, "cloth_plain", canvas, 11 if far else 41)
+        if not far:
+            p, q = v + (0, 0, -0.018), f.tolist()
+            settle(m, p, q, 0.012, 0.016, 0.62, 0.10, 0.02, 4, wide=0.03)
+        drift(m, (0.20, 0.09), 0.12, 0.045, far, 7, 0.7)
     both(a, draw)
+    del rng
     return a
 
 
@@ -614,9 +761,11 @@ def bicycle() -> Asset:
     a = Asset("bicycle")
     r, back, front, low = 0.235, -0.44, 0.43, 0.205  # 20 inch wheels
 
+    tarp_far = np.zeros((12, 8, 3))  # The far version wears what the near one was thrown.
+
     def draw(m: Fine, far: bool) -> None:
         red, black, steel = plain("#b3201c", "metal"), plain("#1d1d20", "rubber"), (0.5, 0.5, 0.52, 0)
-        n = 4 if far else 8
+        n = 4 if far else 6
         m.push((0, 0, -0.03), pitch=-8)
 
         def ring(x: float, turn: float, spokes: int) -> None:
@@ -658,7 +807,7 @@ def bicycle() -> Asset:
         for s in (-1, 1):
             m.tube([(-0.06, s * 0.05, low), (-0.06 + s * 0.1, s * 0.062, low - s * 0.05)], 0.008, "chrome", n, steel)
             x, z = -0.06 + s * 0.1, low - s * 0.05
-            m.box((x - 0.04, min(s * 0.07, s * 0.14), z - 0.011), (x + 0.04, max(s * 0.07, s * 0.14), z + 0.011), "rubber", black)
+            m.box((x - 0.04, min(s * 0.066, s * 0.118), z - 0.011), (x + 0.04, max(s * 0.066, s * 0.118), z + 0.011), "rubber", black)
         if not far:
             m.push((0, -0.052, 0))
             m.poly([(back - 0.03, 0, r - 0.02), (-0.03, 0, low - 0.06), (0.02, 0, low), (-0.02, 0, low + 0.062), (back, 0, r + 0.06)], "metal", red)
@@ -666,42 +815,52 @@ def bicycle() -> Asset:
             m.pop()
         m.tube([(-0.12, 0.03, low + 0.02), (-0.17, 0.2, -0.02)], 0.009, "chrome", n, steel)
 
-        # The sheet: over the saddle and the back wheel, hanging to the ground, pulled into folds between what holds it up: saddle, rack and wheel.
-        def tarp(u: np.ndarray, v: np.ndarray, lift: float = 0.0) -> np.ndarray:
-            x = -0.80 + 0.86 * u + 0.035 * np.sin(v * 7)
-            s = (v - 0.5) * 2 * (1 - 0.40 * np.clip(1 - u / 0.3, 0, 1) ** 2 - 0.16 * np.clip((u - 0.8) / 0.2, 0, 1) ** 2)
-            crest = np.interp(x, (-0.85, -0.72, -0.60, -0.44, -0.32, -0.25, -0.17, -0.09, 0.0, 0.08), (0.10, 0.30, 0.47, 0.53, 0.515, 0.60, 0.665, 0.655, 0.57, 0.47))
-            side, run = np.sign(s), np.abs(s) * 0.86
-            # Folds start as creases at the crest and open downward; between them the sheet is drawn in to the wheel.
-            q = x * 23 + 1.3 * np.sin(x * 9 + side) + 0.7 * side
-            fold = 1 - np.abs(np.sin(q / 2)) ** 0.75 * 2
-            w = 0.035 + 0.04 * np.exp(-(((x + 0.17) / 0.09) ** 2))
-            down = np.clip(run - w, 0, 1)
-            drop = np.clip(crest - down, 0.0, 1)
-            floor = np.maximum(down - crest + 0.012, 0)
-            t = np.clip(down / np.maximum(crest, 0.05), 0, 1)
-            y = side * (np.minimum(run, w) + (0.11 + 0.05 * np.exp(-(((x + 0.08) / 0.12) ** 2))) * t**0.7 + 0.052 * fold * t**1.1 + floor * (0.75 + 0.2 * fold))
-            z = np.maximum(drop, 0.0) + 0.012 + 0.028 * np.clip(floor / 0.06, 0, 1) * np.abs(np.sin(q * 0.5 + 0.6)) - 0.012 * (1 - np.abs(np.sin(q / 2))) * (1 - t)
-            return np.stack([x, y, z + lift + 0.012], -1)
-        nu, nv = (6, 8) if far else (30, 20)
-        blue = plain("#4a7ba6", "plastic")
-        m.grid(tarp, nu, nv, "plastic", blue)
-        m.grid(lambda u, v: tarp(1 - u, v, -0.004), nu, nv, "plastic", blue)
-
-        def white(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-            uu, vv = 0.10 + 0.80 * u + 0.02 * np.sin(v * 9), 0.5 + (v - 0.5) * (0.24 + 0.05 * np.sin(u * 8) + 0.04 * np.sin(u * 23))
-            p = tarp(uu, vv)
-            p[:, 1] += np.sign(v - 0.5) * 0.018 * np.clip(np.abs(v - 0.5) * 4, 0, 1)
-            e = np.minimum(np.minimum(u, 1 - u) * 0.74, np.minimum(v, 1 - v) * 0.24) / 0.055
-            k = np.sqrt(np.clip(1 - (1 - np.clip(e, 0, 1)) ** 2, 0, 1))
-            p[:, 2] += 0.012 + (0.055 + 0.012 * np.sin(u * 11)) * k - 0.02 * (e < 1e-6)
-            return p
-        m.grid(white, 6 if far else 18, 4 if far else 9, "snow")
-        if not far:
-            # A cord round it all, tied low.
-            v = np.linspace(0.12, 0.88, 8)
-            m.tube(tarp(0.52 + 0.01 * np.sin(v * 5), v) + (0, 0, 0.004), 0.006, "wool", 3, plain("#c9b98a", "wool"), caps=False)
+        # Saddle, seat post and a reflector: what the sheet lies on, and shows through it.
+        m.tube([(-0.2, 0, 0.56), (-0.207, 0, 0.625)], 0.012, "chrome", n, steel)
+        m.tube([(-0.30, 0, 0.645), (-0.26, 0, 0.642), (-0.19, 0, 0.638), (-0.10, 0, 0.640), (-0.065, 0, 0.636)], [0.030, 0.046, 0.036, 0.020, 0.012], "rubber", n, black)
         m.pop()
+        # The sheet, let fall over the saddle and the back wheel (drape.py), snow where it lies level enough to hold any.
+        blue = plain("#46749e", "plastic")
+        nu, nv = (7, 11) if far else (22, 26)
+        if far:
+            x = tarp_far
+        else:
+            # Held along its crest: down behind the back tyre, over it, up over the saddle, a little way down the top tube. What hangs to either side falls and folds as it likes.
+            crest = np.array([(-0.80, 0.10), (-0.745, 0.24), (-0.70, 0.37), (-0.62, 0.48), (-0.52, 0.535), (-0.42, 0.545), (-0.345, 0.60), (-0.29, 0.70), (-0.20, 0.695), (-0.10, 0.685), (-0.03, 0.655), (0.04, 0.625)])
+            run = np.r_[0, np.cumsum(np.hypot(*np.diff(crest, axis=0).T))]
+            u, v = np.meshgrid(np.linspace(0, 1, nu + 1), np.linspace(0, 1, nv + 1))
+            wide = 1.30 * (v - 0.5)
+            cx, cz = np.interp(u * run[-1], run, crest[:, 0]), np.interp(u * run[-1], run, crest[:, 1])
+            # The bicycle leans, and its crest with it.
+            top = cz * 0.14
+            q0 = np.stack([cx + 0.04 * wide, top + wide * 0.62, cz - 0.75 * np.abs(wide) + 0.02 * np.sin(cx * 21 + 2 * v) * np.minimum(1, np.abs(wide) * 5)], -1)
+            q0[..., 2] = np.maximum(q0[..., 2], 0.03)
+            rest = np.stack([u * run[-1] * 1.03, wide - wide.min()], -1)
+            held = (np.abs(wide) < 0.035) | ((np.abs(wide) < 0.075) & (np.abs(cx + 0.24) < 0.07))
+            q0[..., 2] = np.where(held, cz - 0.10 * np.abs(wide), q0[..., 2])
+            q0[..., 1] = np.where(held, top + wide, q0[..., 1])
+            # Beside the crest it lies against wheel, frame and saddle, as one stout shape: spokes would let it through.
+            under = Fine()
+            under.push((0, 0, -0.03), pitch=-8)
+            for lo, hi, e in (((-0.345, -0.075, 0.45), (-0.05, 0.075, 0.685), 0.05), ((-0.60, -0.052, -0.1), (-0.27, 0.052, 0.50), 0.03), ((-0.695, -0.048, -0.1), (-0.18, 0.048, 0.36), 0.03), ((-0.30, -0.045, -0.1), (0.24, 0.045, 0.56), 0.03), ((-0.20, -0.15, 0.10), (0.09, 0.15, 0.27), 0.04)):
+                under.bevel_box(lo, hi, e, "metal")
+            x = fall(q0, rest, held, onto=(np.vstack(under.verts), under.faces), floor=0.006, stiff=0.35, seconds=1.8, rounds=14, thick=0.014, seed=4)
+            spread(m, x, rest, "plastic", blue, 0.004)
+        if not far:
+            tarp_far[:] = x[np.linspace(0, nv, 12).round().astype(int)][:, np.linspace(0, nu, 8).round().astype(int)]
+        else:
+            q = tarp_far.reshape(-1, 3)
+            f = [(k * 8 + h, k * 8 + h + 1, (k + 1) * 8 + h + 1, (k + 1) * 8 + h) for k in range(11) for h in range(7)]
+            m.add(q, f, "plastic", blue, smooth=True)
+            m.add(q, [g[::-1] for g in f], "plastic", blue, smooth=True)
+        rows, wide = x.shape[:2]
+        q = x.reshape(-1, 3)
+        cells = [(k * wide + h, k * wide + h + 1, (k + 1) * wide + h + 1, (k + 1) * wide + h) for k in range(rows - 1) for h in range(wide - 1)]
+        settle(m, q, cells, 0.052, 0.075 if far else 0.034, 0.52 if far else 0.60, 0.02, 0.07, 3, wide=0.05 if far else 0.09)
+        for at, seed in (((back, -0.02, 0), 3), ((front + 0.02, 0.0, 0), 4)):
+            drift(m, (0.10, 0.035), 0.20, 0.075, far, seed, at=at)
+        if not far:
+            unseen(m, (0.85, 0.45))
     both(a, draw)
     a.solid_poly([(-0.75, -0.3), (0.0, -0.3), (0.7, -0.1), (0.7, 0.1), (0.0, 0.25), (-0.75, 0.25)], 0.8)
     return a
