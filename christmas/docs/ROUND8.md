@@ -1,7 +1,7 @@
 # Round eight: two friends (from 2026-12-30, evening)
 Caden: "build these two first, write them up, get creative with the insides and story, take time before you start designing and making them, want these to be good. Allow each agent to spawn up to 2 subagents ... use the t550 share the computer, let's cook."
 **Read docs/houses/friends.md first.** It is the story of both houses and decides. After these two: `den` and `icicles`, then `show`; all three as pitched on December 30 (their ideas at the end of this file).
-Restore point: `out/versions/v7-before-r8` (with `out/kit` and `out/light`). Rounds five to eight are not committed; nobody touches git.
+Restore point: `out/versions/v7-before-r8` (with `out/kit` and `out/light`). Rounds five to seven are committed and pushed (2026-12-30); builders do not touch git.
 
 ## Who does what
 | Name | Files | Folder |

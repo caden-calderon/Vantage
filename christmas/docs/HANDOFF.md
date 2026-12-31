@@ -3,7 +3,7 @@
 Christmas Eve in a 90s/2000s suburb, walked alone. Started 2026-12-24 at 1:00, on branch `christmas`; `main` holds round two (tags `christmas-v1`, `-v2`, `-v4`; the third round went into the fourth). ROUND2.md says what came of his first walk, ROUND3.md what round three made more real, ROUND4.md what he marked on his second walk and what became of it, GRAN.md how the grandmother's house is laid out, STORIES.md who lives in which house. BRIEF.md says what it is and what Caden decided, PLAN.md how the
 parts fit together, README.md how to run, build and look.
 
-**Round five (2026-12-27, docs/ROUND5.md):** eight houses can be walked into (`ladder`, `grandmother`, `blue`, `couple`, `dark`, `engineer`, `candles`, `party`), every one with a back yard and a way out to it; walks are cleared; the camcorder has a lamp. How each house was thought: docs/houses/, out/v5/HOUSE/*.md. Not committed until he says so.
+**Round five (2026-12-27, docs/ROUND5.md):** eight houses can be walked into (`ladder`, `grandmother`, `blue`, `couple`, `dark`, `engineer`, `candles`, `party`), every one with a back yard and a way out to it; walks are cleared; the camcorder has a lamp. How each house was thought: docs/houses/, out/v5/HOUSE/*.md.
 
 **Round eight (from 2026-12-30, docs/ROUND8.md):** the last five houses. First `kids` (Santa) and `dinner` (the watcher), one story in two houses: docs/houses/friends.md. Then `den` and `icicles`, then `show`.
 
