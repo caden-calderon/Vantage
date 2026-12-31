@@ -142,8 +142,10 @@ def sheet_of_steps(p: Mesh) -> None:
 
 
 def screwdriver(p: Mesh, dye: str = "#c8501c") -> None:
-    p.tube([(-0.1, 0, 0.014), (0.0, 0, 0.012)], [0.014, 0.011], "plastic", 6, srgb(dye, "plastic"))
-    p.tube([(0.0, 0, 0.011), (0.12, 0, 0.004)], 0.0032, "chrome", 4)
+    """Lying along x, its blade to the right: the one from the workshop (tools/props/handtools.py)."""
+    from handtools import screwdriver as made
+    with at(p, (-0.1, 0.0165, 0.0141), roll=-90):
+        made(p, dye, 0.1, 0.12, cross=True)
 
 
 def folding_chair(p: Mesh, tint: Tint) -> None:

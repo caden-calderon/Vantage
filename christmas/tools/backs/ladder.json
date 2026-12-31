@@ -1,0 +1,20 @@
+{"things": [
+ ["ladder", "back_ladder_sky", 0.5, -17.0, 0],
+ ["ladder", "back_ladder_moon", 0.6, -14.4, 0],
+ ["ladder", "back_ladder_mark", 0.6, -10.8, 0],
+ ["ladder", "back_ladder_star", -1.5, -19.2, 0.2],
+ ["ladder", "back_ladder_star", -1.0, -21.6, -0.3, 0.92],
+ ["ladder", "back_ladder_star", -1.9, -24.6, 0.5, 1.05],
+ ["ladder", "back_ladder_star", -1.2, -28.4, -0.1],
+ ["ladder", "back_ladder_star", -2.4, -33.5, 0.3]],
+ "moves": [["ladder", "back_ladder_earth", 1.80, -16.40, 0, 1.993]],
+ "prints": [
+ {"who": "she, out to the camera", "way": [[-0.9, -9.1], [-0.3, -10.1], [0.45, -10.62]], "size": 0.7, "ends": "stands"},
+ {"who": "she, to and fro between camera and moon", "way": [[0.75, -10.95], [1.0, -11.9], [0.7, -12.7]], "size": 0.7, "ends": "goes in"},
+ {"who": "she, back again", "way": [[0.35, -12.7], [0.25, -11.8], [0.5, -11.1]], "size": 0.7, "ends": "stands"},
+ {"who": "she, round the crater to the sheet and the box of stars", "way": [[0.4, -11.5], [-1.5, -12.6], [-1.9, -14.3], [-1.2, -15.9], [0.1, -16.45]], "size": 0.7, "ends": "stands"},
+ {"who": "she, along the sheet", "way": [[0.1, -16.45], [1.0, -16.8], [2.3, -16.8]], "size": 0.7, "ends": "stands"},
+ {"who": "she, with the stars that were left, into the trees and no further than the third", "way": [[-2.4, -16.8], [-1.9, -18.9], [-1.4, -21.4], [-2.2, -24.3]], "size": 0.7, "ends": "stands"},
+ {"who": "moon boots, from the ladder to where he stands, and nobody's beside them", "way": [[-0.05, -14.62], [0.62, -14.4]], "size": 0.85, "ends": "stands"},
+ {"who": "her father with the lead, from the garage", "way": [[6.0, -8.0], [5.4, -10.0], [4.9, -13.0], [4.6, -16.6]], "size": 1.05, "ends": "stands"},
+ {"who": "and back", "way": [[4.2, -16.4], [4.5, -13.0], [5.1, -10.0], [6.3, -8.1]], "size": 1.05, "ends": "goes in"}]}

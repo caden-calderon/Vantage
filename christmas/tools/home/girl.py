@@ -4,24 +4,37 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
+import sys
 from collections.abc import Callable, Sequence
 from itertools import pairwise
 
 import numpy as np
 from borrow import borrow, put
 from drape import KEPT, curtain, fall
-from kit import PLAIN, Asset, Mesh, Tint, srgb
+from forms import (
+    bend,
+    flattened,
+    loops,
+    newspaper,
+    oblong,
+    rounded_cells,
+    shoe,
+    soft,
+    wad,
+)
+from kit import PALETTE, PLAIN, Asset, Mesh, Tint, srgb
 from layout import CEIL, FLOOR
 from living import woven
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+from plush import bear
 from prints import covered, hang
 from sills import cloth
 from small import cable, flatly, ink, pencil, sheet
 from things import (
     at,
     ball,
-    crumple,
     dim,
     disc,
     glow,
@@ -67,9 +80,18 @@ def lay(start: Callable[[np.ndarray, np.ndarray], np.ndarray], nu: int, nv: int,
     return fall(q, rest, np.zeros(u.shape, bool) if held is None else np.asarray(held(u, v), bool), onto=onto, **how), rest
 
 
-def show(p: Mesh, x: np.ndarray, rest: np.ndarray, mat: str, tint: Tint = PLAIN, hue: Callable[[int, int], Tint] | None = None, thick: float = 0.005, sewn: int = 0, puffed: float = 0.004, back: bool = True, rim: bool = True, lining: Callable[[int, int], Tint] | None = None) -> None:
-    """A fallen sheet in the mesh. back, rim: whether its other side and the edge between the two are made; lining: the colours of the other side, if they are not the same. hue(i, j): a colour for each cell. sewn: stitched through along every so many cells, the wadding standing up between."""
-    if sewn:
+def show(p: Mesh, x: np.ndarray, rest: np.ndarray, mat: str, tint: Tint = PLAIN, hue: Callable[[int, int], Tint] | None = None, thick: float = 0.005, sewn: int = 0, puffed: float = 0.004, back: bool = True, rim: bool = True, lining: Callable[[int, int], Tint] | None = None, off: float = 0.0011, yard: bool = False) -> None:
+    """A fallen sheet in the mesh. back, rim: whether its other side and the edge between the two are made; lining: the colours of the other side, if they are not the same. hue(i, j): a colour for each cell. sewn: stitched through along every so many cells, the wadding standing up between.
+    off: how far a flat may run beside the curve it stands for, in metres; 0 leaves the grid as it is. yard: its back is seen only from out of doors, never nearer than three metres, and is made for that."""
+    if yard and back:
+        show(p, (x - outward(x) * 0.0045)[:, ::-1], rest[:, ::-1], mat, tint, (lambda i, j: hue(x.shape[1] - 2 - i, j)) if hue else None, 0.0, back=False, rim=False, off=0.0055)
+        back = False
+    if off:
+        if sewn:
+            j, i = np.indices(x.shape[:2])
+            x = x + outward(x) * np.where((i % sewn == 0) | (j % sewn == 0), -puffed, puffed)[..., None]
+        x, rest, (hue, lining) = rounded_cells(x, rest, (hue, lining), off, sewn)
+    elif sewn:
         j, i = np.indices(x.shape[:2])
         x = x + outward(x) * np.where((i % sewn == 0) | (j % sewn == 0), -puffed, puffed)[..., None]
     (nv, nu), way, uv = x.shape[:2], outward(x) * thick / 2, rest.reshape(-1, 2)
@@ -153,11 +175,11 @@ def plump(p: Mesh, w: float, d: float, tint: Tint, fill: float = 0.085, nu: int 
             push = push * 55 * min(1.0, max(0.0, 1 - bulge / (fill * w * d))) - (0, 0, 9.8)
             x, was = x + (x - was) * (0.97 if step < steps * 0.7 else 0.86) + push / 8100, x
             for _ in range(12):
-                for a, b, long, k, bend in ties:
+                for a, b, long, k, over in ties:
                     e = x[b] - x[a]
                     far = np.linalg.norm(e, axis=-1, keepdims=True)
                     pull = (far - long) / np.maximum(far, 1e-9)
-                    pull = (np.minimum(pull, 0) if bend else pull) * k / 2 * e
+                    pull = (np.minimum(pull, 0) if over else pull) * k / 2 * e
                     x[a] += pull
                     x[b] -= pull
                 x[:, 2] = np.maximum(x[:, 2], 0.002)
@@ -176,19 +198,14 @@ def plump(p: Mesh, w: float, d: float, tint: Tint, fill: float = 0.085, nu: int 
         x[:n] += (outward(q) * (0.008 * fold * (1 - u**8) * (1 - v**8))[..., None]).reshape(-1, 3)
         KEPT.mkdir(parents=True, exist_ok=True)
         np.save(file, x.astype(np.float32))
-    outer = lambda i, j: i in (0, nu - 1) or j in (0, nv - 1)  # of its underside only what its rim does not hide
-    faces = [f for g, s in ((grid, 1), (under, -1)) for j in range(nv) for i in range(nu) if s > 0 or outer(i, j) for f in [(g[j, i], g[j, i + 1], g[j + 1, i + 1], g[j + 1, i])[::s]]]
-    used = sorted({int(k) for f in faces for k in f})
-    new = {k: i for i, k in enumerate(used)}
-    first = len(p.faces)
-    p.add(x[used], [[new[int(k)] for k in f] for f in faces], mat, tint, np.vstack([rest.reshape(-1, 2)] * 2)[used], smooth=True)
-    for k in range(first, len(p.faces)) if hem else ():
-        if k - first < nu * nv and (k - first) % nu == nu - 2:
-            p.tints[k] = np.tile(np.asarray(hem, float), (4, 1))
+    # Its upper side with as many points as its creases want; of its underside only the cells along the rim, whose seam the piping covers
+    show(p, x[:n].reshape(nv + 1, nu + 1, 3), rest, mat, tint, hue=(lambda i, j: hem if i == nu - 2 else tint) if hem else None, thick=0.0, back=False, rim=False, off=0.0013)
+    low = x[under].reshape(-1, 3)
+    p.add(low, [(grid[j, i], grid[j + 1, i], grid[j + 1, i + 1], grid[j, i + 1]) for j in range(nv) for i in range(nu) if i in (0, nu - 1) or j in (0, nv - 1)], mat, tint, rest.reshape(-1, 2), smooth=True)
     return x[:n].reshape(nv + 1, nu + 1, 3)
 
 
-def towel(p: Mesh, x0: float, x1: float, front: float, back: float, tint: Tint, stripes: Sequence[tuple[float, float, Tint]] = (), *, y: float = -0.06, r: float = 0.009, thick: float = 0.013, nx: int = 5, mat: str = "wool", seed: int = 0) -> None:
+def towel(p: Mesh, x0: float, x1: float, front: float, back: float, tint: Tint, stripes: Sequence[tuple[float, float, Tint]] = (), *, y: float = -0.06, r: float = 0.009, thick: float = 0.013, nx: int = 6, mat: str = "wool", seed: int = 0) -> None:
     """Folded once lengthways and hung over a rail at z 0 and y, a wall behind it at y 0: front hangs down toward -y. One thick piece with round edges. stripes: from and to, metres up from its front hem, and their colour."""
     rng = np.random.default_rng(seed)
     a, b = rng.uniform(0, 6.28, 2)
@@ -253,8 +270,8 @@ def hung(p: Mesh, top: np.ndarray, long: float, wide: float, nv: int, mat: str, 
     return x
 
 
-def sleeve(p: Mesh, way: Sequence[Sequence[float]], radius: Sequence[float], mat: str, tint: Tint, seed: int = 0, sides: int = 9, fine: int = 3, flat_: float = 0.75, shut: bool = False) -> None:
-    """An empty sleeve or leg along the points: flatter than it is wide, creased across where it bends. shut: one sees dark in its open end, and not through it."""
+def sleeve(p: Mesh, way: Sequence[Sequence[float]], radius: Sequence[float], mat: str, tint: Tint, seed: int = 0, sides: int = 9, fine: int = 3, flat_: float = 0.75, shut: bool = False, tone: Callable[[int, int], Tint] | None = None) -> None:
+    """An empty sleeve or leg along the points: flatter than it is wide, creased across where it bends. shut: one sees dark in its open end, and not through it. tone: a colour for each cell, round it and along it."""
     q = np.asarray(way, float)
     s = np.linspace(0, len(q) - 1, (len(q) - 1) * fine + 1)
     c = np.stack([np.interp(s, range(len(q)), q[:, k]) for k in range(3)], -1)
@@ -271,8 +288,37 @@ def sleeve(p: Mesh, way: Sequence[Sequence[float]], radius: Sequence[float], mat
     run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1))]
     uv = np.stack(np.meshgrid(a * float(r.max()), run), -1).reshape(-1, 2)
     p.add(v.reshape(-1, 3), [(j * m + i, j * m + i + 1, (j + 1) * m + i + 1, (j + 1) * m + i) for j in range(len(c) - 1) for i in range(sides)], mat, tint, uv, smooth=True)
+    for k in range(sides * (len(c) - 1) if tone else 0):
+        p.tints[len(p.tints) - sides * (len(c) - 1) + k] = np.tile(np.asarray(tone(k % sides, k // sides), float), (4, 1))
     if shut:
         p.poly([tuple(e) for e in v[-1, :-1] - d[-1] * 0.004], mat, dim(tint, 0.2))
+
+
+def shared(work: Callable[[range], np.ndarray], many: int, hands: int = 4) -> np.ndarray:
+    """work(range) for all of `many` things, each giving a truth of its own, done by several processes at once: the answer is that of one. What a helper does not bring home is done here."""
+    parts, out = [range(k, many, hands) for k in range(hands)], np.zeros(many, bool)
+    helpers = []
+    sys.stdout.flush()
+    for part in parts[1:]:
+        r, w = os.pipe()
+        pid = os.fork()
+        if pid == 0:
+            try:
+                os.close(r)
+                with os.fdopen(w, "wb") as f:
+                    f.write(work(part).tobytes())
+                os._exit(0)
+            except BaseException:  # noqa: BLE001  whatever it was, the one who asked does it again
+                os._exit(1)
+        os.close(w)
+        helpers.append((part, r, pid))
+    out[parts[0]] = work(parts[0])
+    for part, r, pid in helpers:
+        with os.fdopen(r, "rb") as f:
+            got = np.frombuffer(f.read(), bool)
+        ok = os.waitpid(pid, 0)[1] == 0 and len(got) == len(part)
+        out[part] = got if ok else work(part)
+    return out
 
 
 def in_sight(p: Mesh, first: int, *where: tuple[float, float, float, float, float, float], lamps: Sequence[dict] = (), step: float = 0.42) -> None:
@@ -282,41 +328,45 @@ def in_sight(p: Mesh, first: int, *where: tuple[float, float, float, float, floa
     faces = p.faces[first:]
     eyes = np.array([(x, y, z) for x0, y0, z0, x1, y1, z1 in where for x in np.linspace(x0, x1, max(2, round((x1 - x0) / step) + 1)) for y in np.linspace(y0, y1, max(2, round((y1 - y0) / step) + 1)) for z in np.linspace(z0, z1, 3)])
     eyes = np.vstack([eyes, *[np.asarray(k["at"], float)[None] + (0, 0, dz) for k in lamps for dz in (0.03, -0.03)]])
-    file = KEPT / f"s{hashlib.sha1(np.round(v, 4).tobytes() + repr(faces).encode() + np.round(eyes, 3).tobytes() + b"2").hexdigest()[:19]}.npy"
+    file = KEPT / f"s{hashlib.sha1(np.round(v, 4).tobytes() + repr(faces).encode() + np.round(eyes, 3).tobytes() + (b"3" if any(PALETTE[m].kind == "leaf" for m in p.mats[first:]) else b"2")).hexdigest()[:19]}.npy"
     if file.exists():
         keep = np.load(file)
     else:
-        tree = BVHTree.FromPolygons([Vector(q) for q in v], faces, epsilon=0.0)
+        tree = BVHTree.FromPolygons([Vector(q) for q in v], [f for f, m in zip(faces, p.mats[first:], strict=True) if PALETTE[m].kind != "leaf"], epsilon=0.0)  # needles and lace are cut out of a picture: one sees through them
         order = np.random.default_rng(1).permutation(len(eyes))
         spots = [Vector(eyes[i]) for i in order]
-        seen, last = np.zeros(len(faces), bool), 0
-        for i, f in enumerate(faces):
-            q = v[list(f)]
-            c = q.mean(0)
-            n = np.cross(q - c, np.roll(q, -1, 0) - c).sum(0)
-            long = np.linalg.norm(n)
-            if long < 1e-12:
-                continue
-            way = Vector(n / long)
-            marks = [Vector(c) + way * 0.0008, *(Vector(c + (k - c) * 0.94) + way * 0.0008 for k in q[:6])]
-            for t in (last, *range(len(spots))):  # who saw the last one often sees this one too
-                for mark in marks if (spots[t] - marks[0]).dot(way) > 0 else ():
-                    ray = spots[t] - mark
-                    far, here = ray.length, mark
-                    ray.normalize()
-                    for _ in range(12):
-                        hit, normal, _, gone = tree.ray_cast(here, ray, far)
-                        if hit is None:
-                            seen[i] = True
+
+        def look(some: range) -> np.ndarray:
+            seen, last = np.zeros(len(some), bool), 0
+            for n_, i in enumerate(some):
+                q = v[list(faces[i])]
+                c = q.mean(0)
+                n = np.cross(q - c, np.roll(q, -1, 0) - c).sum(0)
+                long = np.linalg.norm(n)
+                if long < 1e-12:
+                    continue
+                way = Vector(n / long)
+                marks = [Vector(c) + way * 0.0008, *(Vector(c + (k - c) * 0.94) + way * 0.0008 for k in q[:6])]
+                for t in (last, *range(len(spots))):  # who saw the last one often sees this one too
+                    for mark in marks if (spots[t] - marks[0]).dot(way) > 0 else ():
+                        ray = spots[t] - mark
+                        far, here = ray.length, mark
+                        ray.normalize()
+                        for _ in range(12):
+                            hit, normal, _, gone = tree.ray_cast(here, ray, far)
+                            if hit is None:
+                                seen[n_] = True
+                                break
+                            if normal.dot(ray) > 0:  # its front is toward the eye
+                                break
+                            here, far = hit + ray * 0.0004, far - gone - 0.0004
+                        if seen[n_]:
                             break
-                        if normal.dot(ray) > 0:  # its front is toward the eye
-                            break
-                        here, far = hit + ray * 0.0004, far - gone - 0.0004
-                    if seen[i]:
+                    if seen[n_]:
+                        last = t
                         break
-                if seen[i]:
-                    last = t
-                    break
+            return seen
+        seen = shared(look, len(faces))
         touched = {k for i in np.flatnonzero(seen) if p.smooth[first + i] for k in faces[i]}
         keep = seen | np.array([p.smooth[first + i] and sum(k in touched for k in f) > 1 for i, f in enumerate(faces)])
         KEPT.mkdir(parents=True, exist_ok=True)
@@ -326,28 +376,25 @@ def in_sight(p: Mesh, first: int, *where: tuple[float, float, float, float, floa
 
 
 def drawn(p: Mesh, x0: float, x1: float, z0: float, z1: float, hue: Callable[[float], Tint] | Tint, *, full: float = 1.9, folds: int = 6, seed: int = 0, backs: bool = True, frill: float = 0.03, mat: str = "curtain", every: int = 5, cells_: tuple[int, int] = (0, 0), **how) -> np.ndarray:
-    """drape.curtain, with a hue across its flat width (a function of 0 to 1) and a gathered heading that stands up over its rod. cells_: how many of its columns and rows are kept."""
+    """drape.curtain, with a hue across its flat width (a function of 0 to 1) and a gathered heading that stands up over its rod. cells_: no longer of use, `show` keeps what its folds need."""
     span, nv = abs(x1 - x0), max(8, round((z1 - z0) / 0.12))
     x = curtain(Mesh(), x0, x1, z0, z1, mat, PLAIN, full=full, folds=folds, seed=seed, cell=max(0.042, span * full / folds / every), **how)
     nu = x.shape[1] - 1
     rest = np.stack(np.meshgrid(np.linspace(0, span * full, nu + 1), np.linspace(0, z1 - z0, nv + 1)), -1)
     dye = hue if callable(hue) else (lambda u: hue)
-    if cells_[0]:
-        x, rest = spare(x, rest, *cells_)
-        nu = x.shape[1] - 1
     mid = (rest[0, 1:, 0] + rest[0, :-1, 0]) / 2 / (span * full)
     if frill:
         rest = np.concatenate([rest, rest[-1:] + (0, frill)])
         x = np.concatenate([x, x[-1:] * (1, 1.7, 1) + (0, 0, frill)])
     low = lambda j: 0.86 if j == 0 else 1.0  # its hem is double
-    show(p, x, rest, mat, hue=lambda i, j: dim(dye(float(mid[i])), low(j)), thick=0.003, back=backs)
+    show(p, x, rest, mat, hue=lambda i, j: dim(dye(float(mid[i])), low(j)), thick=0.003, back=backs, off=0.0014, yard=True)
     return x
 
 
-def lamp(a: Asset, room: str, tint: Tint, tall: float = 0.66, much: float = 0.4, hue: str = "#ffc070", mat: str = "glaze", foot: Sequence[tuple[float, float]] = ((0.07, 0), (0.07, 0.018), (0.056, 0.03), (0.1, 0.11), (0.105, 0.18), (0.06, 0.27), (0.028, 0.3), (0.012, 0.33), (0.012, 0.42)), pleats: int = 11, on_: bool = True) -> None:
+def lamp(a: Asset, room: str, tint: Tint, tall: float = 0.66, much: float = 0.4, hue: str = "#ffc070", mat: str = "glaze", foot: Sequence[tuple[float, float]] = ((0.07, 0), (0.07, 0.018), (0.056, 0.03), (0.1, 0.11), (0.105, 0.18), (0.06, 0.27), (0.028, 0.3), (0.012, 0.33), (0.012, 0.42)), pleats: int = 20, on_: bool = True) -> None:
     """things.lamp_table in fewer faces: a thrown foot, a pleated shade that is hot where its bulb stands. on_: False, and it is plain cloth."""
     p, k = a.near, tall / 0.66
-    p.lathe(rounded([(r * k, z * k) for r, z in foot], 2), mat, 16, tint=tint)
+    p.lathe(rounded([(r * k, z * k) for r, z in foot], 2), mat, 18, tint=tint)
     if on_:
         shade(p, 0.38 * k, 0.205 * k, 0.12 * k, 0.26 * k, hue, pleats=pleats)
         a.lamp("table", (0, 0, 0.5 * k), much, room=room, size=0.03)
@@ -372,7 +419,7 @@ def eased(q: np.ndarray, fine: int) -> np.ndarray:
     return 0.5 * (2 * b + (c - a) * f + (2 * a - 5 * b + 4 * c - d) * f**2 + (3 * b - a - 3 * c + d) * f**3)
 
 
-def garment(p: Mesh, rows: Sequence[Sequence[float]], mat: str, tint: Tint, *, n: int = 22, fine: int = 2, seed: int = 0, drapes: int = 5, tone: Callable[[int, int], Tint] | None = None, wall: float | None = None, neck: bool = True, even: int = 0) -> np.ndarray:
+def garment(p: Mesh, rows: Sequence[Sequence[float]], mat: str, tint: Tint, *, n: int = 22, fine: int = 2, seed: int = 0, drapes: int = 5, tone: Callable[[int, int], Tint] | None = None, wall: float | None = None, neck: bool = True, even: int = 0, off: float = 0.0013) -> np.ndarray:
     """An empty garment as one skin round and round, front toward -y. rows from its neck down: height, half width, half depth, how deep its folds run, middle y. drapes: folds round it. wall: a y it does not go past.
     tone(i, j): a colour for each cell, i from the middle of its back round by the right, j from the top. Gives its skin (rows, n + 1, 3); the middle of its front is column n / 2."""
     q = eased(np.asarray(rows, float), 8 if even else fine)
@@ -392,24 +439,28 @@ def garment(p: Mesh, rows: Sequence[Sequence[float]], mat: str, tint: Tint, *, n
     if wall is not None:
         y = np.minimum(y, wall - 0.002)
     v = np.stack([x, y, np.broadcast_to(z, x.shape) + 0.006 * np.sin(t * 3 + c) * (np.arange(len(q)) == len(q) - 1)[:, None]], -1)
-    m, last = n + 1, len(q) - 1
     around, down = t * float(q[:, 1].mean()) * 1.2, np.r_[0, np.cumsum(np.hypot(np.diff(q[:, 0]), np.diff(q[:, 1])))]
+    skin = v
+    dark = np.broadcast_to(1 + 0.2 * np.clip(fold, -1.2, 0.8) * np.clip(deep / 0.02, 0, 1), x.shape)  # what lies in a fold is in its own shade, finer than light is kept
+    # As drawn it has more columns where it folds and fewer rows where it hangs straight; what is sewn on goes by the plain grid
+    v, rest, (tone,) = rounded_cells(v, np.stack([*np.meshgrid(around, -down), dark], -1), (tone,), off)
+    uv, dark = rest[..., :2].reshape(-1, 2), rest[..., 2]
+    last, n = v.shape[0] - 1, v.shape[1] - 1
+    m = n + 1
     first = len(p.faces)
-    dark = 1 + 0.2 * np.clip(fold, -1.2, 0.8) * np.clip(deep / 0.02, 0, 1)  # what lies in a fold is in its own shade, finer than light is kept
-    dark = np.broadcast_to(dark, x.shape)
-    p.add(v.reshape(-1, 3), [((j + 1) * m + i, (j + 1) * m + i + 1, j * m + i + 1, j * m + i) for j in range(last) for i in range(n)], mat, np.c_[np.outer(dark.ravel(), tint[:3]), np.zeros(dark.size)], np.stack(np.meshgrid(around, -down), -1).reshape(-1, 2), smooth=True)
+    p.add(v.reshape(-1, 3), [((j * m + m) + i, (j * m + m) + i + 1, j * m + i + 1, j * m + i) for j in range(last) for i in range(n)], mat, np.c_[np.outer(dark.ravel(), tint[:3]), np.zeros(dark.size)], uv, smooth=True)
     for f in range(first, len(p.faces)) if tone else ():
         j, i = divmod(f - first, n)
         t4 = np.array([dark[j + 1, i], dark[j + 1, i + 1], dark[j, i + 1], dark[j, i]])
         p.tints[f] = np.c_[np.outer(t4, tone(i, j)[:3]), np.zeros(4)]
     # Up into it from below: the hem's other side, then dark
-    centre, k = np.array([0, float(q[-1, 4]), 0]), min(1.0, 0.05 / max(1e-6, float(q[-2, 0] - q[-1, 0])))
+    centre, k = np.array([0, float(q[-1, 4]), 0]), min(1.0, 0.05 / max(1e-6, float(v[-2, :, 2].mean() - v[-1, :, 2].mean())))
     low, up = v[-1], ((v[-1] + (v[-2] - v[-1]) * k) - centre) * (0.95, 0.72, 1) + centre
     hem = np.asarray(tone(0, last - 1) if tone else tint, float)
     p.add(np.vstack([low, up]), [(i, m + i, m + i + 1, i + 1) for i in range(n)], mat, np.vstack([np.tile(hem * (0.6, 0.6, 0.6, 1), (m, 1)), np.tile(hem * (0.12, 0.12, 0.12, 1), (m, 1))]), smooth=True)
     if neck:
         p.poly([tuple(e) for e in v[0, :-1] - (0, 0, 0.004)], mat, dim(hem, 0.3))
-    return v
+    return skin
 
 
 def limp(p: Mesh, way: Sequence[Sequence[float]], thick: float, mat: str, tint: Tint | Callable[[int, int], Tint], ground: Callable[[float, float], float] = lambda x, y: 0.0, *, across: int = 6, fine: int = 2, seed: int = 0, lift: float = 0.0) -> np.ndarray:
@@ -458,12 +509,12 @@ def pressed(p: Mesh, w: float, d: float, leaves: int, thick: float, mat: str, ti
     show(p, grid, np.stack([np.broadcast_to(run[:, None], x.shape), np.broadcast_to(y, x.shape)], -1), mat, tint, hue=(lambda i, j: hem if i in (0, ny - 1) else tint) if hem else None, thick=thick * 0.9)
 
 
-def pleated(p: Mesh, x0: float, x1: float, z0: float, z1: float, hue: Tint, *, folds: int = 7, deep: float = 0.055, seed: int = 0, lean: float = 0.0, mat: str = "curtain", per: int = 5, head: float = 0.032, backs: bool = True) -> None:
+def pleated(p: Mesh, x0: float, x1: float, z0: float, z1: float, hue: Tint, *, folds: int = 7, deep: float = 0.055, seed: int = 0, lean: float = 0.0, mat: str = "curtain", per: int = 13, head: float = 0.032, backs: bool = True) -> None:
     """A lined curtain on a rod at z1 behind it, y 0 the rod's middle: pinched at its heading, from there down in deep folds to a level hem, sewn double. Drawn, not dropped: hung for years, it knows its folds."""
     rng = np.random.default_rng(seed)
     tall, wide = z1 - z0, (x1 - x0) / folds
     #        height, depth, how far a fold curls round behind itself, how much of the lean
-    rows = ((z0, 1.0, 0.105, 1.0), (z0 + 0.075, 1.0, 0.105, 0.93), (z0 + tall * 0.55, 0.9, 0.095, 0.3), (z1 - 0.16, 0.5, 0.05, 0.02), (z1 - 0.07, 0.24, -0.03, 0.0), (z1 + head, 0.4, 0.02, 0.0))
+    rows = ((z0, 1.0, 0.105, 1.0), (z0 + 0.075, 1.0, 0.105, 0.93), (z0 + tall * 0.6, 0.85, 0.09, 0.25), (z1 - 0.07, 0.24, -0.03, 0.0), (z1 + head, 0.4, 0.02, 0.0))
     size, turn, shift = rng.uniform(0.72, 1.12, folds), rng.uniform(-0.09, 0.09, folds), np.r_[0, rng.uniform(-0.14, 0.14, folds - 1), 0]
     f = np.arange(folds * per + 1) / per
     i = np.minimum(f.astype(int), folds - 1)
@@ -477,7 +528,7 @@ def pleated(p: Mesh, x0: float, x1: float, z0: float, z1: float, hue: Tint, *, f
     x = np.array(x)
     run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(x[2], axis=0), axis=1))]
     rest = np.stack(np.meshgrid(run, [r[0] - z0 for r in rows]), -1)
-    show(p, x, rest, mat, hue=lambda i, j: dim(hue, 0.88 if j == 0 else 0.92 if j == len(rows) - 2 else 1.0), thick=0.003, back=backs, rim=False)
+    show(p, x, rest, mat, hue=lambda i, j: dim(hue, 0.88 if j == 0 else 0.92 if j == len(rows) - 2 else 1.0), thick=0.003, back=backs, rim=False, off=0.0014, yard=True)
 
 
 FLEX = srgb("#b8a684", "plastic")
@@ -499,7 +550,7 @@ def piped(p: Mesh, x: np.ndarray, mat: str, tint: Tint, r: float = 0.0032, every
     p.tube(np.vstack([ring, ring[:1]]), r, mat, 4, tint, caps=False)
 
 
-def collar(p: Mesh, skin: np.ndarray, mat: str, tint: Tint, tall: float = 0.028, wide: float = 1.5, gap: int = 1) -> None:
+def collar(p: Mesh, skin: np.ndarray, mat: str, tint: Tint, tall: float = 0.028, wide: float = 1.5, gap: int = 1, drop: float = 0.0) -> None:
     """A shirt's, on the neck of a `garment`: up, over and down again, open in front, its points lying on the chest."""
     ring, n = skin[0], skin.shape[1] - 1
     mid = ring[:-1].mean(0)
@@ -507,7 +558,7 @@ def collar(p: Mesh, skin: np.ndarray, mat: str, tint: Tint, tall: float = 0.028,
     near = np.exp(-((np.minimum(abs(col - n / 2 + gap), abs(col - n / 2 - gap)) / (n * 0.07)) ** 2))[:, None]
     up = mid + (ring - mid) * (1.06, 1.1, 1) + (0, 0, tall) - (0, 0, 0.35 * tall) * near
     over = mid + (ring - mid) * (1.13, 1.2, 1) + (0, 0, tall * 1.02) - (0, 0, 0.35 * tall) * near
-    down = mid + (ring - mid) * (wide, wide * 1.15, 1) - np.c_[0 * col, 0.012 * near[:, 0], 0.004 + 0.034 * near[:, 0]]
+    down = mid + (ring - mid) * (wide, wide * 1.15, 1) - np.c_[0 * col, 0.012 * near[:, 0], 0.004 + drop + 0.034 * near[:, 0]]
     rows = np.stack([ring, up, over, down])
     m = n + 1
     cells_ = [i for i in range(n) if not n // 2 - gap <= i < n // 2 + gap]
@@ -528,7 +579,7 @@ def buttoned(p: Mesh, skin: np.ndarray, mat: str, tint: Tint, first: int, last: 
             p.lathe([(0.0055, 0), (0.0052, 0.002), (0.0004, 0.0016)], "plastic", 8, tint=dye)
 
 
-def over_chair(p: Mesh, mat: str, tint: Tint, *, half: float = 0.225, top: float = 1.0, low: float = 0.53, y: float = 0.245, lean: float = 0.1, thick: float = 0.05, tone: Callable[[int, int], Tint] | None = None, n: int = 26, fine: int = 2, seed: int = 0, cuff: Tint | None = None, sleeves: float = 0.42, even: int = 0) -> np.ndarray:
+def over_chair(p: Mesh, mat: str, tint: Tint, *, half: float = 0.225, top: float = 1.0, low: float = 0.53, y: float = 0.245, lean: float = 0.1, thick: float = 0.05, tone: Callable[[int, int], Tint] | None = None, n: int = 26, fine: int = 2, seed: int = 0, cuff: Tint | None = None, sleeves: float = 0.42, even: int = 0, checked: bool = False) -> np.ndarray:
     """Put round the back of a chair as on somebody's shoulders, in the chair's own frame: its back's middle at y where z is top - 0.2, leaning back by `lean` for every metre up. half: half the chair's width and a little. Gives its skin."""
     mid = lambda z: y + (z - top + 0.2) * lean
     span = top - low
@@ -537,7 +588,7 @@ def over_chair(p: Mesh, mat: str, tint: Tint, *, half: float = 0.225, top: float
     for k, s in enumerate((-1, 1)):
         a = top - 0.03
         way = [(s * half * 0.62, mid(a), top - 0.036), (s * (half * 0.97), mid(a - 0.06), a - 0.055), (s * (half + 0.04 - 0.012 * k), mid(a - 0.24) - 0.015 - 0.02 * k, a - 0.24), (s * (half + 0.028), mid(a - sleeves) - 0.02 - 0.045 * k, a - sleeves)]
-        sleeve(p, way, [0.024, 0.055, 0.048, 0.04], mat, dim(tint, 0.95), seed + k, 9, 2, 0.6, shut=True)
+        sleeve(p, way, [0.024, 0.055, 0.048, 0.04], mat, dim(tint, 0.95), seed + k, 14 if checked else 13, 4 if checked else 2, 0.6, shut=True, tone=tone if checked else None)
         if cuff:
             d = np.array(way[3]) - way[2]
             e = np.array(way[3]) + d / np.linalg.norm(d) * 0.045
@@ -546,10 +597,10 @@ def over_chair(p: Mesh, mat: str, tint: Tint, *, half: float = 0.225, top: float
 
 
 # --- Joinery: what is planed and painted has rounded edges, and three millimetres of dark round whatever opens
-def knob(p: Mesh, x: float, y: float, z: float, r: float = 0.016, tint: Tint | None = None, mat: str = "chrome", sides: int = 9) -> None:
-    """Turned, on a front that faces -y."""
+def knob(p: Mesh, x: float, y: float, z: float, r: float = 0.016, tint: Tint | None = None, mat: str = "chrome", sides: int = 14) -> None:
+    """Turned, on a front that faces -y: a rose, a neck, a round head."""
     with at(p, (x, y, z), pitch=90):
-        p.lathe([(r * 0.55, 0), (r * 0.42, 0.01), (r, 0.02), (r * 0.8, 0.0275), (0.0004, 0.03)], mat, sides, tint=tint or srgb("#b08a40", "chrome"))
+        p.lathe([(r * 0.5, 0), (r * 0.42, 0.006), (r * 0.93, 0.0165), (r * 0.98, 0.0215), (r * 0.74, 0.0268), (r * 0.34, 0.0294), (0.0004, 0.0298)], mat, sides, tint=tint or srgb("#b08a40", "chrome"))
 
 
 def front(p: Mesh, x0: float, z0: float, x1: float, z1: float, y: float, mat: str, tint: Tint, *, gap: float = 0.003, thick: float = 0.016, field: bool = False) -> None:
@@ -646,40 +697,42 @@ def spines(p: Mesh, many: Sequence[tuple[float, float, float, str]], lean: dict[
 
 
 def slipper(p: Mesh, tint: Tint, left: bool, long: float = 0.26, lining: Tint = (0.85, 0.82, 0.75, 0)) -> None:
-    """Of felt, open at the heel, its toe to -y, trodden flat: a sole with a thickness, an upper that goes in under itself, a rolled rim."""
-    s, k = (-1 if left else 1), long / 0.26
-    bend = lambda y: s * 0.012 * np.clip(-np.asarray(y) * 6, 0, 1)
-    st = np.array(((0.13, 0.014), (0.108, 0.034), (0.03, 0.036), (-0.06, 0.045), (-0.11, 0.036), (-0.13, 0.014)))
-    edge = np.vstack([st[:, ::-1], (st * (1, -1))[::-1, ::-1]])
-    o = np.c_[edge[:, 0] + bend(edge[:, 1]), edge[:, 1]]
-    n = len(o)
-    with at(p, scale=k):
-        loops = [np.c_[o * f, np.full(n, z)] for f, z in ((0.97, 0.0), (1.0, 0.012), (0.95, 0.017))]
-        p.add(np.vstack(loops), [((i + 1) % n + j * n, i + j * n, n * (j + 1) + i, n * (j + 1) + (i + 1) % n) for j in range(2) for i in range(n)], "wool", dim(tint, 0.62), smooth=True)
-        p.poly([tuple(q) for q in loops[-1][::-1]], "wool", lining)
-        a = np.linspace(-0.12, math.pi + 0.12, 7)
-        rows = ((0.012, 0.043, 0.050), (-0.03, 0.049, 0.055), (-0.075, 0.049, 0.044), (-0.114, 0.037, 0.031), (-0.137, 0.010, 0.014))
-        v = np.vstack([np.c_[w * np.cos(a) + bend(y), np.full(7, y), 0.012 + h * np.clip(np.sin(a), 0, 1) ** 0.75 + 0.002 * np.sin(a * 5 + y * 90) - 0.006 * (np.sin(a) < 0)] for y, w, h in rows])
-        p.add(v, [(j * 7 + i, j * 7 + i + 1, (j + 1) * 7 + i + 1, (j + 1) * 7 + i) for j in range(len(rows) - 1) for i in range(6)], "wool", tint, smooth=True)
-        inner = v[:14].reshape(2, 7, 3) * (0.93, 1, 0.93) + (0, 0, 0.0005)  # and one sees into it
-        p.add(inner.reshape(-1, 3), [(i, 7 + i, 8 + i, i + 1) for i in range(6)], "wool", dim(lining, 0.7), smooth=True)
-        p.tube(v[:7] + (0, 0.003, 0.0), 0.0065, "wool", 3, lining, caps=False)
+    """Of felt, open at the heel, its toe to -y: over a last like a shoe, with a rolled edge."""
+    shoe(p, "slipper", tint, left, long, mat="wool", sole=dim(tint, 0.6), lining=lining, fine=0.45)
 
 
-def pair_of(p: Mesh, w: float, long: float, top: float, mat: str, tint: Tint, *, wide: float, seed: int = 0, nu: int = 20, deep: float = 0.045, sleeves: Sequence[Sequence[float]] = (), round_: float = 0.045, tone: Callable[[int, int], Tint] | None = None, waist: float = 0.0, fine: int = 1) -> None:
-    """A garment on its hanger, the hook over the origin, its shoulders `top` below; `wide` round its hem, `waist` how far down it is drawn in. Sleeves hang empty: how far out, how far forward, how far down each ends."""
-    p.tube([(0.0, 0, 0.0), (0.014, 0, 0.016), (0.02, 0, 0), (0.002, 0, -0.03), (0, 0, -top - 0.012)], 0.0022, "metal", 4, caps=False)
+def pair_of(p: Mesh, w: float, long: float, top: float, mat: str, tint: Tint, *, wide: float, seed: int = 0, nu: int = 20, deep: float = 0.045, sleeves: Sequence[Sequence[float]] = (), round_: float = 0.045, tone: Callable[[int, int], Tint] | None = None, waist: float = 0.0, fine: int = 1, kind: str = "") -> None:
+    """A garment on its hanger, the hook over the origin, its shoulders `top` below; `wide` round its hem, `waist` how far down it is drawn in. Sleeves hang empty: how far out, how far forward, how far down each ends.
+    kind: shirt (collar, buttons all the way down, cuffs), dress (a round collar, a belt), frock (a white collar, a sash) or nothing."""
+    p.tube([(0.004, 0, 0.0), (0.012, 0, 0.0155), (0.0195, 0, 0.012), (0.0205, 0, 0.0), (0.012, 0, -0.013), (0.002, 0, -0.026), (0, 0, -top - 0.012)], 0.0019, "metal", 6, caps=False)
     hem, z = wide / 3.2, -top
-    rows = [(z + 0.004, 0.05, deep * 0.5, 0.0, 0.0), (z - 0.012, w * 0.27, deep * 0.62, 0.0, 0.0), (z - 0.05, w * 0.47, deep * 0.8, 0.002, 0.0), (z - 0.13, w * 0.49, deep, 0.006, 0.0)]
+    rows = [(z + 0.012, 0.047, deep * 0.62, 0.0, 0.0), (z + 0.001, 0.056, deep * 0.72, 0.0, 0.0), (z - 0.016, w * 0.29, deep * 0.72, 0.0, 0.0), (z - 0.036, w * 0.42, deep * 0.74, 0.001, 0.0), (z - 0.062, w * 0.485, deep * 0.82, 0.002, 0.0), (z - 0.13, w * 0.49, deep, 0.006, 0.0)]
     if waist:
-        rows += [(z - waist, w * 0.4, deep * 0.85, 0.01, 0.0), (z - waist - 0.16, w * 0.3 + hem * 0.33, deep, 0.02, 0.0)]
+        rows += [(z - waist + 0.05, w * 0.42, deep * 0.92, 0.008, 0.0), (z - waist, w * 0.385, deep * 0.82, 0.007, 0.0), (z - waist - 0.05, w * 0.40, deep * 0.95, 0.014, 0.0), (z - waist - min(0.18, (long * 0.8 - waist) * 0.55), w * 0.3 + hem * 0.36, deep * 1.05, 0.024, 0.0)]
     else:
         rows += [(z - long * 0.5, (w * 0.47 + hem) / 2, deep, 0.01, 0.0)]
-    garment(p, [*rows, (z - long * 0.8, hem * 0.95, deep, (0.048 if long > 0.6 else 0.025) * w, 0.0), (z - long, hem, deep * 1.05, (0.06 if long > 0.6 else 0.03) * w, 0.0)], mat, tint, n=nu, fine=fine, seed=seed, drapes=4, tone=tone)
+    skin = garment(p, [*rows, (z - long * 0.8, hem * 0.95, deep, (0.052 if long > 0.6 else 0.025) * w, 0.0), (z - long, hem, deep * 1.05, (0.066 if long > 0.6 else 0.03) * w, 0.0)], mat, tint, n=nu, fine=fine, seed=seed, drapes=5, tone=tone, off=0.0022)
     for k, way in enumerate(sleeves):
         s = -1 if k == 0 else 1
         x, y, far = way
-        sleeve(p, [(s * w * 0.32, 0, z - 0.048), (s * (w * 0.49 - 0.004), 0, z - 0.09), (s * (w / 2 + x * 0.8), y * 0.4, z - 0.04 - far * 0.55), (s * (w / 2 + x), y, z - far)], [round_ * 0.45, round_, round_ * 0.92, round_ * 0.78], mat, dim(tint, 0.95), seed + k, 7, fine, 0.6, shut=True)
+        path = [(s * w * 0.32, 0, z - 0.044), (s * (w * 0.49 - 0.006), 0, z - 0.078), (s * (w / 2 + x * 0.6), y * 0.25, z - 0.04 - far * 0.3), (s * (w / 2 + x * 0.9), y * 0.6, z - 0.04 - far * 0.62), (s * (w / 2 + x), y, z - far)]
+        sleeve(p, path, [round_ * 0.5, round_, round_ * 0.98, round_ * 0.86, round_ * 0.76], mat, dim(tint, 0.95), seed + k, 11, fine, 0.6, shut=True)
+        if kind == "shirt" and far > 0.4:
+            e, d = np.array(path[-1]), np.array(path[-1]) - path[-2]
+            sleeve(p, [e - d / np.linalg.norm(d) * 0.045, e + d / np.linalg.norm(d) * 0.004], [round_ * 0.80, round_ * 0.79], mat, tint, 0, 12, 1, 0.6, shut=True)
+    if kind:
+        pale = {"shirt": dim(tint, 1.08), "dress": dim(tint, 1.18), "frock": (0.85, 0.83, 0.78, 0)}[kind]
+        collar(p, skin, mat, pale, 0.022 if kind == "shirt" else 0.006, 1.45 if kind == "shirt" else 1.6, drop=0.014 if kind == "shirt" else 0.010)
+        if kind == "shirt":
+            buttoned(p, skin, mat, dim(tint, 1.05), 4, len(skin) - 1, 0.026, 6)
+        if waist:
+            q = skin[int(np.argmin(np.abs(skin[:, nu // 2, 2] - (z - waist))))]
+            q = bend(np.vstack([q[-2], q, q[1]]), 3)[3:-3]  # on the same curve as the cloth it is tied over, and clear of it
+            out = (q - q[:-1].mean(0)) * (1, 1, 0)
+            out /= np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-9)
+            ring = [q + out * o + (0, 0, h) for o, h in ((0.001, -0.0185), (0.0052, -0.0155), (0.0056, 0.0), (0.0052, 0.0155), (0.001, 0.0185))]
+            c = len(q)
+            p.add(np.vstack(ring), [(a * c + i, a * c + i + 1, (a + 1) * c + i + 1, (a + 1) * c + i) for a in range(4) for i in range(c - 1)], mat, pale if kind == "frock" else dim(tint, 0.55), smooth=True)
 
 
 def cel(p: Mesh, w: float, h: float, *, man: tuple[float, float, float] | None = None, step: int = 0, house: tuple[float, float] | None = None, moon: tuple[float, float, float] | None = None, tracks: tuple[float, float] | None = None,
@@ -799,6 +852,8 @@ def closet_leaves(a: Asset) -> None:
     a.solid_box(-8.65, 2.6, -7.72, 2.7)
 
 
+TICKING: tuple[Tint, Tint] = ((0.50, 0.46, 0.38, 0), (0.17, 0.20, 0.30, 0))
+"""A mattress as it comes from the shop, on `trim`."""
 HORSES = ("#b06a78", "#d8c4b4", "#8a4a5c", "#c99a94", "#d8c4b4", "#7a5a78")
 LINEN: Tint = (0.56, 0.54, 0.495, 0)
 """White cotton, on `trim`: cloth_plain starts from a grey that cannot be brought up to it."""
@@ -810,8 +865,8 @@ def frame(p: Mesh, wide: float, long: float, mat: str, tint: Tint, tall: float =
     for s in (-1, 1):
         a, b = sorted((s * (x - 0.012), s * (x + 0.012)))
         p.bevel_box((a, -long, 0.16), (b, -0.03, 0.3), 0.004, mat, tint)
-        p.lathe(rounded([(post * 0.7, 0), (post * 0.95, 0.02), (post, 0.06), (post, tall - 0.03), (post * 0.62, tall - 0.005), (post * 0.6, tall + 0.012), (post * 1.05, tall + 0.05), (post * 0.7, tall + 0.09), (0.0004, tall + 0.1)], 1), mat, 14, (s * (x + 0.012), -0.036, 0), tint)
-        p.lathe([(post * 0.7, 0), (post * 0.9, 0.02), (post * 0.9, 0.31), (0.0004, 0.325)], mat, 8, (s * (x - 0.012), -long + 0.02, 0), tint)
+        p.lathe(rounded([(post * 0.7, 0), (post * 0.95, 0.02), (post, 0.06), (post, tall - 0.03), (post * 0.62, tall - 0.005), (post * 0.6, tall + 0.012), (post * 1.05, tall + 0.05), (post * 0.7, tall + 0.09), (0.0004, tall + 0.1)], 2), mat, 20, (s * (x + 0.012), -0.036, 0), tint)
+        p.lathe([(post * 0.7, 0), (post * 0.9, 0.02), (post * 0.9, 0.31), (0.0004, 0.325)], mat, 14, (s * (x - 0.012), -long + 0.02, 0), tint)
         hard.box((a - 0.004, -long, 0.1), (b + 0.004, 0, 0.32), mat)
     p.bevel_box((-x, -long - 0.012, 0.16), (x, -long + 0.012, 0.3), 0.004, mat, tint)
     hard.box((-x, -long - 0.016, 0.1), (x, -long + 0.016, 0.32), mat)
@@ -843,11 +898,14 @@ def her_bed(p: Mesh) -> np.ndarray:
     for x0, x1 in ((-x, -0.035), (0.035, x)):
         front(p, x0, 0.56, x1, 0.94, -0.03, "trim", WHITE, field=True)
     p.bevel_box((-0.036, -0.044, 0.555), (0.036, -0.012, 0.945), 0.005, "trim", WHITE)
-    soft = mattress(wide, long, 0.27, top)
+    soft = mattress(wide, long, 0.27, top, TICKING[0])
     give(p, soft, lambda c: c[1] > -0.95 or c[2] < 0.36)
-    # The sheet, where it shows
-    under, rest = lay(lambda u, v: np.c_[-x - 0.09 + (wide + 0.18) * u, -0.98 + 0.90 * v, top + 0.03 + 0.02 * np.sin(u * 7 + v * 5)], 18, 15, bulk(soft), 1.045, seconds=1.6, stiff=0.3, rub=0.7, seed=3)
-    show(p, *spare(under, rest, 12, 9), "trim", LINEN, thick=0.003, back=False, rim=False)
+    # Both her sheets are behind the house. What one sees is the ticking, striped, with its tufts
+    under, rest = lay(lambda u, v: np.c_[-x - 0.055 + (wide + 0.11) * u, -0.98 + 0.93 * v, top + 0.012 + 0.0 * u], 46, 8, bulk(soft), 1.0, seconds=0.8, stiff=0.7, rub=0.9, seed=3)
+    show(p, under, rest, "trim", hue=lambda i, j: TICKING[1] if i % 4 == 0 else TICKING[0], thick=0.002, back=False, rim=False)
+    for i, j in ((8, 6), (23, 6), (38, 6), (15, 4), (31, 4), (8, 2), (23, 2), (38, 2)):  # drawn down by a button
+        c = under[j, i]
+        p.lathe([(0.013, 0.0012), (0.010, 0.0045), (0.0004, 0.0055)], "trim", 14, tuple(c), dim(TICKING[1], 0.8))
     # The quilt: squares of twelve centimetres, stitched round each
     edge = lambda u: -0.60 - 0.16 * u**2 + 0.03 * np.sin(u * 9)
     start = lambda u, v: np.c_[-x - 0.11 + (wide + 0.11 + 0.31) * u + 0.03 * v, (-long - 0.25) * (1 - v) + edge(u) * v, top + 0.075 + 0.03 * np.sin(u * 8 + v * 11) * np.sin(v * 7)]
@@ -859,7 +917,7 @@ def her_bed(p: Mesh) -> np.ndarray:
         if (a + b) % 2:
             return dim(dyes[1], (1.0, 0.93, 1.04)[(a * 2 + b) % 3])
         return dim(dyes[(0, 2, 3, 0, 5, 2)[(a // 2 * 5 + b * 3 + a) % 6]], 1.0)
-    show(p, over, rest, "cloth_plain", hue=tone, thick=0.012, sewn=2, puffed=0.0045, back=False)
+    show(p, over, rest, "cloth_plain", hue=tone, thick=0.012, sewn=2, puffed=0.0045, back=False, off=0.0018)
     # Its upper edge turned over, the corner on the room's side further: lining, and a bound rim
     lip = over[-1]
     wide_ = 0.10 + 0.26 * np.clip(np.linspace(-0.3, 1, 23), 0, 1) ** 1.6
@@ -928,7 +986,7 @@ def desk_side(a: Asset) -> None:
         her_desk(p, 1.12, 0.5, 0.72)
         a.solid_box(-0.56, -0.5, 0.56, 0, 0.9)
         with at(p, (0.41, -0.15, 0.72)):
-            lamp(a, "girl", srgb("#d8d2c2", "glaze"), 0.5, 0.28, hue="#ff9a90")
+            lamp(a, "girl", srgb("#d8d2c2", "glaze"), 0.5, 0.2, hue="#ff9a90")
     with at(p, HER_CHAIR, 80):  # half under the desk, turned a little: somebody got up in a hurry
         put(p, borrow("chair"))
         a.solid_box(-0.19, -0.18, 0.19, 0.22, 0.95)
@@ -956,8 +1014,8 @@ def storyboard(p: Mesh, rng: np.random.Generator) -> None:
     w, h = 0.2, 0.148
     for i in range(9):
         x, z = -0.44 + 0.218 * (i % 4) + (0.02 if i > 7 else 0), 0.36 - 0.172 * (i // 4)
-        off = (2.2, 3.4, 1.6, 4.4, 2.8, 1.8, 3.8, 2.4, 6.0)[i]  # paper that has hung a while stands off at its foot
-        with at(p, (x + float(rng.uniform(-0.004, 0.004)), -0.0015 - h / 2 * math.sin(math.radians(off)), z), pitch=-off, roll=float(rng.uniform(-2.6, 2.6)) if i < 8 else 8):
+        off = (2.2, 3.4, 1.6, 4.4, 2.8, 1.8, 3.8, 2.4, 0.0)[i]  # paper that has hung a while stands off at its foot
+        with at(p, (x + float(rng.uniform(-0.004, 0.004)), -0.0015 - h / 2 * math.sin(math.radians(off)), z), pitch=-off, roll=float(rng.uniform(-2.6, 2.6)) if i < 8 else 5):
             cel(p, w, h, **(STORY[i] if i < 8 else {"blank": True}))
             with at(p, (0.0, -0.004, h / 2 - 0.009), pitch=90):  # its pin
                 disc(p, (0, 0, 0.004), 0.0048, "plastic", srgb(("#c02a28", "#d8b020", "#2a62a8", "#e8e4d8")[i % 4], "plastic"), 6)
@@ -969,17 +1027,17 @@ def snowman(p: Mesh, k: float = 1.0, legs: int = 0, head: bool = True) -> None:
     with at(p, scale=k):
         up = 0.022 if legs else 0
         for s in (-1, 1) if legs else ():
-            p.tube([(s * 0.008, 0, 0.03), (s * 0.009, -0.004 - s * legs * 0.006, 0.014), (s * 0.009, -s * legs * 0.012, 0.004)], 0.0035, "wood_raw", 4, (0.5, 0.36, 0.22, 0), caps=False)
-            ball(p, (s * 0.009, -s * legs * 0.012 - 0.004, 0.005), 0.0068, "plastic", coal, 5, 2, 0.7)
+            p.tube([(s * 0.008, 0, 0.03), (s * 0.009, -0.004 - s * legs * 0.006, 0.014), (s * 0.009, -s * legs * 0.012, 0.004)], 0.0035, "wood_raw", 7, (0.5, 0.36, 0.22, 0), caps=False)
+            ball(p, (s * 0.009, -s * legs * 0.012 - 0.004, 0.005), 0.0068, "plastic", coal, 9, 4, 0.7)
         for r, z in ((0.022, 0.019), (0.016, 0.047), *(((0.012, 0.068),) if head else ())):
-            ball(p, (0, 0, z + up), r, "plastic", CLAY, 7, 4, 0.94)
+            lump(p, (0, 0, z + up), (r, r * 0.98, r * 0.94), CLAY, 11, 5, yaw=z * 900, seed=z * 300, mat="plastic")
         for s in (-1, 1):
-            p.tube([(s * 0.013, 0, 0.05 + up), (s * 0.034, -0.004, 0.058 + up + s * legs * 0.006)], 0.0012, "wood_raw", 3, (0.4, 0.28, 0.18, 0))
+            p.tube([(s * 0.013, 0, 0.05 + up), (s * 0.034, -0.004, 0.058 + up + s * legs * 0.006)], 0.0012, "wood_raw", 5, (0.4, 0.28, 0.18, 0))
         if head:
-            p.lathe([(0.0145, 0.077 + up), (0.0145, 0.079 + up), (0.0095, 0.0795 + up), (0.009, 0.094 + up), (0.0004, 0.0945 + up)], "plastic", 8, tint=coal)
-            p.tube([(0, -0.011, 0.069 + up), (0, -0.024, 0.068 + up)], [0.003, 0.0006], "plastic", 5, srgb("#d8701c", "plastic"))
+            p.lathe([(0.0145, 0.077 + up), (0.0145, 0.079 + up), (0.0095, 0.0795 + up), (0.0092, 0.0925 + up), (0.0082, 0.094 + up), (0.0004, 0.0945 + up)], "plastic", 14, tint=coal)
+            p.tube([(0, -0.011, 0.069 + up), (0, -0.024, 0.068 + up)], [0.003, 0.0006], "plastic", 8, srgb("#d8701c", "plastic"))
             for s in (-1, 1):
-                ball(p, (s * 0.0045, -0.0108, 0.0735 + up), 0.0016, "plastic", coal, 3, 2)
+                ball(p, (s * 0.0045, -0.0108, 0.0735 + up), 0.0016, "plastic", coal, 6, 3)
 
 
 def fir(p: Mesh, tall: float, hue: str) -> None:
@@ -1056,46 +1114,27 @@ def stage(a: Asset, rng: np.random.Generator) -> None:
 def beside_stage(a: Asset, rng: np.random.Generator) -> None:
     """In the stage's own frame: what lies on the carpet before it."""
     p = a.near
-    with at(p, (-0.02, -0.63, 0.003), 14):  # he for the next step: no head yet, one arm, on a sheet of newspaper
-        level(p, -0.13, -0.1, 0.13, 0.1, 0, "paper", ink("#b8b2a2"))
-        for k in range(5):
-            level(p, -0.11, 0.07 - 0.034 * k, 0.0 if k % 2 else 0.11, 0.082 - 0.034 * k, 0.0004, "paper", ink("#8a857a"))
-        with at(p, (-0.02, 0.03, 0.026), 34), at(p, pitch=82):
+    with at(p, (-0.02, -0.63, 0.0006), 14):  # he for the next step: no head yet, one arm, on yesterday's paper
+        with at(p, yaw=94):
+            newspaper(p, 0.215, 0.305, heavy=((0.02, 0.03, 0.09),), curls=(0.008, 0.012, 0.004, 0.014), seed=1.5, leaves=1)
+        z = 0.0012
+        with at(p, (-0.02, 0.03, z + 0.0225), 34), at(p, pitch=82):
             snowman(p, 1.2, 0, head=False)
-        ball(p, (0.065, 0.012, 0.0135), 0.0142, "plastic", CLAY, 7, 4)
-        ball(p, (0.069, -0.001, 0.018), 0.0019, "plastic", srgb("#1c1a1e", "plastic"), 4, 2)
-        for x, y, r, hue in ((-0.085, -0.045, 0.024, "#e8e4da"), (-0.045, -0.066, 0.011, "#d8701c"), (0.09, 0.055, 0.013, "#1c1a1e")):
-            ball(p, (x, y, r * 0.6), r, "plastic", srgb(hue, "plastic"), 6, 3, 0.62)
+        lump(p, (0.065, 0.012, z + 0.0132), (0.0142, 0.0142, 0.0134), CLAY, 12, 7, seed=3, mat="plastic")
+        ball(p, (0.069, -0.001, z + 0.018), 0.0019, "plastic", srgb("#1c1a1e", "plastic"), 6, 3)
+        for k, (x, y, r, hue) in enumerate(((-0.085, -0.045, 0.024, "#e8e4da"), (-0.045, -0.066, 0.011, "#d8701c"), (0.09, 0.055, 0.013, "#1c1a1e"))):  # clay, pressed by a thumb
+            lump(p, (x, y, z + r * 0.56), (r, r * 0.86, r * 0.58), CLAY if k == 0 else srgb(hue, "plastic"), 14, 8, yaw=40 * k, seed=k + 4, mat="plastic")
         for k in range(4):  # matches, for arms
-            p.tube([(0.03 + 0.012 * k, -0.07, 0.003), (0.05 + 0.009 * k, -0.034 + 0.004 * k, 0.003)], 0.0013, "wood_raw", 3, (0.62, 0.46, 0.3, 0))
+            p.tube([(0.03 + 0.012 * k, -0.07, z + 0.0014), (0.05 + 0.009 * k, -0.034 + 0.004 * k, z + 0.0014)], 0.0013, "wood_raw", 5, (0.62, 0.46, 0.3, 0))
     # Her torch, lying where it lights him from the side
     with at(p, (0.31, -0.74, 0.031), 207):
         with at(p, pitch=90):  # its axis along -y, the lens in front
-            p.lathe([(0.017, -0.17), (0.0185, -0.165), (0.0185, -0.03), (0.021, -0.02), (0.031, 0.018), (0.031, 0.036), (0.027, 0.037), (0.024, 0.03)], "plastic", 10, tint=srgb("#b82a24", "plastic"))
-            p.lathe([(0.0315, 0.02), (0.0322, 0.024), (0.0322, 0.034), (0.0315, 0.036)], "chrome", 10)
-            disc(p, (0, 0, -0.17), 0.017, "plastic", srgb("#701814", "plastic"), 10)
-            p.lathe([(0.024, 0.031), (0.012, 0.033), (0.0004, 0.034)], "lit", 10, tint=glow("#ffe0a0", 6.5))
+            p.lathe([(0.017, -0.17), (0.0185, -0.165), (0.0185, -0.03), (0.021, -0.02), (0.031, 0.018), (0.031, 0.036), (0.027, 0.037), (0.024, 0.03)], "plastic", 20, tint=srgb("#b82a24", "plastic"))
+            p.lathe([(0.0315, 0.02), (0.0322, 0.024), (0.0322, 0.034), (0.0315, 0.036)], "chrome", 20)
+            disc(p, (0, 0, -0.17), 0.017, "plastic", srgb("#701814", "plastic"), 20)
+            p.lathe([(0.024, 0.031), (0.012, 0.033), (0.0004, 0.034)], "lit", 20, tint=glow("#ffe0a0", 6.5))
         p.bevel_box((-0.006, 0.06, 0.016), (0.006, 0.085, 0.024), 0.003, "plastic", srgb("#1c1c20", "plastic"))
     a.lamp("figure", (0.15, -0.41, 0.11), 0.03, (1, 0.62, 0.28), 0.02, "girl")  # where its beam comes down, so that the set has the light and not the carpet
-    # The clapper: cardboard, blacking, a brad for its hinge
-    with at(p, (-0.33, -0.66, 0.004), -26):
-        black, chalk = ink("#1e1d22"), ink("#e8e4d8")
-        for y0, y1, turn in ((0.0, 0.17, 0), (0.0, 0.034, 21)):
-            with at(p, (-0.12, 0.172 if turn else 0, 0.0005 if not turn else 0.006), turn):
-                p.box((0, y0, 0), (0.24, y1, 0.005), "paper", black, skip="b")
-                z, (e, f) = 0.0056, ((0.136, 0.17) if not turn else (0.0, 0.034))
-                for k in range(5):
-                    u = 0.012 + 0.046 * k
-                    s = 0.018 if turn else -0.018
-                    p.poly([(u + 0.004, e + 0.002, z), (u + 0.026, e + 0.002, z), (u + 0.026 + s * 0.6, f - 0.002, z), (u + 0.004 + s * 0.6, f - 0.002, z)], "paper", chalk)
-        for z in (0.09, 0.045):
-            level(p, -0.108, z, 0.108, z + 0.0025, 0.0062, "paper", chalk)
-        level(p, 0.0, 0.0475, 0.0025, 0.09, 0.0062, "paper", chalk)
-        for q in ([(-0.075, 0.08), (-0.035, 0.08), (-0.06, 0.05)], [(0.045, 0.074), (0.055, 0.082), (0.055, 0.052)]):  # take 7, picture 1
-            for (x0, y0), (x1, y1) in pairwise(q):
-                n = np.array([-(y1 - y0), x1 - x0]) / math.hypot(x1 - x0, y1 - y0) * 0.0018
-                p.poly([(x0 - n[0], y0 - n[1], 0.0064), (x1 - n[0], y1 - n[1], 0.0064), (x1 + n[0], y1 + n[1], 0.0064), (x0 + n[0], y0 + n[1], 0.0064)][::-1], "paper", chalk)
-        ball(p, (-0.112, 0.178, 0.012), 0.005, "chrome", srgb("#b08a40", "chrome"), 6, 3)
     for k in range(11):  # snippets
         x, y, q = float(rng.uniform(-0.3, 0.12)), float(rng.uniform(-0.52, -0.46)) - 0.3 * (k % 3 == 0), float(rng.uniform(0, 6))
         r = float(rng.uniform(0.006, 0.014))
@@ -1106,14 +1145,14 @@ def recorder(p: Mesh) -> None:
     """The one she got for her birthday: two speakers, a flap for the cassette, five keys, a handle."""
     grey, dark = srgb("#6e7078", "plastic"), srgb("#1b1b1f", "plastic")
     w, d, h = 0.17, 0.05, 0.155
-    p.bevel_box((-w, -d, 0.004), (w, d, h), 0.011, "plastic", grey)
+    soft(p, (-w, -d, 0.004), (w, d, h), 0.012, "plastic", grey, "b")
     p.bevel_box((-w + 0.012, -d - 0.003, 0.014), (w - 0.012, -d + 0.01, h - 0.03), 0.003, "plastic", dark)
     for s in (-1, 1):
         with at(p, (s * 0.103, -d - 0.003, 0.067), pitch=90):
-            p.lathe([(0.049, 0), (0.048, 0.005), (0.042, 0.002)], "chrome", 12, tint=srgb("#8a8c92", "chrome"))
-            p.lathe([(0.042, 0.0016), (0.0004, 0.0036)], "metal", 12, tint=(0.06, 0.06, 0.065, 0))
+            p.lathe([(0.049, 0), (0.0485, 0.004), (0.0465, 0.005), (0.042, 0.002)], "chrome", 28, tint=srgb("#8a8c92", "chrome"))
+            p.lathe([(0.042, 0.0016), (0.0004, 0.0036)], "metal", 24, tint=(0.06, 0.06, 0.065, 0))
             for r in (0.015, 0.03):  # the grille's rings
-                p.lathe([(r + 0.0015, 0.0034), (r - 0.0015, 0.0044)], "metal", 12, tint=(0.24, 0.24, 0.25, 0))
+                p.lathe([(r + 0.0015, 0.0034), (r - 0.0015, 0.0044)], "metal", 24, tint=(0.24, 0.24, 0.25, 0))
     p.bevel_box((-0.046, -d - 0.007, 0.03), (0.046, -d, 0.098), 0.003, "plastic", dim(grey, 0.8))
     quad(p, -0.036, 0.046, 0.036, 0.086, "glass_dark", PLAIN, -d - 0.0074)
     for k in range(5):
@@ -1124,9 +1163,9 @@ def recorder(p: Mesh) -> None:
         quad(p, -w + 0.03 + 0.024 * k, h - 0.022, -w + 0.0312 + 0.024 * k, h - 0.0155, "paper", ink("#1c1a1e"), -d - 0.001)
     quad(p, -0.02, h - 0.025, -0.0185, h - 0.012, "plastic", srgb("#c03020", "plastic"), -d - 0.0012)
     for k in (0, 1):
-        knob(p, w - 0.022 - 0.025 * k, -d, h - 0.0185, 0.0085, srgb("#c8c8c4", "plastic"), "plastic", 8)
-    p.tube([(-w + 0.012, 0.01, h - 0.02), (-w + 0.012, 0.012, h + 0.03), (-w + 0.03, 0.013, h + 0.042), (w - 0.03, 0.013, h + 0.042), (w - 0.012, 0.012, h + 0.03), (w - 0.012, 0.01, h - 0.02)], [0.006, 0.006, 0.008, 0.008, 0.006, 0.006], "plastic", 6, dim(grey, 0.9), caps=False)
-    p.tube([(-w + 0.04, d - 0.01, h), (-w - 0.03, d + 0.01, h + 0.2)], [0.0022, 0.0014], "chrome", 4)
+        knob(p, w - 0.022 - 0.025 * k, -d, h - 0.0185, 0.0085, srgb("#c8c8c4", "plastic"), "plastic", 14)
+    p.tube([(-w + 0.012, 0.01, h - 0.02), (-w + 0.012, 0.012, h + 0.03), (-w + 0.03, 0.013, h + 0.042), (w - 0.03, 0.013, h + 0.042), (w - 0.012, 0.012, h + 0.03), (w - 0.012, 0.01, h - 0.02)], [0.006, 0.006, 0.008, 0.008, 0.006, 0.006], "plastic", 12, dim(grey, 0.9), caps=False)
+    p.tube([(-w + 0.04, d - 0.01, h), (-w - 0.03, d + 0.01, h + 0.2)], [0.0022, 0.0014], "chrome", 8)
 
 
 def lump(p: Mesh, c: Sequence[float], r: Sequence[float], tint: Tint, sides: int = 8, rings: int = 5, roll: float = 0, pitch: float = 0, yaw: float = 0, seed: float = 0, mat: str = "wool") -> None:
@@ -1140,21 +1179,31 @@ def lump(p: Mesh, c: Sequence[float], r: Sequence[float], tint: Tint, sides: int
 
 
 def teddy(p: Mesh) -> None:
-    """A foot tall, loved: worn bald on his muzzle, one ear lower, his front to -y; sits on z 0."""
-    fur, pale, dark = srgb("#7a5230", "wool"), srgb("#b89468", "wool"), srgb("#17130f", "plastic")
-    lump(p, (0, 0.005, 0.078), (0.062, 0.054, 0.08), fur, 10, 6, seed=1)
-    lump(p, (0, -0.008, 0.205), (0.058, 0.052, 0.052), fur, 10, 6, seed=2)
-    lump(p, (0, -0.052, 0.192), (0.026, 0.024, 0.02), pale, 8, 4, seed=3)
-    ball(p, (0, -0.0755, 0.199), 0.0075, "plastic", dark, 8, 4, 0.75)
-    p.tube([(0, -0.076, 0.193), (0, -0.0755, 0.184), (-0.008, -0.0735, 0.179)], 0.0011, "plastic", 3, dark, caps=False)
-    p.tube([(0, -0.0755, 0.184), (0.008, -0.0735, 0.179)], 0.0011, "plastic", 3, dark, caps=False)
-    for s in (-1, 1):
-        ball(p, (s * 0.0215, -0.0535, 0.2165), 0.0058, "plastic", dark, 8, 4)
-        lump(p, (s * 0.046, -0.002, 0.25 - 0.006 * (s > 0)), (0.021, 0.011, 0.021), fur, 7, 4, s * 24, seed=4 + s)
-        lump(p, (s * 0.0455, -0.0105, 0.2485 - 0.006 * (s > 0)), (0.0135, 0.005, 0.0135), pale, 6, 3, s * 24)
-        lump(p, (s * 0.071, -0.022, 0.108), (0.022, 0.023, 0.053), fur, 7, 5, -s * 28, -38, seed=6 + s)
-        lump(p, (s * 0.05, -0.078, 0.027), (0.027, 0.062, 0.028), fur, 7, 5, 0, 0, s * 20, seed=8 + s)
-        lump(p, (s * 0.073, -0.141, 0.034), (0.024, 0.0095, 0.03), pale, 7, 4, 0, 0, s * 20)
+    """A foot tall, loved: worn bald on his muzzle, his front to -y; sits on z 0. Round his neck the camera she made him, a box and a roll of paper on a string."""
+    skin = bear(p, srgb("#7a5230", "wool"), 0.63, worn=0.7, seed=4, fine=1, pale=srgb("#b89468", "wool"))
+    z = 0.104
+    y = min(skin.front(x, z + dz)[0] for x in (-0.03, 0, 0.03) for dz in (-0.018, 0.0, 0.018))
+    black = ink("#26262c")
+    with at(p, (0.0, y - 0.0012, z), pitch=-6):
+        loops(p, [np.c_[(q := oblong(-0.036 + e, -0.024 + e, 0.036 - e, 0.024 - e, 0.004 - e, 2))[:, 0], np.full(len(q), yy), q[:, 1]] for e, yy in ((0.0, 0.0), (0.0, -0.029), (0.0008, -0.030))], "paper", [black, black, dim(black, 1.3)], cap=True)
+        quad(p, -0.030, 0.0085, 0.030, 0.0175, "paper", ink("#d8d2c0"), -0.0304)
+        with at(p, (0, -0.030, -0.004), pitch=90):
+            p.lathe([(0.0150, 0), (0.0150, 0.0235), (0.0142, 0.0242), (0.0136, 0.0235), (0.0130, 0.006), (0.0004, 0.0055)], "paper", 22, tint=ink("#5a5a64"))
+        p.bevel_box((0.012, -0.022, 0.0235), (0.028, -0.008, 0.031), 0.0015, "paper", ink("#b83028"))
+        ends = [p.world((s * 0.0365, -0.012, 0.019)) for s in (-1, 1)]
+    back = np.linalg.solve(p.frames[-1], np.c_[np.array(ends), np.ones(2)].T)[:3].T
+    v = skin.v * skin.k  # his neck is where he is narrowest between belly and head
+    girth = {zz: v[np.abs(v[:, 2] - zz) < 0.005] for zz in np.arange(0.135, 0.185, 0.004)}
+    neck = min((zz for zz, q in girth.items() if len(q) > 5), key=lambda zz: np.ptp(girth[zz][:, 0]))
+    ring = girth[neck]
+    wide, rear = float(np.abs(ring[:, 0]).max()), float(ring[:, 1].max())
+    for s, e in zip((-1, 1), back, strict=True):  # up over his chest and round behind his neck, on the fur all the way
+        way = [e]
+        for k in (0.35, 0.7):
+            x, zz = 0.0365 + (wide * 0.8 - 0.0365) * k, z + 0.022 + (neck - z - 0.022) * k
+            way.append((s * x, skin.front(s * x, zz)[0] - 0.0022, zz))
+        way += [(s * wide * 0.95, float(ring[:, 1].mean()), neck + 0.002), (s * wide * 0.70, rear * 0.78 + 0.002, neck + 0.004), (0.0, rear + 0.002, neck + 0.005)]
+        cable(p, way, 0.0014, srgb("#d8d0bc", "wool"), 5, 3, "wool")
 
 
 def printed(p: Mesh, w: float, h: float, kind: str, loose: tuple[float, float, float, float], rng: np.random.Generator) -> None:
@@ -1174,7 +1223,7 @@ def desk_things(a: Asset, rng: np.random.Generator) -> None:
         for x, y, yaw, hue, long in ((-0.05, -0.27, 12, "#27386e", 0.13), (0.03, -0.255, -31, "#a8483a", 0.1), (0.13, -0.24, 74, "#2c7a4a", 0.12), (-0.12, -0.28, -8, "#e8c84a", 0.085)):
             pencil(p, x, y, yaw, hue, long, top + 0.004)
         with at(p, (0.2, -0.12, top)):  # a tin that held beans
-            p.lathe([(0.034, 0), (0.034, 0.1), (0.031, 0.1), (0.031, 0.02)], "chrome", 16)
+            p.lathe([(0.033, 0), (0.0346, 0.001), (0.0346, 0.0025), (0.0335, 0.0035), *[(0.0335 + 0.0005 * (k_ % 2), 0.030 + 0.0045 * k_) for k_ in range(3, 8)], (0.0335, 0.0965), (0.0346, 0.0975), (0.0346, 0.1), (0.0326, 0.1), (0.0318, 0.097), (0.031, 0.02)], "chrome", 18)
             for k in range(6):
                 q, r = k * 2.4, 0.02
                 p.tube([(r * 0.5 * math.cos(q), r * 0.5 * math.sin(q), 0.01), (r * 1.5 * math.cos(q), r * 1.5 * math.sin(q), 0.135 + 0.016 * (k % 3)), (r * 1.62 * math.cos(q), r * 1.62 * math.sin(q), 0.15 + 0.016 * (k % 3))], [0.0036, 0.0036, 0.0006], "paint", 5,
@@ -1187,10 +1236,10 @@ def desk_things(a: Asset, rng: np.random.Generator) -> None:
                 level(p, -0.046, -0.008, 0.046, 0.03, 0.0165, "paper", ink(("#e8d8a0", "#a83a34")[k]))
                 level(p, -0.02, -0.002, 0.02, 0.012, 0.0169, "paper", ink("#2a2620"))
         with at(p, (0.11, -0.27, 0)):  # what did not come out right
-            p.lathe([(0.1, 0.0), (0.13, 0.28), (0.122, 0.28), (0.095, 0.02)], "metal", 9, tint=srgb("#5a7a94", "metal"))
+            p.lathe([(0.1, 0.0), (0.128, 0.272), (0.132, 0.276), (0.131, 0.281), (0.126, 0.281), (0.122, 0.27), (0.095, 0.02)], "metal", 26, tint=srgb("#5a7a94", "metal"))
             for k in range(2):
                 with at(p, (0.045 * math.cos(k * 2.1), 0.045 * math.sin(k * 2.1), 0.17 + 0.03 * k), 40 * k):
-                    crumple(p, 0.055, (0.95, 0.92, 0.84, 0), k + 3)
+                    wad(p, 0.058, (0.95, 0.92, 0.84, 0), k + 3)
     with at(p, HER_CHAIR, 80):  # her clothes of today: the jumper put round the chair's shoulders, corduroys on its seat
         t, band = srgb("#668a70", "wool"), (0.8, 0.77, 0.7, 0)
         skin = over_chair(p, "wool", t, half=0.218, top=0.995, low=0.56, y=0.228, lean=0.09, thick=0.037, seed=2, cuff=dim(t, 0.8), sleeves=0.4, n=24, tone=lambda i, j: band if j in (5, 7) else dim(t, 0.8) if j in (0, 13) else t)
@@ -1207,23 +1256,18 @@ def on_bed(p: Mesh, rng: np.random.Generator, lies: np.ndarray) -> None:
     on_quilt = lambda x, y: height(lies, y - 0.725, -8.82 - x)
     with at(p, (-7.98, 0.80, on_quilt(-7.98, 0.80) + 0.002), 158):  # he looks down at the stage; the camera round his neck is of paper
         teddy(p)
-        with at(p, (0.0, -0.082, 0.135), pitch=-10):
-            p.box((-0.036, -0.03, -0.024), (0.036, 0, 0.024), "paper", ink("#26262c"))
-            quad(p, -0.03, 0.008, 0.03, 0.018, "paper", ink("#d8d2c0"), -0.0306)
-            with at(p, (0, -0.03, -0.004), pitch=90):
-                p.lathe([(0.015, 0), (0.015, 0.024), (0.011, 0.024), (0.0004, 0.014)], "paper", 9, tint=ink("#5a5a64"))
-            p.box((0.012, -0.022, 0.024), (0.028, -0.008, 0.031), "paper", ink("#b83028"), skip="b")
-        for s in (-1, 1):
-            p.tube([(s * 0.036, -0.09, 0.15), (s * 0.05, -0.055, 0.205), (s * 0.05, 0.0, 0.218), (0, 0.048, 0.22)], 0.0022, "wool", 3, srgb("#d8d0bc", "wool"), caps=False)
     under = lambda x, y, r=0.1: max(on_quilt(x + a, y + b) for a in (-r, 0, r) for b in (-r, 0, r)) + 0.009
     with at(p, (-7.16, 0.60, under(-7.16, 0.60)), 24):  # the shoebox with everything that matters
         t, w, d, h = ink("#9a6a7a"), 0.16, 0.095, 0.1
         p.box((-w, -d, 0), (w, d, h), "paper", t, skip="bt")
         p.box((w - 0.003, -d + 0.003, 0.006), (-w + 0.003, d - 0.003, h), "paper", ink("#c8bca4"), skip="t")
-        for k in range(6):  # shells, a pebble
-            ball(p, (-0.11 + 0.034 * (k % 3), -0.045 + 0.05 * (k // 3), 0.045), 0.017, "trim", srgb(("#d8b8a0", "#8a8e94", "#e0d4c0", "#c89a7a", "#6a7a6a", "#d8c8b0")[k], "trim"), 9, 5, 0.7)
-        p.lathe([(0.028, 0.04), (0.028, 0.052)], "chrome", 9, (0.02, -0.03, 0))  # a coin somebody laid on the rails
-        disc(p, (0.02, -0.03, 0.052), 0.028, "chrome", srgb("#b08a50", "chrome"), 9)
+        level(p, -w + 0.004, -d + 0.004, w - 0.004, d - 0.004, 0.030, "wool", (0.8, 0.78, 0.74, 0))  # on cotton wool
+        for k, (x, y, yaw, r) in enumerate(((-0.105, -0.042, 20, 0.027), (-0.058, 0.040, -50, 0.023), (-0.115, 0.038, 130, 0.020))):
+            with at(p, (x, y, 0.0305), yaw):
+                scallop(p, r, srgb(("#d8b8a0", "#e0d4c0", "#c89a7a")[k], "trim"))
+        for x, y, a, b, c, hue, seed in ((-0.060, -0.045, 0.017, 0.012, 0.009, "#8a8e94", 1), (-0.018, 0.018, 0.013, 0.015, 0.010, "#6a7a6a", 6)):  # pebbles
+            lump(p, (x, y, 0.030 + c * 0.9), (a, b, c), srgb(hue, "plastic"), 14, 8, seed=seed, mat="plastic")
+        p.lathe([(0.0262, 0.0302), (0.0286, 0.0305), (0.0286, 0.0322), (0.0255, 0.0325), (0.0004, 0.0323)], "chrome", 26, (0.02, -0.045, 0), srgb("#b08a50", "chrome"))  # a coin somebody laid on the rails
         with at(p, (0.085, 0.02, 0.06), 70, pitch=16), flatly(p, 0, 0, 0):
             hang(p, "wares", "reindeer", 0.1, 0.077, 0)
         p.poly([(0.05, -0.075, 0.07), (0.16, -0.06, 0.115), (0.13, -0.045, 0.11), (0.06, -0.066, 0.072)], "paper", ink("#40506a"))  # a jay's feather
@@ -1233,39 +1277,119 @@ def on_bed(p: Mesh, rng: np.random.Generator, lies: np.ndarray) -> None:
             star(p, 0.045, "paper", ink("#e8c84a"))
 
 
+def scallop(p: Mesh, r: float, tint: Tint) -> None:
+    """A shell on its hollow side: ribs that fan out of its hinge at -y."""
+    n, m = 17, 5
+    a, s = np.meshgrid(np.linspace(-1.18, 1.18, n), np.linspace(0.04, 1, m))
+    rib = 1 + 0.045 * np.cos(a * 16) * s
+    far = r * 1.75 * s * rib * (0.80 + 0.20 * np.cos(a * 0.9))
+    x, y = far * np.sin(a), far * np.cos(a) - r * 0.85
+    z = r * 0.62 * np.sin(np.clip(s * 0.93 + 0.07, 0, 1) * math.pi) ** 0.62 * np.cos(a * 0.98) ** 0.6 * (0.92 + 0.08 * np.cos(a * 16))
+    dye = np.array([dim(tint, 0.86 + 0.22 * math.cos(q * 18) + 0.1 * math.cos(b * 16)) for b, q in zip(a.ravel(), s.ravel(), strict=True)])
+    p.add(np.stack([x, y, z], -1).reshape(-1, 3), [(j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i) for j in range(m - 1) for i in range(n - 1)], "trim", dye, smooth=True)
+
+
 def dolls_house(p: Mesh) -> None:
     """He made it for her out of what was left of the floor: this house, open at the front, down to the ladder."""
     w, d, h, wall = 0.33, 0.24, 0.15, ink("#b8a888")
-    p.box((-w - 0.02, -d - 0.05, 0), (w + 0.02, 0, 0.012), "wood_raw", (0.5, 0.42, 0.32, 0), skip="b")
+    raw = (0.6, 0.48, 0.34, 0)
+    p.bevel_box((-w - 0.02, -d - 0.05, 0), (w + 0.02, 0, 0.012), 0.003, "wood_raw", (0.5, 0.42, 0.32, 0))
     p.box((-w, -d, 0.012), (w, -0.01, h), "paint", wall, skip="fbt")
     level(p, -w, -d, w, -0.01, 0.0128, "oak", (0.45, 0.36, 0.28, 0))
     walls = (-w, -0.1, 0.12, w)
-    for k, hue in enumerate(("#8a80a8", "#a8a07c", "#8a9a7a")):  # papered inside
-        x0, x1 = walls[k], walls[k + 1]
+    for k, hue in enumerate(("#8a80a8", "#a8a07c", "#8a9a7a")):  # papered inside, a skirting, a window with bars and curtains in each
+        x0, x1, x = walls[k], walls[k + 1], (walls[k] + walls[k + 1]) / 2
         quad(p, x0 + 0.002, 0.0128, x1 - 0.002, h, "paper", ink(hue), -0.0106)
-        for x, s in ((x0 + 0.002, 1), (x1 - 0.002, -1)):
-            p.poly([(x, -d, 0.0128), (x, -0.0106, 0.0128), (x, -0.0106, h), (x, -d, h)][::s], "paper", dim(ink(hue), 0.85))
-        quad(p, (x0 + x1) / 2 - 0.025, 0.07, (x0 + x1) / 2 + 0.025, 0.115, "paper", ink("#26304a"), -0.0112)
+        for x_, s in ((x0 + 0.002, 1), (x1 - 0.002, -1)):
+            p.poly([(x_, -d, 0.0128), (x_, -0.0106, 0.0128), (x_, -0.0106, h), (x_, -d, h)][::s], "paper", dim(ink(hue), 0.85))
+        p.box((x0 + 0.002, -0.0128, 0.0128), (x1 - 0.002, -0.0106, 0.021), "paint", (0.86, 0.83, 0.75, 0), skip="kblr")
+        p.box((x - 0.029, -0.0136, 0.066), (x + 0.029, -0.0106, 0.119), "paint", (0.9, 0.86, 0.78, 0), skip="k")
+        for a, b in ((-0.0255, -0.0012), (0.0012, 0.0255)):
+            for c, e in ((0.0695, 0.0912), (0.0935, 0.1155)):
+                quad(p, x + a, c, x + b, e, "paper", ink("#26304a"), -0.0139)
+        for s in (-1, 1):
+            q = np.linspace(0, 1, 7)
+            cloth_ = np.array([(x + s * (0.012 + 0.024 * u), -0.0165 - 0.0022 * math.cos(u * 15), z) for z in (0.060, 0.124) for u in q])
+            p.add(cloth_, [(i, i + 1, 8 + i, 7 + i)[::s] for i in range(6)], "cloth_plain", srgb(("#a86a80", "#a84a3a", "#c8a850")[k], "cloth_plain"), smooth=True)
+        p.tube([(x - 0.04, -0.0165, 0.1245), (x + 0.04, -0.0165, 0.1245)], 0.0013, "oak", 6, raw)
     for x in walls:
-        quad(p, x - 0.003, 0.012, x + 0.003, h, "paint", (0.9, 0.86, 0.78, 0), -d - 0.0004)
+        p.box((x - 0.0035, -d - 0.0012, 0.012), (x + 0.0035, -d, h), "paint", (0.9, 0.86, 0.78, 0), skip="kbt")
     y0, y1, ridge = -d - 0.025, 0.0, (-0.125, h + 0.085)
     # The roof lifts off in halves: the right one of the front is off, to play; over the first room it is on
-    x0, x1, off, slate = -w - 0.025, w + 0.025, -0.1, np.array([srgb("#4a4644")] * 5 + [srgb("#68605a")] * 3)
-    p.add(np.array([(x0, y0, h), (off, y0, h), (off, y1, h), (x0, y1, h), (x1, y1, h), (x0, *ridge), (off, *ridge), (x1, *ridge)]), [(0, 1, 6, 5), (4, 3, 5, 7), (3, 0, 5)], "paint", slate)
-    p.add(np.array([(off, y1, h), (x1, y1, h), (x1, ridge[0], ridge[1]), (off, ridge[0], ridge[1])]) - (0, 0.004, 0.004), [(0, 1, 2, 3)], "wood_raw", (0.6, 0.48, 0.34, 0))
-    p.add(np.array([(off + 0.001, y0, h), (off + 0.001, y1, h), (off + 0.001, *ridge)]), [(0, 1, 2)], "wood_raw", (0.6, 0.48, 0.34, 0))
-    p.box((0.1, -0.1, h + 0.05), (0.14, -0.06, h + 0.12), "paint", srgb("#8a4438"), skip="b")
-    for x0, x1, yy, z, hue in ((-0.31, -0.2, -0.07, 0.045, "#b06a78"), (-0.31, -0.285, -0.07, 0.07, "#d8d0bc"), (-0.02, 0.09, -0.06, 0.05, "#5a86a0"), (-0.02, 0.09, -0.03, 0.08, "#4a7088"), (0.19, 0.28, -0.1, 0.055, "#e0d4b4")):
-        p.box((x0, yy - 0.05, 0.0128), (x1, yy, z), "paint", srgb(hue), skip="b")
-    p.lathe([(0.025, 0.025), (0.0004, 0.095)], "paint", 6, (-0.06, -0.17, 0), srgb("#2c5a3a"))
-    for x, hue in ((0.02, "#a83a34"), (0.05, "#3a6a9a")):  # two of the four stand in the room, the others are who knows where
-        p.lathe([(0.008, 0.0128), (0.005, 0.04), (0.0004, 0.041)], "paint", 6, (x, -0.17, 0), srgb(hue))
-        ball(p, (x, -0.17, 0.047), 0.0068, "paint", srgb("#c49676"), 5, 3)
+    x0, x1, off = -w - 0.025, w + 0.025, -0.1
+    for (ya, za), (yb, zb), a, b, front_ in (((y0, h), ridge, x0, off, True), ((y1, h), ridge, x0, x1, False)):
+        foot, up = np.array([ya, za]), np.array([yb - ya, zb - za])
+        long = float(np.linalg.norm(up))
+        up /= long
+        n = np.array([-up[1], up[0]]) * (1 if front_ else -1)
+        p.poly([(q, *(foot + up * v + n * 0.0002)) for q, v in ((a, 0), (b, 0), (b, long), (a, long))][:: 1 if front_ else -1], "paint", srgb("#3a3634" if front_ else "#5a5450"))
+        for k in range(5 if front_ else 0):  # sandpaper, cut in strips with a notch between each two shingles
+            lo, hi = foot + up * long * k / 5, foot + up * long * min(1.0, (k + 1.1) / 5)
+            cuts = np.r_[a, np.arange(a + (0.018 if k % 2 else 0.036), b - 0.008, 0.036), b]
+            for i, (u, v) in enumerate(pairwise(cuts)):
+                hue = dim(srgb("#5a5450"), 1.0 + 0.2 * math.sin(i * 2.1 + k * 3.3))
+                for q, m in (([(u + 0.0006, *(lo + n * 0.0036)), (v - 0.0006, *(lo + n * 0.0036)), (v - 0.0006, *(hi + n * 0.0014)), (u + 0.0006, *(hi + n * 0.0014))], 1.0), ([(u + 0.0006, *(lo + n * 0.0004)), (v - 0.0006, *(lo + n * 0.0004)), (v - 0.0006, *(lo + n * 0.0036)), (u + 0.0006, *(lo + n * 0.0036))], 0.6)):
+                    p.poly(q[:: 1 if front_ else -1], "paint", dim(hue, m))
+    p.tube([(x0, ridge[0], ridge[1] + 0.002), (x1, ridge[0], ridge[1] + 0.002)], 0.0036, "paint", 8, srgb("#4a4644"))
+    p.add(np.array([(x0, y0, h), (x0, y1, h), (x0, *ridge)]), [(0, 2, 1)], "paint", srgb("#b8a888"))
+    p.add(np.array([(off, y1, h), (x1, y1, h), (x1, ridge[0], ridge[1]), (off, ridge[0], ridge[1])]) - (0, 0.004, 0.004), [(0, 1, 2, 3)], "wood_raw", raw)
+    p.add(np.array([(off + 0.001, y0, h), (off + 0.001, y1, h), (off + 0.001, *ridge)]), [(0, 1, 2)], "wood_raw", raw)
+    p.box((0.1, -0.1, h + 0.05), (0.14, -0.06, h + 0.12), "brick", (0.6, 0.55, 0.55, 0), skip="bt")
+    p.bevel_box((0.097, -0.103, h + 0.118), (0.143, -0.057, h + 0.126), 0.002, "paint", srgb("#8a8478"))
+    # Two beds, a sofa with a table before it, a stove and a cupboard, whittled, papered and stuffed with what there was
+    for x, hue, quilt in ((-0.285, "#d8d0bc", "#b06a78"), (-0.165, "#d8d0bc", "#6a86a8")):
+        with at(p, (x, -0.07, 0.0128)):
+            for y, tall in ((0.052, 0.045), (-0.052, 0.030)):
+                p.bevel_box((-0.032, y - 0.003, 0), (0.032, y + 0.003, tall), 0.0025, "paint", srgb(hue))
+            puff(p, (-0.030, -0.048, 0.008), (0.030, 0.048, 0.024), 0.005, "cloth_plain", (0.85, 0.83, 0.78, 0), 0.001)
+            puff(p, (-0.0325, -0.050, 0.013), (0.0325, 0.020, 0.0275), 0.005, "cloth_plain", srgb(quilt, "cloth_plain"), 0.0015, 2)
+            puff(p, (-0.021, 0.027, 0.022), (0.021, 0.046, 0.032), 0.0045, "cloth_plain", (0.9, 0.88, 0.82, 0), 0.002)
+    blue = srgb("#5a86a0", "cloth_plain")
+    with at(p, (0.02, -0.052, 0.0128)):
+        puff(p, (-0.056, -0.030, 0.004), (0.056, 0.016, 0.018), 0.004, "cloth_plain", dim(blue, 0.8))
+        puff(p, (-0.056, 0.004, 0.006), (0.056, 0.020, 0.052), 0.007, "cloth_plain", blue, 0.002, 2)
+        for s in (-1, 1):
+            puff(p, (s * 0.024 - 0.0225, -0.031, 0.016), (s * 0.024 + 0.0225, 0.005, 0.028), 0.005, "cloth_plain", dim(blue, 1.15), 0.002, 2)
+            p.tube([(s * 0.0545, -0.033, 0.022), (s * 0.0545, 0.016, 0.022)], 0.010, "cloth_plain", 12, dim(blue, 0.92))
+            p.box((s * 0.0545 - 0.007, -0.0325, 0.0), (s * 0.0545 + 0.007, 0.016, 0.02), "cloth_plain", dim(blue, 0.88), skip="bt")
+    with at(p, (0.01, -0.125, 0.0128)):  # a cotton reel, and a button on it
+        p.lathe([(0.017, 0), (0.017, 0.003), (0.010, 0.006), (0.010, 0.018), (0.017, 0.021), (0.017, 0.024), (0.0004, 0.024)], "oak", 18, tint=(0.7, 0.58, 0.44, 0))
+        p.lathe([(0.008, 0.024), (0.0084, 0.0255), (0.0065, 0.0262), (0.0004, 0.0256)], "plastic", 14, tint=srgb("#a83a34", "plastic"))
+    with at(p, (0.225, -0.032, 0.0128)):
+        p.bevel_box((-0.026, -0.022, 0), (0.026, 0.018, 0.048), 0.0025, "enamel", (0.56, 0.55, 0.5, 0))
+        for x, y in ((-0.013, -0.011), (0.013, -0.011), (-0.013, 0.008), (0.013, 0.008)):
+            p.lathe([(0.0085, 0.0478), (0.0085, 0.0490), (0.0050, 0.0490), (0.0004, 0.0482)], "metal", 14, (x, y, 0), (0.07, 0.07, 0.075, 0))
+        quad(p, -0.019, 0.010, 0.019, 0.033, "glass_dark", PLAIN, -0.0224)
+        p.tube([(-0.017, -0.0238, 0.037), (0.017, -0.0238, 0.037)], 0.0012, "chrome", 6)
+    with at(p, (0.293, -0.034, 0.0128)):
+        p.bevel_box((-0.026, -0.018, 0), (0.026, 0.02, 0.092), 0.0025, "paint", srgb("#d8c088"))
+        for x0_, x1_ in ((-0.022, -0.001), (0.001, 0.022)):
+            for z0_, z1_ in ((0.006, 0.048), (0.053, 0.087)):
+                quad(p, x0_, z0_, x1_, z1_, "paint", srgb("#c8ac70"), -0.0184)
+    with at(p, (0.235, -0.150, 0.0128), 18):
+        p.lathe([(0.013, 0), (0.013, 0.002), (0.004, 0.004), (0.004, 0.026), (0.034, 0.0275), (0.034, 0.031), (0.0004, 0.031)], "oak", 22, tint=(0.62, 0.5, 0.38, 0))
+        for q in (0.4, 2.6, 4.4):
+            p.lathe([(0.0085, 0.0), (0.0085, 0.0165), (0.0070, 0.018), (0.0004, 0.018)], "paint", 12, (0.047 * math.cos(q), 0.047 * math.sin(q), 0), srgb("#a83a34"))
+    with at(p, (-0.062, -0.17, 0.0128)):  # a tree in the window corner, of green felt rounds on a stick
+        for k in range(6):
+            r_, z = 0.027 - 0.0040 * k, 0.012 + 0.0115 * k
+            a = np.arange(16) / 16 * 2 * math.pi
+            ring = lambda f_, z_, r_=r_, a=a: np.c_[r_ * f_ * (1 - 0.14 * (np.arange(16) % 2)) * np.cos(a), r_ * f_ * (1 - 0.14 * (np.arange(16) % 2)) * np.sin(a), np.full(16, z_)]
+            loops(p, [ring(1.0, z), ring(0.9, z + 0.0045), ring(0.25, z + 0.012)], "wool", [dim(srgb("#2c5a3a", "wool"), q) for q in (0.6, 1.0, 0.8)])
+        p.tube([(0, 0, 0), (0, 0, 0.012)], 0.003, "oak", 6, caps=False)
+        ball(p, (0, 0, 0.083), 0.0042, "plastic", srgb("#e0b030", "plastic"), 8, 5)
+    for x, y, hue, hair, k in ((0.062, -0.165, "#a83a34", "#6a4024", 1.0), (0.093, -0.160, "#3a6a9a", "#c89a50", 0.8)):  # two of the four stand in the room, the others are who knows where
+        with at(p, (x, y, 0.0128), scale=k):
+            p.lathe([(0.0105, 0), (0.0112, 0.002), (0.0098, 0.012), (0.0072, 0.026), (0.0062, 0.031), (0.0040, 0.034), (0.0004, 0.0345)], "paint", 16, tint=srgb(hue))
+            ball(p, (0, 0, 0.0405), 0.0082, "paint", srgb("#c49676"), 14, 8)
+            p.lathe([(0.0086, 0.0400), (0.0087, 0.0425), (0.0070, 0.0472), (0.0035, 0.0492), (0.0004, 0.0495)], "paint", 14, (0, 0.0009, 0), srgb(hair))
+            for s in (-1, 1):
+                ball(p, (s * 0.0028, -0.0078, 0.0415), 0.0008, "plastic", srgb("#1c1410", "plastic"), 5, 3)
     with at(p, (-0.19, -d - 0.046, 0.012), pitch=-13):  # leaning at the eave
         for s in (-1, 1):
-            p.tube([(s * 0.013, 0, 0), (s * 0.011, 0, 0.17)], 0.0022, "wood_raw", 4, (0.75, 0.58, 0.36, 0))
+            p.tube([(s * 0.013, 0, 0), (s * 0.011, 0, 0.17)], 0.0022, "wood_raw", 6, (0.75, 0.58, 0.36, 0))
         for k in range(7):
-            p.tube([(-0.013, 0, 0.016 + 0.022 * k), (0.013, 0, 0.016 + 0.022 * k)], 0.0016, "wood_raw", 3, (0.75, 0.58, 0.36, 0), caps=False)
+            p.tube([(-0.013, 0, 0.016 + 0.022 * k), (0.013, 0, 0.016 + 0.022 * k)], 0.0016, "wood_raw", 5, (0.75, 0.58, 0.36, 0), caps=False)
 
 
 def shelf_things(p: Mesh, rng: np.random.Generator) -> None:
@@ -1273,27 +1397,43 @@ def shelf_things(p: Mesh, rng: np.random.Generator) -> None:
         row = ((0.032, 0.15, 0.215, "book03"), (0.024, 0.11, 0.175, "book18"), (0.036, 0.155, 0.235, "book07"), (0.022, 0.11, 0.175, "book22"), (0.03, 0.14, 0.205, "book10"), (0.023, 0.11, 0.175, "book27"), (0.033, 0.145, 0.22, "book12"), (0.022, 0.11, 0.175, "book30"), (0.03, 0.135, 0.2, "book15"))
         spines(p, row, {6: 9, 7: 11, 8: 14}, 4)
     with at(p, (0.04, -0.1, 0)):  # marbles in a jam jar, to the brim
-        p.lathe([(0.036, 0), (0.04, 0.012), (0.04, 0.075), (0.033, 0.09), (0.033, 0.1)], "glass_dark", 16, tint=(1, 1, 1, 0))
-        for k in range(8):  # those that lie against the glass
-            q = -2.9 + 0.85 * (k % 4) + 0.4 * (k // 4)
-            ball(p, (0.034 * math.cos(q), 0.034 * math.sin(q), 0.018 + 0.021 * (k // 4) + 0.012 * (k % 2)), 0.011, "plastic", srgb(("#2a62a8", "#a83a34", "#d8c89a", "#2c7a4a", "#c87a24")[k % 5], "plastic"), 8, 4)
-        p.lathe([(0.036, 0.1), (0.036, 0.114), (0.0004, 0.115)], "chrome", 16, tint=srgb("#a83a34", "chrome"))
-    with at(p, (0.16, -0.1, 0.052), 25, roll=58):  # a humming top at rest on its side
-        p.lathe([(0.0005, -0.062), (0.008, -0.05), (0.05, -0.006), (0.054, 0.003), (0.045, 0.014), (0.01, 0.03), (0.006, 0.075), (0.014, 0.079), (0.0004, 0.088)], "paint", 18, tint=srgb("#c8322c"))
-        p.lathe([(0.0545, -0.002), (0.0555, 0.002), (0.0535, 0.006)], "paint", 18, tint=srgb("#e8c84a"))
+        glassy = p.clear([(0.034, 0), (0.0385, 0.002), (0.040, 0.008), (0.040, 0.078), (0.0375, 0.086), (0.034, 0.090), (0.034, 0.100)], 20)
+        if glassy:  # where it is thick it gathers light
+            p.lathe([(0.0300, 0.0005), (0.0360, 0.0008), (0.0385, 0.0035), (0.0370, 0.0050)], "ice", 20, tint=(0.62, 0.66, 0.64, 0))
+        dyes = ("#2a62a8", "#a83a34", "#d8c89a", "#2c7a4a", "#c87a24", "#6a3a78", "#8ab0b8")
+        for j in range(5):  # those that lie against the glass, on the side of the room, and the uppermost
+            for k in range(5 if j < 4 else 4):
+                q, far = -2.75 + 0.60 * k + 0.30 * (j % 2), 0.0278 if j < 4 else 0.018
+                c, dye = (far * math.cos(q), far * math.sin(q), 0.0120 + 0.0168 * j), srgb(dyes[(j * 3 + k * 2) % 7], "plastic")
+                ball(p, c, 0.0102, "plastic", dye, 10, 5)
+        p.lathe([(0.0365, 0.099), (0.0372, 0.1005), (0.0372, 0.1125), (0.0360, 0.1145), (0.0325, 0.1145), (0.0315, 0.1135), (0.0004, 0.1138)], "chrome", 28, tint=srgb("#a83a34", "chrome"))
+    with at(p, (0.16, -0.1, 0.0434), 25, roll=50.1):  # a humming top at rest on its side
+        red, gold = srgb("#c8322c"), srgb("#e8c84a")
+        prof = [(0.0004, -0.066), (0.0035, -0.0635), (0.0058, -0.052), (0.020, -0.036), (0.040, -0.017), (0.0515, -0.006), (0.0545, 0.001), (0.0525, 0.008), (0.0450, 0.014), (0.027, 0.0215), (0.0125, 0.0265), (0.0070, 0.032), (0.0052, 0.045), (0.0052, 0.070), (0.0095, 0.0735), (0.0135, 0.0785), (0.0125, 0.0850), (0.0075, 0.0885), (0.0004, 0.0893)]
+        a = np.arange(26) / 26 * 2 * math.pi
+        loops(p, [np.c_[r * np.cos(a), r * np.sin(a), np.full(26, z)] for r, z in prof], "paint", [gold if k in (4, 6, 8) else srgb("#2c5a8a") if k in (3, 9) else (0.8, 0.78, 0.7, 0) if k > 11 else red for k in range(len(prof))])
     with at(p, (0.3, -0.1, 0), -14):  # a snow globe, a house in it; it has settled long ago
-        p.lathe([(0.042, 0), (0.044, 0.01), (0.036, 0.03)], "oak", 18, tint=(0.4, 0.28, 0.2, 0))
-        ball(p, (0, 0, 0.068), 0.043, "ice", (0.5, 0.58, 0.68, 0), 16, 9)
-        p.poly([(-0.02, -0.0405, 0.05), (0.02, -0.0405, 0.05), (0.02, -0.0435, 0.07), (0.0, -0.043, 0.085), (-0.02, -0.0435, 0.07)], "paper", ink("#a83a34"))
+        p.lathe([(0.0425, 0), (0.0445, 0.002), (0.0445, 0.008), (0.0400, 0.012), (0.0375, 0.018), (0.0390, 0.0235), (0.0370, 0.028), (0.0345, 0.0295)], "oak", 28, tint=(0.4, 0.28, 0.2, 0))
+        if p.clear([(0.043 * math.sin(q), 0.068 - 0.043 * math.cos(q)) for q in np.linspace(0.62, math.pi - 0.01, 10)], 22):
+            snow = (0.95, 0.95, 0.94, 0)
+            p.lathe([(0.0345, 0.0295), (0.0330, 0.0345), (0.0250, 0.0385), (0.0120, 0.0410), (0.0004, 0.0415)], "trim", 24, tint=snow)
+            p.box((-0.0125, -0.009, 0.038), (0.0125, 0.009, 0.0535), "paint", srgb("#a83a34"), skip="bt")
+            p.add(np.array([(-0.0155, -0.0125, 0.0520), (0.0155, -0.0125, 0.0520), (0.0155, 0.0125, 0.0520), (-0.0155, 0.0125, 0.0520), (-0.0155, 0, 0.0655), (0.0155, 0, 0.0655)]), [(0, 1, 5, 4), (2, 3, 4, 5), (3, 0, 4), (1, 2, 5)], "trim", snow)
+            for x0, x1, z0, z1, hue in ((-0.0095, -0.0045, 0.044, 0.0495, "#f0d060"), (0.0045, 0.0095, 0.044, 0.0495, "#f0d060"), (-0.0022, 0.0022, 0.0395, 0.0490, "#4a3018")):
+                quad(p, x0, z0, x1, z1, "paint", srgb(hue), -0.0093)
+            for x, y, k in ((-0.021, 0.002, 1.0), (0.020, 0.007, 1.25), (0.018, -0.010, 0.7)):
+                p.lathe([(0.0062 * k, 0.0375), (0.0035 * k, 0.0375 + 0.008 * k), (0.0050 * k, 0.0375 + 0.0080 * k), (0.0022 * k, 0.0375 + 0.0165 * k), (0.0034 * k, 0.0375 + 0.0165 * k), (0.0003, 0.0375 + 0.0255 * k)], "paint", 10, (x, y, 0), srgb("#2c5a3a"))
+        else:
+            ball(p, (0, 0, 0.068), 0.043, "ice", (0.5, 0.58, 0.68, 0), 20, 11)
 
 
 def closet(a: Asset, rng: np.random.Generator) -> None:
     p = a.near
     p.box((-8.82, 2.83, 1.70), (-7.55, 3.25, 1.72), "trim", WHITE, skip="lrk")
-    p.tube([(-8.82, 2.96, 1.60), (-7.55, 2.96, 1.60)], 0.014, "metal", 6, caps=False)
+    p.tube([(-8.82, 2.96, 1.60), (-7.55, 2.96, 1.60)], 0.014, "metal", 14, caps=False)
     for k, (x, yaw, w, long, hue, arm) in enumerate(((-8.26, 66, 0.3, 0.66, "#8a2f4a", 0.0), (-8.06, 58, 0.31, 0.46, "#c8a848", 0.34), (-7.85, 70, 0.3, 0.55, "#4a6a9a", 0.0))):
         with at(p, (x, 2.96, 1.60), yaw):
-            pair_of(p, w, long, 0.07, "cloth_plain", srgb(hue, "cloth_plain"), wide=0.52 if arm else 0.60, seed=k + 1, nu=18, sleeves=((0.045, -0.02, arm), (0.04, 0.0, arm)) if arm else (), round_=0.038, waist=0 if arm else 0.26)
+            pair_of(p, w, long, 0.07, "cloth_plain", srgb(hue, "cloth_plain"), wide=0.52 if arm else 0.60, seed=k + 1, nu=15, fine=1, kind="shirt" if arm else "frock", sleeves=((0.045, -0.02, arm), (0.04, 0.0, arm)) if arm else (), round_=0.038, waist=0 if arm else 0.26)
     with at(p, (-8.02, 3.0, 1.72)):  # games, worn at the corners, and the sleeping bag from camp
         z = 0.0
         for k, (w, d, h, hue, face) in enumerate(((0.44, 0.27, 0.05, "#2a4a7a", "game_castle"), (0.4, 0.27, 0.045, "#a83028", "game_harvest"), (0.36, 0.25, 0.06, "#2c6a48", "puzzle_box"), (0.26, 0.2, 0.04, "#c8a030", ""))):
@@ -1307,36 +1447,24 @@ def closet(a: Asset, rng: np.random.Generator) -> None:
             z += h
         with at(p, (-0.28, -0.03, 0.115), 4):
             dye = srgb("#3f5e44", "cloth_plain")
-            p.tube([(-0.25, 0, 0), (-0.2, 0, 0), (0.2, 0, 0), (0.25, 0, 0)], [0.098, 0.113, 0.113, 0.098], "cloth_plain", 9, dye)
+            p.tube([(-0.25, 0, 0), (-0.2, 0, 0), (0.2, 0, 0), (0.25, 0, 0)], [0.098, 0.113, 0.113, 0.098], "cloth_plain", 26, dye)
             for s in (-1, 1):
-                p.tube([(s * 0.13, 0, 0), (s * 0.155, 0, 0)], 0.1155, "cloth_plain", 9, srgb("#1c1c20", "cloth_plain"), caps=False)
+                p.tube([(s * 0.13, 0, 0), (s * 0.155, 0, 0)], 0.1155, "cloth_plain", 26, srgb("#1c1c20", "cloth_plain"), caps=False)
                 p.tube([(s * 0.2535 + 0 * q, 0.014 * q ** 0.5 * 2.2 * math.cos(q), 0.014 * q ** 0.5 * 2.2 * math.sin(q)) for q in np.linspace(0.4, 9.2, 9)], 0.005, "cloth_plain", 3, srgb("#a8483a", "cloth_plain"), caps=False)
-    white, red = srgb("#d8d2c4", "plastic"), srgb("#a83028", "plastic")
-    for x, y, yaw, m in ((-8.13, 2.86, 170, 1), (-7.97, 2.83, 197, -1)):  # roller skates: a boot on a plate, four wheels, a stop at the toe
+    white, red = (0.60, 0.58, 0.54, 0), srgb("#a83028", "trim")
+    for x, y, yaw, m in ((-7.97, 2.83, 197, -1),):  # roller skates (one of them; the other is who knows where): a boot on a plate, four wheels, a stop at the toe
         with at(p, (x, y, 0), yaw):
             for sy in (-0.07, 0.07):
                 p.tube([(-0.05, sy, 0.024), (0.05, sy, 0.024)], 0.005, "metal", 5)
                 p.bevel_box((-0.02, sy - 0.018, 0.026), (0.02, sy + 0.018, 0.047), 0.005, "metal", (0.4, 0.4, 0.4, 0))
                 for sx in (-1, 1):
                     with at(p, (sx * 0.026, sy, 0.024), pitch=90), at(p, yaw=90), at(p, pitch=90 * sx):
-                        p.lathe([(0.02, 0.0), (0.024, 0.005), (0.024, 0.02), (0.019, 0.026), (0.008, 0.024), (0.0004, 0.027)], "plastic", 12, tint=srgb("#c86a24", "plastic"))
+                        p.lathe([(0.006, -0.0004), (0.02, 0.0), (0.024, 0.005), (0.024, 0.02), (0.019, 0.026), (0.008, 0.024), (0.0004, 0.027)], "plastic", 14, tint=srgb("#c86a24", "plastic"))
             p.bevel_box((-0.032, -0.112, 0.046), (0.032, 0.105, 0.053), 0.003, "metal")
             with at(p, (0, -0.12, 0.03), pitch=28):
-                p.lathe([(0.012, 0.022), (0.017, 0.0), (0.015, -0.014), (0.0004, -0.015)][::-1], "rubber", 10, tint=red)
-            # The boot in one skin: toe, instep, shaft, its tongue and laces
-            st = ((-0.128, 0.018, 0.056, 0.085), (-0.115, 0.032, 0.054, 0.102), (-0.075, 0.039, 0.054, 0.112), (-0.03, 0.037, 0.054, 0.132), (0.0, 0.035, 0.054, 0.168))
-            t = np.linspace(-0.15, math.pi + 0.15, 11)
-            v = np.vstack([np.c_[w * np.cos(t) + 0.006 * m * (yy < -0.06), np.full(11, yy), lo + (hi - lo) * np.clip(np.sin(t), 0, 1) ** 0.6] for yy, w, lo, hi in st])
-            p.add(v, [(j * 11 + i, (j + 1) * 11 + i, (j + 1) * 11 + i + 1, j * 11 + i + 1) for j in range(len(st) - 1) for i in range(10)], "plastic", white, smooth=True)
-            p.poly([tuple(q) for q in v[:11]], "plastic", white)
-            a_ = np.arange(15) / 14 * 2 * math.pi
-            loops = [np.c_[w * np.cos(a_), cy + d * np.sin(a_), np.full(15, z)] for z, w, d, cy in ((0.054, 0.034, 0.052, 0.052), (0.1, 0.037, 0.056, 0.05), (0.15, 0.036, 0.054, 0.046), (0.19, 0.039, 0.052, 0.048), (0.212, 0.043, 0.056, 0.05), (0.218, 0.040, 0.053, 0.05), (0.19, 0.033, 0.046, 0.05))]
-            p.add(np.vstack(loops), [(j * 15 + i, j * 15 + i + 1, (j + 1) * 15 + i + 1, (j + 1) * 15 + i) for j in range(len(loops) - 1) for i in range(14)], "plastic", np.repeat(np.array([white, white, white, white, red, red, dim(white, 0.15)]), 15, 0), smooth=True)
-            p.poly([tuple(q) for q in loops[-1][:-1]], "cloth_plain", (0.1, 0.09, 0.08, 0))
-            for k in range(5):
-                z = 0.125 + 0.02 * k
-                y_ = -0.014 - 0.012 * (k == 0) - 0.022 * (k < 1)
-                p.tube([(-0.018, y_ + 0.012 - 0.004 * k, z), (0, y_ - 0.0005 * k, z + 0.003), (0.018, y_ + 0.012 - 0.004 * k, z + 0.002)], 0.0025, "cloth_plain", 4, red, caps=False)
+                p.lathe([(0.0004, 0.0225), (0.012, 0.022), (0.017, 0.0), (0.015, -0.014), (0.0004, -0.015)][::-1], "plastic", 16, tint=srgb("#a83028", "plastic"))
+            with at(p, (0, 0.002, 0.053)):  # the boot, laced and tied
+                shoe(p, "skate", white, m > 0, 0.215, lining=red, laces=red, sole=srgb("#2a2628", "trim"), seams=dim(white, 0.72), eyes=4, loose=-1, fine=0.22)
 
 
 def floor_things(p: Mesh, rng: np.random.Generator) -> None:
@@ -1361,10 +1489,44 @@ def floor_things(p: Mesh, rng: np.random.Generator) -> None:
         dye = srgb("#30508a", "cloth_plain")
         with at(p, (-0.08, -0.02, 0)):
             p.tube([(-0.03, -0.03, -0.1), (0, -0.03, 0.006), (0.03, -0.03, -0.1)], 0.007, "cloth_plain", 4, dim(dye, 0.6), caps=False)
-            puff(p, (-0.13, -0.13, -0.47), (0.13, -0.005, -0.08), 0.045, "cloth_plain", dye, 0.012, 4, wob=0.01, seed=3)
-            puff(p, (-0.1, -0.175, -0.45), (0.1, -0.12, -0.26), 0.025, "cloth_plain", dim(dye, 0.8), 0.006, skip="k")
-            with at(p, (0.045, -0.147, -0.18)):
-                star(p, 0.034, "paper", ink("#e8c84a"), 0.004)
+            satchel(p, dye)
+
+
+def satchel(p: Mesh, dye: Tint) -> None:
+    """Her school bag, hung by its loop, its back to a wall at y 0.02: stuffed canvas with a cord sewn into its edges, a flap over it with two straps, a pocket, her star cut out of felt."""
+    strap, brass = srgb("#8a5a30", "plastic"), srgb("#b08a40", "chrome")
+    face = lambda x0, z0, x1, z1, r, y, n=5: np.c_[(q := oblong(x0, z0, x1, z1, r, n))[:, 0], np.full(len(q), y) - 0.012 * np.cos(np.clip((q[:, 0] - (x0 + x1) / 2) / (x1 - x0) * 2.6, -1.5, 1.5)), q[:, 1]]
+
+    def bulge(x0: float, z0: float, x1: float, z1: float, r: float, back: float, front: float, tint: Tint, sag: float = 0.0) -> None:  # a stuffed thing with a rounded face
+        prof = ((0.010, back), (0.0, back - 0.008), (-0.001, (back + front) / 2), (0.003, front + 0.012), (0.012, front + 0.002))
+        rings = [face(x0 + s, z0 + s - sag * (1 - s / 0.06), x1 - s, z1 - s, max(r - s * 0.6, 0.008), y) for s, y in prof]
+        mid, rim = rings[-1].mean(0) * (1, 0, 1), rings[-1]
+        for k, up in ((0.86, 0.0065), (0.62, 0.0115), (0.30, 0.0140)):
+            rings.append((rim - mid) * (k, 1, k) + mid - (0, up, 0))
+        loops(p, rings, "cloth_plain", [dim(tint, k) for k in (0.7, 0.8, 0.95, 1.0, 1.0, 1.0, 1.0, 1.02)], cap=True)
+    bulge(-0.130, -0.455, 0.130, -0.085, 0.045, 0.002, -0.098, dye, 0.012)
+    bulge(-0.098, -0.440, 0.098, -0.262, 0.030, -0.092, -0.136, dim(dye, 0.86))
+    # The flap comes over from behind, down to the pocket
+    u, v = np.meshgrid(np.linspace(-1, 1, 13), np.linspace(0, 1, 11))
+    way = bend([(0.004, -0.115), (-0.004, -0.082), (-0.040, -0.0745), (-0.088, -0.0840), (-0.1105, -0.115), (-0.1165, -0.170), (-0.1185, -0.245)], 3)
+    run = np.linspace(0, len(way) - 1, 11)
+    y_, z_ = (np.interp(run, range(len(way)), way[:, k]) for k in (0, 1))
+    low = np.clip((v - 0.8) / 0.2, 0, 1)
+    wide = 0.1325 * (1 - 0.045 * low**2 * 1.6)
+    flap = np.stack([u * wide, np.broadcast_to(y_[:, None], u.shape) + 0.010 * np.abs(u) ** 3 * (v > 0.3) - 0.0012 * np.sin(u * 7 + v * 5), np.broadcast_to(z_[:, None], u.shape) + 0.020 * np.abs(u) ** 6 * low - 0.004 * np.abs(u) ** 4], -1)
+    n = 13
+    cells_ = [(j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i)[::-1] for j in range(10) for i in range(12)]
+    p.add(flap.reshape(-1, 3), cells_, "cloth_plain", dim(dye, 1.08), np.stack([u * 0.13, v * 0.25], -1).reshape(-1, 2), True)
+    rim = np.vstack([flap[3:, 0], flap[-1, 1:-1], flap[:2:-1, -1]])
+    p.tube(rim, 0.0032, "cloth_plain", 7, dim(dye, 0.6))
+    for x in (-0.066, 0.066):  # straps, buckled
+        q = np.array([(x, float(np.interp(z, z_[::-1], y_[::-1])) - 0.0042 - 0.0018 * (z < -0.245), z) for z in (-0.13, -0.17, -0.215, -0.245)] + [(x, -0.1445, -0.272), (x, -0.1500, -0.300), (x, -0.1495, -0.322)])
+        flattened(p, q, (1.0, 0, 0), np.array([0.0095] * 6 + [0.0045]), 0.0015, "plastic", strap, n=8, creased=0)
+        with at(p, (x, -0.1515, -0.283)):
+            p.tube(bend([(-0.0125, 0, -0.009), (0.0125, 0, -0.009), (0.0125, 0, 0.009), (-0.0125, 0, 0.009), (-0.0125, 0, -0.009)], 1), 0.0016, "chrome", 7, brass)
+            p.tube([(0, 0.0004, 0.009), (0, -0.0022, -0.010)], 0.0011, "chrome", 6, brass)
+    with at(p, (0.0, -0.1525, -0.352)):
+        star(p, 0.034, "wool", srgb("#e8c84a", "wool"), 0.004)
 
 
 def glow_stars(p: Mesh, rng: np.random.Generator) -> None:

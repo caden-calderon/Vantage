@@ -16,6 +16,7 @@ from collections.abc import Callable, Sequence
 from typing import NamedTuple
 
 import numpy as np
+
 from kit import PLAIN, Mesh, Tint, srgb
 
 
@@ -104,7 +105,10 @@ SNAPS5 = laid("snaps5", {
     "class61": WIDE, "class68": WIDE, "class82": WIDE, "class90": WIDE, "sailing": WIDE, "moving": WIDE, "kids_row": WIDE, "friends": WIDE,
     "gala": UP, "daughter": UP, "pier": UP, "zoo": UP, "bicycle": UP, "bluecoat": UP, "railway": UP, "lawnsanta": UP,
 }, look=0.3)
-SNAPS |= SNAPS2 | SNAPS3 | SNAPS4 | SNAPS5
+SNAPS6 = {  # the signalman's: the tower he kept; she at the ovens; their boy on the stool; the lid of a train set's carton
+    "tower": Cell(0, 0, UP, 0.5, 2.0, "snaps6"), "bakery": Cell(0, 2, UP, 0.3, 2.0, "snaps6"), "boy_stool": Cell(2, 0, WIDE, 0.45, 2.0, "snaps6"), "box_train": Cell(2, 2, 1.5, 0.45, 2.0, "snaps6"),
+}
+SNAPS |= SNAPS2 | SNAPS3 | SNAPS4 | SNAPS5 | SNAPS6
 PEOPLE = {
     "anna": ("baby_anna", "anna4", "anna6", "anna8", "anna10", "anna13", "anna15", "anna17"), "mark": ("baby_mark", "mark5", "mark7", "mark8", "mark10", "mark12", "mark14", "mark17"),
     "susan": ("baby_susan", "susan4", "susan5", "susan8", "susan10", "susan12", "susan15", "susan17"), "david": ("baby_david", "david4", "david6", "david9", "david11", "david13", "david15", "david17"),
@@ -157,10 +161,37 @@ WARES2 = laid("wares2", {
 }, dict.fromkeys(SPINES[:16], 0.15) | dict.fromkeys(SPINES[16:], 0.14))
 PRINTS |= PRINTS2
 WARES |= WARES2
+PRINTS3 = {
+    # The retired teachers' (`candles`): the world on varnished linen; what hangs on the refrigerator of the `couple`
+    "worldmap": Cell(2.5, 0, 2.0, 0.5, 3.0, "prints3", 1.5), "scan": Cell(2.5, 3, 1.26, 0.5, 0.5, "prints3"),
+}
+SNAPS6 = {f"y{1953 + i}": Cell((i // 8) / 2, (i % 8) / 2, 0.75, 0.5, 0.5, "prints3") for i in range(40)} | {"bench31": Cell(3, 3, 1.0, 0.5, 1.0, "prints3"), "schoolsteps": Cell(2.5, 3.5, 1.0, 0.5, 0.5, "prints3")}
+"""Forty class photographs, one a year, upright, all on the same steps; two children in one bench; the steps with nobody on them."""
+PRINTS |= PRINTS3
+SNAPS |= SNAPS6
+ALBUMS["candles"] += SNAPS6
+SNAPS_PARTY = {f"party{77 + i}": Cell(0.5 * (i // 4), i % 4, 1.333, 0.5, 1.0, "wares3", 0.5) for i in range(19)} | {
+    # Instant prints with their rims: tonight's three, and the one that comes with the flash
+    "party_t1": Cell(2, 3, 0.82, 0.5, 0.5, "wares3"), "party_t2": Cell(2, 3.5, 0.82, 0.5, 0.5, "wares3"), "party_t3": Cell(2.5, 1, 0.82, 0.5, 0.5, "wares3"), "party_new": Cell(2.5, 0, 0.82, 0.5, 1.0, "wares3"),
+}
+"""The party's (`party`): the same corner every Christmas Eve from 1977 to 1995, and one plain chair in front that is always kept free."""
+SNAPS |= SNAPS_PARTY
+ALBUMS["party"] += SNAPS_PARTY
+NINETIES = {
+    # What tools/kit/nineties.py puts on its things; drawn by out/v6/nineties/prints/sheet.py
+    "n_cover": Cell(0, 0, 0.75, 0.5, 0.75, "nineties", 1.0), "n_spread": Cell(0, 0.75, 1.5, 0.5, 2.0, "nineties", 1.5), "n_photo": Cell(1, 0, 1.4, 0.5, 0.75, "nineties", 0.5),
+    **{f"n_at_{h}": Cell(0.375 * (i // 3), 2.75 + 0.4140625 * (i % 3), 1.333, 0.5, 0.4140625, "nineties", 0.375) for i, h in enumerate(("show", "couple", "icicles", "dark", "candles", "kids", "blue", "engineer", "party", "grandmother", "den", "dinner"))},  # every other house of the street, as she films it
+    "n_mc1": Cell(1.5, 0, 2.1, 0.5, 1.0, "nineties", 0.5), "n_mc2": Cell(1.5, 1, 2.1, 0.5, 1.0, "nineties", 0.5), "n_vhs1": Cell(1.5, 2, 1.7, 0.5, 1.0, "nineties", 0.5), "n_vhs2": Cell(1.5, 3, 1.7, 0.5, 1.0, "nineties", 0.5),
+    **{f"n_spine{i + 1}": Cell(2 + 0.1875 * (i % 4), 1.5 * (i // 4), 8.0, 0.5, 1.5, "nineties", 0.1875) for i in range(8)}, "n_envelope": Cell(2, 3, 1.35, 0.5, 1.0, "nineties", 0.75),
+    "n_keys": Cell(2.75, 0, 3.36, 0.5, 2.5, "nineties", 0.8125), "n_dial": Cell(2.75, 2.5, 4.4, 0.5, 1.5, "nineties", 0.375), "n_machine": Cell(3.125, 2.5, 4.1, 0.5, 1.5, "nineties", 0.4375),
+    "n_camera": Cell(3.5625, 0, 2.3, 0.5, 1.0, "nineties", 0.4375), "n_card": Cell(3.5625, 1, 2.3, 0.5, 1.0, "nineties", 0.4375), "n_game": Cell(3.5625, 2, 1.15, 0.5, 0.5, "nineties", 0.4375), "n_screen": Cell(3.5625, 2.5, 3.4, 0.5, 1.5, "nineties", 0.4375),
+}
+WARES |= NINETIES
 SHEETS = {"prints": PRINTS, "snaps": SNAPS, "wares": WARES}
 """By kind, all sheets of it together."""
-MARGIN = {2.0: 6 / 256, 1.0: 6 / 256, 0.5: 4 / 256, 0.125: 2 / 256}
+MARGIN = {2.0: 6 / 256, 1.0: 6 / 256, 0.5: 4 / 256, 0.125: 2 / 256, 3.0: 6 / 256}
 """In quarters of the sheet, by a cell's size: round every picture its own edge colour, so that seen from afar it does not take its neighbour's."""
+MARGIN |= {1.5: 3 / 256, 2.5: 3 / 256, 0.75: 3 / 256, 0.4140625: 2 / 256}
 GIVE = 1.1
 """So much a picture may be stretched to fit its frame; what is still missing is cut off."""
 
@@ -315,5 +346,9 @@ wares2       our own, set and drawn by out/v4/pictures/src/wares2.py. In them, a
              cover_garden), Lucas after Constable, Salisbury Cathedral from the Meadows (2171, lp_choir), Sohlberg as above (lp_piano), The Snow Storm as above (card_robin); cardinal, express and others of these on the stamps, with
              Audubon, Peregrine Falcons (Cleveland, 1964.351).
 snaps2 to 5  generated pictures (OpenAI image generation through Codex, December 2026) of people who do not exist, a hundred and twelve; cut, their faces smeared and aged by out/v4/pictures/src/snaps.py. Faces found by YuNet (MIT licence).
+prints3      generated pictures (OpenAI image generation through Codex, December 2026) of people who do not exist, their faces blurred, and of a wall map of no publisher; laid by out/v5/candles/prints/src/sheet3.py.
+snaps6       generated pictures (OpenAI image generation through Codex, December 2026), three photographs of people who do not exist and a painting for a carton; the baker's face smeared. out/v5/engineer/prints.
+wares3       generated pictures (OpenAI image generation through Codex, December 2026) of people who do not exist, made over our own render of the room, their faces smeared; laid by out/v5/party/prints/sheet.py.
+nineties     our own, set and drawn by out/v6/nineties/prints/sheet.py; what the catalogue sells and what is in the photographs are renders of our own things and rooms.
 snaps        generated pictures (OpenAI image generation through Codex, December 2026) of people who do not exist, all twenty-eight; cut, their faces smeared and aged by out/v3/prints/src/snaps.py.
 """

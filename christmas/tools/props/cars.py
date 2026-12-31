@@ -22,6 +22,8 @@ from car_parts import (
     fill,
     frost,
     heap,
+    loaf,
+    pat,
     polish,
     put,
     ribbon,
@@ -181,7 +183,8 @@ class Plan:
         self.plates = {far: Plates(self.body, far) for far in (False, True)}
         wall = self.plates[False].wall
         self.nose, self.tail = Turn(wall, 1), Turn(wall, -1)
-        self.side = [curved(w, 0.45, 2) for w in c.windows]
+        self.side = [curved(w, 0.45, 4) for w in c.windows]
+        self._far = [curved(w, 0.45, 2) for w in c.windows]
         self.mids = [w.mean(0) for w in self.side]
         self.fore, self.aft = self.whole(c.screen), self.whole(c.back)
         f, lo = self.body.grid()
@@ -190,6 +193,10 @@ class Plan:
             x, y, z = (lo[i] + np.arange(f.shape[i]) * 0.018 for i in range(3))
             f = np.maximum(f, -np.maximum(np.maximum(np.abs(x)[:, None, None] - c.wide + 0.085, np.maximum(z0 - z, z - z1)[None, None]), (floor - y)[None, :, None])).astype(np.float32)
         self.solid = Field(f, lo, 0.018)
+
+    def lights(self, far: bool) -> list[Array]:
+        """The side windows; from afar with fewer places round their corners."""
+        return self._far if far else self.side
 
     @staticmethod
     def whole(half: Line, step: float = 0.2) -> Array:
@@ -277,7 +284,7 @@ def metal(m: Fine, c: Car, plan: Plan, far: bool) -> None:
             uu = u[(u < end) if s > 0 else (u > end)]
             uu = np.r_[-0.05, uu[1:], end] if s > 0 else np.r_[end, uu[:-1], w.total + 0.05]
             b.paint(np.vstack([np.stack([uu, np.full(len(uu), hi + 0.016)], -1), np.stack([uu, np.full(len(uu), lo - 0.012)], -1)[::-1]]), "rubber", (0.2, 0.2, 0.2), "dark")
-    for line in plan.side:
+    for line in plan.lights(far):
         b.window(line[::2] if far and len(line) > 14 else line)
     for line, sign in ((plan.fore, 1), (plan.aft, -1)):
         b.screen(line, sign)
@@ -289,7 +296,7 @@ def metal(m: Fine, c: Car, plan: Plan, far: bool) -> None:
         b.paint(b.high.side(np.array([(a, lo_), (d, lo_), (d, hi_), (a, hi_)])), "rubber", (0.55, 0.55, 0.58), "", "house")
     for many, sign in ((c.lamps, 1), (c.tails, -1)):
         for line, what in many:
-            q = curved(line, 0.3, 2)
+            q = curved(line, 0.3, 2 if what == "chrome" else 4)
             if what == "chrome":
                 q = np.where(q[:, :1] < 1e-3, np.array([-0.05, 0.0]), 0.0) + q
                 b.paint(w.turn(q, sign), "chrome", CHROME, "chrome")
@@ -341,7 +348,7 @@ def shoulder(m: Fine, c: Car, plan: Plan) -> None:
 def seals(m: Fine, c: Car, plan: Plan, far: bool) -> None:
     """Rubber and chrome round every window, down to the glass and on through the thickness of the door."""
     b = plan.body
-    for line, sign in [(w, 0) for w in plan.side] + [(plan.fore, 1), (plan.aft, -1)]:
+    for line, sign in [(w, 0) for w in plan.lights(far)] + [(plan.fore, 1), (plan.aft, -1)]:
         if far:
             line = line[::2]
         for mirrored in ((1, -1) if sign == 0 else (1,)):
@@ -386,16 +393,34 @@ def dome(plan: Plan, line: Array, sign: int, nu: int, nv: int, sink: float, bulg
     return p + plan.body.normal(p, plan.body.low) * (bulge * (1 - (1 - d) ** 2) - sink)[..., None]
 
 
+def cat_eyes(m: Fine, c: Car, plan: Plan, off: float) -> None:
+    """The field within each rear lamp that throws somebody else's light back: a strip along the foot of its red part. off: how far it stands before the metal."""
+    corners = next((line for line, what in c.tails if what == "red"), None)
+    if corners is None:
+        return
+    line = curved(corners, 0.3, 2)
+    (s0, y0), (s1, y1) = line.min(0), line.max(0)
+    a, low = s0 + 0.13 * (s1 - s0), y0 + 0.14 * (y1 - y0)
+    b = min(s1 - 0.13 * (s1 - s0), a + 0.19)
+    high = low + min(0.032, 0.30 * (y1 - y0))
+    p = plan.tail.at(np.array([[(s, y) for s in np.linspace(a, b, 2 if off > 0.01 else 4)] for y in (low, high)]))
+    p = p + plan.body.normal(p, plan.body.low) * off
+    n = np.cross(p[0, -1] - p[0, 0], p[-1, 0] - p[0, 0])
+    for side in (1, -1):
+        sheet(m, p * (side, 1, 1), "cat_eye", plain("#c01410"), flip=(n[2] > 0) != (side < 0))
+
+
 def lamps(m: Fine, c: Car, plan: Plan) -> None:
     """Dark gap, rim, and behind it a dish with its bulb or a ribbed lens; grilles lie in a box of their own."""
     b = plan.body
+    cat_eyes(m, c, plan, 0.0040)
     rng = np.random.default_rng(c.seed + 9)
     for many, sign in ((c.lamps, 1), (c.tails, -1)):
         r = plan.nose if sign > 0 else plan.tail
         for corners, what in many:
             if what == "chrome":
                 continue
-            line = curved(corners, 0.3, 2)
+            line = curved(corners, 0.3, 4)
             middle = line[:, 0].min() < 0.001
             if middle:
                 line = plan.whole(corners)
@@ -481,7 +506,7 @@ def bumpers(m: Fine, c: Car, plan: Plan, far: bool) -> None:
     mid, h = (lo + hi) / 2, (hi - lo) / 2
     for r, sign in ((plan.nose, 1), (plan.tail, -1)):
         long = c.wide + 0.24
-        s = np.concatenate([-np.linspace(long, 0.74, 4 if far else 6), np.linspace(-0.6, 0.6, 2 if far else 4), np.linspace(0.74, long, 4 if far else 6)])
+        s = np.concatenate([-np.linspace(long, 0.74, 4 if far else 8), np.linspace(-0.6, 0.6, 2 if far else 3), np.linspace(0.74, long, 4 if far else 8)])
         p = r.at(np.stack([s, np.full(len(s), mid)], -1))
         n = plan.body.normal(p, plan.body.low) * (1, 0, 1)
         for _ in range(3):  # Stiffer than the metal it follows.
@@ -491,17 +516,34 @@ def bumpers(m: Fine, c: Car, plan: Plan, far: bool) -> None:
         e = np.clip((long - np.abs(s)) / 0.1, 0, 1)[:, None] ** 0.5
         up = np.array([0.0, 1, 0])
         back = 0.055 * (0.35 + 0.65 * e)
-        prof = [(-1, -0.03), (-0.97, 0.052), (-0.55, 0.080), (0.55, 0.080), (0.97, 0.048), (1, -0.03)]
+        prof = [(-1, -0.03), (-0.97, 0.052), (-0.55, 0.080), (0.55, 0.080), (0.97, 0.048), (1, -0.03)] if far else [(-1, -0.03), (-0.97, 0.052), (-0.55, 0.080), (0.52, 0.080), (0.76, 0.074), (0.92, 0.058), (0.99, 0.036), (1, -0.03)]
         rows = np.array([p + up * h * a * (0.55 + 0.45 * e) + n * (back + (d - 0.03) * (0.4 + 0.6 * e)) for a, d in prof])
-        tone = np.full(6, 0.5)
+        tone = np.full(len(prof), 0.5)
         sheet(m, rows, "chrome", np.repeat(np.stack([tone, tone, tone, tone * 0], -1)[:, None], len(s), 1), flip=sign < 0)
         if not far:
             strip = np.array([p + up * v * (0.55 + 0.45 * e) + n * (back + (d - 0.03) * (0.4 + 0.6 * e)) for v, d in ((-0.024, 0.079), (-0.004, 0.094), (0.018, 0.079))])
             sheet(m, strip, "rubber", BLACK, flip=sign < 0)
-            some = np.abs(s) < 0.86
+            # What fell on it: a loaf along its whole back, run out at both ends, broken off where somebody's knee or a shovel went by.
             rng = np.random.default_rng(c.seed + 40 + sign)
-            lump = np.clip(0.75 + 0.5 * np.sin(s[some] * 7 + rng.uniform(0, 6)) + 0.3 * np.sin(s[some] * 19), 0.12, 1.3)
-            bank(m, (p + up * (h - 0.002) + n * 0.0)[some], n[some], 0.11 * np.clip(lump, 0.6, 1), 0.05 * lump, 3)
+            reach = long - 0.13
+            gaps = np.sort(rng.uniform(-0.7, 0.7, 2)) * reach
+            gaps = gaps if gaps[1] - gaps[0] > 0.45 else gaps[:1]
+            ends = [-reach, *(g + d for g in gaps for d in (-rng.uniform(0.02, 0.05), rng.uniform(0.02, 0.05))), reach]
+            ph = rng.uniform(0, 6, 3)
+            for a, b in itertools.pairwise(ends):
+                if b - a < 0.12 or any(a < g < b for g in gaps):
+                    continue
+                k = max(5, round((b - a) / 0.17))
+                t = np.linspace(0, 1, k + 1)
+                t = 0.15 * t + 0.85 * (0.5 - 0.5 * np.cos(np.pi * t))
+                at = a + (b - a) * t
+                on = lambda v, at=at, s=s: np.stack([np.interp(at, s, v[:, j]) for j in range(3)], -1)
+                # Blunt where it broke, thinning out over a forearm's length toward the bumper's ends.
+                near = [np.clip(v / (0.45 if q in (-reach, reach) else 0.07), 0, 1) for v, q in ((at - a, a), (b - at, b))]
+                full, thin_ = np.sqrt(1 - (1 - near[0] * near[1]) ** 2), near[0] * near[1]
+                lump = 0.86 + 0.16 * np.sin(at * 5 + ph[0]) + 0.10 * np.sin(at * 13 + ph[1])
+                q, w, r_ = on(p), on(n), np.interp(at, s, 0.55 + 0.45 * e[:, 0])
+                loaf(m, q + up * (h * 0.985 * r_)[:, None] + w * 0.040, w, 0.094 * full * (0.9 + 0.1 * lump), 0.050 * (0.35 * full + 0.65 * thin_) * np.where(full > 0, lump, 0))
 
 
 def mouldings(m: Fine, c: Car, plan: Plan, far: bool) -> None:
@@ -529,7 +571,7 @@ def mouldings(m: Fine, c: Car, plan: Plan, far: bool) -> None:
                     if not far:  # Its own shade and the dirt that holds under it.
                         sheet(m, rows[:2] * (s, 1, 1), "rubber", (0.35, 0.35, 0.35, 0), flip=s < 0)
     for az in c.axles:
-        t = np.linspace(-0.16, np.pi + 0.16, 7 if far else 13)
+        t = np.linspace(-0.16, np.pi + 0.16, 7 if far else 21)
         y = c.wheel + r * np.sin(np.clip(t, 0, np.pi)) - np.where((t < 0) | (t > np.pi), 0.075, 0)
         z = az - r * np.cos(np.clip(t, 0, np.pi))
         p = b.flank(np.stack([z, np.maximum(y, plan.plates[False].bottom + 0.01)], -1))
@@ -548,7 +590,7 @@ def wells(m: Fine, c: Car, plan: Plan, far: bool, rng: np.random.Generator) -> N
     """The dark inside of each arch, slush frozen up into it, and the snow the tyre stands in."""
     b, r = plan.body, c.form.arch + 0.006
     for az in c.axles:
-        t = np.linspace(-0.2, np.pi + 0.2, 9 if far else 12)
+        t = np.linspace(-0.2, np.pi + 0.2, 9 if far else 19)
         z, y = az - r * np.cos(np.clip(t, 0, np.pi)), c.wheel + r * np.sin(np.clip(t, 0, np.pi)) - np.where((t < 0) | (t > np.pi), 0.11, 0)
         y = np.maximum(y, plan.plates[False].bottom + 0.012)
         x = b.flank(np.stack([z, y], -1))[:, 0] - 0.012
@@ -564,7 +606,7 @@ def wells(m: Fine, c: Car, plan: Plan, far: bool, rng: np.random.Generator) -> N
                     v = r - 0.35 * size
                     heap(m, (s * (c.wide - 0.15 - rng.uniform(0, 0.08)), c.wheel + v * np.sin(at_) - size * 0.8, az - v * np.cos(at_)), size * 1.6, size * 1.3, size * 1.2, int(at_ * 100), 6, 2)
             # Pushed up round the tyre: a low bank, highest where it rolled to a stop, running out into the rest.
-            n, rings = (8, (0.0, 1.0)) if far else (11, (0.0, 0.38, 1.0))
+            n, rings = (8, (0.0, 1.0)) if far else (15, (0.0, 0.34, 0.68, 1.0))
             a = np.arange(n) / n * 2 * np.pi
             wob = 1 + 0.12 * np.sin(2 * a + rng.uniform(0, 6)) + 0.07 * np.sin(3 * a + rng.uniform(0, 6))
             turn_ = rng.uniform(0, 6)
@@ -572,7 +614,9 @@ def wells(m: Fine, c: Car, plan: Plan, far: bool, rng: np.random.Generator) -> N
             for u in rings:
                 rz, rx = 0.13 + 0.36 * u * wob, 0.080 + 0.30 * u * wob
                 up = 0.046 + 0.058 * np.sin(a) ** 2 * (1 + 0.35 * np.sin(a)) + 0.010 * np.sin(4 * a + turn_)
-                ring.append(np.stack([s * (c.wide - 0.125) + rx * np.cos(a), up * (1 - u) ** 1.7 + 0.010 * np.sin(5 * a + turn_ + 4 * u) * u * (1 - u) * 4 - 0.035 * u**3, az - rz * np.sin(a)], -1))
+                # Its edge lies a hand's breadth under the ground's own snow: nowhere does it show.
+                deep_ = 0.035 * u**3 if far else 0.115 * u**2.2
+                ring.append(np.stack([s * (c.wide - 0.125) + rx * np.cos(a), up * (1 - u) ** 1.7 + (0.010 if far else 0.005) * np.sin((5 if far else 3) * a + turn_ + 4 * u) * u * (1 - u) * 4 - deep_, az - rz * np.sin(a)], -1))
             sheet(m, np.array(ring)[::-1], "snow", (0.44, 0.44, 0.5, 0.0), loop=True)
 
 
@@ -587,7 +631,7 @@ def mirrors(m: Fine, c: Car, plan: Plan, far: bool, sides: tuple[int, ...] = (1,
     wide, tall = (0.088, 0.062) if not c.bed else (0.095, 0.088)
     at = p0 + (0.125 if not c.bed else 0.155, 0.038 if not c.bed else 0.05, -0.02)
     q = lambda v, e: np.sign(v) * np.abs(v) ** e
-    k = 7 if far else 14
+    k = 7 if far else 18
     a = np.linspace(0, 2 * np.pi, k, endpoint=False)
     for s in sides:
         turn = lambda v, s=s: np.asarray(v) * (s, 1, 1)
@@ -596,12 +640,12 @@ def mirrors(m: Fine, c: Car, plan: Plan, far: bool, sides: tuple[int, ...] = (1,
         axis = [p0 - n * 0.02, p0 + (0.030, 0.008, -0.003), at + (-0.045, -0.012, 0.0)]
         rows = []
         for o, ry, rz in zip(axis, (0.040, 0.030, 0.026), (0.062, 0.048, 0.03)):
-            e = np.linspace(0, 2 * np.pi, 5 if far else 6, endpoint=False)
+            e = np.linspace(0, 2 * np.pi, 5 if far else 8, endpoint=False)
             rows.append(np.stack([np.full(len(e), o[0]), o[1] + ry * q(np.sin(e), 0.8), o[2] - rz * q(np.cos(e), 0.8)], -1))
         sheet(m, turn(rows), "plastic" if not chrome else mat, plain("#1a1a1c") if not chrome else tint, loop=True, flip=s < 0)
         # The shell, drawn out toward the nose.
         rows = []
-        steps = ((0.088, 0.002), (0.074, 0.62), (0.030, 0.93), (-0.03, 1.0), (-0.050, 0.95), (-0.042, 0.88))
+        steps = ((0.088, 0.002), (0.085, 0.34), (0.074, 0.62), (0.055, 0.81), (0.026, 0.94), (-0.032, 1.0), (-0.047, 0.97), (-0.050, 0.93), (-0.042, 0.88))
         for dz, r in ((0.078, 0.55), (0.015, 0.96), (-0.045, 0.99), (-0.042, 0.88)) if far else steps:
             rows.append(np.stack([at[0] - 0.012 * (1 - r) + wide * r * q(np.cos(a), 0.55), at[1] + tall * r * q(np.sin(a), 0.6), np.full(k, at[2] + dz) - 0.10 * (at[0] + wide * r * q(np.cos(a), 0.55) - p0[0]) + 0.012], -1))
         rows = np.array(rows)
@@ -609,7 +653,10 @@ def mirrors(m: Fine, c: Car, plan: Plan, far: bool, sides: tuple[int, ...] = (1,
         glass = rows[-1]
         put(m, turn(np.vstack([glass.mean(0)[None], glass])), [((0, i + 1, (i + 1) % k + 1) if s < 0 else (0, (i + 1) % k + 1, i + 1)) for i in range(k)], "car", np.vstack([(0.10, 0.12, 0.18, 0), np.where((glass[:, 1] < at[1])[:, None], (0.42, 0.42, 0.44, 0), (0.05, 0.07, 0.12, 0))]), smooth=False)
         snow_top = turn(at) + (0, tall * 0.86, 0.018)
-        heap(m, snow_top, wide * 0.88, 0.048, 0.046 + 0.010 * s, c.seed + 60 + s, 8 if far else 12, 2 if far else 3, 0.06)
+        if far:
+            heap(m, snow_top, wide * 0.88, 0.048, 0.046 + 0.010 * s, c.seed + 60 + s, 8, 2, 0.06)
+        else:
+            pat(m, snow_top + (0, 0.003, 0), wide * 0.90, 0.052, 0.040 + 0.008 * s, c.seed + 60 + s, 15, tall * 0.26)
 
 
 def wipers(m: Fine, c: Car, plan: Plan) -> None:
@@ -620,7 +667,7 @@ def wipers(m: Fine, c: Car, plan: Plan) -> None:
     for x, long in ((0.50, 0.52), (-0.10, 0.52)):
         on = lambda px, py: b.end(np.array([[px, py]]), 1)[0]
         pivot = on(x, foot - 0.008) + (0, 0.012, 0.01)
-        rod(m, [pivot - (0, 0.03, 0), pivot + (0, 0.014, 0.0)], [0.016, 0.012], metal[0], 6, metal[1])
+        rod(m, [pivot - (0, 0.03, 0), pivot + (0, 0.014, 0.0)], [0.016, 0.012], metal[0], 8, metal[1])
         if c.lifted:
             n = b.normal(on(x, foot + 0.1)[None])[0]
             # The arm stands up from its spring; the blade, hung in its middle, lies along it and has tipped back toward the glass.
@@ -661,7 +708,7 @@ def handles(m: Fine, c: Car, plan: Plan) -> None:
                 q, nn = round_the(b, q)
                 q, nn = (q, nn) if s > 0 else ((q * (-1, 1, 1))[::-1], (nn * (-1, 1, 1))[::-1])
                 put(m, np.vstack([(q.mean(0) + nn.mean(0) * 0.0025)[None], q + nn * 0.0015]), [(0, i + 1, (i + 1) % len(q) + 1) for i in range(len(q))], "rubber", (0.25, 0.25, 0.25, 0))
-                rod(m, t([p[0] - n[0] * 0.006, p[0] + n[0] * 0.020 - (0, 0, 0.012), p[2] + n[2] * 0.020 + (0, 0, 0.012), p[2] - n[2] * 0.006]), [0.012, 0.0095, 0.0095, 0.012], "chrome", 5, CHROME, caps=False)
+                rod(m, t([p[0] - n[0] * 0.006, p[0] + n[0] * 0.020 - (0, 0, 0.012), p[2] + n[2] * 0.020 + (0, 0, 0.012), p[2] - n[2] * 0.006]), [0.012, 0.0095, 0.0095, 0.012], "chrome", 8, CHROME, caps=False)
                 rod(m, t([p[3] - n[3] * 0.004, p[3] + n[3] * 0.012]), 0.013, "chrome", 7, (0.34, 0.34, 0.34, 0))
             else:
                 # A flap over a dark hollow.
@@ -709,14 +756,15 @@ def aerial(m: Fine, x: float, z: float, y: float, long: float = 0.75, far: bool 
 def exhaust(m: Fine, c: Car, x: float, y: float = 0.31) -> None:
     """Its end shows under the bumper and no further, black within, a beard of ice on its lip."""
     z = -c.half + c.form.bow[1] * (abs(x) / c.wide) ** 2.4 + 0.06
-    rod(m, [(x, y + 0.02, z + 0.7), (x, y, z)], 0.022, "metal", 7, (0.16, 0.14, 0.12, 0), caps=False)
-    rod(m, [(x, y, z), (x, y + 0.002, z + 0.08)], 0.019, "rubber", 6, (0.08, 0.08, 0.08, 0), caps=False)
+    rod(m, [(x, y + 0.02, z + 0.7), (x, y, z)], 0.022, "metal", 12, (0.16, 0.14, 0.12, 0), caps=False)
+    rod(m, [(x, y, z), (x, y + 0.002, z + 0.08)], 0.019, "rubber", 8, (0.08, 0.08, 0.08, 0), caps=False)
     pillow(m, (x - 0.02, y + 0.03, z + 0.75), (0.13, 0.06, 0.28), "metal", (0.12, 0.11, 0.10, 0), 0.6, nu=9, nv=4)
 
 
 def hints(m: Fine, c: Car, plan: Plan) -> None:
     """The far version's gaps, handles, plate and lamps, as flat strips a finger's breadth off the metal: through the zoom they are still seen."""
     b = plan.body
+    cat_eyes(m, c, plan, 0.012)
     for line in c.doors:
         p, n = round_the(b, b.flank(curved(line, 0.55, 2)))
         for s in (1, -1):
@@ -778,7 +826,7 @@ def rime(m: Fine, c: Car, plan: Plan, far: bool, covered: Callable[[Array], Arra
             corner = np.exp(-(((p[:, 0] - back) / 0.16) ** 2 + (h * tall / 0.17) ** 2)) + 0.8 * np.exp(-(((p[:, 0] - front) / 0.13) ** 2 + (h * tall / 0.15) ** 2))
             return c.frost * (0.014 + 0.05 * (1 - h) ** 2 + 0.13 * corner) * (1 + 0.55 * creep(p, seed))
         rim(m, line, on, reach, 0.18 if far else 0.21, far, seed)
-    for i, line in enumerate(plan.side):
+    for i, line in enumerate(plan.lights(far)):
         for s in (1, -1):
             upright(line, lambda q, s=s: b.flank(q, 0.016) * (s, 1, 1), c.seed + i * 2.3 + (s > 0) * 5.1)
     for line, sign in ((plan.fore, 1), (plan.aft, -1)):
@@ -1042,9 +1090,9 @@ def van_things(m: Fine, c: Car, b: Shell, far: bool, hook: tuple[float, float, f
 def van() -> Asset:
     form = Form(half=2.36, wide=0.915, edge=0.05, end=0.11, eaves=0.07, crown=0.03, bow=(0.20, 0.05), lead=(0.20, 0.05), axles=(1.45, -1.42), arch=0.383, flare=0.009, cowl=1.45, tilt=0.012,
                 low=[(-2.28, 0.21, 0.08), (2.12, 0.21, 0.08), (2.30, 0.31, 0.10), (2.36, 0.55, 0.14), (2.28, 0.765, 0.10), (1.98, 0.89, 0.6), (1.42, 1.02, 0.5), (1.2, 1.058, 0.3), (-2.33, 1.062, 0.03), (-2.36, 0.55, 0.2), (-2.34, 0.30, 0.10)],
-                cabin=[(1.62, 0.95), (0.62, 1.60, 0.30), (0.28, 1.70, 0.6), (-1.88, 1.71, 0.5), (-2.21, 1.65, 0.07), (-2.352, 1.0), (-2.345, 0.95)],
+                cabin=[(1.62, 0.95), (0.62, 1.60, 0.30), (0.28, 1.70, 0.6), (-1.88, 1.71, 0.5), (-2.21, 1.65, 0.07), (-2.318, 1.0), (-2.311, 0.95)],
                 section=[(0.21, 0.065), (0.32, 0.018, 0.05), (0.56, 0.0, 0.1), (0.80, 0.0, 0.010), (1.06, 0.040)], side=[(1.0, 0.868), (1.35, 0.808, 0.3), (1.71, 0.705)],
-                plan=[(0, 0), (1.5, 0.0, 0.5), (2.36, 0.045)], proud=(0.36, 0.575, 0.012, 0.52), dome=(0.42, 0.62, 0.010, 0.05))
+                plan=[(0, 0), (1.5, 0.0, 0.5), (2.36, 0.045)], waist=[(-2.36, 0.070), (-1.70, 0.0, 0.5), (3, 0)], proud=(0.36, 0.575, 0.012, 0.52), dome=(0.42, 0.62, 0.010, 0.05))
     c = Car(form, "#6b1a20", wheel=0.325, belt=1.0, hub="cover", hub_color=(0.30, 0.30, 0.31, 0), slid=0.55, seed=3, wiped=True, warm=0.7, plate=0.80, levels=(0.785, 0.815),
             windows=[[(1.02, 1.085, 0.02), (1.02, 1.165, 0.03), (0.60, 1.475, 0.10), (0.22, 1.565, 0.05), (0.20, 1.085, 0.05)], [(0.10, 1.085, 0.05), (0.12, 1.575, 0.05), (-0.92, 1.585, 0.05), (-0.92, 1.085, 0.05)],
                      [(-1.02, 1.085, 0.05), (-1.02, 1.585, 0.05), (-1.95, 1.565, 0.07), (-2.06, 1.10, 0.06)]],

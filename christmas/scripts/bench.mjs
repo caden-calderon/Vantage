@@ -7,7 +7,7 @@
 // JA and JB: a line of script run in either page first, with `scene` at hand, for example JB="scene.solids.deck.mesh.visible = false".
 // SIZE=1680x945  ROUNDS=3  FRAMES=140  MOVE=walk  GAIN=8 (how much the difference picture is amplified)
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize, resolve } from 'node:path';
@@ -157,7 +157,10 @@ const clockSince = (t) => { const c = clocks.filter((x) => x[0] >= t).map((x) =>
 const sorted = (a) => [...a].sort((x, y) => x - y), pick = (a, q) => sorted(a)[Math.min(a.length - 1, Math.floor(a.length * q))] ?? 0;
 // Older builds take only a count.
 const steps = (n) => `...(vantage.moves ? ['${process.env.MOVE ?? 'walk'}', ${n}] : [${n}])`;
-const where = (v) => (v.includes(',') ? `[${v}]` : `'${v}'`);
+// HOUSE:x,z[,turn[,pitch[,up]]] stands on a lot, as in shoot.mjs.
+const { lots } = JSON.parse(readFileSync(new URL('../plan/plan.json', import.meta.url)));
+const stand = (v) => { const [name, rest] = v.split(':'); if (!rest) return v; const l = lots.find((o) => o.name === name); if (!l) throw new Error(`No house is called ${name}`); const [x, z, turn = 0, pitch = 0, up] = rest.split(',').map(Number), c = Math.cos(l.yaw), s = Math.sin(l.yaw); return [l.x + x * c + z * s, l.z - x * s + z * c, l.yaw + turn, pitch, ...(up === undefined ? [] : [l.y + up])].map((n) => n.toFixed(3)).join(','); };
+const where = (v) => { const at = stand(v); return at.includes(',') ? `[${at}]` : `'${at}'`; };
 let failed = false;
 try {
   if (mode === 'play') {

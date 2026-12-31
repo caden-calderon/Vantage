@@ -27,6 +27,7 @@ from things import at, dim, patch
 
 VARNISH: Tint = (0.20, 0.205, 0.27, 0.05)
 """Handrail and treads: the same oak, seventy coats of wax darker."""
+IRON: Tint = srgb("#2c2a28", "metal")
 NOSE, POST, GRIP = 0.028, 0.075, 0.76
 """how far a tread stands over its riser; where the balusters stand (x); how high the rail is over the nosings"""
 RUN = (0.235, 0.815)
@@ -134,9 +135,12 @@ def balusters(p: Mesh) -> None:
             (x + 0.02, b + 0.018, slope(b + 0.018) + 0.84), (RIGHT, b + 0.02, slope(b + 0.02) + 0.84)], 0.021, "oak", 12, VARNISH, caps=False)
     for y_ in (FOOT + 0.35, FOOT + 1.4, HEAD - 0.4):
         z = slope(y_) + 0.82
-        p.tube([(RIGHT - 0.004, y_, z - 0.07), (x + 0.01, y_, z - 0.05), (x, y_, z)], 0.007, "chrome", 8, BRASS_C, caps=False)
-        with at(p, (RIGHT, y_, z - 0.07), -90), at(p, pitch=90):
-            p.lathe([(0.024, 0), (0.022, 0.004), (0.008, 0.006)], "chrome", 12, tint=BRASS_C)
+        # Cast iron, black: brass has the colour of this wallpaper, and only a notch in the rail was to be seen of it
+        p.tube([(RIGHT - 0.004, y_, z - 0.085), (RIGHT - 0.030, y_, z - 0.090), (x + 0.012, y_, z - 0.070), (x, y_, z - 0.035), (x, y_, z)], [0.011, 0.0095, 0.009, 0.009, 0.010], "metal", 10, IRON, caps=False)
+        t = np.linspace(-0.045, 0.045, 7)  # the saddle the rail is screwed down on
+        p.tube([(x, y_ + d, slope(y_ + d) + 0.84 - 0.0185) for d in t], [0.004, 0.0095, 0.0115, 0.012, 0.0115, 0.0095, 0.004], "metal", 10, IRON)
+        with at(p, (RIGHT, y_, z - 0.085), -90), at(p, pitch=90):
+            p.lathe([(0.031, 0), (0.030, 0.005), (0.019, 0.008), (0.010, 0.012)], "metal", 18, tint=IRON)
 
 
 def well(p: Mesh) -> None:

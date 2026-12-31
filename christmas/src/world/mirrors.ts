@@ -79,8 +79,10 @@ export class Mirrors {
   private kept: GPUTexture;
   readonly all;
   private picture: ExternalTexture;
-  /** 0 until all are taken: while they are, nothing may look into one that is still black. */
-  private ready = uniform(0);
+  /** By owner: 0 until all of its own are taken; until then nothing may look into one that is still black. */
+  private ready = new Map<string, { value: number }>();
+  private taken = new Set<number>();
+  private pipeline: GPUComputePipeline | undefined;
 
   constructor(private device: GPUDevice, readonly places: Place[]) {
     this.kept = device.createTexture({ label: 'mirrors', size: [SIDE, SIDE, Math.max(2, places.length)], mipLevelCount: LEVELS, format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
@@ -91,7 +93,13 @@ export class Mirrors {
   }
 
   /** Inputs of what `code` gives. */
-  get inputs(): Record<string, unknown> { return { mirrors: this.all, mirrorS: sampler(this.all), mirrorsUp: this.ready }; }
+  inputs(own: string): Record<string, unknown> {
+    if (!this.ready.has(own)) this.ready.set(own, uniform(0));
+    return { mirrors: this.all, mirrorS: sampler(this.all), mirrorsUp: this.ready.get(own) };
+  }
+
+  /** Which are still to be taken, of owners that are there. */
+  left(there: (own: string) => boolean): number[] { return this.places.flatMap((p, i) => (!this.taken.has(i) && there(p.own) ? [i] : [])); }
 
   has(own: string): boolean { return this.places.some((p) => p.own === own); }
 
@@ -116,19 +124,20 @@ fn mirrored(q: vec3f, d: vec3f, lod: f32, mirrors: texture_2d_array<f32>, mirror
 }`);
   }
 
-  /** Takes all of them. `before` gets everything ready for being seen from a camera. */
-  take(renderer: WebGPURenderer, scene: Scene, samples: number, night: Vector3, before: (camera: PerspectiveCamera) => void): void {
+  /** Takes some of them. `before` gets everything ready for being seen from a camera. */
+  take(renderer: WebGPURenderer, scene: Scene, samples: number, night: Vector3, before: (camera: PerspectiveCamera) => void, which: number[]): void {
     const { device, places, kept } = this;
-    if (!places.length) return;
+    if (!which.length) return;
     const depth = new DepthTexture(SIDE, SIDE), target = new RenderTarget(SIDE, SIDE, { type: HalfFloatType, samples, depthTexture: depth }), camera = new PerspectiveCamera(90, 1, 0.05, 260);
     const faces = device.createTexture({ label: 'mirror faces', size: [SIDE, SIDE, 6], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
-    const pipeline = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code: FILTER }) } }), soft = device.createSampler({ minFilter: 'linear', magFilter: 'linear' });
+    const pipeline = this.pipeline ??= device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code: FILTER }) } }), soft = device.createSampler({ minFilter: 'linear', magFilter: 'linear' });
     const number = (x: number[]) => { const b = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }); device.queue.writeBuffer(b, 0, new Float32Array(x)); return b; };
     const spent: GPUBuffer[] = [], turn = new Matrix4(), right = new Vector3(), ahead = new Vector3(), up = new Vector3(), y = new Vector3(0, 1, 0);
     const state = RendererUtils.resetRendererState(renderer, {} as never);
     // Behind everything the sky, as an even glow.
     renderer.setClearColor(new Color(night.x, night.y, night.z).multiplyScalar(0.3183 * 0.7), 1);
-    places.forEach((m, i) => {
+    which.forEach((i) => {
+      const m = places[i];
       const c = Math.cos(m.yaw), s = Math.sin(m.yaw);
       WAYS.forEach(([a, u], face) => {
         ahead.copy(a).applyAxisAngle(y, m.yaw); up.copy(u).applyAxisAngle(y, m.yaw); right.crossVectors(ahead, up);
@@ -158,7 +167,8 @@ fn mirrored(q: vec3f, d: vec3f, lod: f32, mirrors: texture_2d_array<f32>, mirror
     RendererUtils.restoreRendererState(renderer, state);
     target.dispose(); depth.dispose(); faces.destroy();
     for (const b of spent) b.destroy();
-    this.ready.value = 1;
+    for (const i of which) this.taken.add(i);
+    for (const [own, up] of this.ready) if (places.every((p, i) => p.own !== own || this.taken.has(i))) up.value = 1;
   }
 
   dispose(): void { this.picture.dispose(); this.kept.destroy(); }

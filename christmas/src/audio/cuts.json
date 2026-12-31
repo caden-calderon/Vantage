@@ -104,16 +104,76 @@
     {"at": 8.96002, "for": 0.7}
   ],
   "breath": [
-    {"at": 0.08, "for": 1.01998, "in": true},
-    {"at": 1.17998, "for": 1.02, "in": true},
-    {"at": 2.27998, "for": 1.02, "in": true},
-    {"at": 3.37998, "for": 1.16, "in": true},
-    {"at": 4.61998, "for": 1.11998, "in": true},
-    {"at": 5.81996, "for": 1.36, "in": false},
-    {"at": 7.25996, "for": 1.34, "in": false},
-    {"at": 8.67996, "for": 1.26, "in": false},
-    {"at": 10.01996, "for": 1.18, "in": false},
-    {"at": 11.27996, "for": 0.96, "in": false}
+    {"at": 0.08, "for": 1.1, "what": "nose", "in": true},
+    {"at": 1.26, "for": 1.65, "what": "nose", "in": false},
+    {"at": 2.99, "for": 1.55, "what": "nose", "in": true},
+    {"at": 4.62, "for": 1.6, "what": "nose", "in": false},
+    {"at": 6.3, "for": 1.6, "what": "nose", "in": true},
+    {"at": 7.98, "for": 3.2, "what": "nose", "in": false},
+    {"at": 11.26, "for": 2.1, "what": "nose", "in": false},
+    {"at": 13.44, "for": 1.5, "what": "nose", "in": true},
+    {"at": 15.02, "for": 2.55, "what": "nose", "in": false},
+    {"at": 17.65, "for": 1.5, "what": "nose", "in": true},
+    {"at": 19.23, "for": 1.95, "what": "nose", "in": false},
+    {"at": 21.26, "for": 1.05, "what": "nose", "in": true},
+    {"at": 22.39, "for": 1.9, "what": "nose", "in": false},
+    {"at": 24.37, "for": 0.44002, "what": "quick", "in": true},
+    {"at": 24.89002, "for": 0.63, "what": "quick", "in": false},
+    {"at": 25.60002, "for": 0.39, "what": "quick", "in": true},
+    {"at": 26.07002, "for": 0.72, "what": "quick", "in": false},
+    {"at": 26.87002, "for": 0.33, "what": "quick", "in": true},
+    {"at": 27.28002, "for": 0.59, "what": "quick", "in": false},
+    {"at": 27.95002, "for": 0.35, "what": "quick", "in": true},
+    {"at": 28.38002, "for": 0.59, "what": "quick", "in": false},
+    {"at": 29.05002, "for": 0.34, "what": "quick", "in": true},
+    {"at": 29.47002, "for": 0.57, "what": "quick", "in": false},
+    {"at": 30.12002, "for": 1.63002, "what": "mouth", "in": true},
+    {"at": 31.83004, "for": 3.42, "what": "mouth", "in": false},
+    {"at": 35.33004, "for": 2.07, "what": "mouth", "in": true},
+    {"at": 37.48004, "for": 2.68, "what": "mouth", "in": false},
+    {"at": 40.24004, "for": 1.85, "what": "mouth", "in": true},
+    {"at": 42.17004, "for": 3.05, "what": "mouth", "in": false},
+    {"at": 45.30004, "for": 2.3, "what": "mouth", "in": true},
+    {"at": 47.68004, "for": 2.18, "what": "spent", "in": true},
+    {"at": 49.94004, "for": 3.52, "what": "spent", "in": false},
+    {"at": 53.54004, "for": 1.96, "what": "spent", "in": true},
+    {"at": 55.58004, "for": 2.94, "what": "spent", "in": false},
+    {"at": 58.60004, "for": 1.95, "what": "spent", "in": true},
+    {"at": 60.63004, "for": 1.72, "what": "spent", "in": true},
+    {"at": 62.43004, "for": 4.33, "what": "spent", "in": false},
+    {"at": 66.84004, "for": 2.7, "what": "spent", "in": false},
+    {"at": 69.62004, "for": 0.86, "what": "run", "in": true},
+    {"at": 70.56004, "for": 1.02, "what": "run", "in": false},
+    {"at": 71.66004, "for": 0.97, "what": "run", "in": true},
+    {"at": 72.71004, "for": 0.95, "what": "run", "in": false},
+    {"at": 73.74004, "for": 0.9, "what": "run", "in": true},
+    {"at": 74.72004, "for": 0.87, "what": "run", "in": false},
+    {"at": 75.67004, "for": 0.9, "what": "run", "in": true},
+    {"at": 76.65004, "for": 0.99, "what": "run", "in": false},
+    {"at": 77.72004, "for": 0.94, "what": "run", "in": true},
+    {"at": 78.74004, "for": 0.82, "what": "run", "in": false},
+    {"at": 79.64004, "for": 0.957, "what": "run", "in": false},
+    {"at": 80.67704, "for": 1.25396, "what": "run", "in": true},
+    {"at": 82.011, "for": 1.342, "what": "run", "in": false},
+    {"at": 83.433, "for": 1.078, "what": "run", "in": true},
+    {"at": 84.591, "for": 1.1, "what": "run", "in": false},
+    {"at": 85.771, "for": 1.1, "what": "run", "in": true},
+    {"at": 86.951, "for": 0.46002, "what": "sniff"},
+    {"at": 87.49102, "for": 0.85, "what": "sniff"},
+    {"at": 88.42102, "for": 0.43, "what": "sniff"},
+    {"at": 88.93102, "for": 0.9, "what": "sniff"},
+    {"at": 89.91102, "for": 0.96, "what": "cough"},
+    {"at": 90.95102, "for": 1.04, "what": "cough"},
+    {"at": 92.07102, "for": 0.87, "what": "cough"},
+    {"at": 93.02102, "for": 1.19, "what": "cough"},
+    {"at": 94.29102, "for": 3.42, "what": "shiver"},
+    {"at": 97.79102, "for": 3.05, "what": "shiver"},
+    {"at": 100.92102, "for": 2.55, "what": "shiver"},
+    {"at": 103.55102, "for": 2.56998, "what": "hands"},
+    {"at": 106.201, "for": 2.32, "what": "hands"},
+    {"at": 108.601, "for": 2.46998, "what": "hands"},
+    {"at": 111.15098, "for": 0.57, "what": "catch", "in": true},
+    {"at": 111.80098, "for": 0.49, "what": "catch", "in": true}
   ],
   "hush": [
     {"at": 0.08, "for": 31.16}
@@ -206,7 +266,7 @@
     {"at": 5.37998, "for": 0.4, "back": true}
   ],
   "lap": [
-    {"at": 0.08, "for": 18.16}
+    {"at": 0.08, "for": 14.16}
   ],
   "horn": [
     {"at": 0.08, "for": 7.18},
@@ -425,9 +485,6 @@
   "static": [
     {"at": 0.08, "for": 5.56}
   ],
-  "party": [
-    {"at": 0.08, "for": 55.5446}
-  ],
   "rumble": [
     {"at": 0.08, "for": 36.16}
   ],
@@ -467,12 +524,14 @@
     {"at": 0.08, "for": 24.16}
   ],
   "call": [
-    {"at": 0.08, "for": 0.65638, "what": "near"},
-    {"at": 0.81637, "for": 0.71571, "what": "near"},
-    {"at": 1.61208, "for": 1.2015, "what": "near"},
-    {"at": 2.89358, "for": 2.81637, "what": "late"},
-    {"at": 5.78996, "for": 2.87571, "what": "late"},
-    {"at": 8.74567, "for": 3.3615, "what": "late"}
+    {"at": 0.08, "for": 3.38331, "what": "near"},
+    {"at": 3.54331, "for": 4.46665, "what": "near"},
+    {"at": 8.08996, "for": 3.96665, "what": "near"},
+    {"at": 12.1366, "for": 3.54998, "what": "near"},
+    {"at": 15.76658, "for": 5.60331, "what": "late"},
+    {"at": 21.4499, "for": 6.68665, "what": "late"},
+    {"at": 28.21654, "for": 6.18665, "what": "late"},
+    {"at": 34.48319, "for": 5.76998, "what": "late"}
   ],
   "dog": [
     {"at": 0.08, "for": 0.88},
@@ -521,5 +580,134 @@
   ],
   "toll": [
     {"at": 0.08, "for": 17.2}
+  ],
+  "disc": [
+    {"at": 0.08, "for": 167.11652}
+  ],
+  "band": [
+    {"at": 0.08, "for": 167.11652}
+  ],
+  "tails": [
+    {"at": 0.08, "for": 8.0, "what": "cymbal"},
+    {"at": 8.16, "for": 5.88, "what": "string"}
+  ],
+  "guests": [
+    {"at": 0.08, "for": 0.69, "what": "pan"},
+    {"at": 0.85, "for": 4.8, "what": "lid"},
+    {"at": 5.73, "for": 0.67, "what": "ice"},
+    {"at": 6.48, "for": 0.6, "what": "ice"},
+    {"at": 7.16, "for": 0.65, "what": "ice"},
+    {"at": 7.89, "for": 0.85, "what": "ice"},
+    {"at": 8.82, "for": 0.63, "what": "ice"},
+    {"at": 9.53, "for": 0.48, "what": "glass"},
+    {"at": 10.09, "for": 0.58, "what": "glass"},
+    {"at": 10.75, "for": 0.5, "what": "glass"},
+    {"at": 11.33, "for": 1.0, "what": "chair"},
+    {"at": 12.41, "for": 2.6, "what": "flash"},
+    {"at": 15.09, "for": 1.95, "what": "motor"}
+  ],
+  "study": [
+    {"at": 0.08, "for": 1.4, "what": "page"},
+    {"at": 1.56, "for": 1.4, "what": "page"},
+    {"at": 3.04, "for": 1.4, "what": "page"},
+    {"at": 4.52, "for": 0.75, "what": "pen"},
+    {"at": 5.35, "for": 0.6964, "what": "tick"},
+    {"at": 6.1264, "for": 0.9464, "what": "tock"},
+    {"at": 7.15279, "for": 4.3, "what": "case"}
+  ],
+  "yard": [
+    {"at": 0.08, "for": 8.98113, "what": "harp"},
+    {"at": 9.14113, "for": 8.98113, "what": "harp"},
+    {"at": 18.20225, "for": 8.98113, "what": "harp"},
+    {"at": 27.26337, "for": 1.5, "what": "paper"},
+    {"at": 28.84338, "for": 1.6, "what": "paper"},
+    {"at": 30.52338, "for": 0.5, "what": "paper"},
+    {"at": 31.10337, "for": 0.83996, "what": "rope"},
+    {"at": 32.02333, "for": 0.83996, "what": "rope"},
+    {"at": 32.94329, "for": 0.85996, "what": "rope"},
+    {"at": 33.88325, "for": 0.5, "what": "chain"},
+    {"at": 34.46325, "for": 0.8, "what": "chain"},
+    {"at": 35.34325, "for": 1.0, "what": "chain"},
+    {"at": 36.42325, "for": 0.23, "what": "crack"},
+    {"at": 36.73325, "for": 0.2, "what": "crack"},
+    {"at": 37.01325, "for": 0.18, "what": "crack"},
+    {"at": 37.27325, "for": 0.19, "what": "crack"},
+    {"at": 37.54325, "for": 0.14, "what": "on"},
+    {"at": 37.76325, "for": 0.22, "what": "off"}
+  ],
+  "machine": [
+    {"at": 0.08, "for": 0.14, "what": "on"},
+    {"at": 0.3, "for": 0.18015, "what": "off"},
+    {"at": 0.56015, "for": 12.97796, "what": "hello"},
+    {"at": 13.6181, "for": 0.95, "what": "tone"},
+    {"at": 14.6481, "for": 10.6, "what": "nobody"}
+  ],
+  "night": [
+    {"at": 0.08, "for": 13.78106, "what": "snow"},
+    {"at": 13.94106, "for": 17.96073, "what": "roads"},
+    {"at": 31.98179, "for": 11.36927, "what": "ruth"},
+    {"at": 43.43106, "for": 10.265, "what": "nurse"},
+    {"at": 53.77606, "for": 15.20071, "what": "piano"},
+    {"at": 69.05677, "for": 11.32492, "what": "record"},
+    {"at": 80.46169, "for": 6.36233, "what": "back"},
+    {"at": 86.90402, "for": 14.10823, "what": "hill"},
+    {"at": 101.09225, "for": 11.29446, "what": "teacher"},
+    {"at": 112.46671, "for": 12.81646, "what": "supper"},
+    {"at": 125.36317, "for": 15.7501, "what": "party"},
+    {"at": 141.19327, "for": 12.42152, "what": "cupboard"},
+    {"at": 153.69479, "for": 37.60481, "what": "music"},
+    {"at": 191.3796, "for": 37.28767, "what": "music"}
+  ],
+  "offhook": [
+    {"at": 0.08, "for": 4.10265, "what": "said"},
+    {"at": 4.26265, "for": 6.8, "what": "howl"}
+  ],
+  "branch": [
+    {"at": 0.08, "for": 29.29917, "what": "down"},
+    {"at": 29.45917, "for": 17.29127, "what": "in"}
+  ],
+  "stirred": [
+    {"at": 0.08, "for": 5.2},
+    {"at": 5.36, "for": 5.2},
+    {"at": 10.64, "for": 5.2},
+    {"at": 15.92, "for": 5.2},
+    {"at": 21.2, "for": 5.2},
+    {"at": 26.48, "for": 5.2},
+    {"at": 31.76, "for": 5.2}
+  ],
+  "meanwhile": [
+    {"at": 0.08, "for": 1.03, "what": "paper"},
+    {"at": 1.19, "for": 1.46, "what": "paper"},
+    {"at": 2.73, "for": 0.49654, "what": "scissors"},
+    {"at": 3.30654, "for": 0.96, "what": "finger"},
+    {"at": 4.34654, "for": 0.52, "what": "finger"},
+    {"at": 4.94654, "for": 1.075, "what": "mallet"},
+    {"at": 6.10154, "for": 1.19, "what": "mallet"},
+    {"at": 7.37154, "for": 1.16, "what": "bolt"},
+    {"at": 8.61154, "for": 0.94608, "what": "mug"},
+    {"at": 9.63762, "for": 3.8, "what": "blanket"},
+    {"at": 13.51763, "for": 2.8, "what": "springs"},
+    {"at": 16.39763, "for": 2.88, "what": "door"},
+    {"at": 19.35762, "for": 1.25, "what": "foil"}
+  ],
+  "tape": [
+    {"at": 0.08, "for": 11.73038, "what": "morning"},
+    {"at": 11.89038, "for": 12.05415, "what": "easel"},
+    {"at": 24.02452, "for": 13.29883, "what": "plants"},
+    {"at": 37.40335, "for": 7.97312, "what": "stove"},
+    {"at": 45.45648, "for": 6.35185, "what": "cups"},
+    {"at": 51.88833, "for": 12.47248, "what": "night"},
+    {"at": 64.44081, "for": 12.74242, "what": "side"},
+    {"at": 77.26323, "for": 6.16, "what": "run"},
+    {"at": 83.50323, "for": 0.18015, "what": "key"}
+  ],
+  "rails": [
+    {"at": 0.08, "for": 14.56, "what": "shelf"},
+    {"at": 14.72, "for": 14.56, "what": "bridge"},
+    {"at": 29.36, "for": 14.56, "what": "trestle"}
+  ],
+  "caller": [
+    {"at": 0.08, "for": 0.76, "what": "lift"},
+    {"at": 0.92, "for": 24.02, "what": "line"}
   ]
 }

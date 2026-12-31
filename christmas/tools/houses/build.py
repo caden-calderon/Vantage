@@ -18,7 +18,7 @@ from roof import snowfall
 from shell import House
 from unwrap import unwrap
 
-kit.unwrap = unwrap
+kit.unwrap = unwrap if not os.environ.get("HOUSES_QUICK") else lambda _ob, _size: None  # without rooms it is only to look at
 if "HOUSES_OUT" in os.environ:  # to try something without touching what others are using
     kit.KIT = Path(os.environ["HOUSES_OUT"])
 

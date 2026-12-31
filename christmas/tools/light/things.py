@@ -4,11 +4,11 @@
 # ///
 """Light on every corner of everything that stands about (plan.json's `things`), each where it stands. Needs air.py's ground and air for what comes by way of other surfaces.
 
-usage: ~/.cache/vantage-agents/gpu uv run tools/light/things.py [ASSET or NUMBER ...]       all of them without names
+usage: ~/.cache/vantage-agents/gpu uv run tools/light/things.py [--all] [ASSET or NUMBER ...]       without names what is new, has another shape or stands elsewhere; --all: everything, as after air.py
 
-out/light/things/NNN_ASSET.npz   NNN is the thing's place in plan.json's `things`. near, far: float16 (corners, 5): electric rgb, sky (1 is all of it), sodium, for each corner of the mesh
+out/light/things/SPOT.npz        SPOT is what it is and where it stands, world.spot(). near, far: float16 (corners, 5): electric rgb, sky (1 is all of it), sodium, for each corner of the mesh
                                  in the .blend. Only corners that tools/kit/export.py kept are worked out (its PART_corner); the others hold the thing's mean.
-out/light/things.json            {"NNN_ASSET": {"near": hash, "far": hash}}: the first 16 letters of sha1 over PART_pos and PART_corner of out/kit/ASSET.npz, as bytes one after the other.
+out/light/things.json            {SPOT: {"near": hash, "far": hash}}: the first 16 letters of sha1 over PART_pos and PART_corner of out/kit/ASSET.npz, as bytes one after the other.
 """
 
 from __future__ import annotations
@@ -97,6 +97,12 @@ def main() -> None:
         raise SystemExit("tools/light/air.py first")
     placed = everything()
     todo = [p for p in placed if p.thing >= 0 and (not want or p.asset in want or str(p.thing) in want)]
+    f = LIGHT / "things.json"
+    if not want and "--all" not in sys.argv and f.exists():
+        old = json.loads(f.read_text())
+        todo = [p for p in todo if not (LIGHT / f"things/{p.spot}.npz").exists() or any(old.get(p.spot, {}).get(k) != mark(p.parts[k]) for k in ("near", "far") if k in p.parts)]
+        if not todo:
+            return print("things: nothing new")
     if not todo:
         raise SystemExit("nothing to do: none of that is built yet")
     lamps = lights(placed)
@@ -152,9 +158,9 @@ def main() -> None:
             out[m["corner"]] = v
             results[p.thing][part] = out
             total += n
-            known.setdefault(f"{p.thing:03d}_{p.asset}", {})[part] = mark(m)
+            known.setdefault(f"{p.spot}", {})[part] = mark(m)
     for p in todo:
-        np.savez(folder / f"{p.thing:03d}_{p.asset}.npz", **results[p.thing])
+        np.savez(folder / f"{p.spot}.npz", **results[p.thing])
     note.write_text(json.dumps(known, indent=1))
     print(f"{len(todo)} things, {total} corners in {time.time() - t0:.0f} s, {wp.get_mempool_used_mem_high(CARD) / 1e6:.0f} MB on the card")
 

@@ -1,0 +1,1543 @@
+{
+ "model": "eleven_v4",
+ "voices": {
+  "Matilda": "XrExE9yKIg1WjnnlVkGX",
+  "Bella": "hpp4J3VqNfWAUOO0d1Us",
+  "Bill": "pqHfZKP75CvOlQylNhV4",
+  "Angela": "pELYl0F9HFykExYZefks",
+  "Jazzy": "lBIlRrTlN5ZTPkQzWrCc",
+  "Carol": "5u41aNhyCU6hXOcjPPv0",
+  "Julie": "g12yXXabMWeFoLMzxPrF",
+  "Nan": "jVMsZEw3hfmEAe9OUUtS",
+  "Janet": "eLDc7xhWxG2FElT3kUTj",
+  "Wallace": "Q0tU1VWx2CaZztXlB5Cp",
+  "Charley": "k11eEqQB8mytYnx5Rg6O",
+  "Marv": "3HVqMrtg7gWyWkIQWUAC",
+  "McGrodes": "X4sf75bYOJOaWo48R0jY",
+  "Brett": "iv86bawJRcn1jhOVLzAN",
+  "Gerard": "tu4E71HisVMyRN07YcMz",
+  "Tom": "9CO1Vnmc0M3ePKa8DujS"
+ },
+ "takes": {
+  "hello_1": {
+   "voice": "Matilda",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75
+   },
+   "text": "[older woman, warm, just stopped laughing] Hello! You've reached the two of us. Either we're out, or one of us is playing, and the other one is pretending not to hear the telephone. [amused] Leave us your name."
+  },
+  "hello_2": {
+   "voice": "Bella",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75
+   },
+   "text": "[older woman, warm, just stopped laughing] Hello! You've reached the two of us. Either we're out, or one of us is playing, and the other one is pretending not to hear the telephone. [amused] Leave us your name."
+  },
+  "hello_3": {
+   "voice": "Bella",
+   "settings": {
+    "stability": 0.55,
+    "similarity_boost": 0.6
+   },
+   "text": "[laughs softly] Hello. You've reached the two of us. Either we're out... or one of us is playing, and the other one is pretending not to hear the telephone. [low, soft, smiling] Leave us your name."
+  },
+  "snow": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[quiet, sleepy, late at night] Still snowing. Eleven inches on the roof of my car. That's the official figure, since I'm the one who went out with the ruler. No wind to speak of. It's just coming straight down... and taking its time."
+  },
+  "roads": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[quiet, sleepy, late at night] Roads. The hill road is shut. The river road is shut. The plow came by here at nine and waved, and he hasn't been back, so I'd call that one shut, too. If you're where you meant to be tonight, stay there. And if you're not... well. Somebody has a couch."
+  },
+  "ruth": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[quiet, sleepy, late at night] Messages. Ruth called. She's been trying her mother since six o'clock, and all she gets is a busy signal. So if you're Ruth's mother... hang up the phone, dear. And it'll ring."
+  },
+  "nurse": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[quiet, sleepy, late at night] This is for the night nurse on the third floor. It's from her daughter, who would like it known... that she is asleep."
+  },
+  "nurse_2": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] This is for the night nurse on the third floor. It's from her daughter, who would like it known... that she is asleep."
+  },
+  "piano": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[quiet, sleepy, late at night] A gentleman called about that record. Wouldn't leave a name. He says the piano wants tuning. The A, above the middle. And he's right, and now I can't stop hearing it. I asked if I should take it off. He said no... leave it on."
+  },
+  "record": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[quiet, sleepy, late at night] I don't know what this next one's called. There's no label on it. It came with the building. I've played it every Christmas Eve for nineteen years, and nobody's ever called to tell me."
+  },
+  "back": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[quiet, late at night] There we are. Lights are back. I kept talking the whole time, so... you missed the best part."
+  },
+  "back_2": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] There we are. Lights are back. I kept talking the whole time, so... you missed the best part."
+  },
+  "her_angela": {
+   "voice": "Angela",
+   "settings": {
+    "stability": 0.45,
+    "similarity_boost": 0.75
+   },
+   "text": "[chuckles] Hello! You've reached the two of us. Either we're out, or one of us is playing, and the other one is pretending not to hear the telephone. Leave us your name."
+  },
+  "her_jazzy": {
+   "voice": "Jazzy",
+   "settings": {
+    "stability": 0.45,
+    "similarity_boost": 0.75
+   },
+   "text": "[chuckles] Hello! You've reached the two of us. Either we're out, or one of us is playing, and the other one is pretending not to hear the telephone. Leave us your name."
+  },
+  "her_carol": {
+   "voice": "Carol",
+   "settings": {
+    "stability": 0.45,
+    "similarity_boost": 0.75
+   },
+   "text": "[chuckles] Hello! You've reached the two of us. Either we're out, or one of us is playing, and the other one is pretending not to hear the telephone. Leave us your name."
+  },
+  "her_julie": {
+   "voice": "Julie",
+   "settings": {
+    "stability": 0.45,
+    "similarity_boost": 0.75
+   },
+   "text": "[chuckles] Hello! You've reached the two of us. Either we're out, or one of us is playing, and the other one is pretending not to hear the telephone. Leave us your name."
+  },
+  "her_nan": {
+   "voice": "Nan",
+   "settings": {
+    "stability": 0.45,
+    "similarity_boost": 0.75
+   },
+   "text": "[chuckles] Hello! You've reached the two of us. Either we're out, or one of us is playing, and the other one is pretending not to hear the telephone. Leave us your name."
+  },
+  "her_angela_2": {
+   "voice": "Angela",
+   "settings": {
+    "stability": 0.35,
+    "similarity_boost": 0.85
+   },
+   "text": "[chuckling, amused, unhurried] Hello... you've reached the two of us. Either we're out, or... one of us is playing, and the other one is pretending not to hear the telephone. [chuckles] Leave us your name."
+  },
+  "her_nan_2": {
+   "voice": "Nan",
+   "settings": {
+    "stability": 0.35,
+    "similarity_boost": 0.85
+   },
+   "text": "[chuckling, amused, unhurried] Hello... you've reached the two of us. Either we're out, or... one of us is playing, and the other one is pretending not to hear the telephone. [chuckles] Leave us your name."
+  },
+  "her_carol_2": {
+   "voice": "Carol",
+   "settings": {
+    "stability": 0.35,
+    "similarity_boost": 0.85
+   },
+   "text": "[chuckling, amused, unhurried] Hello... you've reached the two of us. Either we're out, or... one of us is playing, and the other one is pretending not to hear the telephone. [chuckles] Leave us your name."
+  },
+  "hill_t1": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] There's a call from the big house up the hill, where somebody's always awake. A lady there has been watching a window, down on the street. It goes dark... and then it comes on again. She'd like to say good night, to whoever that is."
+  },
+  "hill_t2": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] There's a call from the big house up the hill, where somebody's always awake. A lady there has been watching a window, down on the street. It goes dark... and then it comes on again. She'd like to say good night, to whoever that is."
+  },
+  "hill_t3": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.38,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] There's a call from the big house up the hill, where somebody's always awake. A lady there has been watching a window, down on the street. It goes dark... and then it comes on again. She'd like to say good night, to whoever that is."
+  },
+  "teacher_t1": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] A teacher called. Mine, as it happens. She wanted to know if I was in. I said, yes, ma'am, I'm in. She said, good. That's everybody, then. And hung up. ... I'm sixty-four years old."
+  },
+  "teacher_t2": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] A teacher called. Mine, as it happens. She wanted to know if I was in. I said, yes, ma'am, I'm in. She said, good. That's everybody, then. And hung up. ... I'm sixty-four years old."
+  },
+  "teacher_t3": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.38,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] A teacher called. Mine, as it happens. She wanted to know if I was in. I said, yes, ma'am, I'm in. She said, good. That's everybody, then. And hung up. ... I'm sixty-four years old."
+  },
+  "supper_t1": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] This one's from a man who's just come in from work, to his wife, who's asleep. She gets up at four. He says, thank you for supper. He didn't want to wake her, so he's asked me to say it quietly. ... I'll say it again at four."
+  },
+  "supper_t2": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] This one's from a man who's just come in from work, to his wife, who's asleep. She gets up at four. He says, thank you for supper. He didn't want to wake her, so he's asked me to say it quietly. ... I'll say it again at four."
+  },
+  "supper_t3": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.38,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] This one's from a man who's just come in from work, to his wife, who's asleep. She gets up at four. He says, thank you for supper. He didn't want to wake her, so he's asked me to say it quietly. ... I'll say it again at four."
+  },
+  "party_t1": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Somebody called from a party. I could hear it going on, in the next room. I asked who was there. They said, everybody. I asked who was calling. They said, hold on... and went to find out. That was an hour ago. I haven't liked to hang up."
+  },
+  "party_t2": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Somebody called from a party. I could hear it going on, in the next room. I asked who was there. They said, everybody. I asked who was calling. They said, hold on... and went to find out. That was an hour ago. I haven't liked to hang up."
+  },
+  "party_t3": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.38,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Somebody called from a party. I could hear it going on, in the next room. I asked who was there. They said, everybody. I asked who was calling. They said, hold on... and went to find out. That was an hour ago. I haven't liked to hang up."
+  },
+  "cupboard_t1": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Some people called who sold their house this fall. It's about a kitchen cupboard. They'd like whoever has it now to know that it never did shut. Thirty-eight years. He's had the door off twice. So... it isn't anything you did."
+  },
+  "cupboard_t2": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Some people called who sold their house this fall. It's about a kitchen cupboard. They'd like whoever has it now to know that it never did shut. Thirty-eight years. He's had the door off twice. So... it isn't anything you did."
+  },
+  "cupboard_t3": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.38,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Some people called who sold their house this fall. It's about a kitchen cupboard. They'd like whoever has it now to know that it never did shut. Thirty-eight years. He's had the door off twice. So... it isn't anything you did."
+  },
+  "sleigh_t1": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] I've had three calls now about something going over, high up, with bells on it. So I called the airport. They said there's nothing up there tonight. They said it before I'd finished asking."
+  },
+  "sleigh_t2": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] I've had three calls now about something going over, high up, with bells on it. So I called the airport. They said there's nothing up there tonight. They said it before I'd finished asking."
+  },
+  "sleigh_t3": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.38,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] I've had three calls now about something going over, high up, with bells on it. So I called the airport. They said there's nothing up there tonight. They said it before I'd finished asking."
+  },
+  "spare_cat_t1": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] There's a notice up for a lost cat. Somebody called to say they've seen it. Through a window, asleep, on top of a television set. They didn't like to ring the bell. They said it looked... employed."
+  },
+  "spare_cat_t2": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] There's a notice up for a lost cat. Somebody called to say they've seen it. Through a window, asleep, on top of a television set. They didn't like to ring the bell. They said it looked... employed."
+  },
+  "spare_ruler_t1": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] I went out and measured again. Fourteen inches. If I were it, I'd stop there."
+  },
+  "spare_ruler_t2": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] I went out and measured again. Fourteen inches. If I were it, I'd stop there."
+  },
+  "spare_hat_t1": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Whoever left a hat here after the choir, it's on the hook. It's been on the hook since nineteen eighty-eight. I wore it once. I didn't enjoy it."
+  },
+  "spare_hat_t2": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Whoever left a hat here after the choir, it's on the hook. It's been on the hook since nineteen eighty-eight. I wore it once. I didn't enjoy it."
+  },
+  "spare_coffee_t1": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] I'm going to put on a long one, and go make some coffee. If anything happens, it'll have to wait."
+  },
+  "spare_coffee_t2": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] I'm going to put on a long one, and go make some coffee. If anything happens, it'll have to wait."
+  },
+  "spare_quiet_t1": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] That was four minutes of nobody saying anything. I thought it went very well."
+  },
+  "spare_quiet_t2": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] That was four minutes of nobody saying anything. I thought it went very well."
+  },
+  "spare_correction_t1": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] A correction. I said the river road was shut. A man who lives on it called. He says it isn't shut. It's only that nobody's using it."
+  },
+  "spare_correction_t2": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] A correction. I said the river road was shut. A man who lives on it called. He says it isn't shut. It's only that nobody's using it."
+  },
+  "spare_tree_t1": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Somebody asked me when you're supposed to take the tree down. I'd say, when you can walk past it without looking."
+  },
+  "spare_tree_t2": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Somebody asked me when you're supposed to take the tree down. I'd say, when you can walk past it without looking."
+  },
+  "spare_early_t1": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] There's a light on across the way. Somebody's up early. Or they're up late. This time of night, you can't tell them apart."
+  },
+  "spare_early_t2": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] There's a light on across the way. Somebody's up early. Or they're up late. This time of night, you can't tell them apart."
+  },
+  "spare_dog_t1": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] I have a dog on the telephone. I don't know who dialed. He's been very clear about it... whatever it is."
+  },
+  "spare_dog_t2": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] I have a dog on the telephone. I don't know who dialed. He's been very clear about it... whatever it is."
+  },
+  "spare_weather_t1": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] The forecast for tomorrow is that it will have snowed."
+  },
+  "spare_weather_t2": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] The forecast for tomorrow is that it will have snowed."
+  },
+  "spare_lines_t1": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] That's all the messages I have. If you were waiting for one, and it didn't come... it may only be that the lines are down."
+  },
+  "spare_lines_t2": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] That's all the messages I have. If you were waiting for one, and it didn't come... it may only be that the lines are down."
+  },
+  "spare_links_t1": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] That was that.\n\nHere's the other side.\n\nDon't get up.\n\nI'm still here.\n\nWell. Where was I?"
+  },
+  "spare_links_t2": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] That was that.\n\nHere's the other side.\n\nDon't get up.\n\nI'm still here.\n\nWell. Where was I?"
+  },
+  "spare_her_turn_t1": {
+   "voice": "Angela",
+   "settings": {
+    "stability": 0.35,
+    "similarity_boost": 0.75
+   },
+   "text": "[chuckling, amused, unhurried] Hello... it's us. We can hear you perfectly well. We're only deciding whose turn it is to get up. Leave us your name."
+  },
+  "spare_her_turn_t2": {
+   "voice": "Angela",
+   "settings": {
+    "stability": 0.35,
+    "similarity_boost": 0.75
+   },
+   "text": "[chuckling, amused, unhurried] Hello... it's us. We can hear you perfectly well. We're only deciding whose turn it is to get up. Leave us your name."
+  },
+  "spare_her_lesson_t1": {
+   "voice": "Angela",
+   "settings": {
+    "stability": 0.35,
+    "similarity_boost": 0.75
+   },
+   "text": "[chuckling, amused, unhurried] You've reached the two of us. If it's about a lesson, Thursday's fine. If it's about a piano, he's out tuning one. If it's about dinner... yes."
+  },
+  "spare_her_lesson_t2": {
+   "voice": "Angela",
+   "settings": {
+    "stability": 0.35,
+    "similarity_boost": 0.75
+   },
+   "text": "[chuckling, amused, unhurried] You've reached the two of us. If it's about a lesson, Thursday's fine. If it's about a piano, he's out tuning one. If it's about dinner... yes."
+  },
+  "spare_her_machine_t1": {
+   "voice": "Angela",
+   "settings": {
+    "stability": 0.35,
+    "similarity_boost": 0.75
+   },
+   "text": "[chuckling, amused, unhurried] Hello. There are two of us here, and neither of us likes this machine. Be kind to it. It's doing its best."
+  },
+  "spare_her_machine_t2": {
+   "voice": "Angela",
+   "settings": {
+    "stability": 0.35,
+    "similarity_boost": 0.75
+   },
+   "text": "[chuckling, amused, unhurried] Hello. There are two of us here, and neither of us likes this machine. Be kind to it. It's doing its best."
+  },
+  "intercept_t1": {
+   "voice": "Janet",
+   "settings": {
+    "stability": 0.7,
+    "similarity_boost": 0.75
+   },
+   "text": "If you would like to make a call... please hang up... and try again."
+  },
+  "intercept_t2": {
+   "voice": "Janet",
+   "settings": {
+    "stability": 0.7,
+    "similarity_boost": 0.75
+   },
+   "text": "If you would like to make a call... please hang up... and try again."
+  },
+  "intercept_t3": {
+   "voice": "Janet",
+   "settings": {
+    "stability": 0.58,
+    "similarity_boost": 0.75
+   },
+   "text": "If you would like to make a call... please hang up... and try again."
+  },
+  "disp_t1": {
+   "voice": "Wallace",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "Dispatcher, to the train on the branch.\n\nWhat are you doing on the branch?\n\nThat track's been gone twenty-eight years.\n\nWhat time do you have, out there?\n\nI have two minutes to twelve.\n\nAnybody there to meet them?\n\nAll right. What time do you have now?"
+  },
+  "disp_t2": {
+   "voice": "Wallace",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "Dispatcher, to the train on the branch.\n\nWhat are you doing on the branch?\n\nThat track's been gone twenty-eight years.\n\nWhat time do you have, out there?\n\nI have two minutes to twelve.\n\nAnybody there to meet them?\n\nAll right. What time do you have now?"
+  },
+  "disp_t3": {
+   "voice": "Wallace",
+   "settings": {
+    "stability": 0.38,
+    "similarity_boost": 0.75
+   },
+   "text": "Dispatcher, to the train on the branch.\n\nWhat are you doing on the branch?\n\nThat track's been gone twenty-eight years.\n\nWhat time do you have, out there?\n\nI have two minutes to twelve.\n\nAnybody there to meet them?\n\nAll right. What time do you have now?"
+  },
+  "crew_t1": {
+   "voice": "Charley",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "Branch. Go ahead.\n\nOne to set down. Far platform.\n\nYes, sir. It's a little rough.\n\nThree seventeen.\n\nDispatcher, this is the train on the branch. One down... with a case.\n\nThere's a light on.\n\nSame as you."
+  },
+  "crew_t2": {
+   "voice": "Charley",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "Branch. Go ahead.\n\nOne to set down. Far platform.\n\nYes, sir. It's a little rough.\n\nThree seventeen.\n\nDispatcher, this is the train on the branch. One down... with a case.\n\nThere's a light on.\n\nSame as you."
+  },
+  "crew_t3": {
+   "voice": "Charley",
+   "settings": {
+    "stability": 0.38,
+    "similarity_boost": 0.75
+   },
+   "text": "Branch. Go ahead.\n\nOne to set down. Far platform.\n\nYes, sir. It's a little rough.\n\nThree seventeen.\n\nDispatcher, this is the train on the branch. One down... with a case.\n\nThere's a light on.\n\nSame as you."
+  },
+  "disp_t4": {
+   "voice": "Wallace",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "Dispatcher to the extra on the branch. Over.\n\nWhat's your location?\n\nThat track came out in sixty-eight.\n\nWhat's your time?\n\nI have eleven fifty-eight.\n\nAnybody meeting them?\n\nAll right. What's your time now?"
+  },
+  "crew_t4": {
+   "voice": "Charley",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "Branch extra. Go ahead.\n\nMile nine, far platform. One to set down.\n\nYes, sir. It's a little rough.\n\nThree seventeen.\n\nBranch extra to dispatcher. One down, at the far platform. With a case.\n\nNo, sir. There's a light on.\n\nSame as yours. Branch extra, out."
+  },
+  "disp_t5": {
+   "voice": "Wallace",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "Dispatcher to the extra on the branch. Over.\n\nWhat's your location?\n\nThat track came out in sixty-eight.\n\nWhat's your time?\n\nI have eleven fifty-eight.\n\nAnybody meeting them?\n\nAll right. What's your time now?"
+  },
+  "crew_t5": {
+   "voice": "Charley",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "Branch extra. Go ahead.\n\nMile nine, far platform. One to set down.\n\nYes, sir. It's a little rough.\n\nThree seventeen.\n\nBranch extra to dispatcher. One down, at the far platform. With a case.\n\nNo, sir. There's a light on.\n\nSame as yours. Branch extra, out."
+  },
+  "disp_t6": {
+   "voice": "Wallace",
+   "settings": {
+    "stability": 0.45,
+    "similarity_boost": 0.75
+   },
+   "text": "Dispatcher to the extra on the branch. Over.\n\nWhat's your location?\n\nThat track came out in sixty-eight.\n\nWhat's your time?\n\nI have eleven fifty-eight.\n\nAnybody meeting them?\n\nAll right. What's your time now?"
+  },
+  "crew_t6": {
+   "voice": "Charley",
+   "settings": {
+    "stability": 0.45,
+    "similarity_boost": 0.75
+   },
+   "text": "Branch extra. Go ahead.\n\nMile nine, far platform. One to set down.\n\nYes, sir. It's a little rough.\n\nThree seventeen.\n\nBranch extra to dispatcher. One down, at the far platform. With a case.\n\nNo, sir. There's a light on.\n\nSame as yours. Branch extra, out."
+  },
+  "tape_marv_morning_t1": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[clears throat] Good morning. ... Or good evening. I can't tell, from in here. You're in the kitchen. The cups are behind the door with the cup on it. ... I'm only in the garage."
+  },
+  "tape_marv_easel_t1": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "If you want me, it's through the back, and there's a step down. There's a fellow on the easel in there, with no eyes. Don't mind him. ... That's me. So far, I've got the cap."
+  },
+  "tape_mcgrodes_morning_t1": {
+   "voice": "McGrodes",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[clears throat] Good morning. ... Or good evening. I can't tell, from in here. You're in the kitchen. The cups are behind the door with the cup on it. ... I'm only in the garage."
+  },
+  "tape_mcgrodes_easel_t1": {
+   "voice": "McGrodes",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "If you want me, it's through the back, and there's a step down. There's a fellow on the easel in there, with no eyes. Don't mind him. ... That's me. So far, I've got the cap."
+  },
+  "tape_brett_morning_t1": {
+   "voice": "Brett",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[clears throat] Good morning. ... Or good evening. I can't tell, from in here. You're in the kitchen. The cups are behind the door with the cup on it. ... I'm only in the garage."
+  },
+  "tape_brett_easel_t1": {
+   "voice": "Brett",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "If you want me, it's through the back, and there's a step down. There's a fellow on the easel in there, with no eyes. Don't mind him. ... That's me. So far, I've got the cap."
+  },
+  "tape_gerard_morning_t1": {
+   "voice": "Gerard",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[clears throat] Good morning. ... Or good evening. I can't tell, from in here. You're in the kitchen. The cups are behind the door with the cup on it. ... I'm only in the garage."
+  },
+  "tape_gerard_easel_t1": {
+   "voice": "Gerard",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "If you want me, it's through the back, and there's a step down. There's a fellow on the easel in there, with no eyes. Don't mind him. ... That's me. So far, I've got the cap."
+  },
+  "tape_marv_morning_t2": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75
+   },
+   "text": "[clears throat] Good morning. ... Or good evening. I can't tell, from in here. You're in the kitchen. The cups are behind the door with the cup on it. ... I'm only in the garage."
+  },
+  "tape_marv_morning_t3": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "[clears throat] Good morning. ... Or good evening. I can't tell, from in here. You're in the kitchen. The cups are behind the door with the cup on it. ... I'm only in the garage."
+  },
+  "tape_marv_easel_t2": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75
+   },
+   "text": "If you want me, it's through the back, and there's a step down. There's a fellow on the easel in there, with no eyes. Don't mind him. ... That's me. So far, I've got the cap."
+  },
+  "tape_marv_easel_t3": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "If you want me, it's through the back, and there's a step down. There's a fellow on the easel in there, with no eyes. Don't mind him. ... That's me. So far, I've got the cap."
+  },
+  "tape_marv_plants_t1": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "Your plants are out the back. There's a rope by the kitchen door. Take hold of that, and it takes you there. I've watered them. They put up with it. ... There's one won't have a thing to do with me. It's waiting for you."
+  },
+  "tape_marv_plants_t2": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75
+   },
+   "text": "Your plants are out the back. There's a rope by the kitchen door. Take hold of that, and it takes you there. I've watered them. They put up with it. ... There's one won't have a thing to do with me. It's waiting for you."
+  },
+  "tape_marv_plants_t3": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "Your plants are out the back. There's a rope by the kitchen door. Take hold of that, and it takes you there. I've watered them. They put up with it. ... There's one won't have a thing to do with me. It's waiting for you."
+  },
+  "tape_marv_stove_t1": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "The one with the red line through it is the stove. You can leave that one. I'll do the tea. ... I know what you think of my tea."
+  },
+  "tape_marv_stove_t2": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75
+   },
+   "text": "The one with the red line through it is the stove. You can leave that one. I'll do the tea. ... I know what you think of my tea."
+  },
+  "tape_marv_stove_t3": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "The one with the red line through it is the stove. You can leave that one. I'll do the tea. ... I know what you think of my tea."
+  },
+  "tape_marv_cups_t1": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "There's six cups. If you count five... you're holding the other one. I've done that."
+  },
+  "tape_marv_cups_t2": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75
+   },
+   "text": "There's six cups. If you count five... you're holding the other one. I've done that."
+  },
+  "tape_marv_cups_t3": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "There's six cups. If you count five... you're holding the other one. I've done that."
+  },
+  "tape_marv_night_t1": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "If it's dark out, go along the hall. There's tape on the wall, just at your hand. When a bell rings, that's your door. ... You needn't do anything about the bell. That's for me."
+  },
+  "tape_marv_night_t2": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75
+   },
+   "text": "If it's dark out, go along the hall. There's tape on the wall, just at your hand. When a bell rings, that's your door. ... You needn't do anything about the bell. That's for me."
+  },
+  "tape_marv_night_t3": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "If it's dark out, go along the hall. There's tape on the wall, just at your hand. When a bell rings, that's your door. ... You needn't do anything about the bell. That's for me."
+  },
+  "tape_marv_side_t1": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "It says here to turn it over. There's nothing on the other side. I had a think about it, and I couldn't come up with anything else you'd need. ... Oh. Spoons. They're in the drawer with the spoon on it."
+  },
+  "tape_marv_side_t2": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75
+   },
+   "text": "It says here to turn it over. There's nothing on the other side. I had a think about it, and I couldn't come up with anything else you'd need. ... Oh. Spoons. They're in the drawer with the spoon on it."
+  },
+  "tape_marv_side_t3": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "It says here to turn it over. There's nothing on the other side. I had a think about it, and I couldn't come up with anything else you'd need. ... Oh. Spoons. They're in the drawer with the spoon on it."
+  },
+  "tape_tom_morning_t1": {
+   "voice": "Tom",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[clears throat] Good morning. ... Or good evening. I can't tell, from in here. You're in the kitchen. The cups are behind the door with the cup on it. ... I'm only in the garage."
+  },
+  "tape_tom_easel_t1": {
+   "voice": "Tom",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "If you want me, it's through the back, and there's a step down. There's a fellow on the easel in there, with no eyes. Don't mind him. ... That's me. So far, I've got the cap."
+  },
+  "disp_t7": {
+   "voice": "Wallace",
+   "settings": {
+    "stability": 0.8,
+    "similarity_boost": 0.75
+   },
+   "text": "[flat, bored, routine work radio] Dispatcher to the extra on the branch. Over.\n\nWhat's your location?\n\nThat track came out in sixty-eight.\n\nWhat's your time?\n\nI have eleven fifty-eight.\n\nAnybody meeting them?\n\nAll right. What's your time now?"
+  },
+  "disp_t8": {
+   "voice": "Wallace",
+   "settings": {
+    "stability": 0.65,
+    "similarity_boost": 0.75
+   },
+   "text": "[flat, bored, routine work radio] Dispatcher to the extra on the branch. Over.\n\nWhat's your location?\n\nThat track came out in sixty-eight.\n\nWhat's your time?\n\nI have eleven fifty-eight.\n\nAnybody meeting them?\n\nAll right. What's your time now?"
+  },
+  "disp_t9": {
+   "voice": "Wallace",
+   "settings": {
+    "stability": 0.8,
+    "similarity_boost": 0.75
+   },
+   "text": "[quick, monotone, reading off a sheet] Dispatcher to the extra on the branch. Over.\n\nWhat's your location?\n\nThat track came out in sixty-eight.\n\nWhat's your time?\n\nI have eleven fifty-eight.\n\nAnybody meeting them?\n\nAll right. What's your time now?"
+  },
+  "disp_t10": {
+   "voice": "Wallace",
+   "settings": {
+    "stability": 0.9,
+    "similarity_boost": 0.75
+   },
+   "text": "Dispatcher to the extra on the branch. Over.\n\nWhat's your location?\n\nThat track came out in sixty-eight.\n\nWhat's your time?\n\nI have eleven fifty-eight.\n\nAnybody meeting them?\n\nAll right. What's your time now?"
+  },
+  "crew_t7": {
+   "voice": "Charley",
+   "settings": {
+    "stability": 0.8,
+    "similarity_boost": 0.75
+   },
+   "text": "[flat, bored, routine work radio] Branch extra. Go ahead.\n\nMile nine, far platform. One to set down.\n\nYes, sir. It's a little rough.\n\nThree seventeen.\n\nBranch extra to dispatcher. One down, at the far platform. With a case.\n\nNo, sir. There's a light on.\n\nSame as yours. Branch extra, out."
+  },
+  "crew_t8": {
+   "voice": "Charley",
+   "settings": {
+    "stability": 0.65,
+    "similarity_boost": 0.75
+   },
+   "text": "[flat, bored, routine work radio] Branch extra. Go ahead.\n\nMile nine, far platform. One to set down.\n\nYes, sir. It's a little rough.\n\nThree seventeen.\n\nBranch extra to dispatcher. One down, at the far platform. With a case.\n\nNo, sir. There's a light on.\n\nSame as yours. Branch extra, out."
+  },
+  "crew_t9": {
+   "voice": "Charley",
+   "settings": {
+    "stability": 0.8,
+    "similarity_boost": 0.75
+   },
+   "text": "[quick, monotone, reading off a sheet] Branch extra. Go ahead.\n\nMile nine, far platform. One to set down.\n\nYes, sir. It's a little rough.\n\nThree seventeen.\n\nBranch extra to dispatcher. One down, at the far platform. With a case.\n\nNo, sir. There's a light on.\n\nSame as yours. Branch extra, out."
+  },
+  "crew_t10": {
+   "voice": "Charley",
+   "settings": {
+    "stability": 0.9,
+    "similarity_boost": 0.75
+   },
+   "text": "Branch extra. Go ahead.\n\nMile nine, far platform. One to set down.\n\nYes, sir. It's a little rough.\n\nThree seventeen.\n\nBranch extra to dispatcher. One down, at the far platform. With a case.\n\nNo, sir. There's a light on.\n\nSame as yours. Branch extra, out."
+  },
+  "hill_t4": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Up at the big house on the hill, there's always somebody awake. One of the ladies has been watching a window, down on the street. It goes dark... and then it comes on again. She'd like to say good night, to whoever that is."
+  },
+  "hill_t5": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Up at the big house on the hill, there's always somebody awake. One of the ladies has been watching a window, down on the street. It goes dark... and then it comes on again. She'd like to say good night, to whoever that is."
+  },
+  "hill_t6": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Up at the big house on the hill, there's always somebody awake. One of the ladies has been watching a window, down on the street. It goes dark... and then it comes on again. She'd like to say good night, to whoever that is."
+  },
+  "teacher_t4": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] I had my old teacher on the line. She wanted to know if I was in. I said, yes, ma'am, I'm in. Good, she said. That's everybody, then. ... I'm sixty-four years old."
+  },
+  "teacher_t5": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] I had my old teacher on the line. She wanted to know if I was in. I said, yes, ma'am, I'm in. Good, she said. That's everybody, then. ... I'm sixty-four years old."
+  },
+  "teacher_t6": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] I had my old teacher on the line. She wanted to know if I was in. I said, yes, ma'am, I'm in. Good, she said. That's everybody, then. ... I'm sixty-four years old."
+  },
+  "supper_t4": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] A man's just come in from work. His wife is up at four, so she went to bed a long time ago. He says, thank you for supper. He didn't want to wake her, so he's asked me to say it quietly. ... I'll say it again at four."
+  },
+  "supper_t5": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] A man's just come in from work. His wife is up at four, so she went to bed a long time ago. He says, thank you for supper. He didn't want to wake her, so he's asked me to say it quietly. ... I'll say it again at four."
+  },
+  "supper_t6": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] A man's just come in from work. His wife is up at four, so she went to bed a long time ago. He says, thank you for supper. He didn't want to wake her, so he's asked me to say it quietly. ... I'll say it again at four."
+  },
+  "party_t4": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] There's a party on line two. I can hear it going on, in the next room. I asked who was there. Everybody, they said. So I asked who I was talking to... and they went to find out. That was an hour ago. I haven't liked to hang up."
+  },
+  "party_t5": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] There's a party on line two. I can hear it going on, in the next room. I asked who was there. Everybody, they said. So I asked who I was talking to... and they went to find out. That was an hour ago. I haven't liked to hang up."
+  },
+  "party_t6": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] There's a party on line two. I can hear it going on, in the next room. I asked who was there. Everybody, they said. So I asked who I was talking to... and they went to find out. That was an hour ago. I haven't liked to hang up."
+  },
+  "cupboard_t4": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] This is about a kitchen cupboard. The people who sold the house this fall would like whoever has it now to know that it never did shut. Thirty-eight years. He's had the door off twice. So... it isn't anything you did."
+  },
+  "cupboard_t5": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] This is about a kitchen cupboard. The people who sold the house this fall would like whoever has it now to know that it never did shut. Thirty-eight years. He's had the door off twice. So... it isn't anything you did."
+  },
+  "cupboard_t6": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] This is about a kitchen cupboard. The people who sold the house this fall would like whoever has it now to know that it never did shut. Thirty-eight years. He's had the door off twice. So... it isn't anything you did."
+  },
+  "sleigh_t4": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Three of you, now, have heard something go over, high up, with bells on it. So I tried the airport. There's nothing up there tonight, they said. They said it before I'd finished asking."
+  },
+  "sleigh_t5": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Three of you, now, have heard something go over, high up, with bells on it. So I tried the airport. There's nothing up there tonight, they said. They said it before I'd finished asking."
+  },
+  "sleigh_t6": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Three of you, now, have heard something go over, high up, with bells on it. So I tried the airport. There's nothing up there tonight, they said. They said it before I'd finished asking."
+  },
+  "snow_t7": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Still snowing. Eleven inches on the roof of my car. That's the official figure, since I'm the one who went out with the ruler. No wind to speak of. It's just coming straight down... and taking its time."
+  },
+  "snow_t8": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Still snowing. Eleven inches on the roof of my car. That's the official figure, since I'm the one who went out with the ruler. No wind to speak of. It's just coming straight down... and taking its time."
+  },
+  "snow_t9": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Still snowing. Eleven inches on the roof of my car. That's the official figure, since I'm the one who went out with the ruler. No wind to speak of. It's just coming straight down... and taking its time."
+  },
+  "roads_t7": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Roads. The hill road is shut. The river road is shut. The plow came by here at nine and waved, and he hasn't been back, so I'd call that one shut, too. If you're where you meant to be tonight, stay there. And if you're not... well. Somebody has a couch."
+  },
+  "roads_t8": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Roads. The hill road is shut. The river road is shut. The plow came by here at nine and waved, and he hasn't been back, so I'd call that one shut, too. If you're where you meant to be tonight, stay there. And if you're not... well. Somebody has a couch."
+  },
+  "roads_t9": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Roads. The hill road is shut. The river road is shut. The plow came by here at nine and waved, and he hasn't been back, so I'd call that one shut, too. If you're where you meant to be tonight, stay there. And if you're not... well. Somebody has a couch."
+  },
+  "piano_t7": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] A gentleman called about that record. Wouldn't leave a name. He says the piano wants tuning. The A, above the middle. And he's right, and now I can't stop hearing it. I asked if I should take it off. He said no... leave it on."
+  },
+  "piano_t8": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] A gentleman called about that record. Wouldn't leave a name. He says the piano wants tuning. The A, above the middle. And he's right, and now I can't stop hearing it. I asked if I should take it off. He said no... leave it on."
+  },
+  "piano_t9": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] A gentleman called about that record. Wouldn't leave a name. He says the piano wants tuning. The A, above the middle. And he's right, and now I can't stop hearing it. I asked if I should take it off. He said no... leave it on."
+  },
+  "record_t7": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] I don't know what this next one's called. There's no label on it. It came with the building. I've played it every Christmas Eve for nineteen years, and nobody's ever called to tell me."
+  },
+  "record_t8": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] I don't know what this next one's called. There's no label on it. It came with the building. I've played it every Christmas Eve for nineteen years, and nobody's ever called to tell me."
+  },
+  "record_t9": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] I don't know what this next one's called. There's no label on it. It came with the building. I've played it every Christmas Eve for nineteen years, and nobody's ever called to tell me."
+  },
+  "ruth_t7": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Messages. Ruth called. She's been trying her mother since six o'clock, and all she gets is a busy signal. If you're Ruth's mother... hang up the phone, dear. And it'll ring."
+  },
+  "ruth_t8": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Messages. Ruth called. She's been trying her mother since six o'clock, and all she gets is a busy signal. If you're Ruth's mother... hang up the phone, dear. And it'll ring."
+  },
+  "ruth_t9": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] Messages. Ruth called. She's been trying her mother since six o'clock, and all she gets is a busy signal. If you're Ruth's mother... hang up the phone, dear. And it'll ring."
+  },
+  "nurse_t7": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] To the night nurse, on the third floor. Your daughter has filmed the whole evening, so you can see it when you're home. It's four hours long. She says nothing much happens."
+  },
+  "nurse_t8": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] To the night nurse, on the third floor. Your daughter has filmed the whole evening, so you can see it when you're home. It's four hours long. She says nothing much happens."
+  },
+  "nurse_t9": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] To the night nurse, on the third floor. Your daughter has filmed the whole evening, so you can see it when you're home. It's four hours long. She says nothing much happens."
+  },
+  "party_t7": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] There's a party on line two. I can hear it going on, in the next room. I asked who was there. Who isn't, they said. I asked who I was talking to... and they went to find out. That was an hour ago. I haven't liked to hang up."
+  },
+  "party_t8": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] There's a party on line two. I can hear it going on, in the next room. I asked who was there. Who isn't, they said. I asked who I was talking to... and they went to find out. That was an hour ago. I haven't liked to hang up."
+  },
+  "party_t9": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] There's a party on line two. I can hear it going on, in the next room. I asked who was there. Who isn't, they said. I asked who I was talking to... and they went to find out. That was an hour ago. I haven't liked to hang up."
+  },
+  "cupboard_t7": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] This is about a kitchen cupboard. It never did shut. The people who sold the house this fall wanted somebody to tell you. He's had the door off twice, in all that time. It isn't anything you did."
+  },
+  "cupboard_t8": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] This is about a kitchen cupboard. It never did shut. The people who sold the house this fall wanted somebody to tell you. He's had the door off twice, in all that time. It isn't anything you did."
+  },
+  "cupboard_t9": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] This is about a kitchen cupboard. It never did shut. The people who sold the house this fall wanted somebody to tell you. He's had the door off twice, in all that time. It isn't anything you did."
+  },
+  "supper_t7": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] A man's just come in from work. His wife is up at four, so she went to bed a long time ago. He didn't want to wake her, so he's asked me to say this quietly. [very softly] Thank you for supper. [normal voice] ... I'll say it again at four."
+  },
+  "supper_t8": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] A man's just come in from work. His wife is up at four, so she went to bed a long time ago. He didn't want to wake her, so he's asked me to say this quietly. [very softly] Thank you for supper. [normal voice] ... I'll say it again at four."
+  },
+  "supper_t9": {
+   "voice": "Bill",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "[calm, dry, conversational, normal voice] A man's just come in from work. His wife is up at four, so she went to bed a long time ago. He didn't want to wake her, so he's asked me to say this quietly. [very softly] Thank you for supper. [normal voice] ... I'll say it again at four."
+  },
+  "tape_marv_easel_t4": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "If you want me, it's through the back, and there's a step down. There's a fellow on the easel in there, with no eyes. Don't mind him, that's me. So far I've got the cap."
+  },
+  "tape_marv_easel_t5": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.75,
+    "similarity_boost": 0.75
+   },
+   "text": "If you want me, it's through the back, and there's a step down. There's a fellow on the easel in there, with no eyes. Don't mind him, that's me. So far I've got the cap."
+  },
+  "tape_marv_easel_t6": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "If you want me, it's through the back, and there's a step down. There's a fellow on the easel in there, with no eyes. Don't mind him, that's me. So far I've got the cap."
+  },
+  "tape_marv_plants_t4": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "Your plants are out the back. There's a rope by the kitchen door. Take hold of that, and it takes you there. I've watered them. They put up with it. One of them won't have anything to do with me. That one's yours."
+  },
+  "tape_marv_plants_t5": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.75,
+    "similarity_boost": 0.75
+   },
+   "text": "Your plants are out the back. There's a rope by the kitchen door. Take hold of that, and it takes you there. I've watered them. They put up with it. One of them won't have anything to do with me. That one's yours."
+  },
+  "tape_marv_plants_t6": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "Your plants are out the back. There's a rope by the kitchen door. Take hold of that, and it takes you there. I've watered them. They put up with it. One of them won't have anything to do with me. That one's yours."
+  },
+  "tape_marv_stove_t4": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "The one with the red line through it is the stove. You can leave that one. I'll do the tea. I know what you think of my tea."
+  },
+  "tape_marv_stove_t5": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.75,
+    "similarity_boost": 0.75
+   },
+   "text": "The one with the red line through it is the stove. You can leave that one. I'll do the tea. I know what you think of my tea."
+  },
+  "tape_marv_stove_t6": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "The one with the red line through it is the stove. You can leave that one. I'll do the tea. I know what you think of my tea."
+  },
+  "tape_marv_cups_t4": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "There's six cups. If you count five, you're holding the other one. I've done that."
+  },
+  "tape_marv_cups_t5": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.75,
+    "similarity_boost": 0.75
+   },
+   "text": "There's six cups. If you count five, you're holding the other one. I've done that."
+  },
+  "tape_marv_cups_t6": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "There's six cups. If you count five, you're holding the other one. I've done that."
+  },
+  "tape_marv_side_t4": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "It says here to turn it over. There's nothing on the other side. I had a think about it, and I couldn't come up with anything else you'd need. Oh, spoons. They're in the drawer with the spoon on it."
+  },
+  "tape_marv_side_t5": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.75,
+    "similarity_boost": 0.75
+   },
+   "text": "It says here to turn it over. There's nothing on the other side. I had a think about it, and I couldn't come up with anything else you'd need. Oh, spoons. They're in the drawer with the spoon on it."
+  },
+  "tape_marv_side_t6": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.75
+   },
+   "text": "It says here to turn it over. There's nothing on the other side. I had a think about it, and I couldn't come up with anything else you'd need. Oh, spoons. They're in the drawer with the spoon on it."
+  },
+  "tape_marv_stove_t7": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "The one with the red line through it is the stove. You can leave that one. I'll do the tea. I know what you think of it."
+  },
+  "tape_marv_stove_t8": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.75,
+    "similarity_boost": 0.75
+   },
+   "text": "The one with the red line through it is the stove. You can leave that one. I'll do the tea. I know what you think of it."
+  },
+  "tape_marv_stove_t9": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.85,
+    "similarity_boost": 0.75
+   },
+   "text": "The one with the red line through it is the stove. You can leave that one. I'll do the tea. I know what you think of it."
+  },
+  "tape_marv_side_t7": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.75
+   },
+   "text": "It says here to turn it over. There's nothing on the other side. I had a think about it, and I couldn't come up with anything else you'd need. Spoons. They're in the drawer with the spoon on it."
+  },
+  "tape_marv_side_t8": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.75,
+    "similarity_boost": 0.75
+   },
+   "text": "It says here to turn it over. There's nothing on the other side. I had a think about it, and I couldn't come up with anything else you'd need. Spoons. They're in the drawer with the spoon on it."
+  },
+  "tape_marv_side_t9": {
+   "voice": "Marv",
+   "settings": {
+    "stability": 0.85,
+    "similarity_boost": 0.75
+   },
+   "text": "It says here to turn it over. There's nothing on the other side. I had a think about it, and I couldn't come up with anything else you'd need. Spoons. They're in the drawer with the spoon on it."
+  },
+  "nobody_1": {
+   "voice": "Angela",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.85
+   },
+   "text": "[light, curious, natural telephone voice] Hello?\n\n[waiting, friendly] Hello...?\n\n[turning away, softly, a little amused] There's nobody there."
+  },
+  "nobody_2": {
+   "voice": "Angela",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.85
+   },
+   "text": "[calm, warm, conversational, normal voice] Hello?\n\n[normal voice, a little slower] Hello?\n\n[quietly, to someone else in the room, smiling] Nobody there."
+  },
+  "nobody_3": {
+   "voice": "Angela",
+   "settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.85
+   },
+   "text": "[slightly out of breath, cheerful] Hello?\n\n[curious, softer] Hello, who is it?\n\n[aside, amused, casual] No, there's nobody there."
+  },
+  "nobody_4": {
+   "voice": "Angela",
+   "settings": {
+    "stability": 0.6,
+    "similarity_boost": 0.85
+   },
+   "text": "[calm, dry, conversational, normal voice] Hello?\n\n[calm, conversational] Hello?\n\n[calm, casual, to her husband across the room] There's nobody there."
+  }
+ }
+}

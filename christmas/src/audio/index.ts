@@ -1,4 +1,5 @@
 import type { Step, Walker } from '../core/walker';
+import type { Rolling } from './engine';
 import { Mains, type Volts } from './mains';
 import { Music } from './music';
 import type { World } from './neighborhood';
@@ -30,7 +31,13 @@ export class Sound {
   private sleep = 0;
   /** What was said before there was anything to say it to. */
   private taping = false;
+  private lamp = false;
   private within = 0;
+  /** Every visit has its own order of small things. */
+  private walk = 1 + Math.floor(1e6 * Math.random());
+  private startles = false;
+  /** When what flies over is nearest, by the page's clock. */
+  private passes = Infinity;
   /** Whether the payphone has rung in this visit. */
   private rang = false;
   private events = new AbortController();
@@ -80,6 +87,7 @@ export class Sound {
       scape.fade(1, 4);
       scape.camcorder.hold(this.taping, true);
       scape.home.within = this.within;
+      if (this.lamp) scape.lamp(true, false);
       this.scape = scape;
       if (this.wants) await this.music();
     } catch (e) { console.error('No sound:', e); return; }
@@ -108,6 +116,10 @@ export class Sound {
   /** Every frame: how fast the zoom motor turns, outward (nearer) positive, -1 to 1. 0 when still. */
   zoom(speed: number): void { if (this.running) this.scape?.camcorder.zoom(speed); }
 
+  /** The switch of the camcorder's lamp, on or off, as the hand has it; while it burns its bulb hisses, for whoever stands quite still. */
+  click(on: boolean): void { this.lamp = on; if (this.running) this.scape?.lamp(on, true); }
+  /** Every frame: where the signalman's engine is, and how fast it goes, 0 to 1; or nothing while it is not there. */
+  engine(at: Rolling | null): void { if (this.running) this.scape?.rolls(at); }
   /** The lens strikes the end of its travel: -1 the wide one, 1 the long one. */
   zoomEnd(which: -1 | 1): void { if (this.running) this.scape?.camcorder.zoomEnd(which); }
 
@@ -118,7 +130,7 @@ export class Sound {
   inside(how: number): void { this.within = how; if (this.scape) this.scape.home.within = how; }
 
   /** The power goes: call it at the very moment. Every circuit is silent until `back` names it, or `mains` is seen to bring it up from nothing. */
-  cut(): void { this.mains.cut(); if (this.running && this.scape?.cut(this.listener, !this.rang || Math.random() < AGAIN)) this.rang = true; }
+  cut(): void { this.startles = true; this.mains.cut(); if (this.running && this.scape?.cut(this.listener, !this.rang || Math.random() < AGAIN)) this.rang = true; }
 
   /** True while somebody rings the payphone in the dark, or is about to: until then no house should have its light back. Never without sound. */
   get calling(): boolean { return this.running && !!this.scape?.calling; }
@@ -126,8 +138,11 @@ export class Sound {
   /** One circuit has power again. */
   back(circuit: number): void { if (!this.mains.back(circuit)) return; if (this.running) this.scape?.back(circuit, this.listener); else this.scape?.hush(); }
 
+  /** A visitor has done something that a house answers to (world/deeds.ts): its name in that house. `been`: stood at its door for the first time. */
+  deed(house: string, name: string): void { if (this.running) this.scape?.deed(house, name); }
+
   /** Something passes very high up and far off for so many seconds. `from` is the side it comes from, counted as the walker's yaw is, or a place it comes over. */
-  bells(from: number | { x: number; z: number }, seconds: number): void { if (this.running) this.scape?.bells(from, seconds, this.listener); }
+  bells(from: number | { x: number; z: number }, seconds: number): void { this.passes = performance.now() + 500 * seconds - 800; if (this.running) this.scape?.bells(from, seconds, this.listener); }
 
   /** Whether the bell could strike this very moment. */
   get tolls(): boolean { return this.running && !!this.scape?.tolls; }
@@ -142,7 +157,11 @@ export class Sound {
     const { listener: l } = this, { position: p, velocity: v } = walker;
     l.x = p.x; l.y = p.y + 1.62; l.z = p.z; l.yaw = walker.yaw; l.pitch = walker.pitch; l.speed = Math.hypot(v.x, v.z);
     l.breaths = walker.body.breaths; l.effort = walker.body.effort;
-    l.breathing = walker.body.breathing; l.depth = walker.body.depth();
+    l.breathing = walker.body.breathing; l.depth = walker.body.depth(); l.air = walker.body.breath.now;
+    // It is warm in there, and whoever is startled holds his breath.
+    const { breath } = walker.body;
+    breath.warm = this.within; breath.seed = this.walk;
+    if (this.startles || performance.now() > this.passes) { breath.startle(); this.startles = false; this.passes = Infinity; }
     if (this.running && this.scape) this.scape.update(l, { gust, underfoot, cover, volts: mains }); else this.mains.update(mains);
   }
 

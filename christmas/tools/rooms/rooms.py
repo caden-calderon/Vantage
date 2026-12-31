@@ -404,7 +404,10 @@ def cottage(p: Mesh, k: float, hue: str) -> None:
     """A china house with a bulb in it: glazed, snow thick on its roof and lying round it, light in windows with bars, a chimney."""
     t = srgb(hue, "glaze")
     with at(p, scale=k):
-        p.lathe([(0.088, 0.0), (0.086, 0.006), (0.07, 0.01), (0.0005, 0.011)], "glaze", 12, tint=(1, 1, 1, 0))
+        n = 32  # the snow it stands in, not cut with a cup
+        t_ = np.arange(n + 1) / n * 2 * math.pi
+        edge = 1 + 0.035 * np.sin(3 * t_ + 1) + 0.02 * np.sin(7 * t_)
+        p.add(np.vstack([np.c_[q * edge * np.cos(t_), q * edge * np.sin(t_), np.full(n + 1, z)] for q, z in ((0.086, 0.0), (0.089, 0.003), (0.086, 0.0075), (0.076, 0.0105), (0.0005, 0.0115))]), [(j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i) for j in range(4) for i in range(n)], "glaze", (1, 1, 1, 0), smooth=True)
         p.bevel_box((-0.06, -0.045, 0), (0.06, 0.045, 0.082), 0.004, "glaze", t)
         for y, turn in ((-0.045, 1), (0.045, -1)):
             p.poly([(-0.058, y, 0.08), (0.058, y, 0.08), (0, y, 0.134)][::turn], "glaze", t)
@@ -426,7 +429,7 @@ def cards(c: Room, wide: float, n: int = 9) -> None:
     """Christmas cards over a string on a wall at y 0."""
     p, rng = c.p, c.rng
     sag = lambda x: -0.12 * (1 - (2 * x / wide) ** 2)
-    p.tube([(x, -0.008, sag(x)) for x in np.linspace(-wide / 2, wide / 2, 7)], 0.002, "cloth_plain", 3, srgb("#7a1c20", "cloth_plain"), caps=False)
+    p.tube([(x, -0.008, sag(x)) for x in np.linspace(-wide / 2, wide / 2, 15)], 0.002, "cloth_plain", 6, srgb("#7a1c20", "cloth_plain"), caps=False)
     for i in range(n):
         x = -wide / 2 + wide * (i + 0.6) / n + float(rng.uniform(-0.02, 0.02))
         w, h = (0.1, 0.14) if rng.random() < 0.6 else (0.14, 0.1)
@@ -473,7 +476,8 @@ def armchair(c: Room, dye: tuple[float, float, float], thrown: str = "", blanket
         rib = lambda i, j: dim(t, 0.72) if i in (0, 12) or j == 8 else dim(t, 1.0 if (i + j) % 2 else 0.93)
         sheets(p, y, rest, "wool", rib)
         q = y[7, 9:]  # a sleeve that hangs down beside it, cuff turned back
-        x, yy, z = q[-1]
+        x, yy, z = next((e for e in q[::-1] if e[2] > 0.235), q[0])  # from as low as it can start and still hang clear of the floor
+        z = max(float(z), 0.235)
         p.tube([(x - 0.012, yy - 0.05, z + 0.12), (x + 0.012, yy - 0.055, z + 0.03), (x + 0.014, yy - 0.06, z - 0.1), (x + 0.008, yy - 0.05, z - 0.19)], [0.024, 0.032, 0.029, 0.026], "wool", 9, dim(t, 0.95), caps=False)
         p.lathe([(0.0005, 0.004), (0.026, 0.0), (0.03, 0.006), (0.0305, 0.036), (0.027, 0.04)], "wool", 9, (x + 0.007, yy - 0.05, z - 0.2), dim(t, 0.72))
     if blanket:
@@ -1628,7 +1632,7 @@ def kidsroom(c: Room) -> None:
     z = 0.5 if bunk else 0.56
     for x, y, k, t, yaw, tie in ((0.72, d - 0.3, 1.0, "#8a5a30", 20, "#a02020"), (1.05, d - 0.33, 0.72, "#d0c4a8", -8, ""), (1.3, d - 0.28, 0.82, "#5a3420", 8, "#1e4a30")):
         with at(p, (x, y, z), yaw):
-            bear(p, srgb(t, "wool"), k, srgb(tie, "cloth_plain") if tie else None)
+            bear(p, srgb(t, "wool"), k, srgb(tie, "cloth_plain") if tie else None, fine=0)
     # Glow stars, stuck up by someone standing on the bed
     n = 0
     for _ in range(26):
@@ -2003,23 +2007,28 @@ def hall(c: Room) -> None:
 def boot(p: Mesh, t: Tint) -> None:
     """A winter boot: rubber foot with a welt and a heel, a shaft that leans, fleece at the top."""
     sole = [(0.036, -0.02), (0.038, 0.068), (0.025, 0.096), (0.0, 0.101), (-0.025, 0.096), (-0.038, 0.068), (-0.036, -0.02), (-0.045, -0.085), (-0.034, -0.136), (0.0, -0.158), (0.034, -0.136), (0.045, -0.085)]
-    n = len(sole)
+    n = 22  # drawn round without corners
+    k_ = np.array([*sole, *sole[:3]])
+    t_ = np.linspace(0, 12, n, endpoint=False)
+    i_, f_ = t_.astype(int), (t_ % 1)[:, None]
+    p0, p1, p2, p3 = (k_[(i_ + e) % 12] for e in (-1, 0, 1, 2))
+    sole = 0.5 * (2 * p1 + (p2 - p0) * f_ + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f_**2 + (3 * p1 - p0 - 3 * p2 + p3) * f_**3)
     v = np.array([(x * k, y * k + 0.002, z) for z, k in ((0.0, 1.0), (0.022, 1.04)) for x, y in sole])
     p.add(v, [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)], "rubber", PLAIN, smooth=True)
     p.poly(v[n:], "rubber")
     # Upper, from the sole to the ankle in four steps, then the shaft
     rows = []
-    for z, wide, y0, y1 in ((0.02, 1.0, -0.156, 0.098), (0.055, 0.98, -0.15, 0.1), (0.085, 0.86, -0.115, 0.098), (0.115, 0.92, -0.04, 0.094), (0.19, 0.98, -0.012, 0.1), (0.3, 1.1, -0.014, 0.106)):
-        a = np.arange(12) / 12 * 2 * math.pi
+    for z, wide, y0, y1 in ((0.02, 1.0, -0.156, 0.098), (0.045, 0.99, -0.154, 0.1), (0.066, 0.95, -0.14, 0.099), (0.085, 0.87, -0.112, 0.098), (0.103, 0.88, -0.07, 0.095), (0.125, 0.92, -0.034, 0.094), (0.19, 0.98, -0.012, 0.1), (0.3, 1.1, -0.014, 0.106)):
+        a = np.arange(n) / n * 2 * math.pi
         ring = np.c_[0.046 * wide * np.cos(a), (y0 + y1) / 2 + (y1 - y0) / 2 * np.sin(a)]
-        k = float(np.interp(z, [0.02, 0.055, 0.085, 0.115], [1, 0.85, 0.35, 0]))  # low down it is as wide as its sole
+        k = float(np.interp(z, [0.02, 0.055, 0.085, 0.12], [1, 0.85, 0.35, 0]))  # low down it is as wide as its sole
         ring = ring * (1 - k) + np.array(sole) * 0.985 * k
-        rows.append(np.c_[ring, np.full(12, z) + (0.012 * np.sin(a) if z > 0.25 else 0)])
-    m = 12
-    tone = np.repeat((0.8, 1.0, 1.05, 0.9, 1.0, 1.05), m)
-    p.add(np.vstack(rows), [(j * m + i, j * m + (i + 1) % m, (j + 1) * m + (i + 1) % m, (j + 1) * m + i) for j in range(5) for i in range(m)], "plastic", np.c_[np.clip(np.outer(tone, t[:3]), 0, 1), np.zeros(6 * m)], smooth=True)
-    p.lathe([(0.056, 0.285), (0.064, 0.295), (0.062, 0.312), (0.05, 0.312), (0.046, 0.29)], "wool", 10, (0, 0.046, 0), (0.8, 0.77, 0.7, 0))
-    disc(p, (0, 0.046, 0.288), 0.05, "wool", (0.12, 0.1, 0.09, 0), 8)
+        rows.append(np.c_[ring, np.full(n, z) + (0.012 * np.sin(a) if z > 0.25 else 0)])
+    m = n
+    tone = np.repeat((0.8, 0.95, 1.02, 1.05, 0.95, 0.92, 1.0, 1.05), m)
+    p.add(np.vstack(rows), [(j * m + i, j * m + (i + 1) % m, (j + 1) * m + (i + 1) % m, (j + 1) * m + i) for j in range(7) for i in range(m)], "plastic", np.c_[np.clip(np.outer(tone, t[:3]), 0, 1), np.zeros(8 * m)], smooth=True)
+    p.lathe([(0.056, 0.285), (0.064, 0.295), (0.062, 0.312), (0.05, 0.312), (0.046, 0.29)], "wool", 18, (0, 0.046, 0), (0.8, 0.77, 0.7, 0))
+    disc(p, (0, 0.046, 0.288), 0.05, "wool", (0.12, 0.1, 0.09, 0), 18)
 
 
 WEAVE = {"curtain": 6.0, "cloth_plain": 4.0, "wool": 2.0, "wallpaper": 1.6}

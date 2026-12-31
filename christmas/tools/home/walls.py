@@ -14,7 +14,8 @@ from things import at, ball, dim, quad, wall
 
 TRIM: Tint = (0.44, 0.425, 0.385, 0.1)
 """Enamel that was white in 1965."""
-DOORS: Tint = (0.5, 0.42, 0.35, 0.08)
+DOORS: Tint = (0.25, 0.44, 1.0, 0.12)
+"""On `oak`, whose picture is as red as a fox: this takes it back to birch under old varnish, as far as a tint can (blue ends at 1). Any redder and, a step from a lamp that itself has hardly any blue, a door glows like a coal."""
 BRASS = srgb("#a87c34", "metal")
 BRASS_C = srgb("#b08a40", "chrome")
 IVORY = srgb("#cfc4a4", "plastic")
@@ -89,11 +90,11 @@ def shell(a: Asset) -> None:
         a.floor(q, 0, room.floor)
     for h in HOLES.values():
         hole(p, h)
-        if h.kind == "door":  # an open leaf stops a body too
+        if h.kind in ("door", "back"):  # an open leaf stops a body too
             with along(p, h), at(p, *hinge(h)):
                 a.solid_box(0.04, -0.02, h.b - h.a - 0.04, 0.02)
         if h.kind not in ("window", "shut"):
-            lo, hi = (h.lo, h.hi) if h.kind != "front" else (-0.06, h.hi)
+            lo, hi = {"front": (-0.06, h.hi), "back": (h.lo, 7.66)}.get(h.kind, (h.lo, h.hi))
             strip = [(h.a, lo), (h.b, lo), (h.b, hi), (h.a, hi)] if h.along == "x" else [(lo, h.a), (hi, h.a), (hi, h.b), (lo, h.b)]
             a.floor(strip, 0, "wood")
     x0, y0, x1, y1 = ENTRY
@@ -110,7 +111,7 @@ def shell(a: Asset) -> None:
 
 def hole(p: Mesh, h: Hole) -> None:
     """Jambs, casings on the sides one sees, a sill board under a window, a leaf in a door."""
-    seen = (1,) if h.hi in (X0, Y0) or (h.kind == "shut" and h.lo < 0) and h.along == "y" else (-1,) if h.lo in (X1, Y1) else (-1, 1)
+    seen = (1,) if h.hi in (X0, Y0) or (h.kind == "shut" and h.lo < 0) and h.along == "y" else (-1,) if h.lo in (X1, Y1) or h is HOLES["coats"] else (-1, 1)
     with along(p, h):
         a, b, lo, hi, z0, z1 = h.a, h.b, h.lo, h.hi, h.z0, h.z1
         if h.kind == "window":
@@ -143,13 +144,13 @@ def hole(p: Mesh, h: Hole) -> None:
                 p.bevel_box((a - w - 0.03, y0, z0 - 0.022), (b + w + 0.03, y1, z0 + 0.003), 0.007, "trim", TRIM)
                 y0, y1 = sorted((y, y + s * k))
                 p.box((a - w, y0, z0 - 0.085), (b + w, y1, z0 - 0.022), "trim", TRIM, skip=back + "t")
-        if h.kind in ("door", "shut"):
+        if h.kind in ("door", "shut", "back"):
             hang(p, h)
         if h.kind == "cased":  # the bar between two floors
             mat, tint = ("oak", DOORS) if h.along == "y" else ("metal", BRASS)
             q = [(lo - 0.008, 0.0), (lo + 0.004, 0.006), ((lo + hi) / 2, 0.008), (hi - 0.004, 0.006), (hi + 0.008, 0.0)]  # from floor to floor: beside a narrower one there was nothing
             p.add(np.array([(x, y, z) for y, z in q for x in (a, b)]), [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(4)], mat, tint, smooth=True)
-        elif h.kind in ("door", "shut", "sliding", "bifold"):
+        elif h.kind in ("door", "shut", "sliding", "bifold", "back"):
             p.box((a, lo, 0), (b, hi, 0.006), "oak", dim(DOORS, 0.8), skip="blr")
 
 
@@ -179,18 +180,18 @@ def hang(p: Mesh, h: Hole) -> None:
     turn = {(-1, 1): h.swing, (-1, -1): -h.swing, (1, 1): 180 - h.swing, (1, -1): 180 + h.swing}[(h.hinge, h.into)]
     pivot = h.a + 0.02 if h.hinge < 0 else h.b - 0.02
     if h.swing == 0:
-        face = h.lo if h.lo in (X1, Y1) else h.hi  # shut: near the face of the room it is seen from
+        face = h.lo if h.lo in (X1, Y1) or h is HOLES["coats"] else h.hi  # shut: near the face of the room it is seen from
         s = 1 if face == h.lo else -1
         with at(p, (pivot, face + s * 0.03, 0), turn):
-            leaf(p, h.b - h.a - 0.04, h.z1 - 0.025, louvred=(h.a, h.b) == (6.40, 7.10))
+            leaf(p, h.b - h.a - 0.04, h.z1 - 0.025, louvred=(h.a, h.b) == (6.40, 7.10), sides=(s if turn % 360 else -s,))  # its other side nobody sees
         return
     with at(p, (pivot, face - h.into * 0.022, 0), turn):
-        leaf(p, h.b - h.a - 0.04, h.z1 - 0.025)
+        (back_leaf if h.kind == "back" else leaf)(p, h.b - h.a - 0.04, h.z1 - 0.025)
         for z in (0.2, 1.72):  # its hinges
             p.tube([(-0.002, h.into * (-1 if h.hinge > 0 else 1) * 0.02, z), (-0.002, h.into * (-1 if h.hinge > 0 else 1) * 0.02, z + 0.09)], 0.006, "metal", 5, BRASS)
 
 
-def leaf(p: Mesh, w: float, h: float, louvred: bool = False, tint: Tint = DOORS, mat: str = "oak", t: float = 0.0175) -> None:
+def leaf(p: Mesh, w: float, h: float, louvred: bool = False, tint: Tint = DOORS, mat: str = "oak", t: float = 0.0175, sides: tuple[int, ...] = (-1, 1)) -> None:
     """A flush door of 1965 from its hinge along x, birch veneer gone the colour of tea; knobs on both sides."""
     if louvred:
         m = 0.075
@@ -205,14 +206,55 @@ def leaf(p: Mesh, w: float, h: float, louvred: bool = False, tint: Tint = DOORS,
                 p.poly([(m, t * 0.7, z), (w - m, t * 0.7, z), (w - m, -t * 0.7, z + 0.045), (m, -t * 0.7, z + 0.045)], mat, dim(tint, 0.95))
                 p.poly([(m, t * 0.7, z), (m, -t * 0.7, z + 0.045), (w - m, -t * 0.7, z + 0.045), (w - m, t * 0.7, z)], mat, dim(tint, 0.95))
     else:
-        p.box((0, -t, 0.012), (w, t, h), mat, tint)
+        p.box((0, -t, 0.012), (w, t, h), mat, tint, skip="fk")
+        # What hands, shoulders and a tricycle have done to it in thirty years: pale where it is rubbed, grey round the knob, dark at its foot
+        x, z = np.meshgrid(np.array((0, 0.06, 0.22, 0.40, 0.56, 0.68, 0.76, 0.84, 0.92, 1.0)) * w, (0.012, 0.05, 0.16, 0.34, 0.60, 0.80, 0.90, 0.98, 1.08, 1.24, 1.60, h))
+        n, m = x.shape[1], x.shape[0]
+        for s in sides:
+            hand = np.exp(-(((x - w + 0.09) / 0.085) ** 2 + ((z - 1.02) / 0.15) ** 2))
+            low = np.clip((0.20 - z) / 0.19, 0, 1)
+            k = (1 - 0.34 * hand - 0.26 * low) * (1 + 0.07 * np.sin(x * 7 + s + w * 20) * np.sin(z * 2.3 + s * 2) + 0.05 * np.clip(z - 1.1, 0, 1))
+            hue = np.stack([tint[0] * k, tint[1] * k * (1 - 0.04 * hand), tint[2] * k * (1 - 0.10 * hand), np.full(x.shape, tint[3]) + 0.25 * hand + 0.1 * low], -1)
+            f = [(j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i)[::-s] for j in range(m - 1) for i in range(n - 1)]
+            p.add(np.stack([x, np.full(x.shape, s * t), z], -1).reshape(-1, 3), f, mat, hue.reshape(-1, 4))
     knobs(p, w - 0.06, 0.94, t)
+
+
+def back_leaf(p: Mesh, w: float, h: float, t: float = 0.0215) -> None:
+    """The kitchen's door to the yard: nine panes over two sunk panels, painted as often as the kitchen was; a bolt, a chain, a rubber lip along its foot, and round the knob the paint gone to wood."""
+    paint = srgb("#c9c4ae", "trim")
+    st, mid, low, top = 0.105, 0.98, 0.21, h - 0.115
+    for x0, z0, x1, z1 in ((0, 0.012, st, h), (w - st, 0.012, w, h), (st, 0.012, w - st, low), (st, mid - 0.075, w - st, mid + 0.055), (st, top, w - st, h), (w / 2 - 0.045, low, w / 2 + 0.045, mid - 0.075)):
+        p.box((x0, -t, z0), (x1, t, z1), "trim", dim(paint, 0.82 if z1 < 0.3 else 1.0))
+    for x0, x1 in ((st, w / 2 - 0.045), (w / 2 + 0.045, w - st)):  # panels: a sunk field, its edge falling in
+        a, b, c, e = x0, x1, low, mid - 0.075
+        for s in (-1, 1):
+            q = [(a, s * t, c), (b, s * t, c), (b, s * t, e), (a, s * t, e)] + [(a + 0.014, s * (t - 0.013), c + 0.014), (b - 0.014, s * (t - 0.013), c + 0.014), (b - 0.014, s * (t - 0.013), e - 0.014), (a + 0.014, s * (t - 0.013), e - 0.014)]
+            f = [(0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (4, 5, 6, 7)]
+            p.add(np.array(q), f if s < 0 else [k[::-1] for k in f], "trim", np.array([paint] * 4 + [dim(paint, 0.9)] * 4))
+    a, b, c, e = st, w - st, mid + 0.055, top
+    for k in (1, 2):
+        x, z = a + (b - a) * k / 3, c + (e - c) * k / 3
+        p.box((x - 0.011, -t * 0.8, c), (x + 0.011, t * 0.8, e), "trim", paint, skip="bt")
+        p.box((a, -t * 0.7, z - 0.011), (b, t * 0.7, z + 0.011), "trim", paint, skip="lr")
+    p.clear(points=[(a, 0, c), (b, 0, c), (b, 0, e), (a, 0, e)])
+    p.box((0.01, -t - 0.004, 0.004), (w - 0.01, -t, 0.04), "rubber")
+    raw = srgb("#8a6a48", "trim")
+    for s in (-1, 1):  # paint worn through where a hand goes
+        q = np.arange(16) / 16 * 2 * math.pi
+        p.poly([(w - 0.055 + (0.040 + 0.006 * math.sin(3 * v)) * math.cos(v), s * (t + 0.0004), 0.95 + (0.062 + 0.01 * math.sin(2 * v + 1)) * math.sin(v)) for v in q[::-s]], "trim", raw)
+        with at(p, (w - 0.055, s * t, 1.12), pitch=90 if s < 0 else -90):
+            p.lathe([(0.028, 0), (0.0275, 0.005), (0.024, 0.011), (0.0004, 0.0125)], "chrome", 18, tint=BRASS_C)
+    knobs(p, w - 0.055, 0.94, t)
+    with at(p, (0, -t, 0)):  # its chain, let down
+        p.bevel_box((w - 0.09, -0.008, 1.335), (w - 0.012, 0, 1.36), 0.003, "chrome", BRASS_C)
+        p.tube([(w - 0.082, -0.012, 1.345), (w - 0.084, -0.011, 1.27), (w - 0.080, -0.011, 1.19)], 0.0032, "chrome", 6, BRASS_C)
 
 
 def knobs(p: Mesh, x: float, z: float, t: float, sides: Sequence[int] = (-1, 1)) -> None:
     for s in sides:
         with at(p, (x, s * t, z), pitch=90 if s < 0 else -90):
-            p.lathe([(0.031, 0), (0.0305, 0.003), (0.0115, 0.009), (0.0115, 0.028), (0.026, 0.041), (0.0255, 0.053), (0.0005, 0.0625)], "chrome", 11, tint=BRASS_C)
+            p.lathe([(0.032, 0), (0.0295, 0.0045), (0.0118, 0.0085), (0.0112, 0.027), (0.0245, 0.0365), (0.0275, 0.0465), (0.0215, 0.0575), (0.0005, 0.0625)], "chrome", 14, tint=BRASS_C)
 
 
 def tread(x: float, y: float) -> float:

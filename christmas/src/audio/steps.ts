@@ -7,6 +7,8 @@ const LEVEL = db(-5.5);
 const SOFT = -6;
 /** Metres a second of an ordinary walk. */
 const WALK = 1.35;
+/** Decibels: the hollow under a tread against the boards themselves. More, and it is a drum. */
+const HOLLOW = -14;
 
 /** What lies under the boots, each 0 to 1: powder nobody has trodden, snow the plough and the cars have packed, bare black ice. */
 export interface Underfoot { deep: number; packed: number; ice: number }
@@ -22,18 +24,20 @@ const FLOORS: Record<Floor, { loud: number; rate: number; bright: number; until:
 
 /** What a house adds to a step in it: how its floors sound against others, whether its creaking boards are known, and the one just trodden on. */
 export interface Tread { loud: number; rate: number; boards: boolean; board: { board: Board; how: number } | null;
-  /** A stair: carpet on a box of thin boards. */
-  hollow?: boolean }
+  /** A stair, a box of thin boards: 0 the lowest tread, with next to nothing under it, to 1 the highest. */
+  hollow?: number;
+  /** Metres this foot has come up since the last one, or down if less than nothing. */
+  rise?: number }
 
 interface Touch { loud: number; rate: number; bright: number; side: number; from?: number; until?: number; rise?: number;
-  /** Hz and Q of a narrow voice in it: snow that squeaks. */
-  squeak?: number;
+  /** Hz: only what is under that, and most of it just there: a hollow under boards. */
+  boom?: number;
   /** Which of the recorded ones, where it is always the same. */
   which?: number }
 
 /**
  * Boots. On the packed road each step is two real ones laid over each other: the heel going in, then the ball of another step rolling over it.
- * In powder the leg sinks: slower, softer, and at the very end the snow under the sole is pressed so hard that it squeaks. On ice there is only a knock and a slip.
+ * In powder the leg sinks: slower and softer. On ice there is only a knock and a slip.
  * Indoors each floor has its own steps; the first few of them are wet, and for a minute water drips from the coat and the boots.
  */
 export class Steps {
@@ -55,15 +59,13 @@ export class Steps {
 
   private spread(by: number): number { return 1 + (this.random() - 0.5) * 2 * by; }
 
-  private crunch(row: keyof Steps['decks'], when: number, { loud, rate, bright, side, from = 0, until = 9, rise = from ? 0.035 : 0.009, squeak, which }: Touch): void {
+  private crunch(row: keyof Steps['decks'], when: number, { loud, rate, bright, side, from = 0, until = 9, rise = from ? 0.035 : 0.009, boom, which }: Touch): void {
     const { ctx } = this, cut = this.shelf.cuts(row)[which ?? this.decks[row].draw()];
     const source = this.shelf.source(ctx, row), tone = ctx.createBiquadFilter(), gain = ctx.createGain(), pan = ctx.createStereoPanner();
     const skip = cut.for * from, length = Math.min((cut.for - skip) / rate, until + 0.1);
     source.playbackRate.value = rate;
-    if (squeak) {
-      tone.type = 'bandpass'; tone.Q.value = 8;
-      tone.frequency.setValueAtTime(squeak * 0.82, when); tone.frequency.linearRampToValueAtTime(squeak * 1.12, when + Math.min(length, 0.2));
-    } else { tone.type = 'highshelf'; tone.frequency.value = 1900; tone.gain.value = bright + SOFT; }
+    if (boom) { tone.type = 'lowpass'; tone.Q.value = 7; tone.frequency.value = boom; }
+    else { tone.type = 'highshelf'; tone.frequency.value = 1900; tone.gain.value = bright + SOFT; }
     gain.gain.setValueAtTime(0, when);
     gain.gain.linearRampToValueAtTime(loud * LEVEL, when + rise);
     // Lifted off before the next one lands, so each step keeps its own shape.
@@ -83,19 +85,29 @@ export class Steps {
   }
 
   /** Heel and sole on a floor. */
-  private tread(on: Floor, now: number, effort: number, brisk: number, foot: number, side: number, house: Tread | null): void {
-    const { random } = this, { loud = 0, rate = 1 } = house ?? {}, f = { ...FLOORS[on], loud: FLOORS[on].loud + loud, rate: FLOORS[on].rate * rate }, hard = on !== 'carpet';
-    this.crunch(on, now, { loud: effort * db(f.loud + 2.5 * brisk) * this.spread(0.2), rate: foot * f.rate * this.spread(0.05) * (1 + 0.06 * brisk), bright: f.bright - SOFT - 4 + 2 * (random() - 0.5), side, until: f.until - 0.1 * brisk, rise: 0.004 });
+  private tread(on: Floor, now: number, pace: number, brisk: number, foot: number, side: number, house: Tread | null): void {
+    const { random } = this, { loud = 0, rate = 1, rise = 0 } = house ?? {}, f = { ...FLOORS[on], loud: FLOORS[on].loud + loud, rate: FLOORS[on].rate * rate }, hard = on !== 'carpet';
+    // A tread up or down is a fifth of a metre. However slowly one goes on stairs, every foot takes the whole of one's weight; going down it falls on it.
+    const climbs = clamp(rise / 0.2), falls = clamp(-rise / 0.2, 0, 1.3), effort = climbs + falls > 0.4 || house?.hollow !== undefined ? Math.max(pace, 0.86) : pace;
+    this.crunch(on, now, { loud: effort * db(f.loud + 2.5 * brisk + 3.5 * falls - 1.5 * climbs) * this.spread(0.2), rate: foot * f.rate * this.spread(0.05) * (1 + 0.06 * brisk) * (1 - 0.05 * falls), bright: f.bright - SOFT - 4 + 2 * (random() - 0.5) - 1.5 * climbs, side, until: f.until - 0.1 * brisk + 0.05 * climbs, rise: 0.004 + 0.008 * climbs });
+    // Down one comes on the ball of the foot, and then the heel. Up, the sole turns on the edge as it pushes off.
+    if (falls > 0.4) this.crunch(on, now + 0.085 - 0.02 * brisk + 0.02 * random(), { loud: effort * db(f.loud - 5) * this.spread(0.25), rate: foot * f.rate * 0.9 * this.spread(0.05), bright: f.bright - SOFT - 7, side: side * 1.1, until: 0.2, rise: 0.006 });
+    else if (climbs > 0.4 && random() < 0.6) this.crunch(on, now + 0.27 - 0.08 * brisk, { loud: effort * db(f.loud - 13) * this.spread(0.4), rate: foot * f.rate * 1.12, bright: f.bright - SOFT - 3, side: side * 1.1, from: 0.35, until: 0.13, rise: 0.05 });
     if (this.wet > 0.06) this.crunch('wet', now + 0.02 + 0.03 * random(), { loud: effort * db(f.wet) * this.wet ** 0.7 * this.spread(0.3), rate: (hard ? 1.15 : 0.8) * this.spread(0.1), bright: hard ? 2 : -9, side: side * 1.1, until: 0.12 + 0.12 * this.wet, rise: 0.02 });
-    if (house?.hollow && this.shelf.has('wood')) this.crunch('wood', now + 0.012, { loud: effort * db(f.loud - 4) * this.spread(0.25), rate: foot * 0.66 * this.spread(0.04), bright: -14 - SOFT, side, until: 0.26, rise: 0.012 });
-    if (house?.boards) this.board(house.board, now, effort, side);
+    // What lies under a tread: a shut box, deeper the further up it is. It answers to every foot, and most to one that comes down on it. Stone has none.
+    if (house?.hollow !== undefined && (on === 'wood' || on === 'carpet' || on === 'lino') && this.shelf.has('wood')) {
+      const boom = (168 - 46 * house.hollow) * this.spread(0.03);
+      this.crunch('wood', now + 0.008, { loud: effort * db(HOLLOW + loud + 3 * falls) * this.spread(0.12), rate: 0.58, bright: 0, boom, which: Math.floor(12 * house.hollow), side: side * 0.7, until: 0.3, rise: 0.008 });
+      if (!hard) this.crunch('wood', now + 0.012, { loud: effort * db(f.loud - 5) * this.spread(0.25), rate: foot * 0.66 * this.spread(0.04), bright: -14 - SOFT, side, until: 0.26, rise: 0.012 });
+    }
+    if (house?.boards || house?.board) this.board(house.board, now + (climbs > 0 ? 0.05 : 0), effort * db(3 * falls), side);
     // Now and then a board under it gives a little.
     else if (on !== 'concrete' && on !== 'tile' && random() < 0.07) this.crunch('creak', now + 0.06, { loud: effort * db(-23) * this.spread(0.4), rate: 0.75 * this.spread(0.12), bright: -5, side, until: 0.35, rise: 0.05 });
     this.wet *= 0.7;
   }
 
   /** A house whose boards are known: what gives here gave here before, and sighs again as the foot leaves it. */
-  private board(to: { board: Board; how: number } | null, now: number, effort: number, side: number): void {
+  private board(to: Tread['board'], now: number, effort: number, side: number): void {
     const left = this.stood, say = ({ board, how }: { board: Board; how: number }, when: number, loud: number, rate: number, from: number) =>
       this.crunch('creak', when, { which: board.voice, loud: effort * db(board.loud + loud) * how * this.spread(0.12), rate: board.rate * rate * this.spread(0.02), bright: -SOFT - 5, side: side * 0.6, from, until: 0.6, rise: 0.03 });
     this.stood = to;
@@ -125,8 +137,6 @@ export class Steps {
       const slow = 0.8 - 0.1 * clamp(under.deep) + 0.12 * brisk, until = 0.6 - 0.26 * brisk;
       this.crunch('deep', now, { loud: effort * db(-3) * this.spread(0.22), rate: foot * slow * this.spread(0.05), bright: -4.5 + 1.5 * random(), side, until, rise: 0.028 });
       this.crunch('deep', now + 0.17 - 0.07 * brisk, { loud: effort * 0.3 * this.spread(0.3), rate: foot * (slow + 0.12) * this.spread(0.07), bright: -3, side: side * 1.2, from: 0.15 + 0.15 * random(), until: until - 0.14, rise: 0.05 });
-      // The last centimetre.
-      if (random() < 0.8) this.crunch('packed', now + 0.27 - 0.1 * brisk + 0.05 * random(), { loud: effort * db(7) * this.spread(0.4), rate: 1.05 * this.spread(0.1), bright: 0, side: side * 1.1, from: 0.12, until: 0.13 + 0.07 * random(), rise: 0.03, squeak: 1250 * this.spread(0.16) });
       return;
     }
     const until = 0.5 - 0.24 * brisk, roll = (0.125 - 0.06 * brisk) * this.spread(0.25);

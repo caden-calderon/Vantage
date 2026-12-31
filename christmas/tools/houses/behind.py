@@ -58,19 +58,6 @@ def hose(h: House, x: float, z: float) -> None:
     cap(h, [(x + 0.195 * math.cos(q), -0.085, z - 0.035 + 0.207 * math.sin(q)) for q in arc], 0.12, 0.05, "hose")
 
 
-def pool(h: House, x: float, z0: float, r: float = 0.6) -> None:
-    """The children's paddling pool, stood against the wall with its bottom to us."""
-    lean, blue = math.radians(76), hue("#a9cbd8", "plastic")
-    y, z = -r * math.cos(lean) - 0.012, z0 + r * math.sin(lean)
-    n = 36 if h.fine else 12
-    with h.at((x, y, z), 0, math.degrees(lean)):
-        pressed(h, [(r - 0.02, -0.004), (r + 0.012, 0.0), (r + 0.012, 0.014), (r - 0.012, 0.022), (r - 0.05, 0.19), (r - 0.064, 0.204), (r * 0.66, 0.204), (r * 0.64, 0.19), (r * 0.44, 0.19), (r * 0.42, 0.204), (0, 0.204)], "plastic", n, blue)
-    arc = np.linspace(0.79 * math.pi, 0.21 * math.pi, 11)
-    cap(h, [(x + (r - 0.02) * math.cos(q), y + (r - 0.02) * math.sin(q) * math.cos(lean) - 0.085, z + (r - 0.018) * math.sin(q) * math.sin(lean) + 0.018) for q in arc], 0.18, 0.07, "pool")
-    if h.fine:
-        h.a.solid_box(x - r * 0.8, 2 * y - 0.15, x + r * 0.8, 0)
-
-
 def tub(h: House, x: float, z: float, r: float = 0.27) -> None:
     """A zinc wash tub on its nail."""
     n = 28 if h.fine else 10
@@ -80,6 +67,7 @@ def tub(h: House, x: float, z: float, r: float = 0.27) -> None:
         a = np.linspace(0, math.pi, 9)
         h.m.tube(np.stack([x + 0.05 * np.cos(a), 0 * a - 0.02, z + r + 0.008 + 0.045 * np.sin(a)], -1), 0.005, "metal", 6, ZINC, caps=False)
         h.m.tube([(x, 0, z + r + 0.044), (x, -0.035, z + r + 0.05)], 0.004, "metal", 6, hue("#8d8f90", "metal"))
+        h.a.solid_box(x - 0.8 * r, -0.2, x + 0.8 * r, 0)  # it hangs where faces are
     arc = np.linspace(0.72 * math.pi, 0.28 * math.pi, 7)
     cap(h, [(x + (r - 0.012) * math.cos(q), -0.1, z + (r - 0.014) * math.sin(q)) for q in arc], 0.17, 0.05, "tub")
 
@@ -160,4 +148,4 @@ def pots(h: House, x: float, z0: float) -> None:
             rimmed(m, first, wide=0.012)
 
 
-__all__ = ["Tint", "broom", "dial", "dishes", "hose", "pool", "pots", "trellis", "tub"]
+__all__ = ["Tint", "broom", "dial", "dishes", "hose", "pots", "trellis", "tub"]

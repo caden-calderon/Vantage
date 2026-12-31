@@ -6,6 +6,8 @@ import { airAt, heaven } from './light';
 /** One breath leaves as a short train of parcels that run into each other. The first goes fastest and carries most. When each leaves, as a share of the exhale: */
 const LEAVES = [0.03, 0.11, 0.2, 0.31];
 const PARCELS = LEAVES.length;
+/** By the nose both sides at once, and a little after. */
+const NOSTRILS = [0.03, 0.03, 0.2, 0.2];
 
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -24,22 +26,30 @@ export class Breath {
 
   /**
    * `out` counts breaths; it is past `from` of each while air leaves. `depth` is how much of this one shows, `period` how many seconds it takes,
-   * `effort` how hard it is blown.
+   * `effort` how hard it is blown; `nose` whether it comes that way: then it is two thin puffs that go down, one from each side.
    */
-  update(dt: number, eye: Vector3, ahead: Vector3, up: Vector3, walk: Vector3, gale: Vector3, out: number, from: number, depth: number, period: number, effort: number): void {
+  update(dt: number, eye: Vector3, ahead: Vector3, up: Vector3, walk: Vector3, gale: Vector3, out: number, from: number, depth: number, period: number, effort: number, nose = false): void {
     const b = (out % 1 - from) / (1 - from), k = Math.floor(out);
     // After a cut, a breath already half out is let go.
     if (k !== this.taken) { this.left = this.taken < 0 && b > 0 ? PARCELS : 0; this.taken = k; }
-    while (this.left < PARCELS && b > LEAVES[this.left]) {
+    const leaves = nose ? NOSTRILS : LEAVES;
+    while (this.left < PARCELS && b > leaves[this.left]) {
       const i = this.left++, p = this.parcels[i], late = i / (PARCELS - 1);
       if (depth < 0.02) { p.age = 99; continue; }
       p.at.copy(eye).addScaledVector(up, -0.078).addScaledVector(ahead, 0.05);
       const hard = (1.55 + 0.7 * effort) * (1 - 0.45 * late);
       p.speed.copy(walk).addScaledVector(ahead, hard).addScaledVector(up, -0.27 * hard);
+      if (nose) {
+        // Aside of the way one looks, and level.
+        const side = i % 2 ? 1 : -1, x = ahead.y * up.z - ahead.z * up.y, z = ahead.x * up.y - ahead.y * up.x;
+        p.at.x += 0.012 * side * x; p.at.z += 0.012 * side * z; p.at.addScaledVector(up, 0.012);
+        // No steeper than that, or it is gone under the edge of the picture before it shows.
+        p.speed.copy(walk).addScaledVector(ahead, 1.35 - 0.35 * late).addScaledVector(up, -0.3); p.speed.x += 0.2 * side * x; p.speed.z += 0.2 * side * z;
+      }
       p.age = p.gone = 0;
       p.full = depth * (1 - 0.45 * late);
       // Over well before the lungs are full again.
-      p.life = Math.min(2.6, period * 0.62) * (1 - 0.25 * late);
+      p.life = Math.min(nose ? 1.6 : 2.6, period * 0.62) * (1 - 0.25 * late);
     }
     const t = this.thickness.value;
     this.parcels.forEach((p, i) => {

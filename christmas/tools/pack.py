@@ -29,7 +29,9 @@ from scipy import ndimage
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "kit"))
+sys.path[:0] = [str(Path(__file__).resolve().parent / "kit"), str(Path(__file__).resolve().parent)]
+import headroom
+from layers import lifted
 from palette import BULB, NUMBER, PALETTE, SIZE, strength
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,11 +40,13 @@ PLAN = json.loads((ROOT / "plan/plan.json").read_text())
 W, D = PLAN["tile"]
 KINDS, COLORS = list(SIZE), list(BULB)
 LOTS = [lot["name"] for lot in PLAN["lots"]]
-INSIDE = {k: v for k, v in {"ladder_in": "ladder", "grandmother_in": "grandmother", "blue_in": "blue"}.items() if (KIT / f"{k}.npz").exists()}
+INSIDE = {f"{k}_in": k for k in sorted(LOTS, key=lambda n: ["ladder", "grandmother", "blue"].index(n) if n in ("ladder", "grandmother", "blue") else 3) if (KIT / f"{k}_in.npz").exists()}
 """Houses one can walk into have their inside as an asset of its own, in the same place, with light pictures of its own."""
 HOUSES = [*LOTS, *INSIDE]
+OUTSIDE = {"dark_in": 4.0}
+"""How many times more of the night and the street lamps falls into a house than truly would: where nothing else is lit, one has to find the door."""
 PARK = len(LOTS) + 1
-MOVING: set[str] = {"train_engine", "train_car", "swing_seat", "swing_seat_snow", "sky_deer", "sky_sleigh", "record_lp", "eve_before", "eve_after", "eve_gift", "eve_parcels"}
+MOVING: set[str] = {"train_engine", "train_car", "swing_seat", "swing_seat_snow", "sky_deer", "sky_sleigh", "record_lp", "eve_before", "eve_after", "eve_gift", "eve_parcels", "dark_glow", "back_ladder_earth", "back_dark_glow", *(f"{k}_spill" for k in LOTS), *(f"engineer_{k}" for k in ("engine", "tender", "boxcar", "gondola", "caboose", "star", "packet"))}
 """Drawn one by one, since they move."""
 TYPES = {"uint8": "u8", "uint16": "u16", "uint32": "u32", "int8": "i8", "int16": "i16", "float32": "f32", "float16": "f16"}
 missing: list[str] = []
@@ -162,6 +166,25 @@ def stand_in(name: str) -> tuple[dict[str, dict[str, np.ndarray]], dict]:
 
 
 cache: dict[str, tuple] = {}
+BUILT: dict[str, str] = {}
+
+
+def apart(name: str, near: dict[str, np.ndarray], stamp: str, info: dict) -> np.ndarray:
+    """Its points, with labels, drawings and stains lifted a millimetre off what they lie on (tools/layers.py), or rounding and distance would let the two take turns. Kept in out/apart, since a house takes half a minute."""
+    boxes = [(q["lo"], q["hi"]) for q in info.get("pieces", [])]
+    mark = hashlib.sha1((stamp + json.dumps(boxes) + hashlib.sha1((ROOT / "tools/layers.py").read_bytes()).hexdigest()).encode()).hexdigest()[:16]
+    kept = ROOT / "out/apart" / f"{name}.npz"
+    if kept.exists() and str((z := np.load(kept))["mark"]) == mark:
+        return z["pos"]
+    pos, moved = lifted(near["pos"], near["index"], np.array(list(PALETTE))[near["mat"]], near["tint"].astype(float), boxes)
+    pos = pos.astype(near["pos"].dtype)
+    kept.parent.mkdir(exist_ok=True)
+    new = kept.with_name(f"{name}.{os.getpid()}.npz")
+    np.savez(new, pos=pos, mark=mark)
+    new.replace(kept)
+    if moved:
+        print(f"{name}: {moved} points lifted off what they lay on")
+    return pos
 
 
 def asset(name: str) -> tuple[dict[str, dict[str, np.ndarray]], dict, dict[str, str]]:
@@ -175,7 +198,12 @@ def asset(name: str) -> tuple[dict[str, dict[str, np.ndarray]], dict, dict[str, 
                 part, _, what = k.partition("_")
                 parts.setdefault(part, {})[what] = z[k]
             stamp = {part: hashlib.sha1(a["pos"].tobytes() + a["corner"].tobytes()).hexdigest()[:16] for part, a in parts.items()}
-            cache[name] = parts, json.loads((KIT / f"{name}.json").read_text()), stamp
+            info = json.loads((KIT / f"{name}.json").read_text())
+            if "near" in parts:
+                parts["near"]["pos"] = apart(name, parts["near"], stamp["near"], info)
+                # Light knows a shape by its stamp, and the baker sees it lifted: this leads back to what it was built as.
+                BUILT[hashlib.sha1(parts["near"]["pos"].tobytes() + parts["near"]["corner"].tobytes()).hexdigest()[:16]] = stamp["near"]
+            cache[name] = parts, info, stamp
         else:
             cache[name] = (*stand_in(name), {})
     return cache[name]
@@ -191,7 +219,7 @@ def turn(yaw: float, scale: float = 1) -> np.ndarray:
     return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]]) * scale
 
 
-@numba.njit(cache=True)
+@numba.njit(cache=__name__ == "__main__")  # tools/light/world.py runs this text under another name, and must not leave its cache here
 def tipsify(index: np.ndarray, count: int, room: int = 16) -> np.ndarray:
     """Sander, Nehab and Barczak 2007: fans round one corner after another, preferring corners the card still remembers."""
     tris = len(index) // 3
@@ -324,7 +352,7 @@ def circuit(t: dict) -> int:
     """Whose fuse box it hangs on: 1 to 13 the houses, 14 the park, 15 to 19 the street lamps, 20 the little tree in the woods."""
     if t["asset"] == "streetlamp":
         return PARK + 1 + [o for o in PLAN["things"] if o["asset"] == "streetlamp"].index(t)
-    if t["asset"] == "little_spruce":  # on nobody's
+    if t["asset"] == "little_spruce" or t["asset"].startswith("paper_light"):  # on nobody's
         return PARK + 6
     return LOTS.index(t["lot"]) + 1 if t.get("lot") else PARK
 
@@ -336,14 +364,19 @@ def everything() -> list[tuple[dict, int, bool]]:
     return [(t, circuit(t), False) for t in [*houses, *PLAN["things"]]] + [({**t, "asset": t["kind"]}, PARK, True) for t in PLAN["trees"]]
 
 
+def spot(t: dict) -> str:
+    """As in tools/light/world.py: what its light is filed under."""
+    return f"{t['asset']}_{t['x']:.2f}_{t['z']:.2f}_{t['yaw']:.2f}"
+
+
 def corner_light(i: int, name: str, part: str, corners: np.ndarray) -> np.ndarray:
     """Light on a prop's corners as tools/light/things.py left it, or an even glow."""
-    f = LIGHT / "things" / f"{i:03d}_{name}.npz"
+    f = LIGHT / "things" / f"{(at := spot(PLAN['things'][i]))}.npz"
     if f.exists():
         z = np.load(f)
         if part in z.files:
             v = z[part]
-            if STAMPS.get(f"{i:03d}_{name}", {}).get(part) != asset(name)[2].get(part):
+            if STAMPS.get(at, {}).get(part) != asset(name)[2].get(part):
                 # The shape has changed since: the thing's mean light will do until it is worked out anew.
                 missing.append(f"light of {name} {i}")
                 v = np.tile(v[v.any(1)].mean(0), (corners.max() + 1, 1))
@@ -374,7 +407,7 @@ def deep(path: Path) -> np.ndarray:
     return unfilter(raw[:, 0].copy(), raw[:, 1:].copy()).reshape(h, w, 3, 2) @ np.array([256, 1])
 
 
-@numba.njit(cache=True)
+@numba.njit(cache=__name__ == "__main__")  # tools/light/world.py runs this text under another name, and must not leave its cache here
 def unfilter(kinds: np.ndarray, rows: np.ndarray) -> np.ndarray:
     h, n = rows.shape
     for y in range(h):
@@ -425,12 +458,19 @@ def measured(root: np.ndarray, step: int) -> tuple[np.ndarray, np.ndarray]:
     return out, np.pad(code, ((0, 0), (0, 0), (0, 1)))
 
 
+def fresh(name: str) -> bool:
+    """Whether what lies packed of an asset is newer than everything it is made of."""
+    out = OUT / f"{name}.crate"
+    of = [KIT / f"{name}.npz", KIT / f"{name}.json", LIGHT / f"{name}.json", ROOT / "tools/kit/palette.py", *LIGHT.glob(f"{name}_near_*.png"), *LIGHT.glob(f"{name}_far_*.png")]
+    return out.exists() and all(f.stat().st_mtime < out.stat().st_mtime for f in of if f.exists())
+
+
 def assets(names: list[str]) -> None:
     things = PLAN["things"]
     # A house alone in its own axes, with its own pictures of light.
     for house in HOUSES:
         lot = {"name": house}
-        if names and house not in names:
+        if (names and house not in names) or (not names and fresh(house)):
             continue
         parts, _, stamp = asset(house)
         arrays, heads = {}, {}
@@ -444,6 +484,8 @@ def assets(names: list[str]) -> None:
             most = known["most"]
             if any(known.get("hash", {}).get(p) != stamp[p] for p in ("near", "far")):
                 missing.append(f"light of {lot['name']}, which has changed since")
+            for p in ("near", "far"):
+                most[f"{p}_b"] = [v * OUTSIDE.get(house, 1.0) for v in most[f"{p}_b"]]
             baked = {p: {w: most[f"{p}_{w}"] for w in "ab"} for p in ("near", "far")} | ({"flames": True} if known.get("flames") else {})  # fires and candles kept apart from the lamps, see house.py
             for p in ("near", "far"):
                 for w in "ab":
@@ -490,7 +532,7 @@ def assets(names: list[str]) -> None:
             arrays |= a
         crate(OUT / f"yard_{g}.crate", arrays, {"parts": heads, "origin": origin.tolist(), "swap": 34 if g > len(LOTS) else 17})
     for name in sorted({t["kind"] for t in PLAN["trees"]} | {m for m in MOVING if (KIT / f"{m}.npz").exists()}):
-        if names and name not in names:
+        if (names and name not in names) or (not names and fresh(name)):
             continue
         parts, *_ = asset(name)
         arrays, heads = {}, {}
@@ -570,10 +612,109 @@ def rough_light(bulbs: np.ndarray, power: np.ndarray, lamps: list, height: np.nd
     return {"ground": np.repeat(np.repeat(ground, 8, 0), 8, 1), "air": air}
 
 
+def headrooms(height: np.ndarray) -> list[tuple[int, int, np.ndarray]]:
+    """By house and storey: how near a visitor's eyes are to something, wherever he stands."""
+
+    def one(k: int) -> list[tuple[int, int, np.ndarray]]:
+        lot = PLAN["lots"][k]
+        names = [n for n in (lot["name"], f"{lot['name']}_in") if (KIT / f"{n}.npz").exists()]
+        kept, asked = ROOT / f"out/headroom/{lot['name']}.npz", [KIT / f"{n}.npz" for n in names] + [ROOT / "plan/ground.npy", Path(headroom.__file__)]
+        if kept.exists() and all(kept.stat().st_mtime > f.stat().st_mtime for f in asked):
+            d = np.load(kept)
+            return [(k, int(u[1:]), d[u]) for u in d.files]
+        floors = [f for n in names for f in json.loads((KIT / f"{n}.json").read_text()).get("floors", [])]
+        y, x = np.meshgrid(headroom.Y[0] + headroom.CELL * (np.arange(headroom.SHAPE[0]) + 0.5), headroom.X[0] + headroom.CELL * (np.arange(headroom.SHAPE[1]) + 0.5), indexing="ij")
+        c, s = np.cos(lot["yaw"]), np.sin(lot["yaw"])
+        gx, gz = lot["x"] + x * c - y * s, lot["z"] - x * s - y * c
+        n, m = height.shape
+        ground = ndimage.map_coordinates(height, [(gz + D / 2) / D * n - 0.5, (gx + W / 2) / W * m - 0.5], order=1, mode="grid-wrap") - lot["y"]
+        made = headroom.rooms(KIT, names, floors, ground, [(q["lo"], q["hi"]) for n in names for q in json.loads((KIT / f"{n}.json").read_text()).get("pieces", [])])
+        kept.parent.mkdir(exist_ok=True)
+        np.savez_compressed(kept, **{f"s{int(up)}": far for up, far in made})
+        return [(k, int(up), far) for up, far in made]
+
+    with ThreadPoolExecutor(6) as pool:
+        return [r for some in pool.map(one, range(len(LOTS))) for r in some]
+
+
+def doable(asked: str, known: set[str]) -> bool:
+    """Whether a deed, `HOUSE/deed` of another house, `been:HOUSE`, `lit:HOUSE` or `flown` can ever come true. A house that is not built yet is believed, loudly."""
+    what, _, whose = asked.partition(":")
+    if whose:
+        return what in ("been", "lit") and whose in LOTS
+    house, _, deed = asked.partition("/")
+    if not deed:
+        return asked == "flown" or asked in known
+    f = KIT / f"{house}_in.json"
+    if house in LOTS and not f.exists():
+        print(f"NOT BUILT YET: {house}, whose deed {deed} is waited for", flush=True)
+        return True
+    return house in LOTS and deed in {d["name"] for d in json.loads(f.read_text()).get("deeds", [])}
+
+
+def done_as(asked: str, house: str) -> str:
+    """The name under which the page keeps that (asked in src/world/deeds.ts)."""
+    return f"{asked[5:]}/been" if asked.startswith("been:") else asked if asked == "flown" or "/" in asked else f"{house}/{asked}"
+
+
+def answers(name: str, info: dict, t: dict, lot: int, solids: list[dict]) -> tuple[list[dict], list[dict]]:
+    """What in a house answers to a visitor (Asset.piece, Asset.deed), in the page's axes; and marks the house's own `solids`, as the kit has them, that go with it."""
+    pieces, deeds, known = [], [], {d["name"] for d in info.get("deeds", [])}
+    near = asset(name)[0]["near"]
+    p, index = near["pos"], near["index"]
+    for q in info.get("pieces", []):
+        for asked in (q["when"], q.get("until")):
+            if asked and not doable(asked, known):
+                raise SystemExit(f"{name}: {q['name']} asks for {asked}, which is nothing anybody can do")
+        lo, hi = np.minimum(q["lo"], q["hi"]), np.maximum(q["lo"], q["hi"])
+        held = ((p >= lo) & (p <= hi)).all(1)[index].sum(1)
+        cut = int(((held > 0) & (held < 3)).sum())
+        if cut or not (held == 3).any():
+            # Loud, but it stops nobody else: the thing simply stays as it was built.
+            missing.append(what_ := f"{name}: the box of {q['name']} " + (f"cuts through {cut} triangles" if (held > 0).any() else "is empty") + ", left out")
+            print("PIECE LEFT OUT:", what_, flush=True)
+            continue
+        a, b = page(lo), page(hi)
+        pieces.append({"lot": lot, "name": q["name"], "lo": np.round(np.minimum(a, b), 4).tolist(), "hi": np.round(np.maximum(a, b), 4).tolist(), "does": q["does"], "when": q["when"], "takes": q["takes"]}
+                      | ({"until": q["until"]} if q.get("until") else {})
+                      | ({"hinge": [q["hinge"][0], -q["hinge"][1]], "turn": round(float(np.radians(q["turn"])), 5)} if q["does"] == "swings" else {}))
+        if q["does"] == "burns":
+            continue
+        done = done_as(q["when"], t["lot"])
+        for s in [s for s in solids if ((c := np.array(s.get("poly") or [s["at"]])) >= lo[:2] - 0.02).all() and (c <= hi[:2] + 0.02).all() and lo[2] - 0.5 < s.get("z", lo[2]) < hi[2]]:
+            s["from" if q["does"] == "comes" else "until"] = done
+            if q.get("until"):
+                s["until"] = done_as(q["until"], t["lot"])
+            if q["does"] == "swings":
+                w = np.radians(q["turn"])
+                h, m = np.array(q["hinge"]), np.array([[np.cos(w), np.sin(w)], [-np.sin(w), np.cos(w)]])
+                k = "poly" if "poly" in s else "at"
+                solids.append({x: v for x, v in s.items() if x != "until"} | {k: ((np.array(s[k]) - h) @ m + h).tolist(), "from": done})
+    for d in info.get("deeds", []):
+        if d["after"] and not doable(d["after"], known):
+            raise SystemExit(f"{name}: {d['name']} comes after {d['after']}, which is nothing anybody can do")
+        x0, y0, x1, y1 = d["box"]
+        deeds.append({"lot": lot, "name": d["name"], "box": [min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)], "on": d["on"], "upper": d["upper"]} | ({"after": d["after"]} if d["after"] else {})
+                     | ({"flash": {"at": page(np.array(d["flash"][0], float)).tolist(), "to": page(np.array(d["flash"][1], float)).tolist()} | ({"out": [page(np.array(v, float)).tolist() for v in d["flash"][2:4]]} if len(d["flash"]) > 3 else {})} if d["flash"] else {}))
+    return pieces, deeds
+
+
+def rails() -> dict:
+    """The signalman's two runs, in the page's axes before his lot is turned, and where the second leaves the house (src/world/rail.ts)."""
+    f = KIT / "engineer_in.json"
+    info = json.loads(f.read_text()) if f.exists() else {}
+    if "track" not in info or not all((OUT / f"engineer_{k}.crate").exists() for k in ("engine", "tender", "boxcar", "gondola", "caboose")):
+        return {}
+    track, garden = (np.array(info[k], float) for k in ("track", "garden"))
+    steps = np.linalg.norm(np.diff(garden, axis=0), axis=1)
+    out = float(steps[: int(np.argmax(garden[:, 1] > 7.62))].sum())
+    return {"rails": {"lot": LOTS.index("engineer"), "track": np.round(page(track[::2]), 4).tolist(), "garden": np.round(page(garden[::2]), 4).tolist(), "out": round(out, 3)}}
+
+
 def world() -> None:
     height = np.load(ROOT / "plan/ground.npy")
     kind = np.load(ROOT / "plan/kind.npy")
-    bulbs, power, looks, solids, sounds, lamps, floors, steam, mirrors, spins, eve = [], [], [], [], [], [], [], [], [], [], []
+    bulbs, power, looks, solids, sounds, lamps, floors, steam, mirrors, spins, eve, pieces, deeds = [], [], [], [], [], [], [], [], [], [], [], [], []
     for t, c, tree in everything():
         if tree and "scale" in t and not (KIT / f"{t['asset']}.npz").exists() and t["where"] == "woods":
             solids.append({"at": [t["x"], t["z"]], "r": round(0.3 * t["scale"], 2), "top": 9})
@@ -587,7 +728,7 @@ def world() -> None:
             looks.append([*way, KINDS.index(b["kind"]), COLORS.index(b["color"]), c, b["blink"], b["dead"], b["buried"], b["clear"], b["string"]])
             power.append((0, 0, 0) if b["dead"] else strength(b["kind"], b["color"]))
         for lamp in info["lamps"]:
-            if lamp["kind"] == "window":  # only for tools/light
+            if lamp["kind"] == "window" or lamp.get("room") == "only light":  # only for tools/light
                 continue
             y = 0.2126 * lamp["color"][0] + 0.7152 * lamp["color"][1] + 0.0722 * lamp["color"][2]
             rgb = [v / y * lamp["much"] for v in lamp["color"]]
@@ -597,12 +738,16 @@ def world() -> None:
                 looks.append([0, -1, 0, len(KINDS), 0, c, 0, 0, 0, 0, 0])
                 power.append((0, 0, 0))
             lamps.append((put(lamp["at"]), rgb, lamp["kind"] == "sodium", lamp["kind"], c, lamp["size"], lamp.get("room", "")))
-        for s in info["solids"]:
+        blocks = [dict(s) for s in info["solids"]]
+        if info.get("pieces") or info.get("deeds"):
+            some, more = answers(info["name"], info, t, LOTS.index(t["lot"]), blocks)
+            pieces, deeds = pieces + some, deeds + more
+        for s in blocks:
             if "poly" in s:
-                solids.append({"poly": [[round(float(v[0]), 3), round(float(v[2]), 3)] for v in (put([*q, 0]) for q in s["poly"])], "top": s.get("top", 9)} | ({"y": round(t["y"] + s["z"], 3)} if "z" in s else {}))
+                solids.append({"poly": [[round(float(v[0]), 3), round(float(v[2]), 3)] for v in (put([*q, 0]) for q in s["poly"])], "top": s.get("top", 9)} | ({"y": round(t["y"] + s["z"], 3)} if "z" in s else {}) | {q: s[q] for q in ("until", "from") if q in s})
             else:
                 v = put([*s["at"], 0])
-                solids.append({"at": [round(float(v[0]), 3), round(float(v[2]), 3)], "r": round(s["r"] * t["scale"], 3), "top": s.get("top", 9)} | ({"y": round(t["y"] + s["z"], 3)} if "z" in s else {}))
+                solids.append({"at": [round(float(v[0]), 3), round(float(v[2]), 3)], "r": round(s["r"] * t["scale"], 3), "top": s.get("top", 9)} | ({"y": round(t["y"] + s["z"], 3)} if "z" in s else {}) | {q: s[q] for q in ("until", "from") if q in s})
         for s in info.get("floors", []):
             v = [put([*q, s["z"]]) for q in s["poly"]]
             floors.append({"poly": [[round(float(q[0]), 3), round(float(q[2]), 3)] for q in v], "y": round(float(v[0][1]), 3), "kind": s["kind"], "circuit": c})
@@ -657,13 +802,15 @@ def world() -> None:
         arrays["cover"] = np.nan_to_num(baked["cover"], nan=0, posinf=0).astype(np.float16)
     arrays["bulb_at"], arrays["bulb_look"] = bulbs, looks
     arrays["lamp"] = np.array([[*at, *rgb, c, size, ["porch", "table", "ceiling", "candle", "fire", "tv", "figure", "sodium"].index(k)] for at, rgb, _, k, c, size, _ in lamps], np.float32)
+    rooms = headrooms(height)
+    arrays |= {f"room_{i}": far for i, (_, _, far) in enumerate(rooms)}
     kinds = sorted({t["kind"] for t in PLAN["trees"]})
     trees = [[kinds.index(t["kind"]), t["x"], t["y"], t["z"], t["yaw"], t["scale"]] for t in PLAN["trees"]]
     arrays["trees"] = np.array(trees, np.float32)
-    head = {"tile": [W, D], "lots": PLAN["lots"], "pond": PLAN["pond"], "road": PLAN["road"], "trails": PLAN.get("trails", []), "kinds": kinds, "most": [round(v, 5) for v in most], "solids": solids, "floors": floors, "mirrors": mirrors, "spins": spins, "eve": eve, "insides": [[k, LOTS.index(v)] for k, v in INSIDE.items()], "sounds": sounds, "steam": steam,
+    head = {"tile": [W, D], "lots": PLAN["lots"], "pond": PLAN["pond"], "road": PLAN["road"], "trails": PLAN.get("trails", []), "cleared": PLAN.get("cleared", []), "prints": PLAN.get("prints", []), "kinds": kinds, "most": [round(v, 5) for v in most], "solids": solids, "pieces": pieces, "deeds": deeds, "hangs": PLAN.get("hangs", []), **rails(), "floors": floors, "rooms": {"cell": headroom.CELL, "most": headroom.MOST, "deep": headroom.IN, "corner": [headroom.X[0], headroom.Y[0]], "of": [[lot, up] for lot, up, _ in rooms]}, "mirrors": mirrors, "spins": spins, "eve": eve, "insides": [[k, LOTS.index(v)] for k, v in INSIDE.items() if (OUT / f"{k}.crate").exists()], "sounds": sounds, "steam": steam,
             "things": [{k: t[k] for k in ("asset", "lot", "x", "y", "z", "yaw") if k in t} for t in PLAN["things"]], "moving": sorted(m for m in MOVING if (OUT / f"{m}.crate").exists()), "yards": sorted(int(f.stem.split("_")[1]) for f in OUT.glob("yard_*.crate")),
             "bulbs": {"kinds": [*KINDS, "sodium"], "size": [*(SIZE[k] for k in KINDS), [0.1, 0.24]], "strength": [*([strength(k, c) for c in COLORS] for k in KINDS), [SODIUM]]},
-            "palette": [[s.metres, s.rough, ["matt", "snow", "lit", "screen", "cloth", "leaf"].index(s.kind)] for s in PALETTE.values()], "glow": GLOW}
+            "reflects": NUMBER["cat_eye"], "palette": [[s.metres, s.rough, ["matt", "snow", "lit", "screen", "cloth", "leaf"].index(s.kind)] for s in PALETTE.values()], "glow": GLOW}
     crate(OUT / "world.crate", arrays, head)
     print(f"world: {len(bulbs)} bulbs, {len(lamps)} lamps, {len(solids)} solids, {len(trees)} trees, {len(sounds)} sounds; ground light up to {most}")
 
@@ -679,19 +826,24 @@ def textures() -> None:
 
     def one(job: tuple[int, str, str]) -> None:
         i, name, kind = job
-        source, out = KIT / f"tex/{name}_{kind}.png", OUT / f"tex/{i:02d}_{kind}.avif"
+        source = KIT / f"tex/{name}_{kind}.png"
+        if not source.exists():  # announced in the palette, not made yet (tools/kit/textures.py): nobody else has to wait for it
+            missing.append(f"picture of {name}")
+            source = KIT / f"tex/plastic_{kind}.png"
+        out = OUT / f"tex/{i:02d}_{kind}.avif"
         if packed.get(f"{i}{kind}") == name and out.exists() and out.stat().st_mtime > source.stat().st_mtime:
             return
         im = Image.open(source).convert("RGB").resize((SIDE, SIDE), Image.LANCZOS)
         picture(out, np.asarray(im), 80 if kind == "c" else 86)
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(one, [(i, n, k) for i, n in enumerate(PALETTE) for k in "cn"]))
-    note.write_text(json.dumps({f"{i}{k}": n for i, n in enumerate(PALETTE) for k in "cn"}))
+    note.write_text(json.dumps({f"{i}{k}": n for i, n in enumerate(PALETTE) for k in "cn" if (KIT / f"tex/{n}_{k}.png").exists()}))
 
 
 args = sys.argv[1:]
 names = [a for a in args if a not in ("world", "assets", "textures")]
-if not args or "textures" in args:
+# Always: the page asks for as many as the palette has, and what has not changed costs nothing.
+if not args or "textures" in args or "world" in args or names:
     textures()
 if not args or "assets" in args or names:
     assets(names)

@@ -1,4 +1,5 @@
 import { PerspectiveCamera } from 'three/webgpu';
+import { Gait } from '../core/gait';
 import { seeded } from '../core/random';
 import { type Step, Walker } from '../core/walker';
 import { heard } from './heard';
@@ -6,10 +7,12 @@ import { Sound } from './index';
 import { Mains } from './mains';
 import { Music } from './music';
 import type { World } from './neighborhood';
-import type { Source } from './place';
+import { type Source, round } from './place';
+import { type Ground, known } from './floors';
 import { HOUSES as OPEN, Rooms } from './open';
-import { AMBIENCE, LATER, MUSIC, Shelf, smooth } from './shelf';
-import { Soundscape } from './soundscape';
+import { AMBIENCE, LATER, MUSIC, RARE, Shelf, smooth } from './shelf';
+import { HAPPENS } from './things';
+import { type Listener, Soundscape } from './soundscape';
 import type { Underfoot } from './steps';
 import type { Lot } from './stories';
 import { openCrate } from '../world/crate';
@@ -17,12 +20,20 @@ import { openCrate } from '../world/crate';
 type Spot = [x: number, z: number, yaw: number, pitch: number];
 /** What scripts/listen.mjs can play: where it starts, how long it lasts, and which keys go down (or up, with a minus) when. */
 interface Scenario { at: Spot; seconds: number; keys?: [number, string][]; only?: 'near' | 'world' | 'things' | 'music'; under?: Underfoot; cover?: number | ((t: number) => number);
+  /** What has been done in a house, and when; when the camcorder's lamp goes on and off; and whether the signalman's train runs. */
+  deeds?: [at: number, house: string, name: string][]; lamp?: [on: number, off: number]; rolls?: 'track' | 'garden'; leaps?: number[];
+  /** Decibels on every step indoors, to compare. */
+  boots?: number;
+  /** Another sound for one of those that answer to a deed (HAPPENS), to compare: which deed, what it says, and what instead. */
+  instead?: [key: string, what: string, by: string];
   /** Moves without walking, for what is heard along a way. */
   glide?: (t: number) => Spot;
   /** When the power goes. It comes back as it does on the page. */
   cut?: number; bells?: [at: number, from: number, seconds: number]; horn?: number;
   /** What passes over as world/omen.ts sends it: when, and from which side of where one looks. */
   over?: [at: number, side: -1 | 1];
+  /** One house without its light, from when to when. */
+  off?: [house: string, from: number, to: number];
   /** Somebody rings in the dark, and the houses wait for it as they do on the page. */
   rings?: boolean;
   /** When midnight strikes. */
@@ -34,7 +45,9 @@ interface Scenario { at: Spot; seconds: number; keys?: [number, string][]; only?
   /** When the camcorder is taken up, and put down again. How fast the lens moves, when it strikes an end, how hard it searches. */
   hold?: [up: number, down?: number]; zoom?: (t: number) => number; ends?: [at: number, which: -1 | 1][]; focus?: (t: number) => number;
   /** A way on foot in a house's own axes, each point with the seconds one stands there. Who goes through the front door is inside. */
-  way?: { house: string; points: Point[] } }
+  way?: { house: string; points: Point[] };
+  /** Turned from the nearest thing of a kind by so many degrees, wherever one stands: 0 looks at it, 90 has it on the right, 180 behind; and by how many degrees one goes on turning in a second. */
+  facing?: [kind: string, degrees: number, asecond?: number] }
 /** A place in a house, the seconds one stands there, and how high over its ground floor that is. */
 type Point = [right: number, back: number, stay: number, up?: number];
 
@@ -91,7 +104,10 @@ const comes = (x: number, z: number, yaw: number, side: number): { x: number; z:
 const before = ({ lots }: Plan, i: number, side: number, off: number): Spot => { const l = lots[i]; return [l.x + side * Math.cos(l.yaw) + off * Math.sin(l.yaw), l.z - side * Math.sin(l.yaw) + off * Math.cos(l.yaw), l.yaw, 0]; };
 const there = (t: number, a: number, b: number, c: number, d: number) => smooth(a, b, t) * (1 - smooth(c, d, t));
 
-/** Where one is on such a way, and which way one looks. */
+/** Metres from one foot to the next on the flat; and on stairs, where every tread gets one, how deep a tread is and how fast one climbs. */
+const STRIDE = 0.62, TREAD = 0.235, CLIMB = 0.46;
+
+/** Where one is on such a way, and which way one looks; `gone` is counted in steps. */
 function along(lot: Lot, points: Point[], pace = 0.95): (t: number) => { spot: Spot; right: number; back: number; high: number; speed: number; gone: number } {
   return (t) => {
     let gone = 0;
@@ -101,12 +117,22 @@ function along(lot: Lot, points: Point[], pace = 0.95): (t: number) => { spot: S
       const turn = next ? Math.atan2(next[0] - r, next[1] - b) : 0;
       if (t < stay || !next) return at(r, b, turn, 0);
       t -= stay;
-      const far = Math.hypot(next[0] - r, next[1] - b), took = far / pace;
-      if (t < took) { const k = t / took; gone += far * k; return at(r + (next[0] - r) * k, b + (next[1] - b) * k, turn, pace, k); }
-      t -= took; gone += far;
+      const far = Math.hypot(next[0] - r, next[1] - b), climbs = (next[3] ?? 0) !== up, v = climbs ? CLIMB : pace, took = far / v, steps = far / (climbs ? TREAD : STRIDE);
+      if (t < took) { const k = t / took; gone += steps * k; return at(r + (next[0] - r) * k, b + (next[1] - b) * k, turn, v, k); }
+      t -= took; gone += steps;
     }
   };
 }
+
+/** Where each voice is judged from, and what has to have happened. */
+const VOICES: Record<string, { kind: Source['kind']; house: string; seconds: number; deeds?: Scenario['deeds']; points: Point[] }> = {
+  answering: { kind: 'answering', house: 'blue', seconds: 32, deeds: [[0.5, 'blue', 'call']], points: [[2.4, 5.9, 90], [2.4, 6, 0]] },
+  night: { kind: 'nightradio', house: 'couple', seconds: 45, points: [[3.8, 5.5, 90], [3.8, 5.6, 0]] },
+  tape: { kind: 'tape', house: 'dark', seconds: 34, points: [[0, 1.8, 2], [2, 1.1, 90], [2.1, 1.1, 0]] },
+  bench: { kind: 'benchradio', house: 'engineer', seconds: 24, points: [[0.4, 2.4, 1], [-1.4, 2.4, 90], [-1.5, 2.4, 0]] },
+  line: { kind: 'line', house: 'grandmother', seconds: 22, points: [[2.86, 1.75, 1], [2.4, 3.3, 90], [2.4, 3.4, 0]] },
+  baby: { kind: 'babyphone', house: 'ladder', seconds: 12, points: [[-0.7, 4, 90], [-0.7, 4.1, 0]] },
+};
 
 /** The lens as the wheel moves it (world/zoom.ts): run up in a few hundredths of a second, run down as fast. */
 const run = (t: number, from: number, to: number) => (t < from ? 0 : t < to ? 1 - Math.exp(-(t - from) * 14) : Math.max(0, Math.exp(-(t - to) * 14) - 0.01));
@@ -127,7 +153,17 @@ export function scenarios(plan: Plan): Record<string, Scenario> {
   const upstairs: Scenario['way'] = { house: 'grandmother', points: [[-0.1, 0.9, 4], [0.5, 1.2, 0], [0.5, 1.45, 0], [0.5, 4.27, 1, 2.7], [0.5, 4.7, 4, 2.7], [-0.6, 4.7, 0, 2.7], [-2.2, 3.6, 16, 2.7], [-0.6, 4.7, 0, 2.7], [1.5, 4.7, 0, 2.7], [2.75, 3, 14, 2.7], [1.5, 4.7, 0, 2.7], [0.5, 4.7, 0, 2.7], [0.5, 4.27, 0, 2.7], [0.5, 1.45, 0], [0.5, 1.1, 90]] };
   // His: the entry, the living room, the kitchen, the passage, the bath, the bedroom, and into her room.
   const his: Scenario['way'] = { house: 'blue', points: [[0, -4, 1], [0, 0.6, 0], [-0.2, 1.3, 6], [1.5, 1.45, 0], [2.6, 2.4, 14], [3.6, 3.6, 0], [2.6, 5.4, 14], [0.4, 4.6, 0], [-0.5, 4.5, 3], [-0.95, 6, 5], [-0.95, 4.6, 0], [-2.6, 5, 8], [-0.6, 4.5, 0], [-0.5, 2.55, 2], [-2.4, 1.8, 90]] };
+  // The new ones, read off their floors: through every room and out again.
+  const through: Record<string, Point[]> = {
+    couple: [[0, -4, 1], [0, 0.6, 0], [0, 1.6, 6], [2.5, 2.6, 8], [1.2, 3.6, 0], [1.2, 5.4, 8], [-1.2, 5.6, 5], [-1.72, 4.4, 0], [-1.72, 3.7, 0], [-3.7, 3.7, 0], [-3.7, 5.6, 6], [-3.7, 3.7, 0], [-5.8, 3.7, 0], [-6.6, 2.6, 60]],
+    dark: [[0, -4, 1], [0, 0.6, 0], [0, 1.8, 8], [1.7, 1.85, 6], [1.7, 4.4, 6], [4.2, 4.5, 0], [6, 4.5, 8], [4.2, 4.5, 0], [0.8, 4.2, 0], [-1.15, 4.2, 0], [-1.15, 5.8, 6], [-1.15, 4.2, 0], [-6, 4.2, 60]],
+    engineer: [[0, -4, 1], [0, 0.6, 0], [0.4, 1.4, 5], [2.0, 1.7, 12], [2.05, 5, 0], [2.4, 6.8, 6], [0.6, 7, 0], [0.6, 4, 0], [0.2, 2.5, 0], [-2.2, 2.45, 60]],
+  };
+  const inside = (house: string, more: Partial<Scenario> = {}): Scenario => ({ at: street, seconds: 80, real: true, way: { house, points: through[house] }, ...more });
   const hers = (seconds: number, kinds: string[], points: Point[], more: Partial<Scenario> = {}): Scenario => ({ at: street, seconds, real: true, only: 'things', kinds, way: { house: 'grandmother', points }, ...more });
+  const PARTY: Point[] = [[0, -9, 2], [0, -1, 3], [0, 1.6, 5], [2.4, 1.8, 0], [3, 2.6, 12], [1.8, 1.8, 0], [-0.2, 2, 0], [-0.2, 5.6, 0], [-3.4, 5.6, 5], [-4.6, 3.4, 0], [-7.6, 3.4, 12], [-4.6, 3.4, 0], [-3.4, 5.6, 2], [-0.4, 5.6, 0], [2.4, 6.2, 5], [-0.2, 5.6, 0], [-0.8, 7.4, 0], [-0.8, 11.5, 90], [-0.8, 12, 0]];
+  const TEACHERS: Point[] = [[0, -4, 1], [0, 0.6, 0], [-0.4, 1.1, 4], [-3.2, 1.2, 0], [-3.4, 3.2, 9], [-3.2, 1.2, 0], [-1.2, 1.2, 0], [-1.2, 1.9, 0], [-1.2, 5.1, 0, 2.7], [-0.2, 5.6, 8, 2.7], [-1.2, 5.3, 0, 2.7], [-1.2, 5.1, 0, 2.7], [-1.2, 1.9, 0], [-1.2, 1.2, 0], [-3.2, 1.2, 0], [-3.2, 6, 1], [-0.8, 6, 90], [-0.8, 7, 0]];
+  const BACKS: Record<string, Point[]> = Object.fromEntries(([['ladder', -0.9, 7.5, 0.4, 5.6], ['grandmother', 0.3, 7.3, 0.4, 5.8], ['blue', 0.2, 7.3, 1.6, 5.6], ['couple', 1.3, 7.8, 2.4, 5.8], ['dark', 1.5, 7.4, 2.4, 5.2], ['candles', 1.6, 8, 3, 5.8], ['engineer', 2.2, 8.2, 3.4, 5.8], ['party', -0.8, 7.8, -0.4, 4.4]] as const).map(([n, r, b, x, y]) => [n, [[x, y, 9], [r, b - 0.6, 5], [r, b + 1.6, 10], [r, b - 0.6, 1], [x, y, 9]]]));
   return {
     // As it comes.
     street: { at: street, seconds: 24, keys: [[1, W], [16, `-${W}`]] },
@@ -139,6 +175,8 @@ export function scenarios(plan: Plan): Record<string, Scenario> {
     woodswalk: { at: [-20, 100, 0, 0], seconds: 24, cover: 0.9, under: POWDER, keys: [[2, W], [18, `-${W}`]] },
     cut: { at: street, seconds: 70, cut: 8 },
     windowcut: { at: before(plan, 0, 3, 1.2), seconds: 62, cut: 8 },
+stairsfeet: { at: street, seconds: 32, real: true, only: 'near', way: { house: 'grandmother', points: [[0.2, 0.9, 2], [0.5, 1.33, 0], [0.5, 4.27, 0, 2.7], [0.5, 4.8, 3, 2.7], [0.5, 4.27, 0, 2.7], [0.5, 1.33, 0], [0.2, 0.6, 9]] } }, stairs: { at: street, seconds: 32, real: true, way: { house: 'grandmother', points: [[0.2, 0.9, 2], [0.5, 1.33, 0], [0.5, 4.27, 0, 2.7], [0.5, 4.8, 3, 2.7], [0.5, 4.27, 0, 2.7], [0.5, 1.33, 0], [0.2, 0.6, 9]] } },
+    couplein: inside('couple'), couplefeet: inside('couple', { only: 'near' }), darkin: inside('dark'), darkfeet: inside('dark', { only: 'near' }), engineerin: inside('engineer'), engineerfeet: inside('engineer', { only: 'near' }),
     bells: { at: street, seconds: 30, bells: [4, 0.6, 20] },
     tree: { at: [tree.x, tree.z + 9, 0, 0], seconds: 80, keys: [[0, 'KeyM']] },
     // What passes over: by itself, in the street, from the other side with the head turning after it, under a roof; and the dark street, as the page has it, from the road, a lawn and either house.
@@ -154,6 +192,75 @@ export function scenarios(plan: Plan): Record<string, Scenario> {
     // The park and a doorstep as the page has them.
     swings: { at: [swing.x, swing.z + 4, 0, 0], seconds: 24, real: true, only: 'things', kinds: ['creak'] }, booth: { at: [phone.x, phone.z + 1.2, 0, 0], seconds: 30, real: true, only: 'things', kinds: ['payphone'], cut: 6 }, circle: { at: [tree.x, tree.z + 4, 0, 0], seconds: 30, real: true, only: 'things', kinds: ['train'] },
     hinge: { at: before(plan, house('dark'), 0, 2), seconds: 60, real: true, only: 'things', kinds: ['hinge'] },
+    // Where nobody is at home: the lamp's timer, and the tap.
+    vacant: { at: street, seconds: 60, real: true, off: ['dark', 14, 40], way: { house: 'dark', points: [[0, -1.5, 1], [0, 0.6, 1], [0, 1.85, 2], [1.7, 1.85, 24], [0, 1.85, 1], [-0.2, 4.2, 6], [-4.7, 4.2, 9]] } },
+    timer: { at: street, seconds: 24, real: true, only: 'things', kinds: ['timer'], off: ['dark', 8, 18], way: { house: 'dark', points: [[2, 2, 90], [2.1, 2.2, 0]] } }, tap: { at: street, seconds: 24, real: true, only: 'things', kinds: ['tap'], way: { house: 'dark', points: [[2, 2, 90], [2.1, 2.2, 0]] } },
+    // At the party: from the street up to the door, the hall, the living room, the kitchen, the garage, and round again to the picture, whose lamp goes off behind one; and out to the fire.
+    partyin: { at: street, seconds: 108, real: true, deeds: [[87, 'party', 'flash']], way: { house: 'party', points: PARTY } },
+    partyalone: { at: street, seconds: 108, real: true, only: 'things', deeds: [[87, 'party', 'flash']], way: { house: 'party', points: PARTY } },
+    partystreet: { at: before(plan, house('party'), 2, 26), seconds: 40, real: true, glide: (t) => before(plan, house('party'), 2, 26 - 21 * smooth(2, 32, t)) },
+    partycost: { at: street, seconds: 30, real: true, way: { house: 'party', points: [[-3, 3.4, 90], [-3, 3, 0]] } },
+    ...Object.fromEntries((['none', 'disc', 'band', 'amp', 'tub', 'pan', 'fire', 'line', 'nextdoor'] as const).map((k) => [`partycost_${k}`, { at: street, seconds: 12, real: true, kinds: [k], way: { house: 'party', points: [[-3, 3.4, 90], [-3, 3, 0]] } } satisfies Scenario])),
+    flash: { at: street, seconds: 12, real: true, deeds: [[5, 'party', 'flash']], way: { house: 'party', points: [[2.6, 6.2, 2.5], [0.2, 5.4, 0], [-0.2, 3, 90], [0, 3, 0]] } },
+    // At the two teachers': the library and her page, the tall clock, up, and what gives below; down, in behind the books, where the pen stops.
+    candlesin: { at: street, seconds: 92, real: true, deeds: [[32, 'candles', 'up']], way: { house: 'candles', points: TEACHERS } },
+    candlesalone: { at: street, seconds: 92, real: true, only: 'things', deeds: [[32, 'candles', 'up']], way: { house: 'candles', points: TEACHERS } },
+    // The engine goes over whoever comes in, round his house, and out over the garden; the power goes at 40.
+    engine: { at: street, seconds: 60, real: true, only: 'things', kinds: ['engine', 'relay'], rolls: 'track', cut: 44, way: { house: 'engineer', points: [[0, -3, 1], [0, 1.6, 30], [2, 3, 90], [2, 5, 0]] } },
+    engineerround: { at: street, seconds: 70, real: true, rolls: 'track', deeds: [[40, 'engineer', 'home']], way: { house: 'engineer', points: [[0, -3, 1], [0, 0.6, 0], [0.4, 1.8, 14], [-2.4, 2.4, 12], [0.4, 2.5, 0], [0.6, 6.4, 90], [2, 6.4, 0]] } },
+    // From the kitchen to the door at the back, on its step, and in again: how the garden is heard through it.
+    ...Object.fromEntries(Object.entries(BACKS).map(([n, points]) => [`back_${n}`, { at: street, seconds: 44, real: true, way: { house: n, points } } satisfies Scenario])),
+    receiver: { at: street, seconds: 34, real: true, way: { house: 'party', points: [[-4, 3.6, 4], [-3.05, 3.85, 90], [-2.7, 3.85, 0]] } },
+    bags: { at: before(plan, house('dinner'), 0, 12), seconds: 30, real: true, glide: (t) => before(plan, house('dinner'), 0, 12 - 8 * smooth(2, 26, t)) },
+    clayman: { at: street, seconds: 24, real: true, deeds: [[5, 'ladder', 'he goes out'], [14, 'ladder', 'he goes up']], way: { house: 'ladder', points: [[-1, 6.2, 90], [-1, 6, 0]] } },
+    // Behind the houses.
+    ...Object.fromEntries((['blue', 'ladder', 'grandmother', 'couple', 'dark', 'candles', 'party', 'engineer'] as const).map((n) => [`yard_${n}`, { at: street, seconds: 40, real: true, ...(n === 'engineer' ? { rolls: 'garden' as const } : {}), way: { house: n, points: [[0, 11, 14], [n === 'party' ? -1.6 : 1, 13.2, 90], [1, 16, 0]] } } satisfies Scenario])),
+    harp: { at: street, seconds: 30, real: true, only: 'things', kinds: ['back_harp'], way: { house: 'blue', points: [[0, 11, 90], [0, 12, 0]] } }, campfire: { at: street, seconds: 20, real: true, only: 'things', kinds: ['campfire'], way: { house: 'party', points: [[-0.8, 11.5, 90], [-1.6, 13, 0]] } },
+    // The telephone in his kitchen: out of her room and through the passage as it rings, up to it; from her room, from his chair, from the bedroom; from the street; the power goes in the middle of it.
+    ...Object.fromEntries((['callwalk', 'callalone'] as const).map((n) => [n, { at: street, seconds: 52, real: true, ...(n === 'callalone' ? { only: 'things' as const } : {}), deeds: [[5.6, 'blue', 'call']], way: { house: 'blue', points: [[-2.4, 1.8, 3], [-0.55, 2.55, 0], [-0.5, 4.5, 0], [0.8, 4.9, 90], [0.7, 4.4, 0]] } } satisfies Scenario])),
+    ...Object.fromEntries(([['callmusic', [[-2.4, 1.8, 0]]], ['callliving', [[-0.5, 1.4, 0], [2.4, 1.5, 0], [2.4, 2.4, 0]]], ['callbed', [[-0.5, 4.5, 0], [-3, 4.6, 0]]], ['callstreet', [[0, 0.6, 0], [0, -9, 0]]]] as [string, Point[]][]).map(([n, there]) => [n, { at: street, seconds: 50, real: true, deeds: [[5.6, 'blue', 'call']], way: { house: 'blue', points: [[-2.4, 1.8, 3], [-0.55, 2.55, 0], ...there, [...there[there.length - 1].slice(0, 2), 90] as unknown as Point, [0, 3, 0]] } } satisfies Scenario])),
+    callcut: { at: street, seconds: 34, real: true, cut: 19, deeds: [[5.6, 'blue', 'call']], way: { house: 'blue', points: [[-2.4, 1.8, 3], [-0.55, 2.55, 0], [-0.5, 4.5, 0], [0.8, 4.9, 90], [0.7, 4.4, 0]] } },
+    // The low chair in her room: to it, a while there, a step or two; off to the living room and back. The same with the telephone in between.
+    ...Object.fromEntries((['lowchair', 'lowchairalone'] as const).map((n) => [n, { at: street, seconds: 58, real: true, ...(n === 'lowchairalone' ? { only: 'things' as const, kinds: ['piano'] } : {}), deeds: [[31, 'blue', 'away']], way: { house: 'blue', points: [[-0.5, 1.4, 1], [-0.5, 2.5, 0], [-2.2, 2, 0], [-3.7, 1, 9], [-3.2, 1.2, 3], [-3.7, 1, 4], [-1.6, 2.4, 0], [-0.5, 2.5, 0], [-0.4, 1.5, 0], [1.8, 1.5, 1], [-0.4, 1.5, 0], [-0.5, 2.5, 0], [-2.2, 2, 0], [-3.7, 1, 90], [-3, 1, 0]] } } satisfies Scenario])),
+    lowchaircall: { at: street, seconds: 60, real: true, only: 'things', deeds: [[5, 'blue', 'call'], [6, 'blue', 'away']], way: { house: 'blue', points: [[-2.2, 2, 1], [-0.5, 2.5, 1], [-2.2, 2, 1], [-3.7, 1, 12], [-2.2, 2, 8], [-3.7, 1, 14], [-2.2, 2, 3], [-3.7, 1, 90], [-3, 1, 0]] } },
+    // The girl's house: by the low table till one has looked in on the baby's room, and by it again; from the kitchen the paper, the finger, the foil.
+    babyphone: { at: street, seconds: 34, real: true, deeds: [[15, 'ladder', 'looked in']], way: { house: 'ladder', points: [[-1.4, 2.4, 14], [-3, 3.6, 0], [-1.4, 2.4, 90], [-1.4, 3, 0]] } },
+    meanwhile: { at: street, seconds: 40, real: true, deeds: [[3, 'ladder', 'wrapped'], [15, 'ladder', 'somebody drew'], [26, 'ladder', 'she was home']], way: { house: 'ladder', points: [[-3, 3.4, 90], [-3.2, 3.4, 0]] } },
+    // The young couple's: from the living room the mallet, from the hall the bolt, from the dining room the mug.
+    couplebuilt: { at: street, seconds: 12, real: true, deeds: [[3, 'couple', 'built']], way: { house: 'couple', points: [[2, 2.4, 90], [2.4, 2.4, 0]] } }, couplefetched: { at: street, seconds: 12, real: true, deeds: [[3, 'couple', 'fetched']], way: { house: 'couple', points: [[-3.6, 3.7, 90], [-4, 3.7, 0]] } }, couplepoured: { at: street, seconds: 12, real: true, deeds: [[3, 'couple', 'poured']], way: { house: 'couple', points: [[-1.2, 5.6, 90], [-1.6, 5.6, 0]] } },
+    // Where nobody is at home: into the kitchen, he speaks; the lamp goes out in the middle of it, and comes on; out and in again. The street's own cut. And from the hall.
+    tape: { at: street, seconds: 58, real: true, off: ['dark', 27, 36], way: { house: 'dark', points: [[0, 1.8, 2], [2.2, 1.9, 34], [0, 1.9, 3], [2.2, 1.9, 90], [2.4, 1.9, 0]] } },
+    tapecut: { at: street, seconds: 60, real: true, cut: 8, way: { house: 'dark', points: [[0, 1.8, 1], [2.2, 1.9, 90], [2.4, 1.9, 0]] } }, tapehall: { at: street, seconds: 34, real: true, way: { house: 'dark', points: [[2, 1.9, 1], [0.4, 1.9, 0], [-0.2, 4.1, 90], [-1, 4.1, 0]] } },
+    draught: { at: street, seconds: 14, real: true, deeds: [[3, 'dark', 'draught']], way: { house: 'dark', points: [[-3.4, 4.2, 90], [-3.8, 4.2, 0]] } }, tapeall: { at: street, seconds: 168, real: true, way: { house: 'dark', points: [[2.2, 1.9, 15], ...Array.from({ length: 6 }, (): Point[] => [[0.2, 1.9, 0.5], [2.2, 1.9, 20]]).flat(), [2.4, 1.9, 0]] } }, tapegarage: { at: street, seconds: 34, real: true, off: ['dark', 24, 30], way: { house: 'dark', points: [[2.2, 1.9, 2.6], [1.7, 3.6, 0], [4.2, 4.5, 0], [6, 4.5, 90], [6.4, 4.5, 0]] } },
+    // The signalman's: the train put elsewhere twice; a lamp on the board from the hall, and from before it; and by the red signal at the foot of the stairs.
+    leaps: { at: street, seconds: 16, real: true, only: 'things', kinds: ['engine'], rolls: 'track', leaps: [5, 10], way: { house: 'engineer', points: [[2, 2, 90], [2, 3, 0]] } },
+    board: { at: street, seconds: 16, real: true, deeds: [[4, 'engineer', 'packet sent'], [14, 'engineer', 'packet found']], way: { house: 'engineer', points: [[0.5, 2.4, 6], [2, 1.6, 0], [6.8, 1.8, 90], [7, 1.8, 0]] } },
+    sleeper: { at: street, seconds: 16, real: true, way: { house: 'engineer', points: [[0.4, 1.4, 2], [0, 2.4, 90], [-0.3, 2.8, 0]] } },
+    // Her receiver: into the room, up to the telephone, away and back; from her window it is nothing. And the signalman's bench: before the garden and after it.
+    offhook: { at: street, seconds: 40, real: true, way: { house: 'grandmother', points: [[0, 0.6, 0], [1.7, 1.2, 1], [2.75, 1.7, 1], [2.86, 1.75, 90], [3.4, 1.4, 0]] } },
+    branch: { at: street, seconds: 62, real: true, deeds: [[42, 'engineer', 'home']], way: { house: 'engineer', points: [[0.4, 2, 1], [-1.1, 2.45, 0], [-2.4, 2.6, 34], [0.4, 2.4, 3], [-2.4, 2.6, 90], [-3, 2.8, 0]] } },
+    branchhall: { at: street, seconds: 40, real: true, way: { house: 'engineer', points: [[0.4, 2, 1], [-1.4, 2.45, 1], [0.4, 2.4, 0], [2, 2, 90], [3, 2, 0]] } },
+    // The radio in theirs: from the front door through the hall into the kitchen, and there; from the hall, from the cot; through a power cut; and a whole night of it.
+    radiowalk: { at: street, seconds: 60, real: true, way: { house: 'couple', points: [[0, -4, 1], [0, 0.6, 0], [0, 1.6, 3], [1.2, 3.6, 0], [1.4, 5.4, 90], [2.4, 6.4, 0]] } },
+    ...Object.fromEntries(([['radiohall', -1.7, 3.7], ['radionursery', -6.6, 2.6], ['radioliving', 2.5, 2.6], ['radiokitchen', 1.6, 5.6], ['radioclose', 5.3, 6.5], ['radiostreet', 1, -9]] as const).map(([n, r, b]) => [n, { at: street, seconds: 45, real: true, way: { house: 'couple', points: [[r, b, 90], [r + 0.4, b + 0.4, 0]] } } satisfies Scenario])),
+    radiocut: { at: street, seconds: 62, real: true, cut: 14, way: { house: 'couple', points: [[1.6, 5.6, 90], [2, 6, 0]] } },
+    radionight: { at: street, seconds: 400, real: true, only: 'things', kinds: ['nightradio'], way: { house: 'couple', points: [[1.6, 5.6, 900], [2, 6, 0]] } },
+    // The voices, each from two and a half metres in its own room through the camcorder, by itself: faced, on the right, behind, on the left. With `_all` everything else sounds too; `_bare` is without the camcorder.
+    ...Object.fromEntries(Object.entries(VOICES).flatMap(([n, v]) => [['', 0], ['', 90], ['', 180], ['', 270], ['_all', 0], ['_bed', 0], ['_bare', 0], ['_bare', 90], ['_bare', 180], ['_bare', 270]].map(([how, deg]) => [`v_${n}${how}_${deg}`, { at: street, seconds: v.seconds, real: true, hold: how === '_bare' ? undefined : [-1], ...(how === '_all' ? {} : how === '_bed' ? { kinds: ['none'] } : { only: 'things' as const, kinds: [v.kind] }), deeds: v.deeds, facing: [v.kind, deg as number], way: { house: v.house, points: v.points } } satisfies Scenario]))),
+    // Turning round slowly on the spot while somebody speaks, with everything else.
+    ...Object.fromEntries(Object.entries(VOICES).map(([n, v]) => [`turn_${n}`, { at: street, seconds: v.seconds, real: true, hold: [-1], deeds: v.deeds, facing: [v.kind, 0, 30], way: { house: v.house, points: v.points } } satisfies Scenario])),
+    // The night radio through walls: from the living room, the hall and the nursery, looking straight at where it stands, so what comes by a doorway comes from one side; from the step, looking past the door; and through the door on foot.
+    ...Object.fromEntries(([['living', 2.5, 2.6], ['hall', -1.7, 3.7], ['nursery', -6.6, 2.6], ['step', -0.9, -1.2], ['lawn', 0, -5]] as const).map(([n, r, b]) => [`vw_${n}`, { at: street, seconds: 30, real: true, hold: [-1], only: 'things', kinds: ['nightradio'], facing: ['nightradio', 0], way: { house: 'couple', points: [[r, b, 90], [r, b + 0.1, 0]] } } satisfies Scenario])),
+    // His breath: at rest, walking, running for a minute and more, and getting it back; standing in the cold; in from it, and the lights go out. `alone` is without boots and town.
+    ...Object.fromEntries(['', 'alone'].flatMap((how) => { const more: Partial<Scenario> = how ? { only: 'near', boots: -80 } : { hold: [-1] }; return [
+      [`breathrun${how}`, { at: street, seconds: 170, real: true, keys: [[10, W], [30, 'ShiftLeft'], [105, `-${W}`], [105, '-ShiftLeft']], ...more } satisfies Scenario],
+      [`breathcold${how}`, { at: street, seconds: 150, real: true, ...more } satisfies Scenario],
+      [`breathhome${how}`, { at: street, seconds: 75, real: true, cut: 52, way: { house: 'ladder', points: [[0, -20, 12], [0, -1, 0], [0, 0.6, 0], [-0.1, 1.8, 90], [0, 2, 0]] }, ...more } satisfies Scenario]]; })),
+    // The tin train under the tree, from two metres and a half and from the path.
+    toytrain: { at: [tree.x, tree.z + 4, 0, 0], seconds: 30, real: true, only: 'things', kinds: ['train'] }, toytrainall: { at: [tree.x, tree.z + 7, 0, 0], seconds: 30, real: true, hold: [-1] },
+    // Two walks of the same feet, as they are and five decibels softer.
+    ...Object.fromEntries(([['boots', 0], ['bootssoft', -5]] as const).map(([n, boots]) => [n, { at: street, seconds: 42, real: true, boots, way: { house: 'grandmother', points: [[0, 0.6, 1], [-0.1, 1.1, 0], [-0.4, 4.3, 2], [-0.4, 5.6, 2], [-0.4, 4.3, 0], [0.5, 1.33, 0], [0.5, 4.27, 1, 2.7], [0.5, 1.33, 0], [1.8, 1.1, 0], [2.75, 1.9, 90], [3, 3, 0]] } } satisfies Scenario])),
+    lampswitch: { at: street, seconds: 14, real: true, lamp: [3, 10], way: { house: 'dark', points: [[4, 4.4, 90], [4, 5, 0]] } },
     // One thing at a time.
     still: { at: street, seconds: 24, only: 'world' },
     hush: { at: street, seconds: 24, only: 'world', kinds: [] },
@@ -206,12 +313,13 @@ export function scenarios(plan: Plan): Record<string, Scenario> {
     mantel: hers(30, ['mantel'], [[2.8, 2.4, 14], [-0.1, 1.1, 90]]), radiator: hers(180, ['radiator'], [[2.6, 1.6, 200], [2.6, 1.7, 0]]), icebox: hers(110, ['icebox'], [[-1.4, 5.8, 200], [-1.4, 5.9, 0]]), kettle: hers(14, ['kettle'], [[-0.7, 6, 90], [-0.7, 6.3, 0]]),
     embers: hers(60, ['embers'], [[3.6, 3.6, 90], [4, 3.6, 0]]), pane: hers(30, ['pane', 'draft'], [[2.7, 1.2, 90], [2.7, 0.8, 0]]), alarm: hers(12, ['alarm'], [[-3.1, 1.5, 90], [-3.4, 1.5, 0]]),
     phoneline: hers(24, ['line'], [[2.0, 2.9, 4], [3, 2.1, 8], [2.0, 2.9, 90]]),
-    party: story('party', 3.9, 'party', 60), blue: story('blue', -1.7, 'runout'), engineer: story('engineer', 4.7, 'railway'), grandmother: story('grandmother', 2.9, 'mantel', 40), candles: story('candles', -3.8, 'fire'), static: story('icicles', -4.4, 'static'), loghouse: story('couple', 6, 'fire'),
+    party: story('party', 3.9, 'disc', 60), blue: story('blue', -1.7, 'runout'), engineer: story('engineer', 4.7, 'railway'), grandmother: story('grandmother', 2.9, 'mantel', 40), candles: story('candles', -3.8, 'fire'), static: story('icicles', -4.4, 'static'), loghouse: story('couple', 6, 'fire'),
     partywhole: { ...door(house('party'), 3.9, 20, 0.9, 40), real: true }, candleswhole: { ...door(house('candles'), -3.8, 20, 0.9, 30), real: true },
     town: { at: street, seconds: 12, only: 'things', kinds: ['furnace', 'hum'] },
     // The telephone in the park: from the street, never found; by itself; and gone to from thirty-seven metres.
     rings: { at: street, seconds: 125, real: true, cut: 3, over: [10.5, 1], rings: true }, ringsalone: { at: street, seconds: 125, real: true, only: 'things', kinds: ['payphone'], cut: 3, over: [10.5, 1], rings: true }, ringsfar: { at: before(plan, house('blue'), 0, 9), seconds: 60, real: true, only: 'things', kinds: ['payphone'], cut: 3, over: [10.5, 1], rings: true }, ringsheld: { at: street, seconds: 60, real: true, cut: 3, over: [10.5, 1], rings: true, hold: [-1] },
-    found: { at: [phone.x - 34, phone.z + 14, 0, 0], seconds: 80, real: true, only: 'things', kinds: ['payphone'], cut: 1, over: [8.5, 1], rings: true, glide: (t) => { const k = smooth(36, 66, t); return [phone.x - 34 + 32 * k, phone.z + 14 - 13 * k, -1.18, 0]; } },
+    found: { at: [phone.x - 34, phone.z + 14, 0, 0], seconds: 100, real: true, only: 'things', kinds: ['payphone'], cut: 1, over: [8.5, 1], rings: true, glide: (t) => { const k = smooth(36, 66, t); return [phone.x - 34 + 33.3 * k, phone.z + 14 - 13.4 * k, -1.18, 0]; } },
+    foundheld: { at: [phone.x - 34, phone.z + 14, 0, 0], seconds: 100, real: true, hold: [-1], cut: 1, over: [8.5, 1], rings: true, glide: (t) => { const k = smooth(36, 66, t); return [phone.x - 34 + 33.3 * k, phone.z + 14 - 13.4 * k, -1.18, 0]; } },
     // Under her roof.
     granup: { at: street, seconds: 90, real: true, way: upstairs }, granupalone: { at: street, seconds: 90, real: true, way: upstairs, only: 'things' }, granupfeet: { at: street, seconds: 90, real: true, way: upstairs, only: 'near' }, eaves: hers(40, ['eaves'], [[-2, 4.6, 90, 2.7], [-2, 4.4, 0, 2.7]]),
     granuphush: { at: street, seconds: 24, real: true, only: 'world', kinds: ['none'], way: { house: 'grandmother', points: [[-2, 3.6, 90, 2.7], [-2, 3.4, 0, 2.7]] } },
@@ -282,17 +390,32 @@ export async function live(): Promise<string> {
 
 export const names = async (): Promise<string[]> => Object.keys(scenarios(await read()));
 /** The place as the page has it. */
-const real = async (): Promise<World> => { const crate = await openCrate('/world/world.crate'); return { ...heard({ head: crate.head as never, crate }), open: undefined }; };
+const real = async (house?: string): Promise<World> => {
+  const crate = await openCrate('/world/world.crate'), world = heard({ head: crate.head as never, crate }), i = (world.lots ?? []).findIndex((l) => l.name === house);
+  if (!house || house in OPEN || i < 0) return { ...world, open: undefined };
+  // A new house, or one that is still being built: then its floors and what sounds in it are only in its builder's own list.
+  const lot = world.lots![i], floors = [...world.floors ?? []], sources = [...world.sources], c = Math.cos(lot.yaw), n = Math.sin(lot.yaw);
+  if (!floors.some((f) => f.circuit === i + 1 && f.kind !== 'snow')) {
+    const draft = await Promise.any([`/out/kit/${house}_in.json`, `/out/v5/sound/draft/${house}_in.json`, `/out/v5/${house}/kit/${house}_in.json`].map(async (f) => (await fetch(f)).json() as Promise<Draft>)), put = (r: number, b: number): [number, number] => [lot.x + r * c - b * n, lot.z - r * n - b * c];
+    for (const { poly, z, kind } of draft.floors) floors.push({ poly: poly.map(([r, b]) => put(r, b)), y: lot.y + z, kind, circuit: i + 1 });
+    for (const { kind, at: [r, b, up] } of draft.sounds) { const [x, z] = put(r, b); sources.push({ kind, x, y: lot.y + up, z, circuit: i + 1 }); }
+  }
+  return { ...world, floors, sources, open: [...Object.keys(OPEN), house] };
+};
+/** What a builder writes down of a house (tools/kit), in its own axes. */
+interface Draft { floors: { poly: [number, number][]; z: number; kind: Ground['kind'] }[]; sounds: { kind: Source['kind']; at: [number, number, number] }[] }
 const read = async (): Promise<Plan> => (await fetch('/plan/plan.json')).json() as Promise<Plan>;
 
 /** Plays a scenario through the real graph and the real walker, as fast as the machine can, into a 16-bit WAV. */
 export async function listen(name: string, seed = 5, fps = 60): Promise<{ wav: string; share: number; steps: number[]; bad: number }> {
-  const plan = await read(), s = scenarios(plan)[name], lot = plan.lots.find((l) => l.name === s?.way?.house), way = s?.way && lot && along(lot, s.way.points), rooms = s?.way && new Rooms(OPEN[s.way.house]);
+  const plan = await read(), s = scenarios(plan)[name], lot = plan.lots.find((l) => l.name === s?.way?.house), way = s?.way && lot && along(lot, s.way.points);
   if (!s) throw new Error('no such scenario');
-  const rate = 48000, ctx = new OfflineAudioContext(2, s.seconds * rate, rate), shelf = new Shelf(), random = seeded(seed), place = s.real ? await real() : neighborhood(plan);
+  const rate = 48000, ctx = new OfflineAudioContext(2, s.seconds * rate, rate), shelf = new Shelf(), random = seeded(seed), place = s.real ? await real(s.way?.house) : neighborhood(plan), house = s.way && (known(place.lots ?? plan.lots, place.open, place.floors).get(s.way.house) ?? OPEN[s.way.house]), rooms = house && new Rooms(house);
   if (s.kinds && !s.real) place.sources = place.sources.filter((x) => s.kinds!.includes(x.kind));
-  await Promise.all([shelf.decode(ctx, [...AMBIENCE, ...LATER, ...MUSIC]), Music.prepare(ctx)]);
+  await Promise.all([shelf.decode(ctx, [...AMBIENCE, ...LATER, ...RARE, ...MUSIC]), Music.prepare(ctx)]);
+  if (s.instead) for (const one of HAPPENS[s.instead[0]].says) if (one.what === s.instead[1]) one.what = s.instead[2];
   const mains = new Mains([...new Set(place.sources.map((x) => x.circuit))]), scape = new Soundscape(ctx, shelf, place, mains, random);
+  if (s.boots) { const feet = scape as unknown as { steps: { out: AudioNode } }, softer = ctx.createGain(); softer.gain.value = 10 ** (s.boots / 20); softer.connect(scape.near); feet.steps.out = softer; }
   // The houses have had their say by now.
   if (s.kinds && s.real) { const { place: told } = scape as unknown as { place: World }; told.sources = told.sources.filter((x) => s.kinds!.includes(x.kind)); }
   for (const bus of ['near', 'world'] as const) if (s.only && s.only !== bus && !(s.only === 'things' && bus === 'world')) scape[bus].disconnect();
@@ -302,10 +425,15 @@ export async function listen(name: string, seed = 5, fps = 60): Promise<{ wav: s
   window.addEventListener('blur', (e) => e.stopImmediatePropagation(), true);
   const walker = new Walker(new PerspectiveCamera(), { height: () => 0, confine: () => undefined }, document.createElement('div')), under = s.under ?? ROAD;
   walker.place(...s.at);
-  const who = { x: s.at[0], y: 1.62, z: s.at[1], yaw: s.at[2], pitch: s.at[3], speed: 0, breaths: 0, effort: 0, breathing: 0.2, depth: 0 }, steps: number[] = [];
+  const who = { x: s.at[0], y: 1.62, z: s.at[1], yaw: s.at[2], pitch: s.at[3], speed: 0, breaths: 0, effort: 0, breathing: 0.2, depth: 0, air: undefined as Listener['air'] }, steps: number[] = [];
   walker.onStep = (step: Step) => { if (way) return; steps.push(ctx.currentTime); scape.step(step, under, who); };
+  // On a way that is only told he breathes for himself.
+  const body = way ? new Gait() : walker.body, still = { push: 0, slope: 0, turning: 0, pivoting: false };
+  body.breath.seed = seed;
   const keys = [...(s.keys ?? [])], back = returns(seeded(seed + 1)), told = new Set<number>();
-  const ends = [...(s.ends ?? [])];
+  const ends = [...(s.ends ?? [])], deeds = [...(s.deeds ?? [])], track = s.rolls ? ((await (await fetch('/out/v5/engineer/kit/engineer_in.json')).json()) as Record<'track' | 'garden', [number, number, number][]>)[s.rolls] : [];
+  const leaps = [...(s.leaps ?? [])];
+  let lit = 0, rolling = 1, run0 = s.rolls === 'garden' ? 3.3 : 0;
   let waited = 0, busy = 0, music = false, gone = false, rang = false, blown = false, struck = false, trodden = 0, was = 0;
   if (s.hold && s.hold[0] < 0) scape.camcorder.hold(true, true);
   const frame = (t: number) => {
@@ -315,30 +443,44 @@ export async function listen(name: string, seed = 5, fps = 60): Promise<{ wav: s
     }
     if (s.cut !== undefined && scape.calling && t - s.cut - waited > 20) waited += 1 / fps;
     const since = s.cut === undefined ? -1 : t - s.cut - waited;
-    if (since >= 0 && !gone) { gone = true; mains.cut(); scape.cut(who, s.rings); }
+    if (since >= 0 && !gone) { gone = true; mains.cut(); scape.cut(who, s.rings); body.breath.startle(); }
     if (gone) for (let c = 1; c <= PARK; c++) if (since > back[c] && !told.has(c)) { told.add(c); if (mains.back(c)) scape.back(c, who); }
     if (s.bells && t >= s.bells[0] && !rang) { rang = true; scape.bells(s.bells[1], s.bells[2], who); }
     if (s.over && t >= s.over[0] && !rang) { rang = true; scape.bells(comes(who.x, who.z, who.yaw, s.over[1]), 24, who); }
+    while (deeds.length && t >= deeds[0][0]) { const [, h, n] = deeds.shift()!; scape.deed(h, n); }
+    if (s.lamp) for (const [i, at] of s.lamp.entries()) if (t >= at && lit === i) { lit++; scape.lamp(!i, true); }
+    if (s.rolls && lot && track.length) {
+      const share = up(lot ? plan.lots.indexOf(lot) + 1 : 0, since, back) > 0.5 ? 1 : 0;
+      if (leaps.length && t >= leaps[0]) { leaps.shift(); run0 += 5; }
+      rolling += (share - rolling) * (1 - Math.exp(-1.6 / fps)); run0 += (0.36 * rolling) / fps;
+      let d = run0, i = 0;
+      const step = (k: number) => Math.hypot(...track[(k + 1) % track.length].map((v, a) => v - track[k][a]) as [number, number, number]);
+      while (d > step(i)) { d -= step(i); i = (i + 1) % track.length; }
+      const [r, b, h] = track[i], c = Math.cos(lot.yaw), n = Math.sin(lot.yaw);
+      scape.rolls({ x: lot.x + r * c - b * n, y: lot.y + h, z: lot.z - r * n - b * c, rolling });
+    }
     if (s.horn !== undefined && t >= s.horn && !blown) { blown = true; scape.train(); }
     if (s.twelve !== undefined && t >= s.twelve && !struck) { struck = true; scape.twelve(); }
     if (s.hold && s.hold[0] >= 0 && t >= s.hold[0]) scape.camcorder.hold(!(s.hold[1] && t >= s.hold[1]));
     if (s.zoom) scape.camcorder.zoom(ends.length && t >= ends[0][0] ? 0 : s.zoom(t));
     while (ends.length && t >= ends[0][0]) scape.camcorder.zoomEnd(ends.shift()![1]);
     if (s.focus) scape.camcorder.focus(s.focus(t));
-    walker.update(1 / fps);
+    walker.body.breath.warm = 0; walker.update(1 / fps);
     if (s.glide) walker.place(...s.glide(t));
-    Object.assign(who, { x: walker.position.x, z: walker.position.z, yaw: walker.yaw, pitch: walker.pitch, speed: Math.hypot(walker.velocity.x, walker.velocity.z), breaths: walker.body.breaths, effort: walker.body.effort, breathing: walker.body.breathing, depth: walker.body.depth() });
+    Object.assign(who, { x: walker.position.x, z: walker.position.z, yaw: walker.yaw, pitch: walker.pitch, speed: Math.hypot(walker.velocity.x, walker.velocity.z), breaths: body.breaths, effort: body.effort, breathing: body.breathing, depth: body.depth(), air: body.breath.now });
     if (way && rooms && lot) {
       const { spot, right, back, high, speed, gone: far } = way(t);
+      if (s.facing) { const it = place.sources.concat((scape as unknown as { place: World }).place.sources).filter((x) => x.kind === s.facing![0]).map((x) => [round(x.x - spot[0], plan.tile[0]), round(x.z - spot[1], plan.tile[1])]).sort((a, b) => Math.hypot(...a) - Math.hypot(...b))[0]; if (it) spot[2] = Math.atan2(-it[0], -it[1]) + ((s.facing[1] + (s.facing[2] ?? 0) * t) * Math.PI) / 180; }
       walker.place(...spot);
       Object.assign(who, { x: spot[0], z: spot[1], yaw: spot[2], speed: (was += (speed - was) * (1 - Math.exp(-6 / fps))) });
+      body.breath.warm = scape.home.within; body.update(1 / fps, { ...still, speed: was, going: speed > 0 });
       // The older scenarios were measured with ears at the height of the street.
       if (lot.name !== 'ladder') who.y = lot.y + 1.62 + (back > 0 ? rooms.house.floor + high : 0);
-      scape.home.within = smooth(-0.35, 0.55, back);
-      if (Math.floor(far / 0.62) > trodden) { trodden++; steps.push(ctx.currentTime); scape.step({ x: who.x, z: who.z, heading: who.yaw, left: trodden % 2 > 0 }, under, who, rooms.surface(right, back, high)); }
+      scape.home.within = smooth(-0.35, 0.55, back) * (rooms.house.backs?.length || back > rooms.house.extent[3] + 2 ? smooth(rooms.house.extent[3] + 0.35, rooms.house.extent[3] - 0.55, back) : 1);
+      if (Math.floor(far) > trodden) { trodden++; steps.push(ctx.currentTime); scape.step({ x: who.x, z: who.z, heading: who.yaw, left: trodden % 2 > 0 }, under, who, rooms.surface(right, back, high)); }
     }
     const time = 20 + t, cover = typeof s.cover === 'function' ? s.cover(t) : s.cover ?? 0;
-    scape.update(who, { gust: 1 + 0.9 * 0.37 * Math.cos(time * 0.37) + 0.4 * 0.91 * Math.cos(time * 0.91 + 1), underfoot: under, cover, volts: (c) => up(c, since, back) });
+    scape.update(who, { gust: 1 + 0.9 * 0.37 * Math.cos(time * 0.37) + 0.4 * 0.91 * Math.cos(time * 0.91 + 1), underfoot: under, cover, volts: (c) => (s.off && plan.lots[c - 1]?.name === s.off[0] && time > s.off[1] && time < s.off[2] ? 0 : up(c, since, back)) });
   };
   frame(0);
   for (let i = 1; i < s.seconds * fps; i++) void ctx.suspend(i / fps).then(() => { const t0 = performance.now(); try { frame(i / fps); } catch (e) { console.error(e); } busy += performance.now() - t0; return ctx.resume(); });

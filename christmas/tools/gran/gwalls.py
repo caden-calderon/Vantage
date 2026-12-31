@@ -181,7 +181,7 @@ def room(a: Asset, name: str) -> None:
     for h in HOLES.values():
         if mine(h) == name:
             hole(p, h)
-            if h.kind in ("door", "front"):  # an open leaf stops a body too
+            if h.kind in ("door", "front", "back"):  # an open leaf stops a body too
                 with along(p, h), at(p, *hinge(h)):
                     a.solid_box(0.04, -0.02, h.b - h.a - 0.04, 0.02)
             if open_(h):
@@ -316,7 +316,7 @@ def hexagons(p: Mesh, x0: float, y0: float, x1: float, y1: float, r: float = 0.0
 # --- Holes
 def hole(p: Mesh, h: Hole) -> None:
     """Jambs, casings on the sides one sees, a stool under a window, a leaf in a door."""
-    out = 0 if h.kind != "window" and h.kind != "front" else -1 if h.lo < Y0 and h.along == "x" or h.lo < X0 else 1
+    out = 0 if h.kind not in ("window", "front", "back") else -1 if h.lo < Y0 and h.along == "x" or h.lo < X0 else 1
     """on which side the street is, if on any"""
     seen = (-out,) if out else (h.into,) if h.kind == "shut" else (-1, 1)
     with along(p, h):
@@ -338,7 +338,7 @@ def hole(p: Mesh, h: Hole) -> None:
             deep = (lo, hi) if h.kind != "shut" else (hi - 0.075, hi) if h.into > 0 else (lo, lo + 0.075)
             lay4(p, a + t, deep[0], z0, b - t, deep[1], z1 - t, sill=False)
             for y, s in ((lo, 1), (hi, -1)):  # the edges a casing leaves in sight
-                if (-s in seen) or h.kind == "front":
+                if (-s in seen) or h.kind in ("front", "back"):
                     for x0, x1, c0, c1 in ((a, a + t, 0, z1), (b - t, b, 0, z1), (a + t, b - t, z1 - t, z1)):
                         p.poly([(x0, y, c0), (x1, y, c0), (x1, y, c1), (x0, y, c1)][::s], "trim", TRIM)
             if h.kind == "door":
@@ -351,15 +351,19 @@ def hole(p: Mesh, h: Hole) -> None:
         if h.kind == "shut":  # it stands near the face it is seen from, a finger back
             face, s = (hi, -1) if h.into > 0 else (lo, 1)
             with at(p, ((a if s > 0 else b) - s * -0.018, face + s * 0.042, 0), 0 if s > 0 else 180):
-                back = h is HOLES["back"]
                 p.box((-0.018, -0.042, 0), (b - a - 0.018, 0.0, 0.0125), "oak", dim(OAK, 0.86), skip="blrk")  # a sill, or one sees out under it
-                leaf(p, b - a - 0.036, z1 - 0.022, sides=(-1,), panes=back, knob=h.hinge * s < 0)
+                leaf(p, b - a - 0.036, z1 - 0.022, sides=(-1,), knob=h.hinge * s < 0)
         elif h.kind == "door":
             with at(p, *hinge(h)):
                 leaf(p, b - a - 0.044, z1 - 0.03, plain=h.hinge)
                 s = -1 if h.hinge > 0 else 1
                 for z in (0.2, 1.72):
                     p.tube([(-0.002, h.into * s * 0.02, z), (-0.002, h.into * s * 0.02, z + 0.09)], 0.006, "metal", 5, BRASS)
+        elif h.kind == "back":  # out to the birds, the sleds, the lanterns, and in again for the ash
+            with at(p, *hinge(h)):
+                leaf(p, b - a - 0.044, z1 - 0.03, panes=True)
+                for z in (0.2, 0.98, 1.72):
+                    p.tube([(-0.002, 0.02, z), (-0.002, 0.02, z + 0.09)], 0.006, "metal", 8, BRASS)
         elif h.kind == "front":
             with at(p, *hinge(h)):
                 front(p, b - a - 0.03, 2.03)
@@ -487,7 +491,12 @@ def leaf(p: Mesh, w: float, h: float, tint: Tint = TRIM, mat: str = "trim", t: f
                 sunk(p, x0, z0, x1, z1, mat, tint)
             for x0, z0, x1, z1 in glass:
                 frame(p, x0 - 0.012, z0 - 0.012, x1 + 0.012, z1 + 0.012, 0.014, 0.008, mat, tint)
-                quad(p, x0, z0, x1, z1, "glass_dark", PLAIN, 0.008)
+                if len(sides) == 1:
+                    quad(p, x0, z0, x1, z1, "glass_dark", PLAIN, 0.008)
+                    continue
+                lay4(p, x0, 0, z0, x1, t, z1)
+                if s < 0:
+                    p.clear(points=[(x0, t, z0), (x1, t, z0), (x1, t, z1), (x0, t, z1)])
             at_ = (w - 0.058 if knob else 0.058) if s < 0 else 0.058
             with at(p, (at_, 0, 0.94)):
                 quad(p, -0.02, -0.1, 0.02, 0.06, "chrome", BRASS_C, -0.003)

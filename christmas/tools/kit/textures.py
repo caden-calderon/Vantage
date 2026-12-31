@@ -19,7 +19,7 @@ from palette import PALETTE
 
 ROOT = Path(__file__).resolve().parents[2]
 IN, OUT, N = ROOT / "out/assets/textures", ROOT / "out/kit/tex", 1024
-SHEETS = ("prints", "snaps", "wares", "snaps2", "snaps3", "snaps4", "snaps5", "prints2", "wares2")
+SHEETS = ("prints", "snaps", "wares", "snaps2", "snaps3", "snaps4", "snaps5", "prints2", "wares2", "prints3", "snaps6", "wares3", "nineties")
 """Whole pictures, sixteen and more to a sheet: tools/kit/prints.py."""
 
 
@@ -119,6 +119,21 @@ def made(name: str, metres: float, rough: float) -> tuple[np.ndarray, np.ndarray
         corner = np.hypot(np.abs(u) - 0.5, np.abs(v) - 0.5)
         on = np.maximum.reduce([on, thread(corner - 0.1, 0.016), thread(corner - 0.02, 0.03), np.where(r > 0.45, thread(np.abs(np.abs(u) - np.abs(v)), 0.012), 0)])
         return 0.8 + 0.25 * on + 0.04 * noise(200, 36), 0.0005 * on + 0.0001 * noise(260, 37), np.where(on > 0.35, 1.0, 0.0)
+    if name == "plush":
+        # Short pile, brushed downward but lying as it was last touched: every hair a streak along a way that wanders, in tufts that part and show the shade between them.
+        turn = 0.6 * noise(6, 41) + 0.3 * noise(17, 42)
+        dy, dx = np.cos(turn), np.sin(turn)
+        y, x = np.mgrid[0:N, 0:N].astype(float)
+
+        def streaks(cells: float, seed: int, long: int) -> np.ndarray:
+            grain, out = noise(cells, seed), np.zeros((N, N))
+            for s in np.linspace(-1, 1, 15):
+                out += (1 - 0.6 * abs(s)) * ndimage.map_coordinates(grain, [(y + s * long * dy) % N, (x + s * long * dx) % N], order=1, mode="wrap")
+            return out / out.std()
+
+        hair, tuft = streaks(340, 43, 13), streaks(120, 44, 20)
+        part = np.clip(-tuft - 0.5, 0, 2)
+        return np.clip(1 + 0.14 * hair + 0.085 * tuft - 0.085 * part + 0.05 * noise(12, 45), 0.25, 1.9), 0.00016 * hair + 0.00035 * tuft - 0.0002 * part, flat * rough
     if name in ("lit", "screen"):
         return flat, flat * 0, flat * rough
     # Paint, plastic, metal: nearly flat, with the orange peel and wear that keep a highlight from being a line drawn with a ruler.

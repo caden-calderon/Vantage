@@ -55,7 +55,7 @@ class Hole(NamedTuple):
     z0: float
     z1: float
     kind: str
-    """window, front, door (a leaf hangs in it), cased (none), arch (plaster, no casing), shut (closed for good, a leaf and nothing behind), hearth, niche"""
+    """window, front, back (both stand open on the snow), door (a leaf hangs in it), cased (none), arch (plaster, no casing), shut (closed for good, a leaf and nothing behind), hearth, niche"""
     hinge: int = 0
     """-1: at `a`, 1: at `b`"""
     swing: float = 0
@@ -73,7 +73,7 @@ HOLES: dict[str, Hole] = {
     "w_living": Hole("x", LIP, Y0, 1.95, 3.85, 0.55, 2.05, "window"),
     # Back
     "w_dining": Hole("x", Y1, D - LIP, 2.65, 3.55, 0.80, 2.05, "window"),
-    "back": Hole("x", Y1, D - 0.09, -0.155, 0.755, 0.0, 2.05, "shut", 1, 0, -1),
+    "back": Hole("x", Y1, D - 0.09, -0.155, 0.755, 0.0, 2.05, "back", 1, 100, -1),
     "w_sink": Hole("x", Y1, D - LIP, -2.80, -1.80, 1.05, 2.05, "window"),
     # Gables
     "w_bath": Hole("y", L + LIP, X0, 4.725, 5.575, 0.80, 2.05, "window"),
@@ -167,12 +167,12 @@ def tiles(xs: Sequence[float], ys: Sequence[float], full: Callable[[float, float
 
 def way(h: Hole) -> Box:
     """The floor under a hole one can walk through."""
-    lo, hi = (h.lo, h.hi) if h.kind != "front" else (0.0, h.hi)
+    lo, hi = {"front": (0.0, h.hi), "back": (h.lo, h.hi + 0.09)}.get(h.kind, (h.lo, h.hi))
     return (h.a, lo, h.b, hi) if h.along == "x" else (lo, h.a, hi, h.b)
 
 
 def open_(h: Hole) -> bool:
-    return h.kind in ("front", "door", "cased", "arch")
+    return h.kind in ("front", "back", "door", "cased", "arch")
 
 
 def solid() -> list[Box]:

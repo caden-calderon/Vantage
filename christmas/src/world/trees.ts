@@ -5,7 +5,7 @@ import type { Part, World } from './data';
 import { Covered, covering, melts } from './cover';
 import { DISTANCE } from './haze';
 import { D, REACH, W, way } from './layout';
-import { type Light, airAt, heaven } from './light';
+import { type Light, airAt, torchAt, heaven } from './light';
 import { FADE, crumbles, shapeOf, sprigs } from './solids';
 import type { View } from './view';
 
@@ -52,7 +52,7 @@ export class Trees {
     const v = this.view, m = new NodeMaterial(), p = varyingProperty('vec4', 'vTreeP'), n = varyingProperty('vec4', 'vTreeN'), uv = varyingProperty('vec2', 'vTreeUv'), tint = varyingProperty('vec4', 'vTreeTint'), lit = varyingProperty('vec3', 'vTreeLit');
     const colour = texture(this.world.stuff.colour), span = part.lo.map((x, i) => f(part.hi[i] - x)).join(', ');
     const grow = shader<'mat4'>(`
-fn grow(place: vec4u, normal: vec4f, coords: vec4f, spot: vec4f, turn: vec4f, eye: vec3f, t: f32, gale: vec3f, night: vec3f, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler) -> mat4x4f {
+fn grow(place: vec4u, normal: vec4f, coords: vec4f, spot: vec4f, turn: vec4f, eye: vec3f, t: f32, gale: vec3f, night: vec3f, torch: vec4f, from_: vec3f, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler) -> mat4x4f {
   var q = (vec3f(place.xyz) / 65535.0 * vec3f(${span}) + vec3f(${part.lo.map(f).join(', ')})) * spot.w;
   // Barely a breath: the tops lean, twigs and boughs stir each in its own time.
   let high = q.y * 0.1; let out = length(q.xz);
@@ -62,9 +62,9 @@ fn grow(place: vec4u, normal: vec4f, coords: vec4f, spot: vec4f, turn: vec4f, ey
   let w = vec3f(q.x * turn.x + q.z * turn.y, q.y, q.z * turn.x - q.x * turn.y) + spot.xyz;
   let n = vec3f(normal.x * turn.x + normal.z * turn.y, normal.y, normal.z * turn.x - normal.x * turn.y);
   // The air a little way off along the face: that is the side it is lit from.
-  let l = airAt(w + n * 0.9, sodium, air3, mains, smooth_);
+  let l = airAt(w + n * 0.9, sodium, air3, mains, smooth_) + 2.0 * torchAt(w, n * 0.7, torch, from_);
   return mat4x4f(vec4f(w, f32(place.w)), vec4f(n, turn.z), vec4f(l, 0.0), vec4f(vec2f(${f(part.tile[0])}, ${f(part.tile[1])}) + coords.xy * vec2f(${f(part.tile[2] - part.tile[0])}, ${f(part.tile[3] - part.tile[1])}), 0.0, 0.0));
-}`, [airAt]);
+}`, [airAt, torchAt]);
     m.vertexNode = Fn(() => {
       const g = grow({ place: attribute('place', 'uvec4'), normal: attribute('normal', 'vec4'), coords: attribute('coords', 'vec4'), spot: attribute('spot', 'vec4'), turn: attribute('turn', 'vec4'), eye: cameraPosition, t: v.clock, gale: v.gale, night: v.night, ...this.light.place }).toVar() as unknown as { element(i: number): { xyz: never; xy: never } };
       p.assign(g.element(0) as never); n.assign(g.element(1) as never); lit.assign(g.element(2).xyz); uv.assign(g.element(3).xy); tint.assign(attribute('tint', 'vec4'));

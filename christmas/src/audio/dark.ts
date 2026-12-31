@@ -3,7 +3,7 @@ import { loop } from './outdoors';
 import { bearing, fall, toward } from './place';
 import { type Shelf, clamp, db, release, smooth } from './shelf';
 import type { Listener } from './soundscape';
-import { type Lot, openTo } from './stories';
+import type { Lot } from './stories';
 
 /** Where the dog lives, a few streets off, counted as yaw is. */
 const KENNEL = 2.5;
@@ -26,7 +26,7 @@ export class Dark {
 
   constructor(private ctx: BaseAudioContext, private shelf: Shelf, private out: AudioNode, private world: World, private random: () => number) {
     // Whoever's kitchen one can stand in has a refrigerator of its own.
-    this.houses = (world.lots ?? []).filter((l) => !openTo(l, world.open) && l.name !== 'dark');
+    this.houses = (world.lots ?? []).filter((l) => !world.houses?.has(l.name) && l.name !== 'dark');
   }
 
   /** Whether the dog has not finished yet. */

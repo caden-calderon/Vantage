@@ -26,18 +26,22 @@ from forms import (
 )
 from kit import PLAIN, Asset, Mesh, Tint, srgb
 from layout import CEIL, FLOOR
-from living import ball_of_paper, bracket, woven
+from living import ball_of_paper, bracket, unseen, woven
 from prints import SNAPS, WARES, covered, framed, hang
 from rooms import disc_front
 from small import (
     LETTERS,
+    aimed,
     blob,
     cable,
     coil,
     flatly,
     flex,
     ink,
+    loft,
+    pad,
     plugged,
+    smoothed,
     spill,
 )
 from things import (
@@ -182,7 +186,7 @@ def lines(p: Mesh, x0: float, x1: float, z: float, n: int, step: float, hue: str
 def magnet(p: Mesh, x: float, y: float, z: float, hue: str, r: float = 0.0105) -> None:
     """A round one with a rolled edge, flat on the sheet it holds."""
     with at(p, (x, y, z), pitch=90):
-        p.lathe([(r, 0), (r * 0.98, 0.0045), (0.0004, 0.0068)], "plastic", 7, tint=srgb(hue, "plastic"))
+        p.lathe([(r, 0), (r * 0.96, 0.004), (r * 0.6, 0.0064), (0.0004, 0.0068)], "plastic", 11, tint=srgb(hue, "plastic"))
 
 
 def gingham(p: Mesh, x0: float, x1: float, z0: float, z1: float, full: float = 1.6, cell: float = 0.042, fold: float = 0.13, deep: float = 0.024, seed: int = 0, both: bool = False) -> None:
@@ -203,14 +207,18 @@ def gingham(p: Mesh, x0: float, x1: float, z0: float, z1: float, full: float = 1
         a_, b_ = np.gradient(x, axis=1), np.gradient(x, axis=0)
         way = np.cross(a_, b_)
         way /= np.maximum(np.linalg.norm(way, axis=-1, keepdims=True), 1e-9)
-        dyed(p, (x - way * 0.003)[:, ::-1], rest[:, ::-1], "curtain", lambda i, j: hue(nu - 1 - i, j))
+        dyed(p, (x - way * 0.003)[:, ::-1], rest[:, ::-1], "curtain", lambda i, j: hue(nu - 1 - i, j), off=0.005)  # from the street nobody comes nearer than three metres
 
 
 # --- The kitchen, large
 def pull(p: Mesh, x: float, z: float, y: float, upright: bool = False) -> None:
-    """A bow of brass that has gone brown where no finger reaches."""
+    """A bow of brass on two rosettes, gone brown where no finger reaches."""
+    t = dim(BRASS_C, 0.9)
     with at(p, (x, y, z), roll=90 if upright else 0):
-        p.tube([(-0.041, 0.001, 0), (-0.03, -0.024, 0), (0.03, -0.024, 0), (0.041, 0.001, 0)], [0.0065, 0.0046, 0.0046, 0.0065], "chrome", 4, dim(BRASS_C, 0.9), caps=False)
+        p.tube(bend([(-0.041, -0.001, 0), (-0.036, -0.017, 0), (-0.02, -0.0245, 0), (0.02, -0.0245, 0), (0.036, -0.017, 0), (0.041, -0.001, 0)], 2)[[0, 1, 2, 4, 6, 8, 9, 10]], [0.0058, 0.0046, 0.0042, 0.0046, 0.0046, 0.0042, 0.0046, 0.0058], "chrome", 5, t, caps=False)
+        for s in (-1, 1):
+            with at(p, (s * 0.041, 0, 0), pitch=90):
+                p.lathe([(0.0085, 0), (0.0055, 0.0028)], "chrome", 9, tint=dim(t, 0.8))
 
 
 def board(p: Mesh, points: Sequence[Sequence[float]], tint: Tint, level_: bool = False, seed: int = 0, mat: str = "oak") -> None:
@@ -255,9 +263,16 @@ def raised(p: Mesh, x0: float, z0: float, x1: float, z1: float, y: float, tint: 
         pull(p, x, z, -t, True)
         if ajar:  # its back
             p.poly([(x0, 0, z0), (x0, 0, z1), (x1, 0, z1), (x1, 0, z0)], "oak", dim(tint, 0.8))
-    s = -0.006 * side
-    for z in (z0 + 0.06, z1 - 0.095):  # two hinges on the frame beside it
-        p.tube([(hinge + s, y - 0.007, z), (hinge + s, y - 0.007, z + 0.035)], 0.0045, "chrome", 4, dim(BRASS_C, 0.8), caps=False)
+    for z in (z0 + 0.06, z1 - 0.095):  # two hinges, their barrels in the gap beside it
+        p.tube([(hinge - 0.002 * side, y - 0.0185, z), (hinge - 0.002 * side, y - 0.0185, z + 0.035)], 0.0032, "chrome", 4, dim(BRASS_C, 0.8), caps=False)
+
+
+def filled(p: Mesh, x0: float, z0: float, x1: float, z1: float, a: float, c: float, b: float, d: float, y: float) -> None:
+    """The face frame where it shows, between a door (a, c to b, d) and the edge of its bay: brought forward to 7 mm behind the doors' faces. Left at their backs no light came into the gap, and it was a black bar."""
+    t, f = dim(OAK, 0.82), y - 0.012
+    for u0, v0, u1, v1 in ((x0, z0, a, z1), (b, z0, x1, z1), (a, z0, b, c), (a, d, b, z1)):
+        if u1 - u0 > 1e-4 and v1 - v0 > 1e-4:
+            quad(p, u0, v0, u1, v1, "oak", t, f)
 
 
 def run(p: Mesh, x0: float, x1: float, z0: float, z1: float, y: float, doors: int, knob: int = 0, arch: float = 0.0, open_: int = -1) -> None:
@@ -266,12 +281,14 @@ def run(p: Mesh, x0: float, x1: float, z0: float, z1: float, y: float, doors: in
         a, b = x0 + (x1 - x0) * i / doors, x0 + (x1 - x0) * (i + 1) / doors
         side = knob or (1 if i % 2 == 0 else -1)
         seed = i * 7 + round(x0 * 9) + round(z0 * 5)
-        ga, gb = (0.016 if i == 0 else 0.007), (0.016 if i == doors - 1 else 0.007)
-        raised(p, a + ga, z0 + 0.01, b - gb, z1 - 0.01, y, dim(OAK, 0.96 + 0.045 * (seed % 3)), arch, side, 7.5 if i == open_ else 0.25 * (seed % 3), seed)
+        g = 0.002
+        filled(p, a, z0, b, z1, a + g, z0 + g, b - g, z1 - g, y)
+        raised(p, a + g, z0 + g, b - g, z1 - g, y, dim(OAK, 0.96 + 0.045 * (seed % 3)), arch, side, 7.5 if i == open_ else 0.25 * (seed % 3), seed)
 
 
 def drawer(p: Mesh, x0: float, x1: float, z0: float, z1: float, y: float) -> None:
-    a, b, c, d, t, e = x0 + 0.014, x1 - 0.014, z0 + 0.008, z1 - 0.008, 0.019, 0.007
+    a, b, c, d, t, e = x0 + 0.002, x1 - 0.002, z0 + 0.002, z1 - 0.002, 0.019, 0.007
+    filled(p, x0, z0, x1, z1, a, c, b, d, y)
     tint = dim(OAK, 1.0 + 0.03 * (round(z0 * 31) % 3))
     loops(p, [np.array([(a + g, y - w, c + g), (b - g, y - w, c + g), (b - g, y - w, d - g), (a + g, y - w, d - g)]) for g, w in ((0, 0), (0, t - 0.005), (e, t))], "oak", dim(tint, 0.97))
     board(p, [(a + e, y - t, c + e), (b - e, y - t, c + e), (b - e, y - t, d - e), (a + e, y - t, d - e)], tint, True, round(z0 * 40 + x0 * 9))
@@ -299,7 +316,7 @@ def shelf_inside(p: Mesh, a: float, b: float, z0: float, z1: float, y: float, de
     p.box((a, y + 0.03, m), (b, c, m + 0.016), "oak", dim(OAK, 0.8), skip="klr")
     for i, (hue, k) in enumerate((("#8a3a2c", 1.0), ("#c8b890", 1.0))):
         x, zz = b - 0.075 - 0.105 * i, z0
-        p.lathe([(0.03 * k, 0), (0.039 * k, 0.012), (0.039 * k, 0.088), (0.034 * k, 0.088)], "glaze", 8, (x, y + 0.075, zz), srgb(hue, "glaze"))
+        p.lathe([(0.03 * k, 0), (0.039 * k, 0.012), (0.039 * k, 0.088), (0.034 * k, 0.088)], "glaze", 16, (x, y + 0.075, zz), srgb(hue, "glaze"))
 
 
 def tiles(p: Mesh, x0: float, z0: float, x1: float, z1: float, y: float, ref: float) -> None:
@@ -445,9 +462,9 @@ def sink(p: Mesh, x0: float, y0: float, x1: float, y1: float) -> None:
         drain = q / np.linalg.norm(q, axis=1, keepdims=True)
         loops(p, [into(0, rim, 0.06), into(0.008, rim - 0.004, 0.056), into(0.012, rim - 0.016, 0.056), into(0.019, HIGH - 0.14, 0.055), into(0.04, HIGH - 0.166, 0.055), raise_(drain * 0.05 + (cx, cy), HIGH - 0.173)], "enamel", WHITE)
         with at(p, (cx, cy, HIGH - 0.1735)):  # a strainer in each
-            p.lathe([(0.05, 0.0005), (0.046, 0.003), (0.035, 0.0), (0.0005, 0.0012)], "chrome", 9)
+            p.lathe([(0.05, 0.0005), (0.046, 0.003), (0.035, 0.0), (0.0005, 0.0012)], "chrome", 20)
             for k in range(5):
-                disc(p, (0.021 * math.cos(k * 1.257), 0.021 * math.sin(k * 1.257), 0.0018), 0.0048, "plastic", BLACK, 4)
+                disc(p, (0.021 * math.cos(k * 1.257), 0.021 * math.sin(k * 1.257), 0.0018), 0.0048, "plastic", BLACK, 9)
             p.lathe([(0.006, 0.001), (0.005, 0.013)], "chrome", 5)
 
     def tea(x: np.ndarray, y: np.ndarray, z: np.ndarray) -> np.ndarray:
@@ -457,24 +474,24 @@ def sink(p: Mesh, x0: float, y0: float, x1: float, y1: float) -> None:
     age(p, first, tea)
     ty = y1 - 0.028
     soft(p, (m - 0.105, ty - 0.024, rim), (m + 0.105, ty + 0.024, rim + 0.02), 0.009, "chrome", PLAIN, "b")
-    p.lathe([(0.021, 0), (0.017, 0.012), (0.014, 0.02)], "chrome", 10, (m, ty, rim + 0.02))
-    p.tube(bend([(m, ty, rim + 0.03), (m, ty, rim + 0.13), (m + 0.012, ty - 0.03, rim + 0.185), (m + 0.045, ty - 0.1, rim + 0.195), (m + 0.07, ty - 0.155, rim + 0.165), (m + 0.075, ty - 0.166, rim + 0.135)], 2), 0.0105, "chrome", 6, caps=False)
-    p.lathe([(0.0005, 0.0), (0.0132, 0.0), (0.0132, 0.018), (0.0105, 0.021)], "chrome", 8, (m + 0.075, ty - 0.166, rim + 0.118))
+    p.lathe([(0.021, 0), (0.0205, 0.004), (0.0175, 0.012), (0.0145, 0.0155), (0.0145, 0.022), (0.0115, 0.0235)], "chrome", 18, (m, ty, rim + 0.02))
+    p.tube(bend([(m, ty, rim + 0.03), (m, ty, rim + 0.13), (m + 0.012, ty - 0.03, rim + 0.185), (m + 0.045, ty - 0.1, rim + 0.195), (m + 0.07, ty - 0.155, rim + 0.165), (m + 0.075, ty - 0.166, rim + 0.135)], 3), 0.0105, "chrome", 10, caps=False)
+    p.lathe([(0.0005, 0.0), (0.0132, 0.0), (0.0132, 0.018), (0.0105, 0.021)], "chrome", 16, (m + 0.075, ty - 0.166, rim + 0.118))
     for s in (-1, 1):
         with at(p, (m + s * 0.085, ty, rim + 0.02), 20 * s):
-            p.lathe([(0.017, 0), (0.012, 0.016), (0.0215, 0.027), (0.02, 0.036), (0.0005, 0.041)], "chrome", 8)
+            p.lathe([(0.0185, 0), (0.0118, 0.012), (0.0125, 0.02), (0.0195, 0.029), (0.0165, 0.0385), (0.0005, 0.041)], "chrome", 14)
             for k in range(2):
                 c, s_ = math.cos(k * math.pi / 2), math.sin(k * math.pi / 2)
-                p.tube([(-0.031 * c, -0.031 * s_, 0.034), (0, 0, 0.032), (0.031 * c, 0.031 * s_, 0.034)], [0.0068, 0.005, 0.0068], "chrome", 4)
-            disc(p, (0, 0, 0.0415), 0.0065, "plastic", srgb("#a02420" if s < 0 else "#24407a", "plastic"), 8)
+                p.tube([(q * c, q * s_, 0.032 + 0.002 * (abs(q) / 0.03)) for q in (-0.0345, -0.0325, -0.017, 0.017, 0.0325, 0.0345)], [0.003, 0.0066, 0.0046, 0.0046, 0.0066, 0.003], "chrome", 8)
+            disc(p, (0, 0, 0.0415), 0.0065, "plastic", srgb("#a02420" if s < 0 else "#24407a", "plastic"), 16)
 
 
 def coils(p: Mesh, r: float, z: float, turns: float = 3.6) -> None:
     """An electric ring: one flat tube wound up, black from use, on its three-armed foot."""
-    n = round(turns * (10 if turns > 2 else 13))
+    n = round(turns * 18)
     t = np.linspace(0, turns * 2 * math.pi, n + 1)
     k = r - 0.0175 * t / (2 * math.pi)
-    p.tube(np.c_[k * np.cos(t), k * np.sin(t), np.full(n + 1, z)], 0.0056, "metal", 3, (0.055, 0.05, 0.05, 0), caps=False)
+    p.tube(np.c_[k * np.cos(t), k * np.sin(t), np.full(n + 1, z)], 0.0056, "metal", 4, (0.055, 0.05, 0.05, 0), caps=False)
     for q in (0.4, 2.5, 4.6) if turns > 2 else ():
         c, s = math.cos(q), math.sin(q)
         p.poly([(0.012 * c + 0.003 * s, 0.012 * s - 0.003 * c, z - 0.0055), (r * 1.08 * c + 0.003 * s, r * 1.08 * s - 0.003 * c, z - 0.0055), (r * 1.08 * c - 0.003 * s, r * 1.08 * s + 0.003 * c, z - 0.0055), (0.012 * c - 0.003 * s, 0.012 * s + 0.003 * c, z - 0.0055)], "metal", (0.3, 0.29, 0.28, 0))
@@ -482,7 +499,7 @@ def coils(p: Mesh, r: float, z: float, turns: float = 3.6) -> None:
 
 def clock_face(p: Mesh, r: float, hour: float, minute: float, dial: str = "#d8d0b8") -> None:
     """Upright, its middle at the origin: a ring of chrome, a dial with strokes for the hours, hands."""
-    n = 14
+    n = 30
     t = np.arange(n) / n * 2 * math.pi
     turned = lambda k, y: np.c_[r * k * np.cos(t), np.full(n, y), r * k * np.sin(t)]
     loops(p, [turned(1.12, 0), turned(1.08, -0.007), turned(0.99, -0.002)], "chrome", (0.5, 0.48, 0.44, 0))
@@ -495,7 +512,7 @@ def clock_face(p: Mesh, r: float, hour: float, minute: float, dial: str = "#d8d0
         q = turn * 2 * math.pi
         c, s = math.cos(q), math.sin(q)
         p.poly([(r * (a * s + b * c), -0.0034 - 0.001 * k, r * (a * c - b * s)) for a, b in ((-0.14, -w), (-0.14, w), (long, w * 0.4), (long, -w * 0.4))][::-1], "plastic", BLACK)
-    disc_front(p, 0, -0.0048, 0, r * 0.07, PLAIN, 5, "chrome")
+    disc_front(p, 0, -0.0048, 0, r * 0.07, PLAIN, 12, "chrome")
 
 
 def stove(a: Asset) -> None:
@@ -534,11 +551,11 @@ def stove(a: Asset) -> None:
         for i, (bx, by, r) in enumerate(((-0.18, -0.48, 0.095), (0.18, -0.48, 0.074), (-0.18, -0.21, 0.074), (0.18, -0.21, 0.095))):
             with at(p, (bx, by, z), 50 * i):
                 burnt = np.array([(0.44, 0.42, 0.38, 0), (0.46, 0.44, 0.4, 0), (0.22, 0.17, 0.12, 0), (0.3, 0.26, 0.21, 0)])
-                t = np.arange(12) / 12 * 2 * math.pi
-                loops(p, [np.c_[r * k * np.cos(t), r * k * np.sin(t), np.full(12, zz)] for k, zz in ((1.25, 0.0002), (1.21, 0.0056), (0.98, 0.0012), (0.2, 0.0008))][: 4 if i in (1, 2) else 3], "chrome", burnt[: 4 if i in (1, 2) else 3])
+                t = np.arange(24) / 24 * 2 * math.pi
+                loops(p, [np.c_[r * k * np.cos(t), r * k * np.sin(t), np.full(24, zz)] for k, zz in ((1.25, 0.0002), (1.21, 0.0056), (0.98, 0.0012), (0.2, 0.0008))][: 4 if i in (1, 2) else 3], "chrome", burnt[: 4 if i in (1, 2) else 3])
                 coils(p, r, 0.0118, 3.1 if i in (1, 2) else 1.0)  # two of them have something standing on them
         for x_, y_, r, k in ((0.02, -0.5, 0.009, 1), (0.05, -0.47, 0.005, 4), (-0.04, -0.34, 0.006, 7), (0.31, -0.38, 0.007, 3)):  # it boiled over once
-            spill(p, blob(x_, y_, r, k, 7), z + 0.0004, "paint", srgb("#4a2814"))
+            spill(p, blob(x_, y_, r, k, 16), z + 0.0004, "paint", srgb("#4a2814"))
         # Its back, with the clock and six knobs
         soft(p, (-w, -0.082, z - 0.002), (w, -0.0045, z + 0.205), 0.012, "enamel", GOLD, "kb")
         q = lambda g, d: np.array([(x_, d, z_) for x_, z_ in oblong(-w + 0.02 + g, z + 0.028 + g, w - 0.02 - g, z + 0.182 - g, 0.008, 1)])
@@ -549,10 +566,9 @@ def stove(a: Asset) -> None:
             clock_face(p, 0.046, 11, 52)
         for x_ in (-0.085, 0.085):  # its two small knobs, and a lamp that is off
             with at(p, (x_, d, z + 0.105), pitch=90):
-                p.lathe([(0.011, 0), (0.009, 0.012)], "chrome", 7)
-                disc(p, (0, 0, 0.012), 0.009, "chrome", PLAIN, 7)
+                p.lathe([(0.0115, 0), (0.011, 0.002), (0.0095, 0.003), (0.0092, 0.0105), (0.0078, 0.0122), (0.0004, 0.0125)], "chrome", 16)
         with at(p, (0.085, d, z + 0.15), pitch=90):
-            p.lathe([(0.004, 0), (0.003, 0.003), (0.0003, 0.004)], "plastic", 6, tint=srgb("#6a1812", "plastic"))
+            p.lathe([(0.004, 0), (0.0036, 0.002), (0.002, 0.0036), (0.0003, 0.004)], "plastic", 12, tint=srgb("#6a1812", "plastic"))
         for i, x_ in enumerate((-0.312, -0.232, -0.152, 0.152, 0.232, 0.312)):
             for k in range(5):  # what is printed round it
                 t = math.radians(-120 + 60 * k)
@@ -560,9 +576,9 @@ def stove(a: Asset) -> None:
                 p.poly([(x_ + r_ * s + b * c, d - 0.0004, z + 0.102 + r_ * c - b * s) for r_, b in ((0.03, 0.0008), (0.03, -0.0008), (0.0345, -0.0008), (0.0345, 0.0008))], "plastic", pale)
             quad(p, x_ - 0.014, z + 0.05, x_ + 0.014, z + 0.0535, "plastic", pale, d - 0.0004)
             with at(p, (x_, d, z + 0.102), roll=(0, 0, 0, 0, 30, 0)[i]), at(p, pitch=90):
-                p.lathe([(0.0255, 0), (0.024, 0.006), (0.0165, 0.0235), (0.0004, 0.0245)], "plastic", 9, tint=BLACK)
-                p.box((-0.0045, -0.0165, 0.012), (0.0045, 0.0165, 0.031), "plastic", BLACK, skip="b")
-                level(p, -0.001, 0.005, 0.001, 0.0155, 0.0313, "plastic", pale)
+                p.lathe([(0.0255, 0), (0.0245, 0.0055), (0.0185, 0.0085), (0.0165, 0.0222), (0.0145, 0.0243), (0.0004, 0.0245)], "plastic", 16, tint=BLACK)
+                p.bevel_box((-0.0046, -0.0172, 0.012), (0.0046, 0.0172, 0.0312), 0.0018, "plastic", BLACK)
+                level(p, -0.001, 0.005, 0.001, 0.0152, 0.0314, "plastic", pale)
         # The hood, bent from one sheet
         z0, z1, h = 1.56, 1.715, -0.47
         first = mark(p)
@@ -584,15 +600,15 @@ def stove(a: Asset) -> None:
         for x_ in (0.22, 0.262):
             soft(p, (x_ - 0.013, h - 0.006, z0 + 0.02), (x_ + 0.013, h, z0 + 0.038), 0.002, "plastic", BLACK, "k")
         quad(p, -0.03, z0 + 0.022, 0.03, z0 + 0.034, "chrome", (0.4, 0.38, 0.33, 0), h - 0.0008)
-        a.lamp("ceiling", (0, h + 0.12, z0 - 0.05), 0.28, (1, 0.5, 0.17), 0.06, "kitchen")
+        a.lamp("ceiling", (0, h + 0.12, z0 - 0.05), 0.34, (1, 0.66, 0.36), 0.06, "kitchen")
 
 
 def grip(p: Mesh, x: float, y: float, z0: float, z1: float) -> None:
     """A refrigerator's handle: one long bow, wider than it is thick, on two feet."""
     m = (z0 + z1) / 2
     with at(p, (x, y, 0), scale=(1.45, 1, 1)):
-        way = bend([(0, 0, z0 + 0.012), (0, -0.026, z0 + 0.02), (0, -0.043, z0 + 0.06), (0, -0.047, m), (0, -0.043, z1 - 0.06), (0, -0.026, z1 - 0.02), (0, 0, z1 - 0.012)], 2)[[0, 1, 2, 4, 6, 8, 10, 11, 12]]
-        p.tube(way, [0.0125, 0.012, 0.0105, 0.009, 0.009, 0.009, 0.0105, 0.012, 0.0125], "chrome", 6, (0.52, 0.51, 0.48, 0), caps=False)
+        way = bend([(0, 0, z0 + 0.012), (0, -0.026, z0 + 0.02), (0, -0.043, z0 + 0.06), (0, -0.047, m), (0, -0.043, z1 - 0.06), (0, -0.026, z1 - 0.02), (0, 0, z1 - 0.012)], 2)
+        p.tube(way, np.interp(np.arange(13), (0, 1, 3, 5, 7, 9, 11, 12), (0.0125, 0.012, 0.0102, 0.009, 0.009, 0.0102, 0.012, 0.0125)), "chrome", 10, (0.52, 0.51, 0.48, 0), caps=False)
     for z in (z0 + 0.012, z1 - 0.012):
         soft(p, (x - 0.021, y - 0.0045, z - 0.024), (x + 0.021, y + 0.001, z + 0.024), 0.003, "chrome", (0.44, 0.43, 0.4, 0), "k")
 
@@ -649,7 +665,7 @@ def laundry(a: Asset) -> None:
             p.poly(q[-1], "plastic", srgb("#3a3630" if dryer else "#7a8088", "plastic"))
             for x in ((-0.2, 0.22) if dryer else (0.2, 0.08, -0.1)):
                 with at(p, (x, -0.1665, 1.004), pitch=90):
-                    p.lathe([(0.033, 0), (0.026, 0.008), (0.023, 0.024), (0.0004, 0.026)], "chrome", 8, tint=(0.5, 0.49, 0.47, 0))
+                    p.lathe([(0.033, 0), (0.0325, 0.003), (0.0265, 0.0075), (0.0245, 0.0115), (0.0232, 0.0225), (0.021, 0.0254), (0.0004, 0.026)], "chrome", 20, tint=(0.5, 0.49, 0.47, 0))
                     p.box((-0.0015, 0.008, 0.024), (0.0015, 0.022, 0.0272), "plastic", BLACK, skip="b")
                 quad(p, x - 0.02, 0.95, x + 0.02, 0.9535, "plastic", ENAMEL, -0.1668)
             if dryer:
@@ -737,7 +753,7 @@ def iron(p: Mesh) -> None:
 def walker(p: Mesh) -> None:
     """He goes about in it: a skirt with wheels in it, crossed legs that fold, a tray round a sling of cloth, beads on a wire. Its front toward -y."""
     blue, pale = srgb("#4a7a9a", "plastic"), srgb("#c8c0a8", "plastic")
-    oval = lambda x, y0, y1, r, z, n=4: raise_(oblong(-x, y0, x, y1, r, n), z)
+    oval = lambda x, y0, y1, r, z, n=5: raise_(oblong(-x, y0, x, y1, r, n), z)
     # Below: a bumper, hollow, a rail of rubber round it
     loops(p, [oval(0.285, -0.285, 0.275, 0.2, 0.034), oval(0.298, -0.298, 0.288, 0.21, 0.04), oval(0.302, -0.302, 0.292, 0.212, 0.06), oval(0.29, -0.29, 0.28, 0.204, 0.08), oval(0.25, -0.25, 0.24, 0.172, 0.085), oval(0.236, -0.236, 0.226, 0.162, 0.034)], "plastic", [dim(pale, 0.7), pale, pale, dim(pale, 1.05), dim(pale, 0.95), dim(pale, 0.5)])
     loops(p, [oval(0.3015, -0.3015, 0.2915, 0.212, 0.046), oval(0.307, -0.307, 0.297, 0.216, 0.05), oval(0.307, -0.307, 0.297, 0.216, 0.057), oval(0.3015, -0.3015, 0.2915, 0.212, 0.061)], "rubber")
@@ -752,7 +768,7 @@ def walker(p: Mesh) -> None:
         with at(p, (s * 0.252, -0.01, 0.235), roll=90 * s):
             p.lathe([(0.011, 0), (0.0105, 0.004), (0.0004, 0.006)], "plastic", 9, tint=BLACK)
     # Above: one moulding, wide in front for a tray with a rim
-    hole = lambda g, z: raise_(oblong(-0.145 - g, -0.1 - g, 0.145 + g, 0.175 + g, 0.13 + g, 4), z)
+    hole = lambda g, z: raise_(oblong(-0.145 - g, -0.1 - g, 0.145 + g, 0.175 + g, 0.13 + g, 5), z)
     loops(p, [oval(0.255, -0.262, 0.232, 0.15, 0.388), oval(0.272, -0.282, 0.248, 0.16, 0.398), oval(0.276, -0.287, 0.252, 0.163, 0.42), oval(0.27, -0.28, 0.246, 0.16, 0.432), oval(0.258, -0.266, 0.234, 0.15, 0.43), oval(0.25, -0.256, 0.226, 0.145, 0.42), hole(0.03, 0.42), hole(0.018, 0.428), hole(0.006, 0.432), hole(-0.002, 0.424), hole(0.0, 0.392)], "plastic",
           [dim(blue, 0.6), dim(blue, 0.8), blue, dim(blue, 1.1), dim(blue, 1.05), dim(blue, 0.85), blue, blue, dim(blue, 1.1), blue, dim(blue, 0.5)])
     loops(p, [oval(0.255, -0.262, 0.232, 0.15, 0.388), hole(0.0, 0.392)][::-1], "plastic", dim(blue, 0.4))
@@ -800,7 +816,7 @@ def foil(p: Mesh, rng: np.random.Generator) -> None:
 
 def painted_plate(p: Mesh, r: float, dye: Tint, n: int) -> None:
     """Her mother's, on the wall by a wire: fluted rim, a band, a spray of flowers done by one quick brush. Face along +z, its foot at z 0."""
-    white, leaf, m = srgb("#cdc7b6", "glaze"), srgb("#5a6f46", "glaze"), 21
+    white, leaf, m = srgb("#cdc7b6", "glaze"), srgb("#5a6f46", "glaze"), 35
     t = np.arange(m) / m * 2 * math.pi
     ring_ = lambda k, z, wave=0.0: np.c_[(r * k * (1 + wave * np.cos(t * 7)))[:, None] * np.c_[np.cos(t), np.sin(t)], np.full(m, z)]
     loops(p, [ring_(0.78, 0.0), ring_(0.985, 0.0165, 0.02), ring_(1.0, 0.0185, 0.022), ring_(0.985, 0.0205, 0.022), ring_(0.9, 0.0186, 0.01), ring_(0.7, 0.0125), ring_(0.64, 0.0088), ring_(0.35, 0.0068)], "glaze", [dim(white, 0.8), white, dye, dye, white, white, white, white], cap=True)
@@ -827,6 +843,13 @@ def painted_plate(p: Mesh, r: float, dye: Tint, n: int) -> None:
         p.tube([(r * 1.0 * c, r * 1.0 * s, 0.006), (r * 1.03 * c, r * 1.03 * s, 0.021), (r * 0.965 * c, r * 0.965 * s, 0.0225)], 0.0014, "chrome", 4, BRASS_C, caps=False)
 
 
+def round_the(p: Mesh, r: float, draw: Callable[[], object]) -> None:
+    """What is drawn flat at y 0 lies round a jar of radius r whose middle is the origin."""
+    first = mark(p)
+    draw()
+    bent(p, first, lambda x, z: np.sqrt(np.clip(r * r - x * x, 0, None)))
+
+
 # --- The kitchen, small
 def baking(a: Asset) -> None:
     """Where the girl stood on a chair: one half iced under her knife, six done, seven bare, and everything white."""
@@ -835,8 +858,8 @@ def baking(a: Asset) -> None:
     with at(p, (0, 0, HIGH)):
         for x, y, r, k in ((2.62, 6.95, 0.085, 2), (2.73, 6.88, 0.045, 5), (3.09, 7.0, 0.05, 1), (2.53, 6.86, 0.025, 8), (3.27, 7.04, 0.07, 3)):  # flour, most of it brushed aside
             half = tuple((a_ + b_) / 2 for a_, b_ in zip(srgb("#b3a183", "trim"), FLOUR))
-            spill(p, blob(x + 0.006, y + 0.003, r * 1.3, k + 1, 19, 0.7), 0.0007 + k * 1e-5, "trim", half)  # thin at its rim
-            spill(p, blob(x, y, r * 0.8, k, 15, 0.7), 0.0012 + k * 1e-4, "trim", dim(FLOUR, 0.92))
+            spill(p, blob(x + 0.006, y + 0.003, r * 1.3, k + 1, 36, 0.7), 0.0007 + k * 1e-5, "trim", half)  # thin at its rim
+            spill(p, blob(x, y, r * 0.8, k, 32, 0.7), 0.0012 + k * 1e-4, "trim", dim(FLOUR, 0.92))
         for i in range(1):  # and where it was blown
             x, y = 2.72 + float(rng.normal(0, 0.17)), 6.98 + float(rng.normal(0, 0.07))
             if y > FACE + 0.015 and x < 3.3:
@@ -868,18 +891,20 @@ def baking(a: Asset) -> None:
                 crumb(p, float(rng.uniform(-0.15, 0.15)), float(rng.uniform(-0.1, 0.1)), 0.0012, rng)
         with at(p, (2.61, 6.915, 0.003), -8), at(p, pitch=-90):  # the one she was at: iced down to its belt
             biscuit(p, "man", 0.052)
-            p.poly([(0.052 * x * 0.82, -0.0076, 0.052 * z * 0.82) for x, z in ((-0.33, 0.02), (-0.1, -0.06), (0.12, 0.05), (0.3, 0.0), (0.8, 0.08), (0.75, 0.34), (0.3, 0.36), (0.32, 0.75), (0, 1), (-0.32, 0.75), (-0.3, 0.36), (-0.75, 0.34), (-0.8, 0.08))], "glaze", srgb(ice[0], "glaze"))
-        with at(p, (2.70, 6.90, 0.0045), 118):  # her knife, icing on its blade
-            p.tube([(-0.09, 0, 0.003), (-0.05, 0, 0.004), (0.0, 0, 0.004)], [0.006, 0.0075, 0.005], "oak", 6, (0.3, 0.22, 0.16, 0))
-            p.poly([(0, -0.008, 0.005), (0.085, -0.008, 0.001), (0.095, 0, 0.001), (0.085, 0.008, 0.001), (0, 0.008, 0.005)], "chrome")
-            p.poly([(0.045, -0.009, 0.0042), (0.09, -0.0085, 0.0022), (0.098, 0.001, 0.002), (0.08, 0.009, 0.0027), (0.05, 0.004, 0.004)], "glaze", srgb(ice[0], "glaze"))
+            p.poly([(0.052 * x * 0.84, -0.0082, 0.052 * z * 0.84) for x, z in smoothed(((-0.34, 0.02), (-0.1, -0.1), (0.12, 0.06), (0.3, -0.02), (0.84, 0.08), (0.8, 0.34), (0.3, 0.37), (0.34, 0.77), (0, 1.02), (-0.34, 0.77), (-0.3, 0.37), (-0.8, 0.34), (-0.84, 0.08)))], "glaze", srgb(ice[0], "glaze"))
+        with at(p, (2.70, 6.90, 0.0045), 118):  # her knife, blunt and round at its end, icing on its blade
+            loft(p, [(-0.095, 0, 0.0035), (-0.088, 0, 0.004), (-0.05, 0, 0.0045), (-0.01, 0, 0.0045), (0.0, 0, 0.0045)], [0.004, 0.0072, 0.0088, 0.0068, 0.0055], [0.006, 0.0085, 0.0098, 0.009, 0.007], "oak", (0.3, 0.22, 0.16, 0), sides=10)
+            loft(p, [(-0.002, 0, 0.0045), (0.006, 0, 0.0043), (0.02, 0, 0.0037), (0.075, 0, 0.0012), (0.094, 0, 0.0009), (0.1, 0, 0.0009)], [0.0035, 0.0045, 0.0082, 0.0086, 0.0068, 0.002], [0.003, 0.002, 0.0012, 0.001, 0.0009, 0.0006], "chrome", PLAIN)
+            pad(p, (0.05, -0.0085, 0.0012), (0.096, 0.0065, 0.0052), 0.0024, "glaze", srgb(ice[0], "glaze"), 0.0008, 3, "b", 0.0012, 3, k=1)
         for x, y, r, hue, c in ((2.48, 6.885, 0.052, "#34507a", 0), (2.775, 6.955, 0.04, "#d8c890", 1), (2.86, 6.90, 0.04, "#7a9a6a", 2)):  # three bowls of icing, a run of it down the side of one
             with at(p, (x, y, 0)):
-                p.lathe([(r * 0.54, 0), (r * 0.86, r * 0.42), (r, r * 0.94), (r * 0.95, r * 0.96), (r * 0.82, r * 0.55)], "glaze", 10, tint=srgb(hue, "glaze"))
-                p.lathe([(r * 0.86, r * 0.6), (r * 0.4, r * 0.54), (r * 0.12, r * 0.6)], "glaze", 8, tint=srgb(ice[c], "glaze"))
+                p.lathe([(r * 0.54, 0), (r * 0.54, r * 0.09), (r * 0.78, r * 0.27), (r * 0.94, r * 0.57), (r * 1.01, r * 0.93), (r * 0.97, r * 0.975), (r * 0.9, r * 0.74), (r * 0.84, r * 0.55)], "glaze", 20, tint=srgb(hue, "glaze"))
+                a_ = np.arange(20) / 20 * 2 * math.pi  # stirred: a swirl, and where it climbed the side
+                swirl = [np.c_[r * k * np.cos(a_), r * k * np.sin(a_), r * (h + b * np.sin(a_ * 2 + k * 9))] for k, h, b in ((0.9, 0.66, 0.05), (0.82, 0.575, 0.02), (0.45, 0.57, 0.02))]
+                loops(p, swirl, "glaze", srgb(ice[c], "glaze"), cap=True)
                 if c != 1:
-                    p.tube([(-0.2 * r, 0, r * 0.6), (r * 0.9, 0.25 * r, r * 1.1), (r * 1.5, 0.4 * r, r * 1.5)], [0.0055, 0.0028, 0.004], "chrome", 4, caps=False)
-        spill(p, blob(2.435, 6.868, 0.009, 4, 8), 0.0016, "glaze", srgb(ice[0], "glaze"))
+                    loft(p, [(-0.2 * r, 0, r * 0.6), (r * 0.35, 0.1 * r, r * 0.86), (r * 0.92, 0.25 * r, r * 1.1), (r * 1.6, 0.42 * r, r * 1.5), (r * 2.05, 0.53 * r, r * 1.72), (r * 2.13, 0.55 * r, r * 1.75)], [0.0032, 0.0023, 0.0022, 0.0038, 0.0048, 0.0018], [0.003, 0.0022, 0.0021, 0.0018, 0.0017, 0.001], "chrome", PLAIN)
+        spill(p, blob(2.435, 6.868, 0.009, 4, 18), 0.0016, "glaze", srgb(ice[0], "glaze"))
         with at(p, (3.06, 7.29, 0), -12):  # flour, the sack rolled down and slack
             k: Tint = ink("#d8ccb0")
             wall = lambda w, d, z, s: np.array([(x_ * w + 0.004 * math.sin(i * 2.3 + s), y_ * d + 0.004 * math.sin(i * 1.7 + s * 2), z + 0.003 * math.sin(i * 1.9 + s)) for i, (x_, y_) in enumerate(oblong(-1, -1, 1, 1, 0.22, 1))])
@@ -894,8 +919,9 @@ def baking(a: Asset) -> None:
                 p.poly([(-w, s * d, h), (w, s * d, h), (w * 0.96, s * (d + 0.012), h + 0.026), (-w * 0.97, s * (d + 0.016), h + 0.022)][::s], "paper", ink("#8a857a"))
                 p.poly([(-w, s * d, h), (w, s * d, h), (w * 0.96, s * (d + 0.012), h + 0.026), (-w * 0.97, s * (d + 0.016), h + 0.022)][::-s], "paper", ink("#d8902c"))
             level(p, -w * 0.96, -d * 0.9, w * 0.96, d * 0.9, h - 0.004, "paper", ink("#3a342c"))
-        with at(p, (3.32, 6.93, 0.0268), -38):
-            p.tube([(-0.2, 0, 0), (-0.175, 0, 0), (-0.137, 0, 0), (-0.134, 0, 0), (-0.127, 0, 0), (0.127, 0, 0), (0.134, 0, 0), (0.137, 0, 0), (0.175, 0, 0), (0.2, 0, 0)], [0.007, 0.0135, 0.007, 0.021, 0.0265, 0.0265, 0.021, 0.007, 0.0135, 0.007], "oak", 7, (0.58, 0.5, 0.42, 0))
+        with at(p, (3.32, 6.93, 0.0268), -38), at(p, (0, 0, 0), roll=90):  # the pin, turned from one piece of beech with a rod through it
+            p.lathe([(0.0004, -0.204), (0.0075, -0.2025), (0.0115, -0.197), (0.0142, -0.18), (0.0128, -0.158), (0.0088, -0.144), (0.0088, -0.137), (0.0068, -0.1365), (0.0068, -0.1335), (0.021, -0.133), (0.0255, -0.129), (0.0265, -0.122),
+                     (0.0265, 0.122), (0.0255, 0.129), (0.021, 0.133), (0.0068, 0.1335), (0.0068, 0.1365), (0.0088, 0.137), (0.0088, 0.144), (0.0128, 0.158), (0.0142, 0.18), (0.0115, 0.197), (0.0075, 0.2025), (0.0004, 0.204)], "oak", 15, tint=(0.58, 0.5, 0.42, 0))
         for i in range(12):  # sprinkles that rolled
             x, y = float(rng.uniform(2.5, 2.86)), float(rng.uniform(6.84, 6.99))
             with at(p, (x, y, 0.0016), 70 * i):
@@ -938,18 +964,20 @@ SHAPES: dict[str, tuple[tuple[float, float], ...]] = {
 
 
 def biscuit(p: Mesh, kind: str, r: float, ice: str = "", dots: str = "", seed: int = 0) -> None:
-    """Upright, its back at y 0; lay it down with pitch -90. Risen a little, browner at its rim. ice: its colour, none if it still waits."""
+    """Upright, its back at y 0; lay it down with pitch -90. Risen a little, its corners run together in the oven, browner at its rim. ice: its colour, none if it still waits."""
     rng = np.random.default_rng(seed)
-    o = np.array(SHAPES[kind]) * r * (1 + rng.normal(0, 0.03, (len(SHAPES[kind]), 1)))
+    o = smoothed(np.array(SHAPES[kind]) * r * (1 + rng.normal(0, 0.03, (len(SHAPES[kind]), 1))), 2 if kind == "star" and ice else 1, 0.24)
     dough = srgb("#a8703a")
-    face = lambda k, y: np.c_[o[:, 0] * k, np.full(len(o), y), o[:, 1] * k]
-    loops(p, [face(1, 0), face(0.9, -0.006)], "paint", [dim(dough, 0.62), dough], cap=True)
+    d = np.roll(o, -1, 0) - np.roll(o, 1, 0)
+    out = np.c_[d[:, 1], -d[:, 0]] / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
+    face = lambda g, y: np.c_[(o - out * r * g)[:, 0], np.full(len(o), y), (o - out * r * g)[:, 1]]
+    loops(p, [face(0.02, 0), face(0.0, -0.0025), face(0.1, -0.0065)], "paint", [dim(dough, 0.55), dim(dough, 0.72), dough], cap=True)
     if ice:
         c = srgb(ice, "glaze")
-        p.poly(face(0.79, -0.0068), "glaze", c)
+        p.poly(face(0.17, -0.0073), "glaze", c)
     if dots:
         for x, z in ((0, 0.42), (-0.28, -0.3), (0.28, -0.3)):
-            disc_front(p, r * x, -0.0076, r * z, 0.003, srgb(dots, "plastic"), 4, "plastic")
+            disc_front(p, r * x, -0.0081, r * z, 0.0028, srgb(dots, "plastic"), 8, "plastic")
 
 
 def cutter(p: Mesh, kind: str, r: float) -> None:
@@ -971,7 +999,7 @@ def by_the_sink(a: Asset) -> None:
         for i, (x, y, hue) in enumerate(((-0.085, 0.13, "#d88a9a"), (0.0, 0.14, "#6a9ac0"), (0.085, 0.12, "#d8b84a"), (-0.03, 0.045, "#6a9ac0"))):
             with at(p, (x, y, 0.0117), 25 * i):  # each on its mouth, the thread round it, milk glass to look through
                 hazy, dye = (0.78, 0.81, 0.82, 0), srgb(hue, "plastic")
-                p.lathe([(0.0195, 0), (0.0208, 0.008), (0.0195, 0.018), (0.0285, 0.034), (0.03, 0.046), (0.0282, 0.08), (0.03, 0.12), (0.028, 0.136), (0.0005, 0.138)], "plastic", 12, tint=hazy)
+                p.lathe([(0.0195, 0), (0.0208, 0.008), (0.0195, 0.018), (0.0285, 0.034), (0.03, 0.046), (0.0282, 0.08), (0.03, 0.12), (0.0285, 0.133), (0.024, 0.1375), (0.0005, 0.138)], "plastic", 15, tint=hazy)
                 for k in range(5):  # ounces
                     quad(p, -0.008, 0.05 + 0.014 * k, -0.001 + 0.005 * (k % 2), 0.0514 + 0.014 * k, "plastic", dye, -0.0305 + 0.0016 * (0 < k < 4))
         for x, y, hue in ((0.07, 0.03, "#d88a9a"), (0.095, -0.05, "#6a9ac0"), (0.04, -0.06, "#d8b84a")):  # rings to screw on, the teat stuck up through each
@@ -984,16 +1012,23 @@ def by_the_sink(a: Asset) -> None:
                 p.lathe([(r * 0.93, 0.0163), (r * 0.88, 0.0148)], "glaze", 20, tint=srgb("#7a3a2c" if i else "#34507a", "glaze"))
     # In the left bowl what the dough was made in; at the tap a brush, soap, a cloth over the edge
     with at(p, (1.49, 7.05, HIGH - 0.17)):
-        p.lathe([(0.055, 0), (0.098, 0.045), (0.125, 0.1), (0.128, 0.108), (0.119, 0.108), (0.088, 0.045)], "glaze", 14, tint=srgb("#b8a878", "glaze"))
+        p.lathe([(0.055, 0), (0.08, 0.018), (0.102, 0.048), (0.119, 0.083), (0.126, 0.1), (0.131, 0.104), (0.13, 0.109), (0.124, 0.11), (0.119, 0.106), (0.106, 0.075), (0.088, 0.045)], "glaze", 28, tint=srgb("#b8a878", "glaze"))
         for z in (0.076, 0.088):  # two rings round it
             k = 0.1125 + (z - 0.076) * 0.45
-            p.lathe([(k + 0.0012, z - 0.003), (k + 0.0027, z + 0.003)], "glaze", 14, tint=srgb("#5a3a22", "glaze"))
-        disc(p, (0, 0, 0.055), 0.094, "glaze", (0.3, 0.31, 0.3, 0), 14)
-        p.poly([(x, y, 0.0555) for x, y in blob(0.02, -0.02, 0.05, 5, 11)], "trim", (0.4, 0.4, 0.37, 0))
-        p.tube([(-0.02, 0.0, 0.06), (0.1, 0.04, 0.154), (0.18, 0.066, 0.215)], [0.008, 0.0065, 0.0075], "oak", 6, (0.42, 0.32, 0.24, 0))
+            p.lathe([(k + 0.0032, z - 0.003), (k + 0.0052, z + 0.003)], "glaze", 28, tint=srgb("#5a3a22", "glaze"))
+        disc(p, (0, 0, 0.055), 0.0975, "glaze", (0.3, 0.31, 0.3, 0), 28)
+        p.poly([(x, y, 0.0555) for x, y in blob(0.02, -0.02, 0.05, 5, 26)], "trim", (0.4, 0.4, 0.37, 0))
+        p.tube([(-0.02, 0.0, 0.06), (0.06, 0.0265, 0.1225), (0.13, 0.0495, 0.1765), (0.174, 0.064, 0.2104), (0.1785, 0.0655, 0.2139), (0.18, 0.066, 0.215)], [0.008, 0.006, 0.0062, 0.0078, 0.006, 0.002], "oak", 12, (0.42, 0.32, 0.24, 0))
     with at(p, (1.955, 7.335, HIGH + 0.0095)):
-        p.lathe([(0.0285, 0), (0.0285, 0.11), (0.012, 0.138), (0.012, 0.152), (0.015, 0.153), (0.013, 0.168), (0.0005, 0.17)], "plastic", 9, tint=srgb("#3a8a4a", "plastic"))
-        p.lathe([(0.0289, 0.03), (0.0289, 0.095)], "paper", 9, tint=ink("#d8d8c0"))
+        green = srgb("#3a8a4a", "plastic")
+        p.lathe([(0.026, 0), (0.0288, 0.006), (0.0285, 0.03), (0.0272, 0.06), (0.0285, 0.092), (0.0275, 0.108), (0.0185, 0.126), (0.0116, 0.136), (0.0115, 0.144)], "plastic", 20, tint=green)
+        p.lathe([(0.0115, 0.143), (0.0153, 0.1435), (0.015, 0.1555), (0.0075, 0.1588), (0.0045, 0.1722), (0.0005, 0.1728)], "plastic", 14, tint=srgb("#d8d4c4", "plastic"))
+        p.lathe([(0.0289, 0.027), (0.0277, 0.06), (0.0289, 0.095)], "paper", 20, tint=ink("#d8d8c0"))
+        with at(p, (0, 0, 0), 8):
+            round_the(p, 0.0286, lambda: write(p, "LEMON", 0, 0.062, 0.0095, ink("#2a6a3a"), 0, 0.17, middle=True))
+            for q in (0.045, 0.052):
+                quad(p, -0.013, q, 0.013, q + 0.0025, "paper", ink("#8a9a60"), -0.0287)
+            disc_front(p, 0, -0.0292, 0.083, 0.0068, ink("#c8a020"), 16, "paper")
     # A cloth over the front of the right bowl, still wet: it lies on rim and counter, and hangs at both ends
     way = np.array([(6.952, HIGH - 0.13), (6.95, HIGH - 0.09), (6.945, HIGH - 0.045), (6.936, HIGH - 0.005), (6.924, HIGH + 0.0125), (6.886, HIGH + 0.0125), (6.868, HIGH + 0.0035), (6.835, HIGH + 0.0035), (6.803, HIGH + 0.0045), (6.79, HIGH - 0.004),
                     (6.787, HIGH - 0.045), (6.787, HIGH - 0.085), (6.787, HIGH - 0.125), (6.787, HIGH - 0.165)])
@@ -1010,21 +1045,26 @@ def by_the_sink(a: Asset) -> None:
     with on(p, "N", 1.70, BACK):
         with at(p, (0.0, 0.03, 1.053)):
             cream = srgb("#d8cba8", "plastic")
-            p.lathe([(0.036, 0), (0.034, 0.009), (0.01, 0.018), (0.009, 0.127)], "plastic", 9, tint=cream)
+            p.lathe([(0.037, 0), (0.034, 0.0085), (0.0135, 0.0135), (0.0125, 0.021), (0.009, 0.0235), (0.009, 0.112), (0.0098, 0.114), (0.0098, 0.127)], "plastic", 18, tint=cream)
             a.bulb("c7", "white", (0, 0, 0.127), (0, 0, 1), string=46)
-            cable(p, [(0.03, 0, 0.006), (0.2, -0.02, 0.003), (0.44, -0.03, 0.003), (0.56, -0.05, -0.02), (0.585, -0.012, -0.03)], 0.002, cream, 3, 2)
+            with at(p, (-0.72, -0.03, 0.067)):  # along the sill, off its end, up into the socket beside the window
+                end = plugged(p, True, "#d8cba8")
+            cable(p, [(-0.034, 0, 0.005), (-0.14, -0.022, 0.004), (-0.3, -0.056, 0.004), (-0.46, -0.066, 0.004), (-0.6, -0.072, 0.004), (-0.648, -0.071, 0.003), (-0.668, -0.068, -0.03), (-0.7, -0.058, -0.045), (-0.7185, -0.051, -0.01), tuple(np.linalg.solve(p.frames[-1], [*end, 1])[:3])], 0.002, cream, 5, 5)
         with at(p, (0.3, 0.03, 1.053)):
             glass(p, 0.075)
-            ball(p, (0, 0, 0.078), 0.022, "oak", (0.4, 0.28, 0.2, 0), 7, 4, 1.25)
+            p.lathe([(0.0005, 0.049), (0.013, 0.054), (0.0205, 0.064), (0.0215, 0.075), (0.0185, 0.09), (0.0095, 0.101), (0.0005, 0.1055)], "oak", 16, tint=(0.4, 0.28, 0.2, 0))
             for q in (0.4, 2.5, 4.6):
-                p.tube([(0.018 * math.cos(q), 0.018 * math.sin(q), 0.08), (0.042 * math.cos(q), 0.042 * math.sin(q), 0.084)], 0.0011, "oak", 3, caps=False)
+                p.tube([(0.018 * math.cos(q), 0.018 * math.sin(q), 0.08), (0.042 * math.cos(q), 0.042 * math.sin(q), 0.084)], 0.0011, "oak", 6)
         with at(p, (-0.32, 0.03, 1.053), 15):
-            ball(p, (0, 0, 0.021), 0.024, "trim", ENAMEL, 8, 3)
-            ball(p, (0.003, 0, 0.053), 0.0165, "trim", ENAMEL, 7, 3)
-            p.lathe([(0.018, 0.066), (0.011, 0.069), (0.012, 0.085), (0.0005, 0.086)], "paint", 7, (0.004, 0, 0), BLACK)
-            p.tube([(0.003, -0.015, 0.054), (0.004, -0.029, 0.052)], [0.003, 0.0006], "paint", 4, srgb("#c86a18"), caps=False)
+            p.lathe([(0.016, 0.0), (0.0235, 0.008), (0.0252, 0.021), (0.0205, 0.0345), (0.0125, 0.0405), (0.0158, 0.046), (0.0172, 0.0545), (0.0135, 0.0645), (0.0005, 0.069)], "trim", 16, tint=ENAMEL)  # rolled in two palms, thumbed together
+            p.lathe([(0.0205, 0.0655), (0.0205, 0.0675), (0.0118, 0.0682), (0.0126, 0.0855), (0.0005, 0.0872)], "paint", 14, (0.002, 0, 0), BLACK)
+            p.lathe([(0.0121, 0.0692), (0.0121, 0.0728)], "paint", 14, (0.002, 0, 0), srgb("#a02420"))
+            p.tube([(0.003, -0.0145, 0.0555), (0.0035, -0.023, 0.0547), (0.0042, -0.031, 0.0535)], [0.0032, 0.0021, 0.0004], "paint", 8, srgb("#c86a18"), caps=False)
+            for x, z, r in ((-0.0045, 0.0605, 0.0017), (0.0085, 0.0602, 0.0017), (0.0, 0.031, 0.0019), (0.0, 0.02, 0.0019)):
+                y = -math.sqrt((0.0166 if z > 0.05 else 0.0225 if z > 0.025 else 0.0252) ** 2 - x * x)
+                ball(p, (x, y, z), r, "paint", BLACK, 6, 3)
         with at(p, (0, -0.062, 0)):
-            p.tube([(-0.63, 0, 2.085), (0.63, 0, 2.085)], 0.006, "chrome", 5, BRASS_C, caps=False)
+            p.tube([(-0.63, 0, 2.085), (0.63, 0, 2.085)], 0.006, "chrome", 9, BRASS_C, caps=False)
             gingham(p, -0.62, 0.62, 1.81, 2.09, 1.45, 0.056, 0.165, seed=3)
     # Over it on the soffit, the clock, eight minutes to
     with on(p, "N", 1.70, BACK - WALLS - 0.03, 2.27):
@@ -1033,7 +1073,7 @@ def by_the_sink(a: Asset) -> None:
 
 def wall_clock(p: Mesh) -> None:
     """Round, a rim of wood, a dial gone cream, a glass one only sees by its edge."""
-    n, r = 16, 0.125
+    n, r = 32, 0.125
     t = np.arange(n) / n * 2 * math.pi
     turned = lambda k, y: np.c_[r * k * np.cos(t), np.full(n, y), r * k * np.sin(t)]
     loops(p, [turned(1.14, 0), turned(1.12, -0.02), turned(1.04, -0.028), turned(0.96, -0.016)], "walnut", (0.8, 0.6, 0.45, 0))
@@ -1048,19 +1088,33 @@ def by_the_stove(a: Asset) -> None:
         y = -(STOVE[0] + STOVE[1]) / 2
         with at(p, (y - 0.18, -0.48, hot), 0):  # cocoa with a skin on it, the spoon left standing
             r, t = 0.092, srgb("#7a2420", "enamel")
-            p.lathe([(r * 0.9, 0), (r, 0.014), (r, 0.094), (r + 0.004, 0.097), (r - 0.002, 0.1), (r - 0.003, 0.05)], "enamel", 16, tint=t)
-            disc(p, (0, 0, 0.062), r - 0.002, "glaze", srgb("#4a2814", "glaze"), 16)
-            p.poly([(q[0], q[1], 0.0625) for q in blob(0.012, -0.008, 0.055, 3, 14)], "paint", srgb("#6a4028"))
-            p.tube(bend([(-r + 0.004, 0.0, 0.08), (-r - 0.03, -0.018, 0.086), (-r - 0.09, -0.054, 0.098), (-r - 0.17, -0.105, 0.1)], 1), [0.008, 0.0078, 0.0122, 0.0112], "plastic", 7, BLACK)
-            p.tube([(0.02, -0.01, 0.055), (0.085, 0.045, 0.108), (0.155, 0.105, 0.17)], [0.0075, 0.006, 0.008], "oak", 6, (0.42, 0.32, 0.24, 0))
+            p.lathe([(r * 0.9, 0), (r * 0.975, 0.005), (r, 0.016), (r, 0.092), (r + 0.004, 0.0955), (r + 0.001, 0.0998), (r - 0.0035, 0.0965), (r - 0.003, 0.05)], "enamel", 28, tint=t)
+            wet = srgb("#4a2814", "glaze")
+            a_ = np.arange(28) / 28 * 2 * math.pi
+            ring_ = lambda g, zz: np.c_[g * np.cos(a_), g * np.sin(a_), np.full(28, zz)]
+            loops(p, [ring_(r - 0.0032, 0.064), ring_(r - 0.007, 0.062)], "glaze", [dim(wet, 1.5), wet], cap=True)
+            p.poly([(q[0], q[1], 0.0625) for q in blob(0.012, -0.008, 0.055, 3, 28)], "paint", srgb("#6a4028"))
+            for k in range(3):  # the skin has wrinkled where the spoon pushed it
+                p.tube(bend([(-0.03 + 0.016 * k, 0.03 - 0.02 * k, 0.0626), (0.002 + 0.012 * k, 0.026 - 0.018 * k, 0.0634), (0.036 + 0.004 * k, 0.012 - 0.012 * k, 0.0626)], 3), 0.0011, "paint", 4, srgb("#7a4c30"), caps=False)
+            for s in (-1, 1):  # the two rivets of its handle
+                with aimed(p, (-r + 0.001, 0.0075 * s, 0.08), (-1, 0, 0)):
+                    p.lathe([(0.0045, 0), (0.0042, 0.0018), (0.0004, 0.0026)], "chrome", 10)
+            loft(p, [(-r + 0.002, 0.0, 0.08), (-r - 0.012, -0.006, 0.0815), (-r - 0.045, -0.026, 0.0905), (-r - 0.09, -0.054, 0.098), (-r - 0.15, -0.092, 0.1005), (-r - 0.176, -0.1085, 0.1002), (-r - 0.18, -0.111, 0.1)], [0.0125, 0.0085, 0.0082, 0.0118, 0.0128, 0.0095, 0.004], [0.004, 0.006, 0.0105, 0.0145, 0.0145, 0.011, 0.005], "plastic", BLACK, sides=12)
+            p.tube([(0.02, -0.01, 0.055), (0.06, 0.0245, 0.0875), (0.12, 0.0762, 0.1377), (0.1497, 0.1006, 0.1652), (0.1535, 0.1038, 0.1687), (0.155, 0.105, 0.17)], [0.0075, 0.006, 0.0065, 0.008, 0.0062, 0.002], "oak", 12, (0.42, 0.32, 0.24, 0))
         with at(p, (y + 0.18, -0.21, hot), 20):  # the kettle, blue at its foot from the heat
             t = srgb("#c8bfa4", "enamel")
             first = mark(p)
-            p.lathe([(0.074, 0), (0.088, 0.01), (0.093, 0.032), (0.087, 0.066), (0.068, 0.095), (0.044, 0.112)], "enamel", 16, tint=t)
-            p.lathe([(0.0465, 0.112), (0.042, 0.118), (0.008, 0.126), (0.013, 0.139), (0.0004, 0.149)], "enamel", 11, tint=t)
+            p.lathe([(0.076, 0), (0.0875, 0.009), (0.0932, 0.027), (0.0915, 0.053), (0.082, 0.077), (0.0655, 0.097), (0.0475, 0.1085), (0.0475, 0.1115)], "enamel", 26, tint=t)
+            p.lathe([(0.0488, 0.111), (0.046, 0.1155), (0.03, 0.122), (0.0065, 0.127), (0.0066, 0.132), (0.0122, 0.137), (0.0105, 0.1448), (0.0004, 0.148)], "enamel", 20, tint=t)
             age(p, first, lambda x_, y_, z_: 1 - np.outer(np.clip(0.03 - z_, 0, 0.03) / 0.03, (0.5, 0.52, 0.4)))
-            p.tube([(0.07, 0, 0.045), (0.1, 0, 0.066), (0.12, 0, 0.096), (0.142, 0, 0.114)], [0.02, 0.0145, 0.0105, 0.0085], "enamel", 8, t)
-            p.tube(bend([(-0.062, 0, 0.092), (-0.066, 0, 0.15), (-0.035, 0, 0.185), (0.035, 0, 0.185), (0.066, 0, 0.15), (0.062, 0, 0.092)], 2)[[0, 2, 3, 4, 6, 7, 8, 10]], [0.0035, 0.0035, 0.007, 0.0088, 0.0088, 0.007, 0.0035, 0.0035], "oak", 6, PINE, caps=False)
+            p.tube(bend([(0.07, 0, 0.045), (0.1, 0, 0.064), (0.12, 0, 0.096), (0.137, 0, 0.113), (0.143, 0, 0.1155)], 2), [0.02, 0.0185, 0.0148, 0.0122, 0.0106, 0.0098, 0.0092, 0.0088, 0.0092], "enamel", 12, t, caps=False)
+            with aimed(p, (0.143, 0, 0.1155), (0.92, 0, 0.38)):
+                p.lathe([(0.0092, 0), (0.0088, 0.0012), (0.0076, 0.0008), (0.0072, -0.006), (0.0004, -0.0065)], "enamel", 12, tint=dim(t, 0.6))
+            for s in (-1, 1):  # the lugs its handle swings in
+                pad(p, (s * 0.063 - 0.005, -0.008, 0.086), (s * 0.063 + 0.005, 0.008, 0.108), 0.004, "enamel", t, k=1, n=1)
+            hoop = bend([(-0.063, 0, 0.096), (-0.068, 0, 0.15), (-0.038, 0, 0.186), (0.038, 0, 0.186), (0.068, 0, 0.15), (0.063, 0, 0.096)], 4)
+            p.tube([*hoop[:6], *hoop[15:]], 0.0031, "chrome", 6, caps=False)
+            p.tube(hoop[5:16], [0.005, 0.0082, 0.0092, 0.0094, 0.009, 0.0092, 0.009, 0.0094, 0.0092, 0.0082, 0.005], "oak", 10, PINE)
         # A towel over the oven's bar, longer in front
         bar, over = -0.645 - 0.028 - 0.045, 0.757
         front, back = 0.36, 0.2
@@ -1081,30 +1135,34 @@ def by_the_stove(a: Asset) -> None:
         let_fall(p, fold_, 6, rows, "cloth_plain", hue=lambda i, j: dye["r"] if j in (1, 4) else dye["n"] if j == 2 else dye["g"], pins=lambda u, v: np.abs(v * total - front - 0.015) < 0.026, thick=0.005, wall=-0.645 - 0.031, slack=1.04, seconds=1.2, stiff=0.18, seed=5)
         # Beside it a crock of spoons, the tin the cocoa came in, two mugs that were not used
         with at(p, (-5.60, -0.2, HIGH)):
-            p.lathe([(0.056, 0), (0.062, 0.05), (0.058, 0.128), (0.065, 0.142), (0.056, 0.151), (0.052, 0.1)], "glaze", 12, tint=srgb("#8a7650", "glaze"))
-            p.lathe([(0.0628, 0.05), (0.0622, 0.072)], "glaze", 12, tint=srgb("#34507a", "glaze"))
-            disc(p, (0, 0, 0.1), 0.052, "plastic", dim(BLACK, 0.6), 10)
+            p.lathe([(0.054, 0), (0.059, 0.006), (0.0625, 0.055), (0.0605, 0.1), (0.0575, 0.126), (0.0645, 0.1385), (0.064, 0.148), (0.0555, 0.1505), (0.052, 0.1)], "glaze", 22, tint=srgb("#8a7650", "glaze"))
+            p.lathe([(0.0632, 0.052), (0.063, 0.074)], "glaze", 22, tint=srgb("#34507a", "glaze"))
+            disc(p, (0, 0, 0.1), 0.0525, "plastic", dim(BLACK, 0.6), 22)
             for i, (q, h) in enumerate(((0.3, 0.3), (1.6, 0.27), (2.9, 0.31), (4.2, 0.26), (5.3, 0.29))):
                 hue = ("oak", (0.5, 0.4, 0.3, 0)) if i != 2 else ("plastic", BLACK)
                 with at(p, (0.012 * math.cos(q), 0.012 * math.sin(q), 0.045), math.degrees(q), roll=11), at(p, (0, 0, 0), 60 + 50 * i):
                     p.tube([(0, 0, 0), (0, 0, h * 0.5), (0, 0, h - 0.085)], [0.0055, 0.0048, 0.005], hue[0], 7, dim(hue[1], 0.95), caps=False)
                     with at(p, (0, 0, h - 0.095), scale=(1, 0.42, 1)):  # a bowl, or a flat blade with a slot
                         w = 0.0215 if i != 2 else 0.027
-                        p.lathe([(0.005, 0), (0.0065, 0.012), (w * 0.72, 0.024), (w, 0.042), (w * 0.94, 0.06), (w * 0.6, 0.074), (0.0005, 0.079)], hue[0], 10, tint=hue[1])
+                        p.lathe([(0.005, 0), (0.0065, 0.012), (w * 0.72, 0.024), (w, 0.042), (w * 0.94, 0.06), (w * 0.6, 0.074), (0.0005, 0.079)], hue[0], 12, tint=hue[1])
                     if i in (0, 3):
                         p.poly([(0.0135 * math.cos(k), -0.0094, h - 0.053 + 0.022 * math.sin(k)) for k in np.arange(10) / 10 * 2 * math.pi], hue[0], dim(hue[1], 0.7))
         with at(p, (-5.62, -0.41, HIGH), -15):
-            p.lathe([(0.0425, 0), (0.0425, 0.13), (0.045, 0.131), (0.0445, 0.147), (0.0005, 0.146)], "enamel", 12, tint=srgb("#4a2414", "enamel"))
-            p.lathe([(0.0429, 0.03), (0.0429, 0.105)], "paper", 12, tint=ink("#c8a050"))
-            write(p, "COCOA", 0, 0.058, 0.014, ink("#4a2414"), -0.0438, 0.2, middle=True)
+            p.lathe([(0.0425, 0), (0.0425, 0.1295), (0.0452, 0.1298), (0.046, 0.1445), (0.0445, 0.1466), (0.0428, 0.1448), (0.0005, 0.145)], "enamel", 24, tint=srgb("#4a2414", "enamel"))
+            p.lathe([(0.0429, 0.03), (0.0429, 0.105)], "paper", 24, tint=ink("#c8a050"))
+            round_the(p, 0.0433, lambda: write(p, "COCOA", 0, 0.058, 0.014, ink("#4a2414"), 0, 0.2, middle=True))
         for i, (y0, x0, r, tall) in enumerate(((-6.61, -0.15, 0.07, 0.2), (-6.75, -0.17, 0.06, 0.165))):  # jars for sugar and tea
             t = srgb("#a89464", "glaze")
-            p.lathe([(r, 0), (r, tall * 0.92), (r * 0.95, tall), (r * 1.06, tall + 0.005), (r * 1.04, tall + 0.016), (0.015, tall + 0.037), (0.02, tall + 0.052), (0.0005, tall + 0.064)], "glaze", 12, (y0, x0, HIGH), t)
+            p.lathe([(r * 0.95, 0), (r, 0.006), (r, tall * 0.92), (r * 0.94, tall), (r * 1.05, tall + 0.002), (r * 1.05, tall + 0.012), (r * 0.6, tall + 0.029), (0.0125, tall + 0.037), (0.0165, tall + 0.0455), (0.0192, tall + 0.054), (0.0125, tall + 0.0632), (0.0005, tall + 0.065)], "glaze", 22, (y0, x0, HIGH), t)
             for zz in (0.84,):
-                p.lathe([(r + 0.0006, tall * zz), (r + 0.0006, tall * zz + 0.006)], "glaze", 12, (y0, x0, HIGH), srgb("#5a3218", "glaze"))
-            for k, hue in enumerate(("#a8461c", "#5f6a30", "#5f6a30")):  # a mushroom each
-                q = [(0.62 * math.cos(s), 0.16 + 0.42 * math.sin(s)) for s in np.linspace(0, math.pi, 7)] if k == 0 else [(-0.13, -0.45), (0.13, -0.45), (0.1, 0.16), (-0.1, 0.16)] if k == 1 else [(-0.4, -0.5), (0.4, -0.5), (0.35, -0.42), (-0.35, -0.42)]
-                p.poly([(y0 + r * 0.6 * u, x0 - math.sqrt(max(r * r - (r * 0.6 * u) ** 2, 0)) - 0.0012, HIGH + tall * 0.5 + r * 0.6 * w) for u, w in q], "glaze", srgb("#c8b48c" if k == 1 else hue, "glaze"))
+                p.lathe([(r + 0.0006, tall * zz), (r + 0.0006, tall * zz + 0.006)], "glaze", 22, (y0, x0, HIGH), srgb("#5a3218", "glaze"))
+            for hue, half, low, high in (("#5f6a30", 0.42, lambda u: -0.5 + 0 * u, lambda u: -0.42 + 0.03 * np.cos(u * 40)), ("#c8b48c", 0.13, lambda u: -0.45 + 0 * u, lambda u: 0.2 + 0 * u), ("#a8461c", 0.62, lambda u: 0.13 + 0.05 * (1 - (u / 0.62) ** 2), lambda u: 0.13 + 0.46 * np.sqrt(np.clip(1 - (u / 0.62) ** 2, 0, 1)))):  # a mushroom each: grass, stalk, cap, laid round the jar
+                u = np.linspace(-half, half, 9 if half > 0.3 else 3)
+                x_, k = r * 0.6 * u, 0.0014 + 0.0004 * (hue == "#a8461c")
+                d_ = x0 - np.sqrt(r * r - x_**2) - k
+                z_ = [HIGH + tall * 0.5 + r * 0.6 * g(u) for g in (low, high)]
+                m_ = len(u)
+                p.add(np.vstack([np.c_[y0 + x_, d_, z_[0]], np.c_[y0 + x_, d_, z_[1]]]), [(q, q + 1, m_ + q + 1, m_ + q) for q in range(m_ - 1)], "glaze", srgb(hue, "glaze"))
     # The radio in the corner, its dial alight: carols, very low
     with at(p, (3.43, 7.15, HIGH), -45):
         soft(p, (-0.145, -0.045, 0.006), (0.145, 0.045, 0.165), 0.014, "walnut", (0.7, 0.6, 0.5, 0), "b")
@@ -1121,8 +1179,9 @@ def by_the_stove(a: Asset) -> None:
         quad(p, 0.074, 0.098, 0.0755, 0.142, "paint", srgb("#c02a20"), -0.047)
         for x in (0.062, 0.112):
             with at(p, (x, -0.045, 0.055), pitch=90):
-                p.lathe([(0.0195, 0), (0.0165, 0.006), (0.0155, 0.017), (0.0005, 0.018)], "chrome", 8, tint=BRASS_C)
-        p.tube([(0.12, 0.03, 0.16), (0.2, 0.03, 0.42)], 0.0018, "chrome", 3, caps=False)
+                p.lathe([(0.0195, 0), (0.0192, 0.003), (0.0168, 0.0058), (0.0158, 0.0155), (0.0142, 0.0178), (0.0005, 0.0182)], "chrome", 20, tint=BRASS_C)
+        p.tube([(0.12, 0.03, 0.16), (0.2, 0.03, 0.42)], 0.0018, "chrome", 7, caps=False)
+        ball(p, (0.2, 0.03, 0.42), 0.0036, "chrome", PLAIN, 10, 6)
         a.sound("music", (0, -0.05, 0.1))
         back = p.world((0.05, 0.047, 0.03))
     with on(p, "E", RIGHT - 0.004, 6.93, 1.13):
@@ -1166,7 +1225,9 @@ def his_drawing(p: Mesh, w: float, h: float, cast: Callable[[np.ndarray], np.nda
 def letter(p: Mesh, ch: str, hue: str, k: float = 0.0058) -> None:
     """Of plastic, with a magnet in its back: its bars are as thick as a pencil. Middle of its foot at the origin."""
     t = srgb(hue, "plastic")
-    for i, ((u0, v0), (u1, v1)) in enumerate(q for line in LETTERS[ch] for q in pairwise(line)):
+    round_ = {"O": 0, "C": 0, "S": 0, "3": 0, "B": 1, "D": 1, "P": 1, "R": 1}  # from which corner on its line is a bow
+    line_ = lambda q: [*q[: round_[ch]], *(tuple(c) for c in bend(q[round_[ch] :], 3))] if ch in round_ and len(q) > 3 else q
+    for i, ((u0, v0), (u1, v1)) in enumerate(q for line in LETTERS[ch] for q in pairwise(line_(line))):
         a, b = np.array([u0 - 2, v0]) * k, np.array([u1 - 2, v1]) * k
         way = (b - a) / np.linalg.norm(b - a) * 0.0038
         n, y = np.array([-way[1], way[0]]), -0.0068 - 0.00012 * i
@@ -1221,8 +1282,8 @@ def on_the_fridge(a: Asset) -> None:
         magnet(p, 0.25, -0.0016, 0.833, "#c02020")
     # What does not fit anywhere else goes on top
     with at(p, (0.65, 6.91, 1.704), 8):
-        p.lathe([(0.105, 0), (0.105, 0.058), (0.109, 0.0585), (0.108, 0.073), (0.0005, 0.0755)], "enamel", 14, tint=srgb("#1f4a7a", "enamel"))
-        p.lathe([(0.1056, 0.012), (0.1056, 0.05)], "paper", 14, tint=ink("#c8b060"))
+        p.lathe([(0.105, 0), (0.105, 0.058), (0.109, 0.0585), (0.108, 0.073), (0.0005, 0.0755)], "enamel", 28, tint=srgb("#1f4a7a", "enamel"))
+        p.lathe([(0.1056, 0.012), (0.1056, 0.05)], "paper", 28, tint=ink("#c8b060"))
 
 
 def washing(a: Asset) -> None:
@@ -1242,17 +1303,17 @@ def washing(a: Asset) -> None:
         soft(p, (-0.11, -0.012, -0.05), (0.11, 0, 0.05), 0.004, "enamel", ENAMEL, "k")
         for s, hue in ((-1, "#a02420"), (1, "#24407a")):
             with at(p, (s * 0.06, -0.012, 0.012)):
-                p.tube([(0, 0, 0), (0, -0.045, 0), (0, -0.055, -0.012), (0, -0.055, -0.04)], [0.011, 0.011, 0.0115, 0.0125], "chrome", 9, BRASS_C)
-                p.lathe([(0.005, 0.008), (0.005, 0.03), (0.021, 0.032), (0.022, 0.038), (0.0004, 0.04)], "metal", 10, (0, -0.03, 0), srgb(hue, "metal"))
+                p.tube([(0, 0, 0), (0, -0.045, 0), (0, -0.055, -0.012), (0, -0.055, -0.04)], [0.011, 0.011, 0.0115, 0.0125], "chrome", 12, BRASS_C)
+                p.lathe([(0.005, 0.008), (0.005, 0.03), (0.021, 0.032), (0.022, 0.038), (0.0004, 0.04)], "metal", 14, (0, -0.03, 0), srgb(hue, "metal"))
                 p.tube(bend([(0, -0.055, -0.038), (0.0, -0.056, -0.09), (s * 0.02, -0.03, -0.135), (0.025 * s, -0.0105, -0.19), (0.025 * s, -0.0105, -0.32)], 3), 0.0095, "rubber", 8, (0.8, 0.8, 0.8, 0), caps=False)
     # A shelf over them, with what one washes with
     with on(p, "W", LEFT, 5.13, 1.6):  # high enough for the washer's lid
         soft(p, (-0.6, -0.24, 0), (0.6, 0, 0.02), 0.004, "oak", OAK, "k")
         # A bare bulb screwed under it, with a chain: whoever folded the wash left it on
-        p.lathe([(0.03, -0.03), (0.032, -0.02), (0.034, 0.0)], "glaze", 10, (0.1, -0.13, 0), ENAMEL)
-        p.lathe([(0.0005, -0.083), (0.02, -0.075), (0.027, -0.056), (0.013, -0.028)], "lit", 9, (0.1, -0.13, 0), glow("#ffd090", 5))
+        p.lathe([(0.022, -0.031), (0.031, -0.028), (0.0345, 0.0)], "glaze", 18, (0.1, -0.13, 0), ENAMEL)
+        p.lathe([(0.0005, -0.085), (0.0115, -0.0825), (0.0215, -0.075), (0.0268, -0.0635), (0.0265, -0.054), (0.0205, -0.042), (0.0145, -0.033), (0.013, -0.028)], "lit", 14, (0.1, -0.13, 0), glow("#ffd090", 5))
         p.tube([(0.125, -0.13, -0.02), (0.13, -0.135, -0.16)], 0.0015, "metal", 3, caps=False)
-        a.lamp("ceiling", (0.1, -0.13, -0.065), 0.14, (1, 0.45, 0.14), 0.03, "kitchen")
+        a.lamp("ceiling", (0.1, -0.13, -0.065), 0.24, (1, 0.45, 0.14), 0.03, "kitchen")
         for x in (-0.45, 0.45):
             with at(p, (x, 0, 0)):
                 bracket(p, 0.2, 0.18, dim(OAK, 0.9))
@@ -1266,8 +1327,11 @@ def washing(a: Asset) -> None:
                 disc_front(p, 0, -d / 2 - 0.0008, h * 0.6, w * 0.34, ink(band), 18, "paper")
                 lines(p, -w * 0.36, w * 0.36, h * 0.18, 3, 0.012, band, -d / 2 - 0.0008, 0.003)
         with at(p, (0.0, -0.12, 0.02)):
-            p.lathe([(0.055, 0), (0.055, 0.16), (0.022, 0.2), (0.026, 0.207), (0.026, 0.23), (0.0005, 0.232)], "plastic", 11, tint=srgb("#c8c8c0", "plastic"))
-            p.lathe([(0.0553, 0.04), (0.0553, 0.13)], "paper", 11, tint=ink("#2a6a7a"))
+            p.lathe([(0.052, 0), (0.055, 0.007), (0.055, 0.148), (0.049, 0.169), (0.0275, 0.19), (0.0205, 0.203), (0.0262, 0.2045), (0.0258, 0.231), (0.0005, 0.2325)], "plastic", 20, tint=srgb("#c8c8c0", "plastic"))
+            p.lathe([(0.0553, 0.03), (0.0553, 0.135)], "paper", 20, tint=ink("#2a6a7a"))
+            for z in (0.043, 0.122):
+                p.lathe([(0.0555, z), (0.0555, z + 0.004)], "paper", 20, tint=ink("#d8d4c4"))
+            round_the(p, 0.056, lambda: write(p, "SOFT", 0, 0.074, 0.02, ink("#d8d4c4"), 0, 0.16, middle=True))
         with at(p, (0.32, -0.13, 0.0205), 62):
             iron(p)
     # The uniform on the furnace's door
@@ -1276,15 +1340,28 @@ def washing(a: Asset) -> None:
 
 
 def small_shoe(p: Mesh, t: Tint) -> None:
-    """A slipper, toe toward -y: a sole and a fur-edged upper, open behind."""
-    out = [(0.045 * k, y) for k, y in ((0.62, 0.125), (0.85, 0.07), (0.8, 0.0), (1.0, -0.06), (0.88, -0.11), (0.4, -0.135))]
-    o = [*out, *[(-x, y) for x, y in out[::-1]]]
+    """A slipper, toe toward -y: a felt sole, an upper that has taken the shape of her foot, a roll of fleece round its mouth, trodden flat behind."""
+    half = [(0.0, 0.127), (0.022, 0.122), (0.034, 0.1), (0.0365, 0.06), (0.035, 0.015), (0.042, -0.035), (0.0455, -0.075), (0.039, -0.108), (0.022, -0.13), (0.0, -0.136)]
+    o = smoothed([*half, *[(-x, y) for x, y in half[-2:0:-1]]], 1)[::-1]
     n = len(o)
-    v = np.array([(x, y, z) for z in (0.0, 0.022) for x, y in o])
-    p.add(v, [(i, i + n, (i + 1) % n + n, (i + 1) % n) for i in range(n)], "wool", dim(t, 0.6))
-    p.poly([(x, y, 0.022) for x, y in o][::-1], "wool", dim(t, 1.25))
-    p.grid(lambda u, v_: np.c_[-0.049 * np.cos(u * math.pi) * np.interp(v_, [0, 0.35, 0.7, 1], [0.35, 0.95, 1.05, 0.98]), -0.138 + 0.14 * v_, 0.016 + 0.062 * np.sin(u * math.pi) ** 0.7 * np.interp(v_, [0, 0.35, 0.7, 1], [0.25, 0.7, 0.95, 1.05])], 6, 4, "wool", t)
-    p.tube([(-0.05 * math.cos(u * math.pi), 0.002, 0.018 + 0.066 * math.sin(u * math.pi) ** 0.7) for u in np.linspace(0, 1, 7)], 0.009, "wool", 4, (0.85, 0.82, 0.75, 0), caps=False)
+    ring_ = lambda k, z: np.c_[o * k, np.full(n, z)]
+    loops(p, [ring_(0.96, 0.0), ring_(1.0, 0.003), ring_(1.005, 0.0135), ring_(0.985, 0.0165)], "wool", [dim(t, 0.5), dim(t, 0.55), dim(t, 0.6), dim(t, 0.8)])
+    p.poly(ring_(0.985, 0.0165), "wool", dim(t, 1.3))
+    pad(p, (-0.027, 0.02, 0.0135), (0.027, 0.112, 0.0195), 0.0035, "wool", dim(t, 1.42), 0.0015, 1, "b", k=1)  # where her heel goes
+    m, k = 10, 7
+    y_, w_, h_ = (0.0, 0.03, 0.12, 0.3, 0.55, 0.8, 1.0), (0.008, 0.019, 0.034, 0.0435, 0.0465, 0.0445, 0.0425), (0.003, 0.012, 0.023, 0.034, 0.045, 0.056, 0.062)
+
+    def upper(u: np.ndarray, v: np.ndarray, g: float = 0.0) -> np.ndarray:
+        a = math.pi * (1 - u)
+        w, h = np.interp(v, y_, w_) - g, np.interp(v, y_, h_) - g
+        c, s = np.cos(a), np.sin(a)
+        crease = 0.0016 * np.sin(v * 24) * s * (v > 0.4) * (v < 0.9)
+        return np.c_[np.sign(c) * np.abs(c) ** 0.8 * w, -0.1365 + 0.14 * v + 0.012 * s * (v > 0.99), 0.0135 + (np.abs(s) ** 0.85) * h - crease]
+    p.grid(upper, m, k, "wool", t)
+    p.grid(lambda u, v: upper(1 - u, 0.5 + 0.5 * v, 0.003), m, 2, "wool", dim(t, 0.5))
+    s = np.linspace(0, 1, 15)
+    line = upper(s, np.ones(15))
+    p.tube(line + np.c_[0 * s, 0.002 * np.sin(s * 40), 0.0015 * np.sin(s * 31)], 0.0072 + 0.0011 * np.sin(np.arange(15) * 2.3), "wool", 6, (0.85, 0.82, 0.75, 0))
 
 
 def way_home(a: Asset) -> None:
@@ -1311,20 +1388,20 @@ def on_the_floor(a: Asset) -> None:
     mat = lambda g, z: raise_(oblong(-0.35 + g, 7.17 + g, 0.045 - g, 7.39 - g, 0.03, 2), z)
     loops(p, [mat(0, 0.0004), mat(0.0015, 0.0035), mat(0.005, 0.0035)], "rubber", (0.7, 0.68, 0.62, 0), cap=True)
     for x, y, hue, full in ((-0.255, 7.29, "#a8262a", False), (-0.055, 7.27, "#2f5a80", True)):
-        p.lathe([(0.084, 0), (0.0835, 0.006), (0.071, 0.041), (0.067, 0.044), (0.063, 0.042), (0.052, 0.012)], "glaze", 18, (x, y, 0.0035), srgb(hue, "glaze"))
+        p.lathe([(0.084, 0), (0.0835, 0.006), (0.071, 0.041), (0.067, 0.044), (0.063, 0.042), (0.052, 0.012)], "glaze", 26, (x, y, 0.0035), srgb(hue, "glaze"))
         if full:
-            disc(p, (x, y, 0.032), 0.059, "ice", (0.35, 0.38, 0.4, 0), 18)
+            disc(p, (x, y, 0.032), 0.059, "ice", (0.35, 0.38, 0.4, 0), 26)
         else:
-            disc(p, (x, y, 0.0157), 0.053, "glaze", srgb(hue, "glaze"), 13)
-            p.poly([(*q, 0.0161) for q in blob(x, y, 0.028, 3, 10)], "paint", srgb("#4a2a18"))
+            disc(p, (x, y, 0.0157), 0.053, "glaze", srgb(hue, "glaze"), 26)
+            p.poly([(*q, 0.0161) for q in blob(x, y, 0.028, 3, 24)], "paint", srgb("#4a2a18"))
     for i in range(6):
         q, r = i * 2.4, 0.1 + 0.012 * (i % 4)
         with at(p, (-0.255 + r * math.cos(q), 7.27 + 0.7 * r * math.sin(q), 0.0), scale=2.0):
             crumb(p, 0, 0, 0.0018, np.random.default_rng(i))
     # Between the two ways in: the broom, and two pictures by the girl
     with on(p, "S", 1.55, 4.40), at(p, (0, -0.16, 0), pitch=-6.5):
-        p.tube([(0, 0, 0.27), (0, 0, 0.29), (0, 0, 1.35), (0, 0, 1.36)], [0.0165, 0.0115, 0.0115, 0.006], "paint", 7, srgb("#9a2a2a"))
-        n = 10  # straw, sewn twice across, worn down on one side
+        p.tube([(0, 0, 0.27), (0, 0, 0.29), (0, 0, 1.35), (0, 0, 1.36)], [0.0165, 0.0115, 0.0115, 0.006], "paint", 12, srgb("#9a2a2a"))
+        n = 18  # straw, sewn twice across, worn down on one side
         rows = []
         for z, w, d in ((0.012, 0.155, 0.02), (0.1, 0.125, 0.024), (0.16, 0.085, 0.024), (0.215, 0.042, 0.022), (0.28, 0.017, 0.016)):
             t = np.arange(n) / n * 2 * math.pi
@@ -1399,12 +1476,13 @@ def kitchen(a: Asset) -> None:
     on_the_floor(a)
     paper_chain(p, 1.92, 3.60, 4.35, 2.105, (0.11, 0.15), 17)
     woven(p, first)
+    unseen(p, first, a.lamps)
 
 
 # --- Where they eat
 def seat_outline(k: float = 1.0) -> np.ndarray:
     """Of a chair's cushion: wider in front, its corners round."""
-    q = oblong(-1, -1, 1, 1, 0.5, 3)
+    q = oblong(-1, -1, 1, 1, 0.5, 5)
     return np.c_[q[:, 0] * (0.205 - 0.018 * q[:, 1]) * k, q[:, 1] * 0.2 * k]
 
 
@@ -1419,19 +1497,19 @@ def dinette(p: Mesh, mended: bool = False, tied: Tint | None = None) -> None:
     tube_: Tint = (0.55, 0.55, 0.55, 0)
     for s in (-1, 1):  # one tube from foot to foot, the seat between
         way = bend([(s * 0.2, 0.235, 0.012), (s * 0.186, 0.185, 0.36), (s * 0.182, 0.15, 0.408), (s * 0.182, -0.13, 0.408), (s * 0.186, -0.172, 0.36), (s * 0.2, -0.205, 0.012)], 2)
-        p.tube(way[[0, 2, 3, 4, 6, 7, 8, 10]], 0.0114, "chrome", 5, tube_, caps=False)
+        p.tube(way[[0, 1, 2, 3, 4, 6, 7, 8, 9, 10]], 0.0114, "chrome", 7, tube_, caps=False)
         for y in (0.235, -0.205):
-            p.lathe([(0.0145, 0), (0.0142, 0.025)], "rubber", 6, (s * 0.2, y, 0))
-    p.tube([(-0.182, 0.06, 0.408), (0.182, 0.06, 0.408)], 0.008, "chrome", 5, tube_, caps=False)
-    back = bend([(-0.186, 0.12, 0.4), (-0.186, 0.185, 0.47), (-0.184, 0.215, 0.62), (-0.172, 0.245, 0.8), (-0.12, 0.252, 0.852), (0.12, 0.252, 0.852), (0.172, 0.245, 0.8), (0.184, 0.215, 0.62), (0.186, 0.185, 0.47), (0.186, 0.12, 0.4)], 2)
-    p.tube(back[[0, 2, 4, 6, 7, 8, 10, 11, 12, 14, 16, 18]], 0.0114, "chrome", 5, tube_, caps=False)
+            p.lathe([(0.0145, 0), (0.0152, 0.022), (0.0118, 0.0265)], "rubber", 10, (s * 0.2, y, 0))
+    p.tube([(-0.182, 0.06, 0.408), (0.182, 0.06, 0.408)], 0.008, "chrome", 7, tube_, caps=False)
+    back = bend([(-0.186, 0.12, 0.4), (-0.186, 0.185, 0.47), (-0.184, 0.215, 0.62), (-0.175, 0.243, 0.785), (-0.16, 0.249, 0.832), (-0.115, 0.252, 0.853), (0.115, 0.252, 0.853), (0.16, 0.249, 0.832), (0.175, 0.243, 0.785), (0.184, 0.215, 0.62), (0.186, 0.185, 0.47), (0.186, 0.12, 0.4)], 2)
+    p.tube(back[[0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 18, 19, 20, 21, 22]], 0.0114, "chrome", 7, tube_, caps=False)
     o = seat_outline()
     ring_ = lambda k, z=None: np.c_[o * k, seat_height(o[:, 0] * k, o[:, 1] * k) if z is None else np.full(len(o), z)]
     t = VINYL
     loops(p, [ring_(0.99, 0.419), ring_(1.008, 0.447), ring_(0.9), ring_(0.5)], "plastic", [dim(t, 0.6), dim(t, 1.05), t, dim(t, 1.12)], cap=True, first=True)
     loops(p, [ring_(1.013, 0.4445), ring_(1.012, 0.4495), ring_(0.985, 0.4515)], "plastic", srgb("#b8ae92", "plastic"))  # its welt
     with at(p, (0, 0.226, 0.735), pitch=-8):  # the back, in a frame of its own
-        q = oblong(-0.17, -0.125, 0.17, 0.125, 0.075, 2)
+        q = oblong(-0.17, -0.125, 0.17, 0.125, 0.075, 4)
         sheet_ = lambda k, y: np.c_[q[:, 0] * k, np.full(len(q), y) - 0.02 * (q[:, 0] * k / 0.17) ** 2 * (y < 0), q[:, 1] * k]
         loops(p, [sheet_(1.0, 0.003), sheet_(1.0, -0.012), sheet_(0.9, -0.024), sheet_(0.6, -0.031)], "plastic", [dim(t, 0.8), t, dim(t, 1.05), t], cap=True, first=True)
     if mended:
@@ -1482,8 +1560,8 @@ def lamp_leaded(a: Asset, x: float, y: float, low: float) -> None:
                 p.poly([(r * 1.008 * math.cos(q + s), r * 1.008 * math.sin(q + s), z) for r, s, z in ((r0, -s0, z0), (r0, s0, z0), (r1, s1, z1 + 0.001), (r1, -s1, z1 + 0.001))], "metal", lead)
         for r, z in prof[1:4]:
             p.lathe([(r * 1.011, z - 0.0026), (r * 1.004, z + 0.0026)], "metal", k, tint=lead)
-        p.lathe([(0.052, 0.186), (0.047, 0.2), (0.016, 0.214), (0.012, 0.222), (0.018, 0.236), (0.004, 0.262)], "chrome", 11, tint=BRASS_C)
-        p.lathe([(0.0005, 0.036), (0.018, 0.043), (0.029, 0.066), (0.02, 0.09), (0.013, 0.102)], "lit", 9, tint=(1, 0.72, 0.4, 0.62))
+        p.lathe([(0.052, 0.186), (0.047, 0.2), (0.016, 0.214), (0.012, 0.222), (0.018, 0.236), (0.004, 0.262)], "chrome", 18, tint=BRASS_C)
+        p.lathe([(0.0005, 0.036), (0.018, 0.043), (0.029, 0.066), (0.02, 0.09), (0.013, 0.102)], "lit", 16, tint=(1, 0.72, 0.4, 0.62))
         p.tube([(0, 0, 0.1), (0, 0, 0.19)], 0.014, "chrome", 6, BRASS_C, caps=False)
         links = 8
         rise = CEIL - low - 0.29
@@ -1491,10 +1569,10 @@ def lamp_leaded(a: Asset, x: float, y: float, low: float) -> None:
             z, turn = 0.262 + rise * (i + 0.5) / links, 90 * (i % 2)
             h = rise / links * 0.6
             with at(p, (0, 0, z), turn):
-                p.tube([(0.0095 * math.sin(q), 0, h * math.cos(q)) for q in np.linspace(0, 2 * math.pi, 6)], 0.0024, "chrome", 3, BRASS_C, caps=False)
-        cable(p, [(0.004, 0, 0.255), (-0.006, 0.006, 0.255 + rise * 0.5), (0.004, 0, 0.262 + rise)], 0.0024, srgb("#6a5a38", "plastic"), 3, 2)
+                p.tube([(0.0095 * math.sin(q), 0, h * math.cos(q)) for q in np.linspace(0, 2 * math.pi, 11)], 0.0022, "chrome", 5, BRASS_C, caps=False)
+        cable(p, [(0.004, 0, 0.255), (-0.006, 0.006, 0.255 + rise * 0.5), (0.004, 0, 0.262 + rise)], 0.0024, srgb("#6a5a38", "plastic"), 5, 4)
         with at(p, (0, 0, CEIL - low), pitch=180):
-            p.lathe([(0.062, 0), (0.057, 0.014), (0.016, 0.026), (0.007, 0.042)], "chrome", 14, tint=BRASS_C)
+            p.lathe([(0.062, 0), (0.057, 0.014), (0.016, 0.026), (0.007, 0.042)], "chrome", 22, tint=BRASS_C)
         a.lamp("ceiling", (0, 0, 0.03), 0.45, room="dining", size=0.035)
 
 
@@ -1503,7 +1581,7 @@ def table_dinette(a: Asset) -> None:
     p = a.near
     pearl = srgb("#b4ab96", "enamel")
     with at(p, (TX, TY, 0)):
-        o = oblong(-0.447, -0.747, 0.447, 0.747, 0.06, 3)
+        o = oblong(-0.447, -0.747, 0.447, 0.747, 0.06, 6)
         first = mark(p)
         k = len(p.faces)
         for y0, y1 in ((-0.747, -0.1905), (-0.1895, 0.1895), (0.1905, 0.747)):  # two halves and the leaf
@@ -1519,9 +1597,9 @@ def table_dinette(a: Asset) -> None:
         for sx in (-1, 1):
             for sy in (-1, 1):
                 foot = np.array([sx * 0.415, sy * 0.705, 0.012])
-                for d, r, n in (((0.0, 0.0), 0.0165, 8), ((-0.055, -0.03), 0.0095, 6)):
+                for d, r, n in (((0.0, 0.0), 0.0165, 12), ((-0.055, -0.03), 0.0095, 8)):
                     p.tube([(sx * (0.365 + d[0]), sy * (0.62 + d[1]), TZ - 0.04), (sx * (0.378 + d[0]), sy * (0.645 + d[1]), TZ - 0.14), foot + (sx * d[0] * 0.25, sy * d[1] * 0.25, 0)], r, "chrome", n, (0.55, 0.55, 0.55, 0), caps=False)
-                p.lathe([(0.0205, 0), (0.0195, 0.022), (0.016, 0.026)], "rubber", 8, (foot[0], foot[1], 0))
+                p.lathe([(0.0205, 0), (0.0195, 0.022), (0.016, 0.026)], "rubber", 14, (foot[0], foot[1], 0))
         # The cloth: flat under what stands on it, in folds where it was pushed, over the edge on three sides
         nu, nv = 24, 13
         u, v = np.meshgrid(np.linspace(0, 1, nu + 1), np.linspace(0, 1, nv + 1))
@@ -1553,23 +1631,23 @@ def highchair(a: Asset) -> None:
     p = a.near
     for sx in (-1, 1):
         for sy in (-1, 1):
-            p.tube([(sx * 0.13, sy * 0.13, 0.56), (sx * 0.165, sy * 0.17, 0.28), (sx * 0.2, sy * 0.21, 0)], [0.015, 0.0185, 0.012], "oak", 6, PINE, caps=False)
-        p.tube([(sx * 0.165, -0.17, 0.27), (sx * 0.165, 0.17, 0.27)], 0.009, "oak", 5, PINE, caps=False)
-        p.tube([(sx * 0.145, 0.14, 0.56), (sx * 0.15, 0.19, 0.95)], [0.013, 0.011], "oak", 6, PINE, caps=False)
-        p.tube(bend([(sx * 0.15, 0.165, 0.76), (sx * 0.17, 0.0, 0.768), (sx * 0.165, -0.15, 0.755)], 2), 0.0125, "oak", 6, dim(PINE, 1.1))
-        p.tube([(sx * 0.15, -0.09, 0.56), (sx * 0.165, -0.1, 0.76)], 0.009, "oak", 5, PINE, caps=False)
-    seat = lambda g, z: raise_(oblong(-0.165 + g, -0.155 + g, 0.165 - g, 0.155 - g, 0.05, 2), z)
+            p.tube([(sx * 0.13, sy * 0.13, 0.56), (sx * 0.165, sy * 0.17, 0.28), (sx * 0.2, sy * 0.21, 0)], [0.015, 0.0185, 0.012], "oak", 10, PINE, caps=False)
+        p.tube([(sx * 0.165, -0.17, 0.27), (sx * 0.165, 0.0, 0.27), (sx * 0.165, 0.17, 0.27)], [0.0075, 0.0105, 0.0075], "oak", 8, PINE, caps=False)
+        p.tube([(sx * 0.145, 0.14, 0.56), (sx * 0.15, 0.19, 0.95)], [0.013, 0.011], "oak", 9, PINE, caps=False)
+        p.tube(bend([(sx * 0.15, 0.165, 0.76), (sx * 0.17, 0.0, 0.768), (sx * 0.165, -0.15, 0.755)], 3), 0.0125, "oak", 10, dim(PINE, 1.1))
+        p.tube([(sx * 0.15, -0.09, 0.56), (sx * 0.165, -0.1, 0.76)], 0.009, "oak", 8, PINE, caps=False)
+    seat = lambda g, z: raise_(oblong(-0.165 + g, -0.155 + g, 0.165 - g, 0.155 - g, 0.05, 4), z)
     loops(p, [seat(0.006, 0.543), seat(0, 0.552), seat(0, 0.566), seat(0.007, 0.573)], "oak", PINE, cap=True, first=True)
-    crest = [(-0.17, 0.865), (0.17, 0.865), (0.172, 0.93), (0.12, 0.962), (0, 0.975), (-0.12, 0.962), (-0.172, 0.93)]
+    crest = [(-0.17, 0.865), (0.17, 0.865), (0.1745, 0.91), (0.17, 0.936), (0.15, 0.953), (0.11, 0.9645), (0.055, 0.9725), (0, 0.975), (-0.055, 0.9725), (-0.11, 0.9645), (-0.15, 0.953), (-0.17, 0.936), (-0.1745, 0.91)]
     with at(p, (0, 0.168, 0)):
         slab(p, crest, 0.02, "oak", PINE, True)
     for i in range(5):
         u = -0.1 + 0.05 * i
-        p.tube([(u, 0.14, 0.57), (u, 0.177, 0.87)], 0.006, "oak", 4, PINE, caps=False)
+        p.tube([(u, 0.14, 0.57), (u, 0.177, 0.87)], 0.006, "oak", 7, PINE, caps=False)
     soft(p, (-0.17, -0.235, 0.27), (0.17, -0.165, 0.285), 0.004, "oak", PINE)
     puff(p, (-0.13, -0.12, 0.572), (0.13, 0.13, 0.602), 0.014, "cloth_plain", srgb("#5a86a8", "cloth_plain"), 0.004, skip="bk")
     t = srgb("#c8c4b2", "plastic")  # its tray, with a rim against what gets spilt
-    tray = lambda g, z: raise_(oblong(-0.212 + g, -0.362 + g, 0.212 - g, -0.1 - g, (0.055, 0.02, 0.02, 0.055), 3), z)
+    tray = lambda g, z: raise_(oblong(-0.212 + g, -0.362 + g, 0.212 - g, -0.1 - g, (0.055, 0.02, 0.02, 0.055), 5), z)
     loops(p, [tray(0.012, 0.766), tray(0, 0.775), tray(0.001, 0.794), tray(0.007, 0.796), tray(0.018, 0.784)], "plastic", t, cap=True, first=True)
     a.solid_box(-0.21, -0.34, 0.21, 0.21, 0.95)
 
@@ -1748,18 +1826,13 @@ def mothers(p: Mesh, rng: np.random.Generator) -> None:
         level(p, x - 0.0012, -0.145, x + 0.0012, 0.145, 0.0055, "cloth_plain", dim(mat, 0.6))
     for y in (-0.07, 0, 0.07):
         level(p, -0.215, y - 0.0012, 0.215, y + 0.0012, 0.0055, "cloth_plain", dim(mat, 0.6))
-    with at(p, (0, 0, 0.005)):  # a plate, and foil pinched down round it
-        p.lathe([(0.075, 0), (0.127, 0.015), (0.1305, 0.0185), (0.129, 0.0205), (0.12, 0.018)], "glaze", 20, tint=srgb("#cdc7b6", "glaze"))
-        foil(p, rng)
     # Fork and napkin at the left, knife at the right
     with at(p, (-0.178, -0.005, 0.0055), 2):
         p.poly([(-0.034, -0.095, 0.0008), (0.034, -0.095, 0.0008), (0.034, 0.095, 0.0008), (-0.034, 0.095, 0.0008)], "paper", ink("#b8302c"))
-        p.tube([(0, -0.085, 0.004), (0, 0.0, 0.003), (0, 0.03, 0.005)], [0.005, 0.003, 0.004], "chrome", 4)
-        for x in (-0.008, -0.0027, 0.0027, 0.008):
-            p.tube([(x * 0.8, 0.028, 0.005), (x, 0.045, 0.004), (x, 0.082, 0.007)], 0.0016, "chrome", 3, caps=False)
     with at(p, (0.172, -0.005, 0.0055), -3):
-        p.tube([(0, -0.085, 0.004), (0, 0.0, 0.004)], [0.006, 0.004], "chrome", 4)
-        p.poly([(-0.007, 0, 0.004), (0.006, 0, 0.004), (0.006, 0.08, 0.004), (-0.002, 0.098, 0.004), (-0.007, 0.08, 0.004)], "chrome", (0.62, 0.62, 0.64, 0))
+        loft(p, [(0, -0.1, 0.004), (0, -0.097, 0.004), (0, -0.06, 0.0042), (0, -0.004, 0.0042), (0, 0.003, 0.004)], [0.0025, 0.0066, 0.0062, 0.0048, 0.0042], [0.003, 0.0062, 0.0066, 0.005, 0.0038], "chrome", PLAIN, sides=10)
+        blade = [(-0.0042, 0.0), (0.0042, 0.0), (0.0062, 0.012), (0.0085, 0.05), (0.0078, 0.085), (0.003, 0.101), (-0.0035, 0.108), (-0.0052, 0.1), (-0.0052, 0.012)]
+        loops(p, [np.array([(x, y, 0.003) for x, y in blade]), np.array([(x * 0.92, 0.054 + (y - 0.054) * 0.985, 0.0038) for x, y in blade])], "chrome", (0.62, 0.62, 0.64, 0), smooth=False, cap=True)
     with at(p, (0.185, 0.185, 0)):  # upside down, as they do so that no dust falls in
         glass(p)
     with at(p, (-0.175, 0.2, 0), 14):  # folded once, standing: her name for her, and a heart
@@ -1786,7 +1859,7 @@ def on_the_table(a: Asset) -> None:
         with flatly(p, -0.285, -0.2, 0.0012, -79):
             warranty(p)
         with at(p, (-0.255, -0.215, 0.0065), 24):  # the pen, where the date stops
-            p.tube([(-0.07, 0, 0), (0.05, 0, 0), (0.062, 0, 0), (0.068, 0, -0.001)], [0.0042, 0.0042, 0.003, 0.0006], "plastic", 6, srgb("#24407a", "plastic"))
+            p.tube([(-0.071, 0, 0), (-0.0695, 0, 0), (0.05, 0, 0), (0.062, 0, 0), (0.068, 0, -0.001)], [0.0025, 0.0042, 0.0042, 0.003, 0.0006], "plastic", 10, srgb("#24407a", "plastic"))
             p.box((-0.07, -0.001, 0.003), (-0.03, 0.001, 0.0062), "chrome")
         with flatly(p, -0.27, -0.44, 0.0012, -112):
             labels(p)
@@ -1802,7 +1875,7 @@ def on_the_table(a: Asset) -> None:
                [(0, 0, 1), (0.6, 0, 0.8), (0, 0.5, 0.8), (0, 0, 1), (0.7, 0.3, 0.6), (0.5, 0.2, 0.8), (0, 0, 1), (0, -0.4, 0.9), (0, 0, 1)], 3)
         for x, y, yaw in ((0.327, -0.345, 100), (0.185, -0.645, 10)):
             with at(p, (x, y, 0.005), yaw):
-                p.tube([(0.02 * math.cos(q), 0.013 * math.sin(q), 0) for q in np.linspace(0, 6.283, 7)], 0.0022, "chrome", 4, caps=False)
+                p.tube([(0.02 * math.cos(q), 0.013 * math.sin(q), 0) for q in np.linspace(0, 6.283, 17)], 0.0022, "chrome", 6, caps=False)
         with at(p, (-0.36, -0.02, 0)):  # what she ate while reading
             with at(p, (0.0, 0.0, 0.001), 40), at(p, pitch=-90):
                 biscuit(p, "round", 0.036, "#d8d0c0", "#1f7a3a")
@@ -1819,6 +1892,19 @@ def on_the_table(a: Asset) -> None:
                     p.poly([(-0.018, s * 0.018, 0.045), (0.018, s * 0.018, 0.045), (0, s * 0.018, 0.07)][::-s], "trim", srgb(hue, "trim"))
 
 
+def fork(p: Mesh) -> None:
+    """Lying on its back along y, its tines to +y, 0.184 long. Hers is laid by tonight.py."""
+    loft(p, [(0, -0.092, 0.0028), (0, -0.0885, 0.0028), (0, -0.06, 0.0026), (0, -0.012, 0.0062), (0, 0.022, 0.0062), (0, 0.036, 0.004), (0, 0.047, 0.0036)], [0.002, 0.0064, 0.0052, 0.0028, 0.0034, 0.0108, 0.0112], [0.0012, 0.002, 0.0022, 0.0026, 0.002, 0.0015, 0.0014], "chrome", PLAIN)
+    for x in (-0.0092, -0.0031, 0.0031, 0.0092):
+        loft(p, [(x, 0.045, 0.0036), (x, 0.062, 0.0032), (x, 0.082, 0.0046), (x, 0.092, 0.0072)], [0.002, 0.0017, 0.0015, 0.0006], [0.0014, 0.0014, 0.0013, 0.0006], "chrome", PLAIN, sides=5, fine=2)
+
+
+def saved(p: Mesh) -> None:
+    """What they saved her: a plate, and foil pinched down round it. tonight.py lays it, for it does not stay."""
+    p.lathe([(0.075, 0), (0.127, 0.015), (0.1305, 0.0185), (0.129, 0.0205), (0.12, 0.018)], "glaze", 24, tint=srgb("#cdc7b6", "glaze"))
+    foil(p, np.random.default_rng(96))
+
+
 # --- The walls round it
 def telephone(p: Mesh) -> None:
     """On the wall at the origin, the receiver at its left; the floor lies 1.38 below."""
@@ -1831,13 +1917,13 @@ def telephone(p: Mesh) -> None:
         quad(p, x - 0.0016, z - 0.0025, x + 0.0016, z + 0.0028, "plastic", BLACK, -0.0597)
     quad(p, -0.006, 0.05, 0.042, 0.075, "paper", ink("#d8d0b8"), -0.0506)  # numbers one may need
     lines(p, -0.002, 0.038, 0.066, 3, 0.006, "#8a2a24", -0.0512)
-    p.tube(bend([(-0.03, -0.058, -0.1), (-0.032, -0.084, -0.068), (-0.033, -0.096, 0.0), (-0.032, -0.084, 0.068), (-0.03, -0.058, 0.1)], 2), [0.019, 0.022, 0.0215, 0.0145, 0.0125, 0.0145, 0.0215, 0.022, 0.019], "plastic", 9, dim(t, 1.08))
+    p.tube(bend([(-0.03, -0.058, -0.1), (-0.032, -0.084, -0.068), (-0.033, -0.096, 0.0), (-0.032, -0.084, 0.068), (-0.03, -0.058, 0.1)], 2), [0.019, 0.022, 0.0215, 0.0145, 0.0125, 0.0145, 0.0215, 0.022, 0.019], "plastic", 14, dim(t, 1.08))
     for z in (-0.082, 0.082):
         with at(p, (-0.031, -0.066, z), pitch=-70 if z < 0 else -110):
-            p.lathe([(0.0225, 0.0), (0.0225, 0.012), (0.017, 0.016)], "plastic", 10, tint=dim(t, 0.9))
+            p.lathe([(0.0225, 0.0), (0.0225, 0.012), (0.017, 0.016)], "plastic", 18, tint=dim(t, 0.9))
     # Its cord, a true spiral that has been stretched as far as the sink and never quite went back
     way = bend([(-0.03, -0.058, -0.112), (-0.036, -0.062, -0.2), (-0.06, -0.066, -0.45), (-0.062, -0.07, -0.68), (-0.03, -0.07, -0.79), (0.012, -0.066, -0.76), (0.034, -0.056, -0.55), (0.03, -0.044, -0.28), (0.022, -0.03, -0.112)], 6)
-    p.tube(coil(62, 0.0088, way, 6), 0.0025, "plastic", 3, dim(t, 1.25), caps=False)
+    p.tube(coil(58, 0.0088, way, 6), 0.0025, "plastic", 3, dim(t, 1.25), caps=False)
 
 
 def calendar(p: Mesh, rng: np.random.Generator) -> None:
@@ -1896,18 +1982,21 @@ def window_dining(a: Asset) -> None:
         with at(p, (0.26, 0.02, 0.953)):  # to one side, or it stands before the box
             wood = srgb("#c8b890", "plastic")
             soft(p, (-0.2, -0.028, 0), (0.2, 0.028, 0.016), 0.0045, "oak", PINE, "b")
-            t = np.linspace(0.0, math.pi, 13)
-            p.tube([(0.185 * math.cos(q), 0, 0.016 + 0.105 * math.sin(q)) for q in t], 0.007, "oak", 5, PINE, caps=False)
+            t = np.linspace(0.0, math.pi, 23)
+            p.tube([(0.185 * math.cos(q), 0, 0.016 + 0.105 * math.sin(q)) for q in t], 0.007, "oak", 8, PINE, caps=False)
             for i in range(7):
                 x = -0.18 + 0.06 * i
                 z = 0.016 + 0.105 * math.sqrt(max(0.0, 1 - (x / 0.187) ** 2))
-                p.lathe([(0.0125, z), (0.0075, z + 0.006), (0.0075, z + 0.05)], "plastic", 7, (x, 0, 0), wood)
+                p.lathe([(0.0125, z), (0.0075, z + 0.006), (0.0075, z + 0.05)], "plastic", 12, (x, 0, 0), wood)
                 a.bulb("c7", "orange", (x, 0, z + 0.05), (0, 0, 1), string=45)
             deer = [(-0.03, 0), (-0.022, 0), (-0.02, 0.022), (0.004, 0.022), (0.008, 0), (0.015, 0), (0.016, 0.03), (0.024, 0.048), (0.034, 0.05), (0.032, 0.058), (0.022, 0.06), (0.026, 0.076), (0.018, 0.064), (0.008, 0.074), (0.012, 0.058), (0.004, 0.038), (-0.022, 0.038), (-0.031, 0.03)]
             for s in (-1, 1):  # two deer cut out of a board
                 with at(p, (s * 0.045, -0.003 * s, 0.015), 0 if s < 0 else 180):
                     slab(p, [(x, z) for x, z in deer], 0.005, "oak", dim(PINE, 0.9), True)
-            cable(p, [(-0.2, 0.0, 0.004), (-0.5, -0.01, 0.003), (-0.86, -0.06, 0.004), (-0.95, -0.075, -0.3), (-1.16, -0.03, -0.63)], 0.0022, srgb("#c8c0a8", "plastic"), 3, 3)
+            with at(p, (-1.16, -0.02, -0.653)):
+                end = plugged(p, True, "#c8c0a8")
+            end = tuple(np.linalg.solve(p.frames[-1], [*end, 1])[:3])
+            cable(p, [(-0.2, 0.0, 0.004), (-0.5, -0.01, 0.0045), (-0.83, -0.052, 0.0045), (-0.895, -0.077, 0.003), (-0.915, -0.0845, -0.018), (-0.95, -0.082, -0.3), (-1.08, -0.06, -0.66), (-1.15, -0.045, -0.75), end], 0.0022, srgb("#c8c0a8", "plastic"), 5, 6)
 
 
 def tray_things(p: Mesh) -> None:
@@ -1915,17 +2004,22 @@ def tray_things(p: Mesh) -> None:
     rng = np.random.default_rng(10)
     for _ in range(9):
         x, y = float(rng.uniform(-0.16, 0.12)), float(rng.uniform(-0.32, -0.13))
-        p.lathe([(0.0078, 0), (0.0065, 0.0045), (0.0025, 0.002)], "paint", 6, (x, y, 0.782), srgb("#a87838"))
-    with at(p, (0.13, -0.2, 0.812), 35), at(p, pitch=88):
-        p.lathe([(0.024, -0.04), (0.029, 0.03), (0.031, 0.034), (0.028, 0.042), (0.012, 0.046), (0.009, 0.062)], "plastic", 9, tint=srgb("#3a7ab0", "plastic"))
-        disc(p, (0, 0, 0.0621), 0.009, "plastic", srgb("#d8d4c4", "plastic"), 6)
+        p.lathe([(0.0068, 0), (0.0082, 0.0024), (0.0062, 0.0048), (0.0032, 0.0036), (0.0028, 0.001)], "paint", 10, (x, y, 0.782), srgb("#a87838"))
+    with at(p, (0.13, -0.2, 0.815), 35), at(p, pitch=88), at(p, (0, 0, 0), 14):
+        blue, lid = srgb("#3a7ab0", "plastic"), srgb("#d8d4c4", "plastic")  # a cup for two small hands, its lid screwed on, a spout bitten flat
+        p.lathe([(0.0004, -0.0405), (0.0215, -0.04), (0.0245, -0.036), (0.0275, 0.0), (0.0295, 0.0285)], "plastic", 20, tint=blue)
+        p.lathe([(0.0296, 0.027), (0.0318, 0.028), (0.0318, 0.0365), (0.0295, 0.0405), (0.018, 0.043), (0.0004, 0.0435)], "plastic", 20, tint=lid)
+        loops(p, [raise_(oblong(-a_, -b_ + 0.012, a_, b_ + 0.012, min(a_, b_) * 0.98, 3), z_) for a_, b_, z_ in ((0.014, 0.0105, 0.041), (0.011, 0.0075, 0.047), (0.0098, 0.0055, 0.058), (0.0105, 0.0052, 0.0635), (0.0085, 0.0038, 0.0655))], "plastic", lid, cap=True)
+        for s in (-1, 1):  # its two ears
+            p.tube(bend([(s * 0.0265, 0, 0.018), (s * 0.041, 0, 0.015), (s * 0.046, 0, -0.004), (s * 0.039, 0, -0.022), (s * 0.0248, 0, -0.024)], 3), 0.0044, "plastic", 8, blue, caps=False)
     # The bib, over the rail of its back
     path = np.array([(0.128, 0.78), (0.146, 0.86), (0.158, 0.955), (0.168, 0.982), (0.186, 0.984), (0.199, 0.965), (0.204, 0.87), (0.206, 0.76)])
+    path = bend(path, 3)
     way = np.r_[0, np.cumsum(np.hypot(*np.diff(path, axis=0).T))]
     for q, tone in ((1, 1.0), (-1, 0.7)):
         off = 0.0 if q > 0 else 0.0025
         shape = lambda u, v, off=off: np.c_[(u - 0.5) * (0.2 - 0.05 * v) + 0.01 * v, np.interp(v * way[-1], way, path[:, 0]) + 0.004 * np.sin(u * 8) * (v < 0.25) + off * np.where(v < 0.45, 1, -1), np.interp(v * way[-1], way, path[:, 1]) - off * 0.5 + 0.012 * np.cos(u * 2 * math.pi) * (v < 0.05)]
-        p.grid(shape if q > 0 else lambda u, v, s=shape: s(1 - u, v), 6, 12, "cloth_plain", dim(srgb("#d8c890", "cloth_plain"), tone))
+        p.grid(shape if q > 0 else lambda u, v, s=shape: s(1 - u, v), 6, 18, "cloth_plain", dim(srgb("#d8c890", "cloth_plain"), tone))
     p.tube([(-0.09, 0.128, 0.8), (-0.05, 0.1262, 0.794), (0.05, 0.1262, 0.794), (0.09, 0.128, 0.8)], 0.0028, "cloth_plain", 4, srgb("#a83a34", "cloth_plain"), caps=False)
 
 
@@ -1956,3 +2050,4 @@ def dining(a: Asset) -> None:
     window_dining(a)
     on_the_walls(a)
     woven(p, first)
+    unseen(p, first, a.lamps)

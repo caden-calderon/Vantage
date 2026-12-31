@@ -97,7 +97,7 @@ export function rig(renderer: WebGPURenderer, scene: Christmas, world: World, ad
       let t = first * TICK, going: Vector3 | null = null, pace = 1;
       const say = (what: string, value?: unknown) => trace.events.push([t, what, value]);
       walker.onStep = (s) => { scene.step(s); say('step', { step: s, under: scene.under(s.x, s.z), surface: scene.surface(s.x, s.z) }); };
-      power.onCut = () => say('cut'); power.onBack = (c) => say('back', c);
+      power.onCut = () => say('cut'); scene.onDeed = (house, name) => say('deed', [house, name]); power.onBack = (c) => say('back', c);
       omen.onPass = (from, seconds) => say('bells', [from, seconds]);
       z.onEnd = (which) => say('end', which);
       const ahead = go.map(([at, places, pace_ = 1]) => ({ at, places: places.map(place), pace: pace_ })), route: Vector3[] = [], sent: Promise<unknown>[] = [];
@@ -134,19 +134,20 @@ export function rig(renderer: WebGPURenderer, scene: Christmas, world: World, ad
         const aims = zoom.filter(([at]) => t >= at).at(-1);
         z.pace = aims?.[2] ?? 1;
         if (aims && Math.abs(aims[1] - z.at) > 0.006 + 0.02 * z.pace) z.hold(Math.sign(aims[1] - z.at));
-        if (once(take.cut)) power.cut(1, take.haste);
+        if (once(take.cut)) { walker.body.breath.startle(); power.cut(1, take.haste, scene.deeds.watched(walker.position)); }
         if (once(take.omen)) omen.pass(scene.view.eye.value, walker.yaw);
         if (once(take.horn)) say('horn');
         if (take.age !== undefined && i === -first) optics.age.value = take.age;
 
         walker.times = z.times;
+        walker.body.breath.warm = scene.inside;
         walker.update(TICK, wish);
         // To see a route it is enough to draw what is kept and the one before it.
         if (every < 5 || (first + i + 1 + 600 * every) % every < 2) draw(clock + t, i, walker.velocity);
 
         const { position: p, velocity: v, body } = walker, up = Array.from(power.up, (x) => Math.round(x * 1000) / 1000), now = up.join();
-        trace.moments.push({ x: p.x, y: p.y + 1.62, z: p.z, yaw: walker.yaw, pitch: walker.pitch, speed: Math.hypot(v.x, v.z), breaths: body.breaths, effort: body.effort, breathing: body.breathing, depth: body.depth(),
-          gust: scene.gust, under: scene.under(p.x, p.z), cover: scene.cover(p), zoom: z.speed * z.pace, focus: optics.searching, inside: scene.inside, up: now === volts ? undefined : up } satisfies Moment);
+        trace.moments.push({ x: p.x, y: p.y + 1.62, z: p.z, yaw: walker.yaw, pitch: walker.pitch, speed: Math.hypot(v.x, v.z), breaths: body.breaths, effort: body.effort, breathing: body.breathing, depth: body.depth(), air: { ...body.breath.now },
+          gust: scene.gust, under: scene.under(p.x, p.z), cover: scene.cover(p), zoom: z.speed * z.pace, focus: optics.searching, inside: scene.inside, up: now === volts ? undefined : up, engine: scene.engine ? { ...scene.engine } : undefined } satisfies Moment);
         volts = now;
         const n = first + i;
         if (n < 0 || n % every) return;

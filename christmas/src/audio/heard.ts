@@ -13,5 +13,5 @@ export function heard({ head, crate }: Pick<Built, 'head' | 'crate'>): World {
     // Where only embers are left it is as much softer.
     if (kind === FIRE) fires.push({ kind: 'fire', x, y, z, circuit, more: Math.max(-9, Math.min(1.5, 10 * Math.log10((0.2126 * r + 0.7152 * g + 0.0722 * b) / BURNS))) });
   }
-  return { tile: head.tile, sources: [...head.sounds, ...fires], lots: head.lots, open: head.insides?.map(([, lot]) => head.lots[lot].name), things: head.things };
+  return { tile: head.tile, sources: [...head.sounds, ...fires], lots: head.lots, open: head.insides?.map(([, lot]) => head.lots[lot].name), things: head.things, floors: head.floors };
 }

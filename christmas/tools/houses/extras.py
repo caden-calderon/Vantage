@@ -35,10 +35,13 @@ def stoop(h: House, x0: float, x1: float, back: float, deep: float, z: float, ri
     return noses
 
 
-def back_stoop(h: House, x0: float, x1: float, wall: float, z: float, risers: int, snow: float = 0.1, rails: Sequence[int] = ()) -> None:
-    """The kitchen door's step, behind the house: nobody has been out there today. rails: -1 and or 1, left and right as one comes to it."""
+def back_stoop(h: House, x0: float, x1: float, wall: float, z: float, risers: int, snow: float = 0.1, rails: Sequence[int] = (), used: bool = False) -> None:
+    """The kitchen door's step, behind the house: nobody has been out there today. rails: -1 and or 1, left and right as one comes to it. used: the door stands open, and one walks down it."""
     with h.at((0, wall, 0), 180):
-        noses = stoop(h, -x1, -x0, 0, 1.0, z, risers, mat="concrete", snow=snow)
+        noses = stoop(h, -x1, -x0, 0, 1.0, z, risers, mat="concrete", snow=0.03 if used else snow, solid=not used)
+        if used and h.fine:
+            for k in range(risers):
+                h.a.floor([(-x1, -1.0 - 0.3 * k), (-x0, -1.0 - 0.3 * k), (-x0, 0.0 if k == 0 else -0.7 - 0.3 * k), (-x1, 0.0 if k == 0 else -0.7 - 0.3 * k)], z * (risers - k) / risers + 0.02, "snow")
         for s in rails:
             x = -x1 + 0.06 if s < 0 else -x0 - 0.06
             rail(h, [(x, -0.03, z), (x, noses[0][0] + 0.04, z), (x, noses[-1][0] + 0.06, noses[-1][1])], snow=0.06)
@@ -117,7 +120,13 @@ def post(h: House, x: float, y: float, z0: float, z1: float, w: float = 0.11, ro
     m.box((x - b / 2, y - b / 2, z0), (x + b / 2, y + b / 2, z0 + 0.12), "trim", tint, skip="b")
     m.box((x - b / 2, y - b / 2, z1 - 0.1), (x + b / 2, y + b / 2, z1), "trim", tint, skip="t")
     if round_:
-        m.lathe([(w * 0.56, z0 + 0.12), (w * 0.5, z0 + 0.17), (w * 0.5, z0 + (z1 - z0) * 0.4), (w * 0.42, z1 - 0.16), (w * 0.52, z1 - 0.1)], "trim", 14 if h.fine else 6, (x, y, 0), tint)
+        shaft = [(w * 0.5, z0 + 0.17), (w * 0.5, z0 + (z1 - z0) * 0.4), (w * 0.42, z1 - 0.16)]
+        if h.fine:  # a swelling between two fillets at its foot, a ring and a cushion under its cap
+            foot = [(w * 0.6, z0 + 0.12), (w * 0.635, z0 + 0.128), (w * 0.645, z0 + 0.139), (w * 0.625, z0 + 0.15), (w * 0.575, z0 + 0.156), (w * 0.56, z0 + 0.162), (w * 0.515, z0 + 0.172), (w * 0.5, z0 + 0.19)]
+            head = [(w * 0.42, z1 - 0.2), (w * 0.455, z1 - 0.193), (w * 0.455, z1 - 0.183), (w * 0.42, z1 - 0.176), (w * 0.42, z1 - 0.15), (w * 0.47, z1 - 0.135), (w * 0.525, z1 - 0.112), (w * 0.53, z1 - 0.1)]
+            m.lathe([*foot, shaft[1], *head], "trim", 28, (x, y, 0), tint)
+        else:
+            m.lathe([(w * 0.56, z0 + 0.12), *shaft, (w * 0.52, z1 - 0.1)], "trim", 6, (x, y, 0), tint)
     else:
         m.box((x - w / 2, y - w / 2, z0 + 0.12), (x + w / 2, y + w / 2, z1 - 0.1), "trim", tint, skip="bt")
     if h.fine:
@@ -141,6 +150,8 @@ def number(h: House, text: str, x: float, z: float, tall: float = 0.1, y: float 
     """House number, screwed on one digit at a time and not quite level."""
     if not h.fine:
         return
+    from fittings import digits
+
     rng = h.rand("number")
     t = tint or hue("#b98a35", "metal")
     for k, c in enumerate(text):
@@ -151,7 +162,7 @@ def number(h: House, text: str, x: float, z: float, tall: float = 0.1, y: float 
                 q = np.vstack([2 * p[0] - p[1], p, 2 * p[-1] - p[-2]]) if (p[0] != p[-1]).any() else np.vstack([p[-2], p, p[1]])
                 f = np.linspace(0, 1, 5)[:-1, None]
                 p = np.vstack([*(0.5 * (2 * b + (e - a) * f + (2 * a - 5 * b + 4 * e - d) * f**2 + (3 * b - a - 3 * e + d) * f**3) for a, b, e, d in zip(q, q[1:], q[2:], q[3:])), p[-1:]])
-            h.m.tube([(ox + a * tall * 0.52, y, oz + b * tall) for a, b in p], tall * 0.075, "metal", 6, t)
+            digits(h, np.array([(ox + a * tall * 0.52, y, oz + b * tall) for a, b in p]), tall, t)
 
 
 def louvre(h: House, x: float, z: float, w: float = 0.5, tall: float = 0.62, tint: Tint = WHITE, peak: float = 0.0) -> None:
@@ -278,17 +289,49 @@ def tap(h: House, x: float, z: float = 0.6) -> None:
 
 def mat(h: House, x: float, y: float, z: float, w: float = 0.7, d: float = 0.42, tint: Tint | None = None, under: bool = False) -> None:
     """A door mat, swept once. under: snowed over again; half through the snow it would look like a hole in it."""
-    if h.fine:
-        h.m.box((x - w / 2, y - d / 2, z), (x + w / 2, y + d / 2, z + 0.02), *(("snow", PLAIN) if under else ("wool", tint or hue("#5a4028", "wool"))), skip="b")
+    if not h.fine:
+        return
+    if under:
+        h.m.box((x - w / 2, y - d / 2, z), (x + w / 2, y + d / 2, z + 0.02), "snow", PLAIN, skip="b")
+        return
+    m, t, rng = h.m, tint or hue("#5a4028", "wool"), h.rand(f"mat{x:.2f}")
+    m.bevel_box((x - w / 2, y - d / 2, z - 0.01), (x + w / 2, y + d / 2, z + 0.013), 0.006, "rubber")
+    # Coir, trodden down where feet stand and frayed along its rim.
+    nu, nv, a, b = 20, 12, w / 2 - 0.014, d / 2 - 0.014
+    u, v = np.meshgrid(np.linspace(-1, 1, nu + 1), np.linspace(-1, 1, nv + 1))
+    rim = np.clip(np.minimum((1 - np.abs(u)) * a, (1 - np.abs(v)) * b) / 0.012, 0, 1)
+    worn = np.exp(-((np.abs(u) - 0.32) ** 2) / 0.03 - (v + 0.1) ** 2 / 0.35)
+    p = np.stack([x + u * a + rng.normal(0, 0.0018, u.shape) * (rim < 0.5), y + v * b + rng.normal(0, 0.0018, u.shape) * (rim < 0.5), z + 0.012 + 0.012 * np.sqrt(rim) - 0.005 * worn * rim + rng.normal(0, 0.0007, u.shape)], -1).reshape(-1, 3)
+    stripe = np.where((np.abs(np.abs(v) - 0.78) < 0.07) & (np.abs(u) < 0.9) | (np.abs(np.abs(u) - 0.88) < 0.035) & (np.abs(v) < 0.84), 0.45, 1.0) * (1 - 0.25 * worn) * rng.uniform(0.86, 1.12, u.shape)
+    k = nu + 1
+    m.add(p, [(j * k + i, j * k + i + 1, (j + 1) * k + i + 1, (j + 1) * k + i) for j in range(nv) for i in range(nu)], "wool", np.c_[np.clip(np.outer(stripe.ravel(), t[:3]), 0, 1), np.full(p.shape[0], t[3])], p[:, :2] * 1.6, smooth=True)
 
 
 def newspaper_box(h: House, x: float, z: float) -> None:
     """A letter box by the door: black tin with a lid and hooks for the paper."""
     m = h.m
-    m.box((x - 0.18, -0.09, z), (x + 0.18, 0, z + 0.2), "metal", BLACK, skip="k")
-    if h.fine:
-        m.poly([(x - 0.19, -0.11, z + 0.17), (x + 0.19, -0.11, z + 0.17), (x + 0.19, 0, z + 0.25), (x - 0.19, 0, z + 0.25)], "metal", BLACK)
-        for s in (-0.12, 0.12):
-            t = np.linspace(0, math.pi * 1.2, 6)
-            m.tube(np.stack([0 * t + x + s, -0.04 - 0.035 * np.cos(t), z - 0.02 - 0.05 * np.sin(t)], -1), 0.005, "metal", 3, BLACK)
-        h.snow_bar([(x - 0.17, -0.05, z + 0.215), (x + 0.17, -0.05, z + 0.215)], 0.09, 0.05, 0.07, "box")
+    if not h.fine:
+        m.box((x - 0.18, -0.09, z), (x + 0.18, 0, z + 0.2), "metal", BLACK, skip="k")
+        return
+    from fittings import dimmer, hinge, screw
+
+    dull = dimmer(BLACK, 1.5)
+    m.bevel_box((x - 0.18, -0.09, z), (x + 0.18, 0.004, z + 0.2), 0.007, "metal", BLACK)
+    m.bevel_box((x - 0.16, -0.0925, z + 0.03), (x + 0.16, -0.086, z + 0.125), 0.003, "metal", dull)  # a field pressed into its front
+    # The lid: from its hinge down over the front, its lip rolled.
+    prof = np.array([(0.0, 0.236), (-0.03, 0.232), (-0.07, 0.219), (-0.098, 0.203), (-0.106, 0.193), (-0.1075, 0.178), (-0.106, 0.166), (-0.1015, 0.1645), (-0.1, 0.169)])
+    k = len(prof)
+    v = np.array([(q, a, z + b) for q in (x - 0.19, x + 0.19) for a, b in prof])
+    m.add(v, [(i, i + 1, k + i + 1, k + i) for i in range(k - 1)], "metal", dimmer(BLACK, 1.15), smooth=True)
+    for q, s in ((x - 0.19, -1), (x + 0.19, 1)):
+        side = [(q, a, z + b) for a, b in prof[:7]] + [(q, 0.0, z + 0.19)]
+        m.poly(side if s > 0 else side[::-1], "metal", BLACK)
+    for s in (-1, 1):
+        hinge(h, x + s * 0.12, -0.002, z + 0.226, 0.026, "metal", dull, s)
+        screw(h, x + s * 0.163, -0.0905, z + 0.018, 0.0036)
+    m.tube([(x - 0.02, -0.108, z + 0.176), (x - 0.017, -0.119, z + 0.171), (x + 0.017, -0.119, z + 0.171), (x + 0.02, -0.108, z + 0.176)], 0.0028, "metal", 8, dull)
+    for s in (-0.12, 0.12):  # scrolls below for the paper
+        t = np.linspace(0, 1, 17)
+        a, r = 1.5 * math.pi * 1.35 * t - 0.5 * math.pi, 0.042 - 0.02 * np.clip(t - 0.55, 0, 1) / 0.45
+        m.tube(np.stack([0 * t + x + s, -0.05 - r * np.cos(a + 0.5 * math.pi) * -1 * 0.95, z - 0.036 - r * np.sin(a + 0.5 * math.pi) * -1 * 1.0], -1), 0.0042, "metal", 8, BLACK)
+    h.snow_bar([(x - 0.17, -0.05, z + 0.224), (x + 0.17, -0.05, z + 0.224)], 0.09, 0.05, 0.07, "box")

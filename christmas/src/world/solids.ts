@@ -5,9 +5,10 @@ import { type Lit, type Model, type Part, STOPS, type World } from './data';
 import { keen } from './bulbs';
 import { Covered, covering, melts } from './cover';
 import { type Flame, Flames, burningIn, flamesOf, flicker } from './flames';
+import type { Deeds } from './deeds';
 import { DISTANCE } from './haze';
 import { D, REACH, W, way } from './layout';
-import { type Light, airAt, heaven } from './light';
+import { type Light, airAt, torchAt, heaven } from './light';
 import { LEVELS, type Mirrors, polish } from './mirrors';
 import type { Power } from './power';
 import type { View } from './view';
@@ -104,7 +105,7 @@ export class Solids {
   readonly scene = new Scene();
   private flames: Flames;
   private panes: { mesh: Mesh; spot: { value: Vector3 }; of: number }[] = [];
-  private things: { mesh: Mesh; box: Box3; mid: Vector3; at: Vector3; turn: number; level: 'near' | 'far'; share: { value: number }; spot: { value: Vector3 }; only: boolean; swap: number }[] = [];
+  private things: { mesh: Mesh; box: Box3; mid: Vector3; at: Vector3; turn: number; level: 'near' | 'far'; share: { value: number }; spot: { value: Vector3 }; only: boolean; swap: number; drawn: boolean }[] = [];
   private owned: { dispose(): void }[] = [];
   private box = new Box3();
   private shown = false;
@@ -114,14 +115,18 @@ export class Solids {
   /** What the page knows of each material, and how it is laid on: code every solid's shader starts with. */
   readonly code: unknown;
 
-  constructor(private view: View, private world: World, private light: Light, private power: Power, private state: unknown, private snow: { loose: unknown; land: unknown }, private film: unknown, private mirrors: Mirrors) {
+  constructor(private view: View, private world: World, private light: Light, private power: Power, private state: unknown, private snow: { loose: unknown; land: unknown }, private film: unknown, private mirrors: Mirrors, private deeds: Deeds) {
     ({ code: this.code, inputs: this.stuff } = stuffOf(world));
     world.head.lots.forEach((l, i) => this.stand(world.houses[i], new Vector3(l.x, l.y, l.z), l.yaw, i + 1));
-    for (const { model, lot } of world.insides) { const l = world.head.lots[lot]; this.stand(model, new Vector3(l.x, l.y, l.z), l.yaw, lot + 1, l.name === 'ladder', `in${lot}`); }
     for (const [i, yard] of world.yards) this.stand(yard, new Vector3(...yard.origin), 0, i < world.head.lots.length ? i + 1 : world.head.lots.length + 1, false, `yard${i}`);
     this.flames = new Flames(view, world);
     this.scene.add(this.flames.group);
   }
+
+  /** The inside of a house, which comes later than the house. */
+  furnish(model: Model, lot: number): void { const l = this.world.head.lots[lot]; this.stand(model, new Vector3(l.x, l.y, l.z), l.yaw, lot + 1, l.name === 'ladder', `in${lot}`); }
+  /** Whether everything there is has been drawn once. */
+  get settled(): boolean { return this.things.every((o) => o.drawn); }
 
   /** What burns in a house, or stands lit in a yard. */
   private burning(m: Model, at: Vector3, yaw: number, circuit: number, own: string): Burning | null {
@@ -138,11 +143,11 @@ export class Solids {
     for (const level of levels) {
       const part = m.parts[level], g = shapeOf(m, level), box = new Box3();
       for (const x of [part.lo[0], part.hi[0]]) for (const z of [part.lo[2], part.hi[2]]) { const [a, b] = turned(x, z); box.expandByPoint(new Vector3(a, part.lo[1], b)); box.expandByPoint(new Vector3(a, part.hi[1], b)); }
-      const share = uniform(1), spot = uniform(new Vector3()), mesh = new Mesh(g, this.paint(part, m.light[level], yaw, circuit, share, spot, level === 'near', live && level === 'near', level === 'near' && this.mirrors.has(own) ? own : '', burns));
+      const share = uniform(1), spot = uniform(new Vector3()), mesh = new Mesh(g, this.paint(part, m.light[level], yaw, circuit, share, spot, level === 'near', live && level === 'near', level === 'near' && this.mirrors.has(own) ? own : '', burns, own.startsWith('in')));
       mesh.frustumCulled = false;
       mesh.renderOrder = level === 'near' ? 0 : 1;
       this.scene.add(mesh);
-      this.things.push({ mesh, box, mid: box.getCenter(new Vector3()), at, turn: yaw, level, share, spot, only: levels.length === 1, swap: m.swap });
+      this.things.push({ mesh, box, mid: box.getCenter(new Vector3()), at, turn: yaw, level, share, spot, only: levels.length === 1, swap: m.swap, drawn: false });
       this.owned.push(g, mesh.material as NodeMaterial);
     }
   }
@@ -190,7 +195,7 @@ ${seen ? `  if (${room && !vessel ? 'dot(v, n) > 0.0' : 'true'}) {
   let white = (near_ * 0.12 + night * 0.25) * (0.7 + 0.6 * fern);
   let film = 0.05 * smoothstep(0.5, 0.0, at.w);
   return vec4f(mirror + white * cover, max(cover * 0.72, k * 0.5) + film);
-}`, [airAt, heaven, ...(seen ? [this.mirrors.code(seen)] : [])])({ p, n0: nrm, at, size, eye: cameraPosition, ...(seen ? { ...this.mirrors.inputs, spot, own: texture(this.power.circuits) } : {}), night: v.night, ...this.stuff, ...this.light.place }) as never;
+}`, [airAt, heaven, ...(seen ? [this.mirrors.code(seen)] : [])])({ p, n0: nrm, at, size, eye: cameraPosition, ...(seen ? { ...this.mirrors.inputs(seen), spot, own: texture(this.power.circuits) } : {}), night: v.night, ...this.stuff, ...this.light.place }) as never;
     // The distance the solids keep in alpha stays what is behind the glass.
     n.transparent = true; n.depthWrite = false; n.side = DoubleSide; n.blending = CustomBlending; n.blendSrc = OneFactor; n.blendDst = OneMinusSrcAlphaFactor; n.blendSrcAlpha = ZeroFactor; n.blendDstAlpha = OneFactor;
     const mesh = new Mesh(g, n);
@@ -200,19 +205,21 @@ ${seen ? `  if (${room && !vessel ? 'dot(v, n) > 0.0' : 'true'}) {
     this.owned.push(g, n);
   }
 
-  private paint(part: Part, baked: Lit | undefined, yaw: number, circuit: number, share: unknown, spot: unknown, close: boolean, live = false, owner = '', burns: Burning | null = null): NodeMaterial {
+  private paint(part: Part, baked: Lit | undefined, yaw: number, circuit: number, share: unknown, spot: unknown, close: boolean, live = false, owner = '', burns: Burning | null = null, inside = false): NodeMaterial {
     const indoors = owner.startsWith('in'), v = this.view, m = new NodeMaterial(), glow = this.world.head.glow, picture = !!baked;
     const p = varyingProperty('vec4', 'vSolidP'), n = varyingProperty('vec3', 'vSolidN'), uv = varyingProperty('vec4', 'vSolidUv'), tint = varyingProperty('vec4', 'vSolidTint'), gl = varyingProperty('vec4', 'vSolidGlow'), gl2 = varyingProperty('vec4', 'vSolidGlow2');
     const span = (a: number[], b: number[]) => a.map((x, i) => f(b[i] - x)).join(', ');
+    // What answers to a visitor: doors that swing, things that come and go (deeds.ts).
+    const moves = inside ? this.deeds.code(circuit - 1) : null, others = inside ? this.deeds.wires(circuit - 1) : [], local = `vec3f(place.xyz) / 65535.0 * vec3f(${span(part.lo, part.hi)}) + vec3f(${part.lo.map(f).join(', ')})`;
     const put = shader(`
-fn putSolid(place: vec4u, spot: vec3f) -> vec4f {
-  let q = vec3f(place.xyz) / 65535.0 * vec3f(${span(part.lo, part.hi)}) + vec3f(${part.lo.map(f).join(', ')});
-  return vec4f(vec3f(q.x * ${f(Math.cos(yaw))} + q.z * ${f(Math.sin(yaw))}, q.y, q.z * ${f(Math.cos(yaw))} - q.x * ${f(Math.sin(yaw))}) + spot, f32(place.w));
-}`), face = shader<'vec3'>(`fn faceSolid(n: vec4f) -> vec3f { return vec3f(n.x * ${f(Math.cos(yaw))} + n.z * ${f(Math.sin(yaw))}, n.y, n.z * ${f(Math.cos(yaw))} - n.x * ${f(Math.sin(yaw))}); }`);
+fn putSolid(place: vec4u, spot: vec3f${moves ? ', states: texture_2d<f32>' : ''}) -> vec4f {
+  var q = ${local};
+${moves?.place ?? ''}  return vec4f(vec3f(q.x * ${f(Math.cos(yaw))} + q.z * ${f(Math.sin(yaw))}, q.y, q.z * ${f(Math.cos(yaw))} - q.x * ${f(Math.sin(yaw))}) + spot, f32(place.w));
+}`), face = shader<'vec3'>(`fn faceSolid(n0: vec4f${moves?.turn ? ', place: vec4u, states: texture_2d<f32>' : ''}) -> vec3f { var n = n0.xyz;${moves?.turn ? ` let q = ${local};\n${moves.turn}\n` : ''} return vec3f(n.x * ${f(Math.cos(yaw))} + n.z * ${f(Math.sin(yaw))}, n.y, n.z * ${f(Math.cos(yaw))} - n.x * ${f(Math.sin(yaw))}); }`);
     m.vertexNode = Fn(() => {
-      const q = put({ place: attribute('place', 'uvec4'), spot }).toVar() as unknown as { xyz: never };
+      const q = put({ place: attribute('place', 'uvec4'), spot, ...moves?.inputs }).toVar() as unknown as { xyz: never };
       p.assign(q as never);
-      n.assign(face({ n: attribute('normal', 'vec4') }));
+      n.assign(face({ n0: attribute('normal', 'vec4'), ...(moves?.turn ? { place: attribute('place', 'uvec4'), ...moves.inputs } : {}) }));
       uv.assign(attribute('coords', 'vec4')); tint.assign(attribute('tint', 'vec4'));
       if (!picture) { gl.assign(part && this.has(part) ? attribute('glow', 'vec4') : (0 as never)); gl2.assign(this.has(part) ? attribute('glow2', 'vec4') : (0 as never)); }
       return cameraProjectionMatrix.mul(cameraViewMatrix).mul((q as unknown as { xyz: never }).xyz as never);
@@ -220,7 +227,7 @@ fn putSolid(place: vec4u, spot: vec3f) -> vec4f {
     const [tl0, tl1, th0, th1] = part.tile, tile = [tl0, tl1, th0 - tl0, th1 - tl1].map(f);
     const tv = this.television(circuit), pics = baked ? { a: texture(baked.a), b: texture(baked.b), measures: texture(baked.measures) } : null, own = texture(this.power.circuits);
     m.fragmentNode = new Covered(shader(`
-fn drawSolid(p: vec4f, n0: vec3f, uv: vec4f, tint: vec4f, gl: vec4f, gl2: vec4f, eye: vec3f, tele: f32, pixel: vec2f, share: f32, ${live ? 'live: texture_2d<f32>, film: f32, ' : ''}${owner ? 'mirrors: texture_2d_array<f32>, mirrorS: sampler, mirrorsUp: f32, ' : ''}${owner || burns ? 'spot: vec3f, ' : ''}night: vec3f, t: f32, own: texture_2d<f32>, state: texture_2d<f32>, ${pics ? 'a: texture_2d<f32>, b: texture_2d<f32>, measures: texture_2d_array<f32>, aS: sampler, ' : ''}colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler, loose: texture_2d<f32>, land: texture_2d<f32>, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler) -> vec4f {
+fn drawSolid(p: vec4f, n0: vec3f, uv: vec4f, tint: vec4f, gl: vec4f, gl2: vec4f, eye: vec3f, tele: f32, pixel: vec2f, share: f32, ${live ? 'live: texture_2d<f32>, film: f32, ' : ''}${owner ? 'mirrors: texture_2d_array<f32>, mirrorS: sampler, mirrorsUp: f32, ' : ''}${owner || burns || others.length ? 'spot: vec3f, ' : ''}night: vec3f, t: f32, own: texture_2d<f32>, state: texture_2d<f32>, ${pics ? 'a: texture_2d<f32>, b: texture_2d<f32>, measures: texture_2d_array<f32>, aS: sampler, ' : ''}colour: texture_2d_array<f32>, relief: texture_2d_array<f32>, smp: sampler, loose: texture_2d<f32>, land: texture_2d<f32>, torch: vec4f, from_: vec3f, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler) -> vec4f {
   let away = distance(p.xyz, eye); let v = (p.xyz - eye) / away;
   cover = melts(pixel, share);
   let up = textureLoad(own, vec2i(${circuit}, 0), 0);
@@ -270,15 +277,24 @@ ${burns ? this.beside(burns, yaw) : ''}  let m = textureSampleLevel(mains, smoot
   if (round_ > 0.0) { about = airAt(p.xyz + n0 * 0.7 + vec3f(0.0, 0.25, 0.0), sodium, air3, mains, smooth_) * round_; }
   // Snow lies everywhere and sends light back up and round into whatever is turned away from it.
   ${burns ? 'var' : 'let'} fall = electric * up.rgb + sodium * (lamp * ${burns?.apart ? 'select(m.a, 0.0, hearthside)' : 'm.a'}) + about + night * (sky * ${picture ? '1.0' : '0.8'} + ${picture ? '0.22' : '0.34'} * clamp(0.75 - 0.45 * n0.y, 0.0, 1.0));
-${burns ? this.firelight(burns, yaw, picture) : ''}  // Televisions jump from shot to shot.
+${burns ? this.firelight(burns, yaw, picture) : ''}  let own_lamp = torchAt(p.xyz, normalize(mix(n0, s.n, 0.6)), torch, from_);
+  // Televisions jump from shot to shot.
   let shot = floor(t * 0.31 + ${f((circuit * 0.37) % 1)}) * 1.618 + floor(t * 0.83) * 0.7071; let cuts = 0.45 + 0.55 * fract(sin(shot * 12.9898) * 43758.5453);
   // A yule log has no cuts: it wavers, and it is warm. A stopped recorder, a paused game and a set nobody has tuned do not move at all, or never stop.
   let blaze = 0.72 + 0.1 * sin(t * 5.3) + 0.09 * sin(t * 8.9 + 1.7) + 0.09 * sin(t * 2.1 + 0.6); let flick = ${FLICK[tv.on]};
   let screen = vec3f(${tv.light.map((x) => f(x)).join(', ')}) * flick * up.a;
-  var sum = s.albedo * green * body * 0.3183 * (fall + screen * tv) * bend;
-  if (s.kind > 1.5) {
+  var sum = s.albedo * green * body * 0.3183 * ((fall + screen * tv) * bend + own_lamp);
+  // What is smooth and faces the lens sends the lamp straight back.
+  if (torch.w > 0.0 && s.rough < 0.75) { sum += own_lamp * 0.35 * pow(clamp(dot(s.n, -v), 0.0, 1.0), mix(600.0, 12.0, sqrt(s.rough))) * (1.0 - s.rough); }
+${this.world.head.reflects ? `  // Glass beads and prisms: whichever way they face, light goes back where it came from.
+  if (torch.w > 0.0 && abs(p.w - ${this.world.head.reflects}.0) < 0.5) { let ray = p.xyz - from_; let d2 = dot(ray, ray); let c = dot(ray, torch.xyz) / sqrt(d2);
+    sum += tint.rgb * torch.w * 2.0 * (0.85 * smoothstep(0.88, 0.98, c) + 0.15 * smoothstep(0.6, 0.92, c)) * smoothstep(0.05, 0.4, abs(dot(n0, v))) / (1.0 + 0.05 * d2); }
+` : ''}  if (s.kind > 1.5) {
     if (s.kind < 2.5) { let paint_ = max(mix(vec3f(dot(tint.rgb, vec3f(0.3, 0.6, 0.1))), tint.rgb, mix(0.94, 1.5, smoothstep(0.74, 0.92, 1.0 - tint.g / max(tint.r, 1e-3)))), vec3f(0.0));
-      sum = paint_ * tint.a * 8.0 * ${burns ? 'mix(up.rgb, vec3f(coals), alight)' : 'up.rgb'} * 0.024 * keen(state) + sum * 0.2; }
+      var wire = up.rgb;
+${others.length ? `      let from1 = p.xyz - spot; let indoor = vec3f(from1.x * ${f(Math.cos(yaw))} - from1.z * ${f(Math.sin(yaw))}, from1.y, from1.x * ${f(Math.sin(yaw))} + from1.z * ${f(Math.cos(yaw))});
+${others.map((q) => `      if (all(indoor >= vec3f(${q.lo.map(f).join(', ')})) && all(indoor <= vec3f(${q.hi.map(f).join(', ')}))) { wire = textureLoad(own, vec2i(${q.circuit}, 0), 0).rgb; }`).join('\n')}
+` : ''}      sum = paint_ * tint.a * 8.0 * ${burns ? 'mix(wire, vec3f(coals), alight)' : 'wire'} * 0.024 * keen(state) + sum * 0.2; }
     else if (s.kind < 3.5) {
 ${live ? `      if (all(tile >= vec2f(-0.001)) && all(tile <= vec2f(1.001))) {
         // The other end of the cable: whatever is being filmed, one field late, with nobody filming a blue screen.
@@ -314,7 +330,7 @@ ${owner ? `  // Everything throws some of its room back, sharp or blurred as it 
     sum += k * smoothstep(0.45, 0.85, shine) * (airAt(p.xyz + r * 2.5, sodium, air3, mains, smooth_) * 0.2 + heaven(r, night) * step(0.0, r.y));
   }
 `}  return vec4f(max(sum, vec3f(0.0)), exp(-${DISTANCE} * away));
-}`, [covering as never, melts, crumbles, sprigs, keen, airAt, heaven, this.code as never, ...(burns ? [flicker] : []), ...(owner ? [this.mirrors.code(owner), polish] : [])])({ p, n0: n, uv, tint, gl, gl2, eye: cameraPosition, tele: v.tele, pixel: screenCoordinate.xy, share, ...(live ? { live: this.live, film: this.film } : {}), ...(owner ? this.mirrors.inputs : {}), ...(owner || burns ? { spot } : {}), night: v.night, t: v.clock, own, state: this.state, ...this.snow, ...(pics ? { ...pics, aS: sampler(pics.a) } : {}), ...this.stuff, ...this.light.place })) as never;
+}`, [covering as never, melts, crumbles, sprigs, keen, airAt, torchAt, heaven, this.code as never, ...(burns ? [flicker] : []), ...(owner ? [this.mirrors.code(owner), polish] : [])])({ p, n0: n, uv, tint, gl, gl2, eye: cameraPosition, tele: v.tele, pixel: screenCoordinate.xy, share, ...(live ? { live: this.live, film: this.film } : {}), ...(owner ? this.mirrors.inputs(owner) : {}), ...(owner || burns || others.length ? { spot } : {}), night: v.night, t: v.clock, own, state: this.state, ...this.snow, ...(pics ? { ...pics, aS: sampler(pics.a) } : {}), ...this.stuff, ...this.light.place })) as never;
     return m;
   }
 
@@ -355,6 +371,8 @@ ${flames.map((q) => `    { let to = vec3f(${q.at.toArray().map(f).join(', ')}) -
 
   /** Shows what is in the picture, each at its nearest copy, near or far version or both while they change places. */
   follow(eye: Vector3, sight: Frustum, tele: number): void {
+    // The first time everything is drawn, so that no shader is left to be built during the walk; what comes later, one a picture.
+    let turn = this.shown ? 1 : Infinity;
     for (const o of this.things) {
       const x = eye.x + way(eye.x, o.at.x + o.mid.x, W) - o.mid.x, z = eye.z + way(eye.z, o.at.z + o.mid.z, D) - o.mid.z;
       this.box.copy(o.box).translate(o.spot.value.set(x, o.at.y, z));
@@ -362,8 +380,8 @@ ${flames.map((q) => `    { let to = vec3f(${q.at.toArray().map(f).join(', ')}) -
       // Out of the snow in the air, not out of nothing: at the end of what is drawn everything dissolves.
       o.share.value = Math.min(there, o.only ? 1 : o.level === 'near' ? Math.min(1, k) : k <= 0 ? 1 : k >= 1 ? 0 : -k);
       // Glass goes with the house it is in, as far as anyone could make it out.
-      // The first time everything is drawn, so that no shader is left to be built during the walk.
-      o.mesh.visible = !this.shown || ((o.level === 'near' || o.only ? k > 0 || o.only : k < 1) && d < REACH && sight.intersectsBox(this.box));
+      if (!o.drawn) { o.drawn = o.mesh.visible = turn-- > 0; continue; }
+      o.mesh.visible = (o.level === 'near' || o.only ? k > 0 || o.only : k < 1) && d < REACH && sight.intersectsBox(this.box);
     }
     for (const g of this.panes) { const o = this.things[g.of]; g.spot.value.copy(o.spot.value); g.mesh.visible = o.mesh.visible; }
     this.shown = true;

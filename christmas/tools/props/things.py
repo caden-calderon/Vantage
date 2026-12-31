@@ -32,16 +32,16 @@ def drift(m: Fine, r: float | tuple[float, float], wide: float, tall: float, far
     """The snow a thing stands in: hugs it (r: its half sizes) up to `tall`, uneven, higher on the lee side, and runs out under the ground's own snow, so that no edge shows."""
     rx, ry = (r, r) if np.isscalar(r) else r
     ph = np.random.default_rng(seed).uniform(0, 6.28, 4)
-    n = 6 if far else 18
+    n = 6 if far else 22
     a = np.arange(n + 1) / n * 2 * np.pi
     c, s = np.cos(a), np.sin(a)
     # As far as the corner of a square reaches, if it is one.
     k = 1 / np.maximum(np.abs(c) ** (2 / square) + np.abs(s) ** (2 / square), 1e-9) ** (square / 2)
     high = tall * (0.8 + 0.28 * np.sin(a + ph[0]) + 0.16 * np.sin(3 * a + ph[1]))
     v = []
-    for u in (0.0, 1.0) if far else (0.0, 0.42, 1.0):
+    for u in (0.0, 1.0) if far else (0.0, 0.3, 0.62, 1.0):
         out = wide * u * (1 + 0.22 * np.sin(2 * a + ph[2]) + 0.1 * np.sin(5 * a + ph[3]))
-        v.append(np.stack([at[0] + c * (k * (rx - 0.04) + out), at[1] + s * (k * (ry - 0.04) + out), at[2] + high * (1 - u) ** 1.8 - 0.09 * u**2], -1))
+        v.append(np.stack([at[0] + c * (k * (rx - 0.04) + out), at[1] + s * (k * (ry - 0.04) + out), at[2] + high * (1 - u) ** 1.8 - (0.09 * u**2 if far else 0.12 * u**2.4)], -1))
     p = np.vstack(v)
     j = n + 1
     m.add(p, [(i * j + q, (i + 1) * j + q, (i + 1) * j + q + 1, i * j + q + 1) for i in range(len(v) - 1) for q in range(n)], "snow", (0.45, 0.45, 0.5, 0.0), uv=p[:, :2], smooth=True)

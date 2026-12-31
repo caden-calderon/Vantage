@@ -27,7 +27,7 @@ const FLAKE = 26, THROW = 42;
  * Third its focus. x: dioptres it is set to, y: how fast that is changing, z: where it is heading, w: seconds it has been wrong.
  */
 const meter = shader(`
-fn meter(pixel: vec2f, halo: texture_2d<f32>, smp: sampler, solid: texture_2d<f32>, past: texture_2d<f32>, dt: f32, look: f32, wide: f32, lens: vec2f, kick: f32, mood: vec2f) -> vec4f {
+fn meter(pixel: vec2f, halo: texture_2d<f32>, smp: sampler, solid: texture_2d<f32>, past: texture_2d<f32>, dt: f32, look: f32, wide: f32, lens: vec2f, kick: f32, home: f32, mood: vec2f) -> vec4f {
   let which = i32(pixel.x); let was = textureLoad(past, vec2i(which, 0), 0); let video = look > 0.5;
   let part = select(vec2f(1.0), share(lens, wide), video);
 
@@ -71,18 +71,19 @@ fn meter(pixel: vec2f, halo: texture_2d<f32>, smp: sampler, solid: texture_2d<f3
   let off = -log(max(level, 1e-6) / ${LEVEL});
   if (video) {
     // In the dark it turns its gain up as far as it goes, and shows more grain than picture: that is what one sees of a wood at night.
-    let found = clamp(off * 0.66, -1.25, 0.95);
+    // Indoors it may go further: there are walls near enough to come out of the grain, and somebody who wants to find the door.
+    let found = clamp(off * 0.66, -1.25, 0.95 + 1.1 * home);
     if (dt <= 0.0) { return vec4f(found, 0.0, found, level); }
     let goal = select(was.z, found, abs(found - was.z) > 0.055);
     let speed = was.y + (12.0 * (goal - was.x) - 4.1 * was.y) * dt;
-    return vec4f(clamp(was.x + speed * dt, -1.45, 1.35), clamp(speed, -9.0, 9.0), goal, level);
+    return vec4f(clamp(was.x + speed * dt, -1.45, 1.35 + 1.1 * home), clamp(speed, -9.0, 9.0), goal, level);
   }
-  let found = clamp(off * 0.42, -0.7, 0.55);
+  let found = clamp(off * 0.42, -0.7, 0.55 + 1.1 * home);
   // A cut: already used to it.
   if (dt <= 0.0) { return vec4f(found, found, found, level); }
   // Twice slowed, so it neither starts nor stops with a jerk.
   let trail = was.y + (found - was.y) * (1.0 - exp(-dt / 0.9));
-  return vec4f(clamp(was.x + (trail - was.x) * (1.0 - exp(-dt / select(${OPEN.toFixed(1)}, ${CLOSE.toFixed(1)}, trail < was.x))), -1.0, 0.7), clamp(trail, -1.0, 0.7), found, level);
+  return vec4f(clamp(was.x + (trail - was.x) * (1.0 - exp(-dt / select(${OPEN.toFixed(1)}, ${CLOSE.toFixed(1)}, trail < was.x))), -1.0, 0.7 + 1.1 * home), clamp(trail, -1.0, 0.7 + 1.1 * home), found, level);
 }`, [share]);
 
 /** What the looking adds to the scene: which look, exposure over time, the shutter, the visitor's breath and shade. */
@@ -113,6 +114,8 @@ export class Optics {
   private past = texture(this.targets[0].texture);
   private dt = uniform(0);
   private kick = uniform(0);
+  /** 1 in a house, 0 out of doors. */
+  private home = uniform(0);
   private mood = uniform(new Vector2());
   private quad = new QuadMesh(new NodeMaterial());
   private turn = 0;
@@ -128,7 +131,7 @@ export class Optics {
   /** `halo` is the scene's own glow, blurred; `solid` keeps distance in its alpha. */
   watch(halo: Texture, solid: Texture, lens: unknown): void {
     const source = texture(halo);
-    (this.quad.material as NodeMaterial).fragmentNode = meter({ pixel: screenCoordinate.xy, halo: source, smp: sampler(source), solid: texture(solid), past: this.past, dt: this.dt, look: this.look, wide: this.wide, lens, kick: this.kick, mood: this.mood }) as never;
+    (this.quad.material as NodeMaterial).fragmentNode = meter({ pixel: screenCoordinate.xy, halo: source, smp: sampler(source), solid: texture(solid), past: this.past, dt: this.dt, look: this.look, wide: this.wide, lens, kick: this.kick, home: this.home, mood: this.mood }) as never;
   }
 
   set(look: Look): void { this.look.value = look === 'video' ? 1 : 0; this.time = -1; }
@@ -153,7 +156,7 @@ export class Optics {
     if (visitor) {
       this.feet.value.copy(visitor.position);
       const e = camera.matrixWorld.elements, up = this.scratch.set(e[4], e[5], e[6]), ahead = this.scratch2.set(-e[8], -e[9], -e[10]);
-      if (dt > 0) this.breath.update(dt, now, ahead, up, walk, gale, visitor.body.breaths, Gait.INHALE, visitor.body.depth() * cold, 1 / visitor.body.breathing, visitor.body.effort);
+      if (dt > 0) this.breath.update(dt, now, ahead, up, walk, gale, visitor.body.breaths, Gait.INHALE, visitor.body.depth() * cold, 1 / visitor.body.breathing, visitor.body.effort, visitor.body.breath.now.noseout);
     }
 
     this.dt.value = dt;
@@ -164,7 +167,7 @@ export class Optics {
     // The focus loses its hold for a moment each time the zoom starts or stops.
     const runs = this.zoom.speed !== 0; let kick = dt > 0 && time >= when && time - dt < when ? THROW : 0;
     if (dt > 0 && runs !== this.ran && this.zoom.at > 0.15) kick += (runs ? 0.25 : 0.4) * THROW * (0.4 + this.zoom.at) * (wander(time, 64) > 0 ? 1 : -1);
-    this.ran = runs; this.kick.value = kick;
+    this.ran = runs; this.kick.value = kick; this.home.value = 1 - cold;
     this.searching = kick ? 1 : Math.max(0, this.searching - dt * 1.7);
   }
 

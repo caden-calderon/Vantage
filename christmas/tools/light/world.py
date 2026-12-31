@@ -33,6 +33,10 @@ CONE = (0.087, 0.32)
 """A street lamp shines down: nothing beyond this cosine from straight down, all of it that much further in. The same as a Blender spot of 170 degrees, blend 0.35."""
 
 
+BUILT: dict[str, str] = {}
+"""From the stamp of a shape with its layers lifted to the one it was built with: the packer's own, once it is loaded."""
+
+
 def packer() -> dict:
     """tools/pack.py's own way of numbering circuits, placing things and standing in for assets that are still being made, so that page and light agree.
     It runs when imported, so everything above its last lines is taken."""
@@ -42,6 +46,8 @@ def packer() -> dict:
         raise SystemExit("tools/pack.py has changed: tools/light/world.py cannot find where its main part begins")
     space: dict = {"__name__": "pack", "__file__": str(ROOT / "tools/pack.py")}
     exec(compile(head, "tools/pack.py", "exec"), space)  # noqa: S102
+    global BUILT
+    BUILT = space["BUILT"]
     return space
 
 
@@ -69,6 +75,8 @@ class Placed:
     stand_in: bool = False
     parts: dict = field(default_factory=dict)
     info: dict = field(default_factory=dict)
+    spot: str = ""
+    """What the light of a thing is filed under."""
 
     def put(self, p: np.ndarray) -> np.ndarray:
         """From the asset's own Blender axes to the tile."""
@@ -97,7 +105,7 @@ def everything(stand_ins: bool = False, say: bool = True, swap: dict[str, str] |
             cache[name] = pk["asset"](name)
         parts, info = cache[name][:2]
         i = -1 if tree or t["asset"] in pk["HOUSES"] else pk["PLAN"]["things"].index(t)
-        out.append(Placed(name, circuit, pk["turn"](t["yaw"], t["scale"]), np.array([t["x"], t["y"], t["z"]], float), i, tree, not there, parts, info))
+        out.append(Placed(name, circuit, pk["turn"](t["yaw"], t["scale"]), np.array([t["x"], t["y"], t["z"]], float), i, tree, not there, parts, info, spot(t) if i >= 0 else ""))
     old = sorted({p.asset for p in out if not p.stand_in and (KIT / f"{p.asset}.json").stat().st_mtime > (KIT / f"{p.asset}.npz").stat().st_mtime + 5})
     if say and old:
         print(f"Arrays older than the asset, run tools/kit/export.py: {', '.join(old)}", flush=True)
@@ -106,7 +114,8 @@ def everything(stand_ins: bool = False, say: bool = True, swap: dict[str, str] |
     return out
 
 
-def lights(placed: list[Placed]) -> list[Light]:
+def lights(placed: list[Placed], indoors: bool = False) -> list[Light]:
+    """indoors: with the lamps that only stand for a far one (room "only light"), which nobody sees and which light nothing but the inside they belong to."""
     out = []
     for k, p in enumerate(placed):
         s = float(np.linalg.norm(p.turn[:, 0]))
@@ -117,6 +126,8 @@ def lights(placed: list[Placed]) -> list[Light]:
             at = p.put(b["at"]) + p.way(b["dir"]) * long * 0.5 * s
             out.append(Light(at, np.array(strength(b["kind"], b["color"])), r, p.circuit, "bulb", b["buried"], k))
         for lamp in p.info["lamps"]:
+            if lamp.get("room") == "only light" and not indoors:
+                continue
             c = np.array(lamp["color"], float)
             # The patch under a lit window is what one remembers of such a night: more of it than there would be.
             more = 2.5 if lamp["kind"] == "window" else 1.0
@@ -146,9 +157,15 @@ def glow(rgb: np.ndarray) -> np.ndarray:
     return 0.34 * (0.72 * rgb + 0.28 * much * np.array([1.9, 0.78, 0.2]))
 
 
+def spot(t: dict) -> str:
+    """What the light of a thing of plan.json is filed under: what it is and where it stands. Not its number, which changes as soon as somebody puts something before it. As in tools/pack.py."""
+    return f"{t['asset']}_{t['x']:.2f}_{t['z']:.2f}_{t['yaw']:.2f}"
+
+
 def mark(part: dict[str, np.ndarray]) -> str:
     """Knows a shape again: light worked out for another one must not be laid on it."""
-    return hashlib.sha1(part["pos"].tobytes() + part["corner"].tobytes()).hexdigest()[:16]
+    own = hashlib.sha1(part["pos"].tobytes() + part["corner"].tobytes()).hexdigest()[:16]
+    return BUILT.get(own, own)
 
 
 def heights() -> np.ndarray:

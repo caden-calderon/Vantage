@@ -17,7 +17,8 @@ const CANDLE = 3, FIRE = 4, EACH = 9;
 interface Room { lo: [number, number, number]; hi: [number, number, number]; faces?: [x: number, z: number]; pane?: [x0: number, x1: number, y0: number, y1: number] }
 /** By lot. tools/houses/homes.py, tools/gran/gplan.py and tools/blue/bplan.py have the walls. The lowest corner lies under the floor, or the floor gets nothing; and no room with a window toward a street lamp belongs to it but the one with the fire, or that lamp would shine on in a power cut. */
 const ROOMS: Record<string, Room> = {
-  icicles: { lo: [-6.9, 0.4, -4.7], hi: [-2.0, 3.05, -0.1], faces: [-1, 0], pane: [-5.45, -3.45, 1.05, 2.65] }, candles: { lo: [-6.25, 0.65, -4.5], hi: [-1.1, 3.3, -0.1], faces: [0, 1], pane: [-5.5, -2.1, 1.37, 2.89] }, kids: { lo: [0.9, 0.3, -4.6], hi: [6.1, 2.95, -0.1], faces: [-1, 0], pane: [2.4, 4.9, 0.95, 2.4] },
+  couple: { lo: [-2.5, 0.4, -7.62], hi: [0.5, 3, -4.25] },
+  icicles: { lo: [-6.9, 0.4, -4.7], hi: [-2.0, 3.05, -0.1], faces: [-1, 0], pane: [-5.45, -3.45, 1.05, 2.65] }, candles: { lo: [-6.25, 0.65, -7.85], hi: [-1.72, 3.3, -0.1], faces: [1, 0], pane: [-5.5, -2.1, 1.37, 2.89] }, kids: { lo: [0.9, 0.3, -4.6], hi: [6.1, 2.95, -0.1], faces: [-1, 0], pane: [2.4, 4.9, 0.95, 2.4] },
   party: { lo: [1.35, 0.25, -4.7], hi: [6.65, 2.9, -0.1], faces: [0, 1], pane: [2.6, 5.3, 0.85, 2.35] }, blue: { lo: [-0.35, 0.33, -7.15], hi: [4.65, 3, -4.02] }, dinner: { lo: [-4.75, 0.6, -4.9], hi: [-0.9, 3.45, -0.1], pane: [-3.25, -2.25, 1.27, 2.97] }, grandmother: { lo: [0.95, 0.36, -7.15], hi: [5.15, 3.05, -0.15], faces: [-1, 0] },
 };
 /** One flame or fire. much: against a table lamp; at: in the axes of whatever it belongs to; seed: no two flicker alike. */
@@ -162,7 +163,10 @@ export class Flames {
       }
     }
     // Those out in the yards: a jar on a step. The stove in the shelter has a door, and what shows through its slits is iron.
-    for (const q of flamesOf(world, { x: 0, y: 0, z: 0 }, 0, true)) if (!q.fire) candles.push(...q.at.toArray(), 1);
+    for (const q of flamesOf(world, { x: 0, y: 0, z: 0 }, 0, true)) {
+      if (!q.fire) candles.push(...q.at.toArray(), 1);
+      else if (q.much > 1) { const [x, y, z] = q.at.toArray(); hearths.push(x, y - 0.2, z, q.seed); ways.push(0, 0, 1); for (let i = 0; i < 9; i++) { sparks.push(x, y + 0.1, z, (q.seed + i * 0.381) % 1); beside.push(Math.cos(i * 0.7), Math.sin(i * 0.7)); } }
+    }
     if (hearths.length) this.group.add(this.hearths(hearths, ways), this.sparks(sparks, beside));
     if (candles.length) this.group.add(this.candles(candles));
   }
@@ -184,11 +188,13 @@ export class Flames {
     const { view: v, noise } = this, m = new NodeMaterial(), tile = texture(noise), q = varyingProperty('vec4', 'vFireQ'), eye = varyingProperty('vec4', 'vFireEye');
     const put = shader<'mat4'>(`
 fn putFire(corner: vec3f, spot: vec4f, way: vec3f, eye: vec3f, tele: f32) -> mat4x4f {
-  let foot = nearest(spot.xyz, eye); let right = vec3f(way.y, 0.0, -way.x); let to = eye - foot;
+  let foot = nearest(spot.xyz, eye); let to = eye - foot;
+  // One in the open has no wall behind it: it is the same from every side, and larger.
+  let open_ = dot(way.xy, way.xy) < 0.01; let face = select(way.xy, normalize(to.xz + vec2f(1e-4, 0.0)), open_); let big = select(1.0, 1.3, open_); let right = vec3f(face.y, 0.0, -face.x);
   // Seen from before it, and no further than one can tell it from a lamp.
-  let there = select(0.0, 1.0, dot(to.xz, way.xy) > 0.0 && length(to) < 60.0 * tele);
+  let there = select(0.0, 1.0, dot(to.xz, face) > 0.0 && length(to) < 60.0 * tele);
   let x = corner.x * 0.42 * there; let y = corner.y * 0.68 * there;
-  return mat4x4f(vec4f(foot + right * x + vec3f(0.0, y, 0.0), spot.w), vec4f(x, y, 0.0, way.z), vec4f(dot(to, right), to.y, dot(to.xz, way.xy), length(to)), vec4f(0.0));
+  return mat4x4f(vec4f(foot + right * x * big + vec3f(0.0, y * big, 0.0), spot.w), vec4f(x, y, 0.0, way.z), vec4f(vec3f(dot(to, right), to.y, dot(to.xz, face)) / big, length(to)), vec4f(0.0));
 }`, [near]);
     m.vertexNode = Fn(() => {
       const a = put({ corner: positionGeometry, spot: attribute('spot', 'vec4'), way: attribute('way', 'vec3'), eye: v.eye, tele: v.tele }).toVar() as unknown as { element(i: number): { xyz: never; w: never } };

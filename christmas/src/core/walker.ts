@@ -1,4 +1,5 @@
 import { Vector3, type PerspectiveCamera } from 'three/webgpu';
+import { type Steps, footing } from './footing';
 import { BRISK, Gait, WALK } from './gait';
 import { Gaze, type Look } from './gaze';
 
@@ -7,6 +8,8 @@ export interface Ground {
   height(x: number, z: number, y?: number): number;
   /** Clamp a position to where a body can stand, in place. Its y says on which floor. */
   confine(p: Vector3): void;
+  /** Keep the eyes out of walls, in place: they are not quite where the body is. Its y is the feet's. */
+  clear?(p: Vector3): void;
   /** On ground without end, bring a far-off position back to an identical nearer one. */
   wrap?(p: Vector3): void;
   /** Metres from standing eyes to what they rest on, looking this way. */
@@ -19,6 +22,8 @@ export interface Intent { ahead: number; right: number; brisk: boolean }
 const EYE = 1.62;
 /** Metres a second squared: how hard legs push off, and how soon they can stop a body. */
 const PUSH = 3.2, BRAKE = 2.6;
+/** Treads a second, up and down, at ease and in a hurry. */
+const UP = [1.95, 3.1], DOWN = [2.15, 3.4];
 
 const AHEAD: Intent = { ahead: 1, right: 0, brisk: false };
 
@@ -42,11 +47,17 @@ export class Walker {
   /** Which way the feet point. */
   private facing = 0;
   private pivoting = false;
+  /** 1 among steps, fading after them: how much the knees take up. */
+  private soft = 0;
   /** Height of the floor under them: the eyes come after it with a push, and may still be a step lower. */
   private feet: number | undefined;
   private lastYaw = 0;
   private lastPitch = 0;
   private foot = new Vector3();
+  private eyes = new Vector3();
+  /** Which way the body last went, and the steps there. */
+  private way = { x: 0, z: -1 };
+  private steps: Steps = { y: 0, slope: 0, run: 0.28, stairs: 0, at: 0.5 };
 
   constructor(private camera: PerspectiveCamera, private ground: Ground, element: HTMLElement) {
     camera.rotation.order = 'YXZ';
@@ -97,8 +108,11 @@ export class Walker {
 
     // People slow down uphill, and are never as quick sideways or backwards.
     const slope = (x: number, z: number) => this.ground.height(p.x + x * 0.4, p.z + z * 0.4, this.feet) - this.ground.height(p.x - x * 0.4, p.z - z * 0.4, this.feet);
-    const climb = going ? slope(dx, dz) / 0.8 : 0;
-    const speed = (want.brisk ? BRISK : WALK) * Math.max(0.35, 1 - 1.3 * Math.max(0, climb)) * (1 - 0.3 * Math.max(0, -f) - 0.15 * Math.abs(r));
+    // On stairs it is the treads that say how fast: so many a second, whatever the legs would do on the flat.
+    const on = this.under(going ? dx : this.way.x, going ? dz : this.way.z), stairs = on.stairs, climb = going && !stairs ? slope(dx, dz) / 0.8 : 0;
+    const pace = (want.brisk ? BRISK : WALK) * Math.max(0.35, 1 - 1.3 * Math.max(0, climb)), treads = Math.min(pace, (on.slope >= 0 ? UP : DOWN)[want.brisk ? 1 : 0] * on.run);
+    // A single doorstep hardly slows anybody.
+    const speed = (pace + (treads - pace) * (stairs > 0.5 ? stairs : 0.5 * stairs)) * (1 - 0.3 * Math.max(0, -f) - 0.15 * Math.abs(r));
     const ex = dx * speed - vel.x, ez = dz * speed - vel.z, gap = Math.hypot(ex, ez);
     const was = Math.hypot(vel.x, vel.z);
     if (gap > 1e-4) {
@@ -127,11 +141,19 @@ export class Walker {
 
     const turning = (this.yaw - this.lastYaw) / dt, tilting = (this.pitch - this.lastPitch) / dt;
     this.lastYaw = this.yaw; this.lastPitch = this.pitch;
-    const along = now > 0.05 ? slope(vel.x / now, vel.z / now) / 0.8 : 0;
-    const landed = this.body.update(dt, { speed: now, push: Math.max(-4, Math.min(4, (now - was) / dt)), slope: along, turning, going: going && !blocked, pivoting: this.pivoting });
+    if (now > 0.05) { const k = 1 - Math.exp(-dt * 10), x = this.way.x + (vel.x / now - this.way.x) * k, z = this.way.z + (vel.z / now - this.way.z) * k, l = Math.hypot(x, z); if (l > 0.2) { this.way.x = x / l; this.way.z = z / l; } else { this.way.x = vel.x / now; this.way.z = vel.z / now; } }
+    const here = this.under(this.way.x, this.way.z), many = here.stairs > 0.5 ? here.stairs : 0;
+    const along = many ? here.slope : now > 0.05 && !here.stairs ? slope(vel.x / now, vel.z / now) / 0.8 : 0;
+    const landed = this.body.update(dt, { speed: now, push: Math.max(-4, Math.min(4, (now - was) / dt)), slope: along, stairs: many, run: here.run, at: here.at, turning, going: going && !blocked, pivoting: this.pivoting });
     if (landed) this.land(now);
     this.ground.wrap?.(p);
     this.see(dt, turning, tilting);
+  }
+
+  /** The steps along that way, from where the feet are. */
+  private under(dx: number, dz: number): Steps {
+    const p = this.position;
+    return footing(this.ground.height, p.x, p.z, dx, dz, this.feet ?? p.y, this.steps);
   }
 
   /** By where the feet are: the eyes may still be coming up after them. */
@@ -194,13 +216,17 @@ export class Walker {
 
   private see(dt: number, turning: number, tilting: number): void {
     const p = this.position, m = this.motion, cam = this.camera;
-    // Up a step the body goes in one push, not at once.
-    const y = this.ground.height(p.x, p.z, this.feet), rise = y - p.y;
-    this.feet = y;
-    p.y = dt > 0 && Math.abs(rise) > 0.03 && Math.abs(rise) < 0.6 ? p.y + rise * (1 - Math.exp(-dt * 11)) : y;
+    // Over steps the body goes in a slope; what is left of an edge it takes in the knees.
+    this.feet = this.ground.height(p.x, p.z, this.feet);
+    const { y } = this.under(this.way.x, this.way.z), rise = y - p.y;
+    this.soft = dt > 0 && Math.abs(rise) < 0.6 ? this.soft + ((this.steps.stairs ? 1 : 0) - this.soft) * (1 - Math.exp(-dt * (this.steps.stairs ? 30 : 5))) : 0;
+    const quick = Math.abs(rise) > 0.03 ? 16 : 16 + 400 * (1 - this.soft) ** 6;
+    p.y = dt > 0 && Math.abs(rise) < 0.6 ? p.y + rise * (1 - Math.exp(-dt * quick)) : y;
     const o = this.gaze.update(dt, this.look, this.body, this.pitch, this.ground.sight?.(p, this.yaw, this.pitch) ?? 30, turning, tilting);
     const s = Math.sin(this.yaw), c = Math.cos(this.yaw), right = o.right * m, ahead = o.ahead * m;
-    cam.position.set(p.x + c * right - s * ahead, p.y + EYE + o.up * m, p.z - s * right - c * ahead);
+    const e = this.eyes.set(p.x + c * right - s * ahead, this.feet, p.z - s * right - c * ahead);
+    this.ground.clear?.(e);
+    cam.position.set(e.x, p.y + EYE + o.up * m, e.z);
     cam.rotation.set(this.pitch + o.pitch * m, this.yaw + o.yaw * m, o.roll * m);
   }
 

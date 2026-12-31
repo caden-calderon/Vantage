@@ -42,7 +42,7 @@ def heater(p: Mesh, side: str, x: float, y: float, w: float) -> None:
             p.add(np.array([(u, -d, z) for u in (a, b) for d, z in line]), [(i, i + 1, n + i + 1, n + i) for i in range(n - 1)], "enamel", enamel)
         for z0, z1, d in ((0.012, 0.05, 0.03), (0.16, 0.176, 0.028)):  # what one sees in there: black, and the fins
             quad(p, a, z0, b, z1, "metal", (0.05, 0.05, 0.055, 0.2), -d)
-        p.tube([(a, -0.034, 0.075), (b, -0.034, 0.075)], 0.012, "metal", 6, srgb("#7a4a30", "metal"), caps=False)
+        p.tube([(a, -0.034, 0.075), (b, -0.034, 0.075)], 0.012, "metal", 9, srgb("#7a4a30", "metal"), caps=False)
         for s, u in ((-1, a), (1, b)):  # caps over its ends
             p.bevel_box((u - (0.03 if s < 0 else 0.012), -0.062, 0.008), (u + (0.03 if s > 0 else 0.012), -0.002, 0.194), 0.004, "enamel", enamel)
 
@@ -51,13 +51,13 @@ def drum(a: Asset, x: float, y: float, r: float = 0.14, much: float = 0.0, room:
     """A lamp close under the ceiling: a ring of brushed steel and a shallow bowl of opal glass."""
     p = a.near
     with at(p, (x, y, CEIL), pitch=180):
-        p.lathe([(r * 0.93, 0), (r * 0.93, 0.03), (r * 0.88, 0.034)], "metal", 24, tint=STEEL)
+        p.lathe([(r * 0.93, 0), (r * 0.93, 0.03), (r * 0.88, 0.034)], "metal", 44, tint=STEEL)
         prof = [(r * 0.9, 0.03), (r, 0.042), (r * 0.98, 0.062), (r * 0.8, 0.086), (r * 0.45, 0.1), (0.012, 0.104)]
         if much:
             hot = np.repeat(np.array([0.4, 0.6, 0.8, 0.95, 1.0, 1.0]) * min(0.9, 1.7 * much + 0.12), 25)
             p.lathe(prof, "lit", 24, tint=np.array([(1.0, 0.60 + 0.05 * k, 0.25 + 0.06 * k, k * 0.5) for k in hot]))  # type: ignore[arg-type]
         else:
-            p.lathe(prof, "glaze", 24, tint=MILK)
+            p.lathe(prof, "glaze", 44, tint=MILK)
         p.lathe([(0.011, 0.103), (0.012, 0.11), (0.0005, 0.118)], "metal", 10, tint=STEEL)
     if much:
         a.lamp("ceiling", (x, y, CEIL - 0.17), much, size=0.09, room=room)
@@ -164,11 +164,11 @@ def hall(a: Asset) -> None:
 
 
 def pegs(p: Mesh) -> None:
-    """A board with six turned pegs on the wall to the left as one comes in, at a hand's height."""
-    with on(p, "W", -0.95, 1.02, 1.68):
-        p.bevel_box((-0.66, -0.018, -0.045), (0.66, 0.001, 0.045), 0.006, "oak", (0.36, 0.36, 0.38, 0.05))
-        for i in range(6):
-            with at(p, (-0.55 + 0.22 * i, -0.018, 0.004), pitch=82):
+    """A board with five turned pegs on the wall to the left as one comes in, at a hand's height."""
+    with on(p, "W", -0.95, 0.994, 1.68):
+        p.bevel_box((-0.64, -0.018, -0.045), (0.64, 0.001, 0.045), 0.006, "oak", (0.36, 0.36, 0.38, 0.05))
+        for i in range(5):
+            with at(p, (-0.554 + 0.277 * i, -0.018, 0.004), pitch=82):
                 p.lathe([(0.0125, -0.004), (0.0085, 0.012), (0.0075, 0.045), (0.0125, 0.062), (0.0135, 0.07), (0.009, 0.078), (0.0005, 0.08)], "oak", 12, tint=(0.36, 0.36, 0.38, 0.05))
 
 
@@ -260,7 +260,7 @@ def kitchen(a: Asset) -> None:
 
 def basins(p: Mesh, x0: float, y0: float, x1: float, y1: float) -> None:
     """Two bowls pressed out of one sheet of steel, and a tap that swings over both."""
-    steel, rim, m, n = srgb("#b4b4b0", "metal"), HIGH + 0.006, (x0 + x1) / 2, 3
+    steel, rim, m, n = srgb("#b4b4b0", "metal"), HIGH + 0.006, (x0 + x1) / 2, 4
     big = lambda g, r: oblong(x0 + g, y0 + g, x1 - g, y1 - g, r, n)
     loops(p, [raise_(big(0, 0.03), HIGH + 0.0004), raise_(big(0.002, 0.03), HIGH + 0.0045), raise_(big(0.009, 0.024), rim)], "metal", steel)
     for s in (-1, 1):
@@ -272,7 +272,7 @@ def basins(p: Mesh, x0: float, y0: float, x1: float, y1: float) -> None:
         c = np.array([(q[0] + q[2]) / 2, (q[1] + q[3]) / 2])
         d = into(0, 0, 0.05)[:, :2] - c
         d = d / np.linalg.norm(d, axis=1, keepdims=True)
-        loops(p, [into(0, rim, 0.05), into(0.004, rim - 0.003, 0.05), into(0.009, rim - 0.015, 0.05), into(0.016, HIGH - 0.14, 0.05), into(0.04, HIGH - 0.165, 0.05), raise_(d * 0.045 + c, HIGH - 0.171)], "metal", dim(steel, 0.9))
+        loops(p, [into(0, rim, 0.05), into(0.004, rim - 0.003, 0.05), into(0.009, rim - 0.015, 0.05), into(0.016, HIGH - 0.14, 0.05), into(0.0225, HIGH - 0.157, 0.05), into(0.04, HIGH - 0.165, 0.05), raise_(d * 0.045 + c, HIGH - 0.171)], "metal", dim(steel, 0.9))
         with at(p, (*c, HIGH - 0.1715)):
             p.lathe([(0.046, 0.0005), (0.042, 0.003), (0.032, 0.0), (0.0005, 0.001)], "chrome", 16)
             disc(p, (0, 0, 0.0014), 0.02, "metal", DARK, 12)
@@ -323,7 +323,10 @@ def stove(p: Mesh, w: float = 0.76) -> None:
             turns = 4.2 if r > 0.09 else 3.3
             t = np.linspace(0, turns * 2 * math.pi, round(turns * 14) + 1)
             k = r - 0.0195 * t / (2 * math.pi)
-            p.tube(np.c_[k * np.cos(t), k * np.sin(t), np.full(len(t), 0.0095)], 0.0062, "metal", 5, (0.06, 0.055, 0.055, 0), caps=False)
+            rows = [np.c_[(k + 0.0062 * math.cos(q)) * np.cos(t), (k + 0.0062 * math.cos(q)) * np.sin(t), np.full(len(t), 0.0095 + 0.0062 * math.sin(q))] for q in np.radians((-15, 50, 130, 195))]
+            m = len(t)  # the upper half of it: nobody sees the other
+            p.add(np.vstack(rows), [(j * m + i, j * m + i + 1, j * m + m + i + 1, j * m + m + i) for j in range(3) for i in range(m - 1)], "metal", (0.06, 0.055, 0.055, 0), smooth=True)
+            p.poly([row[0] for row in rows], "metal", (0.05, 0.045, 0.045, 0))
     # Its back: a panel leaning a little, five knobs, a dark dial
     v = [(x, y, z) for x in (-h, h) for y, z in ((-0.085, HIGH + 0.002), (-0.078, HIGH + 0.02), (-0.056, HIGH + 0.158), (-0.045, HIGH + 0.17), (-0.02, HIGH + 0.17), (-0.02, HIGH))]
     p.add(np.array(v), [*((i, 6 + i, 7 + i, i + 1) for i in range(5)), (0, 1, 2, 3, 4, 5), (11, 10, 9, 8, 7, 6)], "enamel", GOLD)
@@ -347,7 +350,7 @@ def hood(a: Asset, w: float = 0.76) -> None:
     p.poly([(-0.07, -0.31, z + 0.0095), (0.07, -0.31, z + 0.0095), (0.07, -0.41, z + 0.0095), (-0.07, -0.41, z + 0.0095)], "lit", (1.0, 0.63, 0.29, 0.28))
     for x in (0.24, 0.29):
         p.bevel_box((x - 0.012, -0.468, z + 0.014), (x + 0.012, -0.459, z + 0.03), 0.002, "plastic", BLACK)
-    a.lamp("table", (0, -0.36, z - 0.02), 0.14, size=0.035, room="kitchen")
+    a.lamp("table", (0, -0.36, z - 0.02), 0.13, size=0.035, room="kitchen")
 
 
 def music(a: Asset) -> None:
@@ -403,10 +406,20 @@ def oval(cx: float, cy: float, rx: float, ry: float, z: float, e: float = 2.0, t
     return np.c_[cx + c * r, cy + s * r, np.full(len(t), z)]
 
 
-def rim(x0: float, y0: float, x1: float, y1: float, cx: float, cy: float, z: float, n: int) -> tuple[np.ndarray, np.ndarray]:
+def turns(rx: float, ry: float, e: float, n: int) -> np.ndarray:
+    """n angles for `oval`: close together where it turns, far apart along its straight sides, and the same in all four quarters."""
+    t = np.linspace(0, 2 * math.pi, 2881)
+    way = np.diff(oval(0, 0, rx, ry, 0, e, t)[:, :2], axis=0)
+    long = np.linalg.norm(way, axis=1)
+    a = np.unwrap(np.arctan2(way[:, 1], way[:, 0]))
+    much = np.r_[0, np.cumsum(np.gradient(a) / (2 * math.pi) + 0.35 * long / long.sum())]
+    return np.interp((np.arange(n) + 0.5) / n * much[-1], much, t)
+
+
+def rim(x0: float, y0: float, x1: float, y1: float, cx: float, cy: float, z: float, n: int | np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """A rectangle's edge as rays from a middle meet it, its corners among them; and the rays' angles, for the rings inside it."""
     corner = [math.atan2(b - cy, a - cx) % (2 * math.pi) for a in (x0, x1) for b in (y0, y1)]
-    even = [q for q in np.arange(n) / n * 2 * math.pi if min(abs((q - c + math.pi) % (2 * math.pi) - math.pi) for c in corner) > 0.45 * math.pi / n]
+    even = [q for q in (np.arange(n) / n * 2 * math.pi if isinstance(n, int) else n) if min(abs((q - c + math.pi) % (2 * math.pi) - math.pi) for c in corner) > 0.45 * math.pi / (n if isinstance(n, int) else 2 * len(n))]
     t = np.array(sorted([*even, *corner]))
     c, s = np.cos(t), np.sin(t)
     k = np.minimum(np.where(c > 0, x1 - cx, cx - x0) / np.maximum(np.abs(c), 1e-9), np.where(s > 0, y1 - cy, cy - y0) / np.maximum(np.abs(s), 1e-9))
@@ -418,8 +431,8 @@ def tub(a: Asset) -> None:
     p = a.near
     x0, y0, x1, y1, z = -1.898, 6.40, -0.452, 7.118, 0.40
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2 + 0.01
-    edge, t = rim(x0, y0 + 0.008, x1, y1, cx, cy, z, 36)
-    inner = [oval(cx + s, cy, rx, ry, h, e, t) for s, rx, ry, h, e in ((0, 0.665, 0.297, z, 5.5), (0, 0.653, 0.285, z - 0.004, 5.2), (0, 0.643, 0.275, z - 0.016, 5), (0.002, 0.632, 0.265, z - 0.05, 4.6), (-0.012, 0.605, 0.246, 0.27, 4.2), (-0.02, 0.585, 0.232, 0.13, 3.8), (-0.02, 0.54, 0.2, 0.085, 3.4), (-0.02, 0.3, 0.1, 0.078, 2.6))]
+    edge, t = rim(x0, y0 + 0.008, x1, y1, cx, cy, z, turns(0.65, 0.28, 5, 88))
+    inner = [oval(cx + s, cy, rx, ry, h, e, t) for s, rx, ry, h, e in ((0, 0.665, 0.297, z, 5.5), (0, 0.653, 0.285, z - 0.004, 5.2), (0, 0.643, 0.275, z - 0.016, 5), (0.002, 0.632, 0.265, z - 0.05, 4.6), (-0.012, 0.605, 0.246, 0.27, 4.2), (-0.02, 0.585, 0.232, 0.13, 3.8), (-0.02, 0.57, 0.22, 0.103, 3.6), (-0.02, 0.538, 0.198, 0.0845, 3.4), (-0.02, 0.48, 0.17, 0.0795, 3.1), (-0.02, 0.3, 0.1, 0.078, 2.6))]
     n = len(t)
     p.add(np.vstack([edge, inner[0]]), [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)], "enamel", POWDER)
     rings(p, inner, "enamel", POWDER, close=True)
@@ -457,7 +470,7 @@ def basin(a: Asset) -> None:
         x0, x1 = sorted((0, s * (w - 0.014)))
         front(p, x0, 0.09, x1, h - 0.05, -d + 0.03, -s, white)
     cx, cy = 0.0, -d / 2 - 0.02
-    edge, t = rim(-w, -d + 0.01, w, 0, cx, cy, h, 32)
+    edge, t = rim(-w, -d + 0.01, w, 0, cx, cy, h, 56)
     n = len(t)
     bowl = [oval(cx, cy, rx, ry, z, e, t) for rx, ry, z, e in ((0.193, 0.142, h, 2.4), (0.186, 0.135, h - 0.004, 2.4), (0.178, 0.128, h - 0.02, 2.4), (0.15, 0.105, h - 0.085, 2.3), (0.1, 0.07, h - 0.12, 2.1), (0.024, 0.022, h - 0.13, 2.0))]
     p.add(np.vstack([edge, bowl[0]]), [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)], "enamel", POWDER)
@@ -488,9 +501,9 @@ def basin(a: Asset) -> None:
 
 def closet_(p: Mesh) -> None:
     """The water closet, its tank at the wall on y 0; the lid is down."""
-    t = np.arange(32) / 32 * 2 * math.pi
-    rings(p, [oval(0, -0.1, rx, ry, z, 7, t) for rx, ry, z in ((0.165, 0.064, 0.365), (0.187, 0.078, 0.375), (0.198, 0.084, 0.42), (0.205, 0.0885, 0.69))], "enamel", POWDER)
-    rings(p, [oval(0, -0.1, rx, ry, z, 7, t) for rx, ry, z in ((0.208, 0.092, 0.691), (0.217, 0.0985, 0.697), (0.219, 0.0995, 0.717), (0.211, 0.0935, 0.728), (0.18, 0.066, 0.731))], "enamel", POWDER, close=True)
+    t, box = np.arange(60) / 60 * 2 * math.pi, turns(0.21, 0.09, 7, 60)
+    rings(p, [oval(0, -0.1, rx, ry, z, 7, box) for rx, ry, z in ((0.165, 0.064, 0.365), (0.187, 0.078, 0.375), (0.198, 0.084, 0.42), (0.205, 0.0885, 0.69))], "enamel", POWDER)
+    rings(p, [oval(0, -0.1, rx, ry, z, 7, box) for rx, ry, z in ((0.208, 0.092, 0.691), (0.217, 0.0985, 0.697), (0.219, 0.0995, 0.717), (0.211, 0.0935, 0.728), (0.18, 0.066, 0.731))], "enamel", POWDER, close=True)
     with at(p, (-0.145, -0.1865, 0.635), pitch=90):
         p.lathe([(0.014, 0), (0.013, 0.007), (0.007, 0.01), (0.0065, 0.02)], "chrome", 12)
     p.tube([(-0.146, -0.206, 0.635), (-0.12, -0.21, 0.633), (-0.085, -0.212, 0.625)], [0.0065, 0.0055, 0.0085], "chrome", 10)

@@ -29,7 +29,7 @@ from gplan import X1, Y1
 from gwalls import BRASS_C
 from kit import PLAIN, Asset, Mesh, Tint, srgb
 from small import ink, write
-from things import at, ball, dim, disc, quad, rounded
+from things import at, ball, candle, dim, disc, quad, rounded
 from walls import on
 
 MID, TOP = (3.35, 5.80), 0.74
@@ -45,7 +45,7 @@ def dining(a: Asset) -> None:
         table(p)
         a.solid_box(-0.50, -0.68, 0.50, 0.68, 0.8)
         places(p)
-        middle(p)
+        middle(a)
     seats(a)
     sideboard(a)
     cupboard(p)
@@ -198,13 +198,18 @@ def eaten(p: Mesh) -> None:
     p.add(v2, [(j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i) for j in range(n - 1) for i in range(n - 1)], "cloth_plain", srgb("#8a2226", "cloth_plain"), smooth=True)
 
 
-def middle(p: Mesh) -> None:
-    """Two candles that were never lit, the box of matches, and a bowl of glass balls too old for the tree."""
+def middle(a: Asset) -> None:
+    """Two candles, one of them just lit and the match laid down beside it, the other for whoever comes; and a bowl of glass balls too old for the tree. The flame is the page's (src/world/flames.ts, `grandmother`)."""
+    p = a.near
     with at(p, (0, -0.01, TOP + 0.006)):
         for y, lean in ((-0.225, 0.005), (0.215, -0.004)):
             with at(p, (0, y, 0)):
                 stick(p, 0.2)
-                taper(p, 0.195, 0.24, "#7a1a1e", lean)
+                if y > 0:
+                    taper(p, 0.195, 0.24, "#7a1a1e", lean)
+                    continue
+                with at(p, (0, 0, 0.195)):
+                    candle(a, "dining", 0.236, 0.0104, srgb("#7a1a1e", "plastic"), 0.022)
         p.lathe(rounded([(0.045, 0), (0.04, 0.01), (0.075, 0.03), (0.1, 0.06)], 1), "glaze", 14, tint=CREAM)
         p.lathe([(0.1, 0.06), (0.07, 0.036), (0.0005, 0.024)], "glaze", 14, tint=CREAM)
         for i, hue in enumerate(("#8a1c20", "#b08a3a", "#2a5a40", "#a8a8a4", "#30487a", "#8a1c20", "#b0603a")):
@@ -215,7 +220,7 @@ def middle(p: Mesh) -> None:
             p.box((-0.026, -0.017, 0), (0.026, 0.017, 0.013), "paper", ink("#a8302a"), skip="b")
             quad(p, -0.026, 0.002, 0.026, 0.011, "paper", ink("#2a2020"), -0.0176)
         p.tube([(0.11, -0.14, 0.002), (0.152, -0.15, 0.002)], 0.0011, "wood_raw", 3, PLAIN)
-        ball(p, (0.153, -0.1502, 0.0022), 0.0022, "plastic", srgb("#a02020", "plastic"), 5, 3)
+        ball(p, (0.153, -0.1502, 0.0022), 0.0022, "plastic", srgb("#16120f", "plastic"), 5, 3)  # burnt
 
 
 # --- Around it
@@ -281,8 +286,8 @@ def seats(a: Asset) -> None:
         white: Tint = (0.44, 0.43, 0.38, 0)
         p.bevel_box((-0.185, -0.19, 0.42), (0.185, 0.185, 0.45), 0.01, "trim", white)
         for s in (-1, 1):
-            p.tube([(s * 0.15, -0.155, 0.425), (s * 0.17, -0.18, 0)], [0.018, 0.013], "trim", 6, white, caps=False)
-            p.tube([(s * 0.16, 0.21, 0), (s * 0.155, 0.165, 0.44), (s * 0.165, 0.225, 0.9)], [0.014, 0.017, 0.013], "trim", 6, white, caps=False)
+            p.tube([(s * 0.15, -0.155, 0.425), (s * 0.17, -0.18, 0)], [0.018, 0.013], "trim", 8, white, caps=False)
+            p.tube([(s * 0.16, 0.21, 0), (s * 0.1555, 0.167, 0.36), (s * 0.156, 0.17, 0.52), (s * 0.165, 0.225, 0.9)], [0.014, 0.0165, 0.017, 0.013], "trim", 8, white, caps=False)
         for z in (0.58, 0.72, 0.84):
             y = 0.165 + 0.06 * (z - 0.44) / 0.46
             p.bevel_box((-0.16, y - 0.008, z - 0.022), (0.16, y + 0.008, z + 0.026), 0.006, "trim", white)

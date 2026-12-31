@@ -10,6 +10,9 @@ import bpy
 import numpy as np
 from lights import FACTORY, GREEN_WIRE, REACH, pick, socket
 from shell import House, Tint, hue, rimmed
+from wreaths import Skin, band, bough, ring
+from wreaths import bow as tie
+from wreaths import lead as lead_out
 
 
 def lumps(p: np.ndarray, size: float, seed: int) -> np.ndarray:
@@ -184,7 +187,8 @@ def bush(h: House, x: float, y: float, w: float, d: float, tall: float, power: f
             _held(h, where, tint, h.rand(f"held{x:.2f}"))
             _thrown(h, where, lights or {})
     if solid and fine:
-        h.a.solid_circle((x, y), min(w, d) / 2 * 0.9 if max(w, d) < 1.4 * min(w, d) else min(w, d) / 2, 2.0)
+        wide = max(w, d) / 2 + 0.12 if tall > 1.2 else min(w, d) / 2 * (0.9 if max(w, d) < 1.4 * min(w, d) else 1.0)  # as high as a face, its boughs too are kept off
+        h.a.solid_circle((x, y), wide, 2.0)
         if max(w, d) >= 1.4 * min(w, d):
             h.a.solid_box(x - w / 2 + 0.05, y - d / 2 + 0.05, x + w / 2 - 0.05, y + d / 2 - 0.05, 2.0)
 
@@ -604,7 +608,10 @@ def _thrown(h: House, where: tuple[np.ndarray, ...], o: dict) -> None:
     rng = h.rand(f"thrown{p[0][0]:.3f}{p[0][1]:.3f}")
     sid = h.next_string()
     mini = kind == "mini"
-    line: list[np.ndarray] = []
+    # It comes out of the snow behind the bush, up its stem and out between the boughs.
+    first = p[0] + n[0] * (0.012 if under[0] else 0.05 + thick[0] * 0.55)
+    foot = np.array([first[0] * 0.45, abs(first[1]) * 0.35, -0.12])
+    line: list[np.ndarray] = [foot, foot + (0, 0, 0.18), first * (0.55, 0.45, 0.6), first * (0.85, 0.82, 0.9)]
     for k in range(len(p)):
         if k and k % (50 if mini else 25) == 0:
             sid = h.next_string()
@@ -618,12 +625,10 @@ def _thrown(h: House, where: tuple[np.ndarray, ...], o: dict) -> None:
         socket(h, base, way, kind, GREEN_WIRE)
         depth = float(np.clip((thick[k] - lift) / 0.12, 0.3, 0.95)) if under[k] else 0.0
         h.a.bulb(kind, color, base + way * REACH[kind], way, sid, dead, o.get("blink", 0), depth, clear=mini)
-        if under[k]:
-            if len(line) > 1:
-                h.m.tube(line, 0.0022 if mini else 0.0042, "plastic", 3, GREEN_WIRE, caps=False)
-            line = []
+        if under[k]:  # the cord goes on under the snow with it
+            line += [base - n[k] * 0.02]
             continue
-        if line:  # it is pushed in among the twigs and hangs from bulb to bulb
+        if k and line:  # it is pushed in among the twigs and hangs from bulb to bulb
             a, deep = line[-1], min(0.045, 0.16 * float(np.linalg.norm(line[-1] - base)))
             line += [a + (base - a) * t - (n[k] * deep + (0, 0, deep * 0.8)) * j for t, j in (((0.5, 1.0),) if mini else ((0.2, 0.7), (0.5, 1.0), (0.8, 0.7)))]
         line.append(base)
@@ -631,81 +636,76 @@ def _thrown(h: House, where: tuple[np.ndarray, ...], o: dict) -> None:
         h.m.tube(line, 0.0022 if mini else 0.0042, "plastic", 3, GREEN_WIRE, caps=False)
 
 
-def wreath(h: House, x: float, z: float, y: float = -0.04, r: float = 0.25, bow: str | None = "#a11218", lights: dict | None = None, thick: float = 0.055, hang: float | None = None) -> None:
-    """On the wall in front of us, facing out. hang: how high up the ribbon goes that holds it; left out it is a brass hook just over it."""
-    m = h.m
-    if h.fine:
-        if hang is None:
-            m.box((x - 0.011, y - 0.004, z + r - 0.02), (x + 0.011, y + 0.001, z + r + thick + 0.05), "metal", hue("#c08a34", "metal"))
-        else:
-            m.poly([(x - 0.014, y - 0.006, z + r), (x + 0.014, y - 0.006, z + r), (x + 0.014, y - 0.006, hang), (x - 0.014, y - 0.006, hang)], "cloth_plain", hue(bow or "#a11218", "cloth_plain"))
-    n, k = (20 if r > 0.2 else 14, 6 if r > 0.2 else 5) if h.fine else (8, 3)
-    a, b = np.linspace(0, 2 * np.pi, n + 1), np.linspace(0, 2 * np.pi, k + 1)
-    ring = [np.stack([x + (r + thick * 0.9 * np.cos(b)) * math.cos(t), y - thick * 0.6 - thick * 0.8 * np.sin(b), z + (r + thick * 0.9 * np.cos(b)) * math.sin(t)], -1) for t in a]
-    m.add(np.vstack(ring), [(i * (k + 1) + j, (i + 1) * (k + 1) + j, (i + 1) * (k + 1) + j + 1, i * (k + 1) + j + 1) for i in range(n) for j in range(k)], "needles", (0.36, 0.36, 0.36, 0), smooth=True)
-    rng = h.rand(f"wreath{x:.2f}{z:.2f}")
-    if h.fine:
-        for t in np.linspace(0, 2 * np.pi, round(150 * r), endpoint=False):
-            f = rng.uniform(-0.6, 3.7)
-            c = np.array([x + r * math.cos(t), y - thick * 0.6, z + r * math.sin(t)])
-            out = np.array([math.cos(t) * math.cos(f), -abs(math.sin(f)) - 0.15, math.sin(t) * math.cos(f)])
-            along = np.array([-math.sin(t), 0, math.cos(t)])
-            g = float(np.clip(rng.normal(0.95, 0.2), 0.55, 1.4))
-            spray(m, c + out * thick * 0.2 - along * 0.04, out * 0.8 + along * rng.uniform(0.7, 1.4), np.array([0, -1.0, 0]) + out * 0.4, rng.uniform(0.11, 0.16) * (0.6 + 1.6 * r), (g * LEAF[0], g * LEAF[1], g * LEAF[2], 0), rng, droop=0, deep=0.7)
-        for t in rng.uniform(0, 2 * np.pi, 9):  # berries
-            c = (x + r * math.cos(t), y - thick * 1.45, z + r * math.sin(t))
-            m.lathe([(0, -0.011), (0.011, 0), (0, 0.011)], "plastic", 5, c, hue("#a51015", "plastic"))
-    if bow:
-        ribbon(h, x, y - thick * 1.7, z - r * 0.86, 0.115, hue(bow, "cloth_plain"))
-    if lights and h.fine:
-        c, sid = lights.get("n", 20), h.next_string()
-        for i in range(c):
-            t = 2 * math.pi * (i + rng.uniform(-0.3, 0.3)) / c
-            q = r + rng.uniform(-0.04, 0.04)
-            color, dead = pick(rng, lights.get("colors", ("white",)), i, 0, 0.02)
-            h.a.bulb("mini", color, (x + q * math.cos(t), y - thick * 1.45, z + q * math.sin(t)), (rng.normal(0, 0.4), -1, rng.normal(0, 0.4)), sid, dead, clear=True)
+def wreath(h: House, x: float, z: float, y: float = -0.04, r: float = 0.25, bow: str | None = "#a11218", lights: dict | None = None, thick: float = 0.055, hang: float | None = None, lead: tuple[float, float, float] | None = None) -> None:
+    """On the wall in front of us, facing out. y: about where the wall is; the surface itself is looked for. hang: how high up the ribbon goes that holds it; left out, a brass strip over the door's top does.
+    Its string goes out at the side of the hinges, flat on the door, and in by the crack. lead: where that crack is, from the middle of the wreath (negative: to the left), the y of the surface, and how far over the middle the door ends, where the door belongs to an inside and cannot be found."""
+    m, rng = h.m, h.rand(f"wreath{x:.2f}{z:.2f}")
+    lights = lights or {}
+    many = lights.get("n", 20) if lights else 0
+    sid = h.next_string() if lights and h.fine else 0
+    if not h.fine:
+        with h.at((x, y, z)):
+            ring(m, r, thick, rng, fine=False)
+            if bow:
+                tie(m, (0, -thick * 2.2, -r * 0.95), 0.46 * r, hue(bow, "cloth_plain"), fine=False, rng=rng)
+        return
+    skin = Skin(m, h.a.pane) if lead is None else None
+    seen = [q for a in np.linspace(0, 2 * math.pi, 16, endpoint=False) if (q := skin(x + r * math.cos(a), z + r * math.sin(a))) is not None] if skin else [lead[1]]  # type: ignore[index]
+    wall = min(seen, default=y) - 0.001  # it hangs before the rail that stands out furthest
+    if not y - 0.1 < wall < y + 0.12:
+        wall = y
+    colors = lights.get("colors", ("white",))
+    side = 1 if lead and lead[0] > 0 else -1
+    start = -math.pi / 2 + side * 0.88
+    at = [start + 2 * math.pi * (i + 0.5 + rng.uniform(-0.28, 0.28)) / many for i in range(many)]
+    dyed = [pick(rng, colors, i, 0, 0.02) for i in range(many)]
+    with h.at((x, wall, z)):
+        end = ring(m, r, thick, rng, at, lambda i, q, w: h.a.bulb("mini", dyed[i][0], q, w, sid, dyed[i][1], clear=True), start=start, bowed=bool(bow), cones=2)
+        if bow:
+            tie(m, (0, -thick * 2.25, -r * 0.95), 0.46 * r, hue(bow, "cloth_plain"), rng=rng)
+    # What it hangs by: a loop round its wire, up and over.
+    top = z + r + 0.3 * thick
+    if hang is not None:
+        up = np.linspace(top - 0.03, hang, 7)
+        line = np.stack([np.full(7, x), np.interp(up, [up[0], up[0] + 0.08, hang], [wall - 0.55 * thick, wall - 0.012, y - 0.006]), up], -1)
+        band(m, line, np.tile((0.014, 0, 0), (7, 1)), hue(bow or "#a11218", "cloth_plain"), np.ones(7))
+        with h.at((x, y - 0.007, hang - 0.012), 0, 90):  # a brass tack
+            m.lathe([(0.0052, 0), (0.0048, 0.0016), (0, 0.0026)], "metal", 10, tint=hue("#b08a3c", "metal"))
+    else:
+        gold = hue("#c08a34", "metal")
+        far, _ = skin.edge(x, top + 0.02, (0, 1), 0.62) if skin else (lead[2] - (top + 0.02 - z), 0.0)
+        for z0, z1 in ((top - 0.05, top + 0.02 + far),):
+            m.box((x - 0.011, wall - 0.0035, z0), (x + 0.011, wall - 0.0012, z1), "metal", gold)
+        hook = [(x, wall - 0.003, top - 0.042), (x, wall - 0.02, top - 0.062), (x, wall - 0.05, top - 0.066), (x, wall - 0.072, top - 0.05), (x, wall - 0.074, top - 0.026)]
+        m.tube(hook, [0.0055, 0.005, 0.0045, 0.0042, 0.0036], "metal", 8, gold)
+    if lights:
+        a = np.array([x, wall, z]) + end
+        if lead:
+            lead_out(m, None, a, abs(lead[0] + x - a[0]), lead[1], side)
+        elif skin:
+            lead_out(m, skin, a, *skin.edge(a[0], a[2] - 0.02, (side, 0), 0.5, 0.435 - abs(end[0])), side)
 
 
 def ribbon(h: House, x: float, y: float, z: float, w: float, tint: Tint) -> None:
-    """A bow: two loops, two tails, a knot."""
-    m, n = h.m, 6 if h.fine else 3
-    for s in (-1, 1):
-        t = np.linspace(0, 1, n + 1)
-        out = np.stack([x + s * w * np.sin(t * np.pi * 0.62) * 1.05, y - 0.03 * np.sin(t * np.pi), z + w * 0.42 * np.sin(t * np.pi * 2 * 0.78) * 0.9 + w * 0.12], -1)
-        half = np.stack([0 * t, 0 * t, 0.022 + 0.012 * np.sin(t * np.pi)], -1)
-        v = np.vstack([out - half, out + half])
-        f = [(k, k + 1, n + 2 + k, n + 1 + k) for k in range(n)]
-        m.add(v, f if s > 0 else [q[::-1] for q in f], "cloth_plain", tint, smooth=True)
-        m.poly([(x + s * 0.005, y - 0.004, z), (x + s * (w * 0.32), y, z - w * 1.45), (x + s * (w * 0.62), y, z - w * 1.3), (x + s * 0.028, y - 0.004, z)][:: s], "cloth_plain", tint)
-    m.box((x - 0.018, y - 0.028, z - 0.012), (x + 0.018, y, z + 0.03), "cloth_plain", tint, skip="k")
+    """A bow: loops, two tails, a knot."""
+    tie(h.m, (x, y, z), w, tint, fine=h.fine, rng=h.rand(f"bow{x:.2f}{z:.2f}"))
 
 
 def garland(h: House, path: Sequence[Sequence[float]], r: float = 0.045, sag: float = 0.0, tag: str = "") -> None:
-    """Artificial pine along a path; sag: drop in the middle of each leg."""
+    """Artificial pine along a path, thick on every side; sag: drop in the middle of each leg."""
     p = np.asarray(path, float)
     pts = []
     for a, b in itertools.pairwise(p):
-        n = max(2, round(np.linalg.norm(b - a) / (0.16 if h.fine else 0.7)))
+        n = max(2, round(np.linalg.norm(b - a) / (0.1 if h.fine else 0.7)))
         t = np.linspace(0, 1, n + 1)[: -1 if b is not p[-1] else None]
         pts.append(a + (b - a) * t[:, None] - np.stack([0 * t, 0 * t, sag * 4 * t * (1 - t)], -1))
     q = np.vstack([*pts, p[-1:]])
     q = q[np.r_[True, np.linalg.norm(np.diff(q, axis=0), axis=1) > 1e-4]]
     rng = h.rand(f"garland{tag}{p[0][0]:.2f}")
-    h.m.tube(q, r * 0.8 * (1 + 0.15 * np.sin(np.arange(len(q)) * 2.1)), "needles", 5 if h.fine else 3, (0.34, 0.34, 0.34, 0))
     if not h.fine:
+        h.m.tube(q, r * 1.25 * (1 + 0.15 * np.sin(np.arange(len(q)) * 2.1)), "needles", 3, (0.38, 0.4, 0.34, 0))
         return
-    d = np.gradient(q, axis=0)
-    d /= np.linalg.norm(d, axis=1, keepdims=True)
-    run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]
-    for s in np.arange(0, run[-1], 0.062):
-        c = np.array([np.interp(s, run, q[:, k]) for k in range(3)])
-        t = np.array([np.interp(s, run, d[:, k]) for k in range(3)])
-        way = np.cross(t, rng.normal(size=3))
-        way /= max(np.linalg.norm(way), 1e-6)
-        if way[1] > 0.5:
-            way[1] *= -1
-        g = float(np.clip(rng.normal(0.95, 0.2), 0.55, 1.4))
-        spray(h.m, c + way * r * 0.1, way * 0.8 + t * 0.9, np.array([0, -1.0, 0.2]) + way * 0.5, rng.uniform(0.1, 0.15) * r / 0.045, (g * LEAF[0], g * LEAF[1], g * LEAF[2], 0), rng, droop=0.1, deep=0.7)
+    bough(h.m, q, r, rng, LEAF, dense=1.0 if r > 0.04 else 0.8, long=(2.3 if r > 0.04 else 3.0) * r, core=5, heart=0.42)
 
 
 def little_tree(h: House, x: float, y: float, z: float, tall: float, lights: Sequence[tuple[str, int, Sequence[str]]] = (), star: bool = True) -> None:

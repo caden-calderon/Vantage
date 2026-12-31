@@ -22,8 +22,16 @@ from kit import fresh
 if "PROPS_OUT" in os.environ:  # to try something without touching what others are using
     kit.KIT = Path(os.environ["PROPS_OUT"])
 
-FILES = ("figures", "snowmen", "cars", "park", "street", "sky", "yards", "yards2", "kerb", "lawn")
+FILES = ("figures", "snowmen", "cars", "park", "street", "sky", "yards", "yards2", "kerb", "lawn", "fronts")
 MADE = {fn.__name__: fn for name in FILES if (Path(__file__).parent / f"{name}.py").exists() for fn in importlib.import_module(name).ASSETS}
+# What stands behind the houses: tools/backs/by_*.py, each with ASSETS of its own.
+BACKS = Path(__file__).resolve().parents[1] / "backs"
+sys.path.append(str(BACKS))
+for file in sorted(BACKS.glob("by_*.py")):
+    try:
+        MADE |= {fn.__name__: fn for fn in importlib.import_module(file.stem).ASSETS}
+    except Exception as e:  # noqa: BLE001 somebody is in the middle of writing it: the others still build
+        print(f"{file.stem}: left out, {e!r}", flush=True)
 
 words = sys.argv[sys.argv.index("--") + 1 :]
 if words == ["list"]:

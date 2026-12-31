@@ -9,10 +9,10 @@ import { type Light, airAt, heaven } from './light';
 import type { View } from './view';
 
 const Fn = flow as unknown as (f: () => unknown) => () => never, near = shader<'vec3'>(NEAREST);
-/** Chimneys whose fire is still in, by house: across, up and back from the middle of its front, metres. The dark house has none. Lower ones are furnace pipes in the side wall, that puff and rest. */
+/** Chimneys whose fire is still in, by house: across, up and back from the middle of its front, metres. The dark house has none. Lower ones are furnace pipes in a wall, that puff and rest: exactly where `vents` in tools/houses/extras.py puts them (the `furnace` in the house's sounds). */
 const FLUES: Record<string, [number, number, number, number][]> = {
   show: [[-7.6, 7.7, -4.9, 1]], kids: [[-2.9, 6.8, -5, 1]], dinner: [[-5.8, 9.6, -4.3, 1]], couple: [[5.7, 5.9, -4.4, 1]], candles: [[-5.8, 9.5, -4, 1]], blue: [[0, 7.7, -3.6, 1]], engineer: [[8.9, 9.3, -4.3, 0.8]],
-  grandmother: [[5.4, 7.9, -3.6, 1]], ladder: [[-9.2, 6.1, -3.6, 0.9]], party: [[7, 5.6, -4, 1], [10.3, 0.7, -5, 0.4]], den: [[10.2, 0.6, -5, 0.4]], icicles: [[-7.9, 0.7, -6, 0.4]],
+  grandmother: [[5.4, 7.9, -3.6, 1]], ladder: [[-9.2, 6.1, -3.6, 0.9]], party: [[3.95, 5.6, -4.17, 1], [9.65, 0.57, -3.6, 0.4]], den: [[-1.75, 0.62, -8.15, 0.4]], icicles: [[-7.25, 0.57, -7, 0.4]],
 };
 
 /** A kind of steam. wide: metres from the middle of what steams to its rim, by which all else is counted; tall: where the last of it is gone; pace: how fast it rises, metres a second; much: how thick;

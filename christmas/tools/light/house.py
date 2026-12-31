@@ -83,6 +83,23 @@ def sides(id: wp.uint64, pos: wp.array(dtype=wp.vec3), index: wp.array(dtype=int
 
 
 @wp.kernel
+def looks_out(id: wp.uint64, pos: wp.array(dtype=wp.vec3), index: wp.array(dtype=int), open: wp.array(dtype=float)):
+    """How much of what lies before a triangle is a metre off or more. Of a worktop that is all but covered by a cloth, on a hollow cupboard, `sides` alone thinks that it was laid the wrong way round, and it got the cupboard's dark."""
+    f = wp.tid()
+    p0, p1, p2 = pos[index[f * 3]], pos[index[f * 3 + 1]], pos[index[f * 3 + 2]]
+    n = wp.normalize(wp.cross(p1 - p0, p2 - p0))
+    rng = wp.rand_init(6, f)
+    many = wp.float32(0.0)
+    for k in range(240):
+        u, v = wp.randf(rng), wp.randf(rng)
+        if u + v > 1.0:
+            u, v = 1.0 - u, 1.0 - v
+        hit = look(id, p0 + (p1 - p0) * u + (p2 - p0) * v + n * 0.002, over(n, wp.randf(rng), wp.randf(rng)), 1.0)
+        many += wp.where(hit.face < 0, 1.0, 0.0)
+    open[f] = many / 240.0
+
+
+@wp.kernel
 def in_sight(id: wp.uint64, pos: wp.array(dtype=wp.vec3), index: wp.array(dtype=int), kind: wp.array(dtype=wp.uint8), turned: wp.array(dtype=wp.uint8), eyes: wp.array(dtype=wp.vec3), many: int,
              seen: wp.array(dtype=wp.uint8)):
     """Whether a triangle can be seen from any place where a walker may stand."""
@@ -92,7 +109,11 @@ def in_sight(id: wp.uint64, pos: wp.array(dtype=wp.vec3), index: wp.array(dtype=
     if turned[f] > wp.uint8(0):
         n = -n
     rng = wp.rand_init(77, f)
-    for k in range(many):
+    # Of a worktop under a cloth a corner may look out, before a few of all the places in the house: with too few tries it counts as hidden, and gets the blocks of dark that hidden things do with.
+    tries = many
+    if wp.length(wp.cross(p1 - p0, p2 - p0)) > 0.0002:
+        tries = many * 10
+    for k in range(tries):
         u, v = wp.randf(rng), wp.randf(rng)
         if u + v > 1.0:
             u, v = 1.0 - u, 1.0 - v
@@ -425,7 +446,7 @@ class Street:
     def __init__(self, swap: dict[str, str]) -> None:
         self.placed = everything(swap=swap)
         # What a drawn window sends out is meant for the snow: its own wall never sees it.
-        self.lamps = [one for one in lights(self.placed) if one.kind != "window"]
+        self.lamps = [one for one in lights(self.placed, indoors=True) if one.kind != "window"]
         g, a = np.load(LIGHT / "ground.npz"), np.load(LIGHT / "air.npz")
         e = g["ground"].astype(np.float32)
         self.outside = [wp.array(e[..., [0, 1, 2, 4]], dtype=wp.vec4, device=CARD), wp.array(e[..., 3], dtype=float, device=CARD), texture(a["air"]), texture(a["sky"] / 255.0)]
@@ -515,7 +536,15 @@ def light(street: Street, me, solids: dict[str, Solid], quick: bool, clock: Cloc
         room = wp.zeros((faces_, 2), dtype=float, device=CARD)
         wp.launch(sides, (faces_, 2), [mesh.id, pos, index], [room], device=CARD)
         room = room.numpy()
-        turned = arr(((room[:, 0] < 0.12 * room[:, 1]) & (room[:, 1] > 0.4)).astype(np.uint8), wp.uint8)
+        out = wp.zeros(faces_, dtype=float, device=CARD)
+        wp.launch(looks_out, faces_, [mesh.id, pos, index], [out], device=CARD)
+        # Unless it has open room before it and somebody can see it from there.
+        front = wp.zeros(faces_, dtype=wp.uint8, device=CARD)
+        wp.launch(in_sight, faces_, [mesh.id, pos, index, kind, wp.zeros(faces_, dtype=wp.uint8, device=CARD), eyes, 400], [front], device=CARD)
+        front = (front.numpy() > 0) & (out.numpy() >= 0.015)
+        turned = arr(((room[:, 0] < 0.12 * room[:, 1]) & (room[:, 1] > 0.4) & ~front).astype(np.uint8), wp.uint8)
+        if (wrong := (room[:, 0] < 0.12 * room[:, 1]) & (room[:, 1] > 0.4)).any():
+            print(f"{part}: {int((wrong & ~front).sum())} faces lie the wrong way round, {int((wrong & front).sum())} only seemed to", flush=True)
         sight = wp.zeros(faces_, dtype=wp.uint8, device=CARD)
         wp.launch(in_sight, faces_, [mesh.id, pos, index, kind, turned, eyes, 400], [sight], device=CARD)
         st = arr(np.c_[a["light"], np.zeros(len(a["light"]))].astype(np.float32), wp.vec3)

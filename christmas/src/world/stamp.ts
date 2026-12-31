@@ -15,7 +15,7 @@ const LEAD = 3.2, SHOWN = 16;
 
 /**
  * Date and hour, burnt into the picture by the camera. Red channel: 1 in the letters, one half in their dark rim.
- * Its clock was set right once and has stood at two minutes to midnight since; nobody in the family has found out how to change it. When midnight does come, once in a visit, it goes with it, and runs from then on.
+ * Its clock was set right once and has stood at a minute to midnight since; nobody in the family has found out how to change it. When midnight does come, once in a visit, it goes with it, and runs from then on.
  */
 export class Stamp {
   readonly texture: DataTexture;
@@ -29,7 +29,7 @@ export class Stamp {
   onStrike: () => void = () => {};
 
   constructor() {
-    this.write('PM 11:58', 'DEC. 24 1996');
+    this.write('PM 11:59', 'DEC. 24 1996');
     const t = this.texture = new DataTexture(this.data, STAMP.wide, STAMP.tall, RedFormat);
     t.minFilter = t.magFilter = LinearFilter; t.needsUpdate = true;
   }

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from car_parts import sheet
+from car_parts import curved, sheet
 from shape import Array, Fine, blender, np, plain
 
 DARK = (0.16, 0.16, 0.17, 0.0)
@@ -26,43 +26,52 @@ def turned(m: Fine, line: Sequence[tuple[float, float]], a: Array, mat: str, tin
     ring(m, [np.stack([q * np.cos(a), q * np.sin(a), np.full(len(a), h)], -1) for q, h in line], mat, tint)
 
 
-def windows(m: Fine, many: int, inner: float, outer: float, line: Sequence[tuple[float, float]], hole: tuple[float, float, float], deep: float, mat: str, tint: Sequence[float], spin: float, square: float = 0.7) -> Array:
-    """A disc with openings one looks through. line: its height by radius; hole: from, to (radii) and how much of its share of the circle each takes. Returns the angles its rim is cut into."""
+def windows(m: Fine, many: int, inner: float, outer: float, line: Sequence[tuple[float, float]], hole: tuple[float, float, float], deep: float, mat: str, tint: Sequence[float], spin: float, square: float = 0.7) -> tuple[Array, Array]:
+    """A disc with openings one looks through. line: its height by radius; hole: from, to (radii) and how much of its share of the circle each takes. Returns the angles its rim is cut into, and those round its hub."""
     rr, hh = np.array(line).T
     order = np.argsort(rr)
     high = lambda q: np.interp(q, rr[order], hh[order])
-    # Eight places round each opening: five along the rim, three along the hub.
-    at = np.array([(1, -1), (1, -0.5), (1, 0), (1, 0.5), (1, 1), (-1, 1), (-1, 0), (-1, -1)], float)
+    # Each opening is a square with round corners, bent round the hub; along the rim it has so many places that the wheel is round, fewer along the hub. What lies about it reaches out to its share of the disc.
+    o = curved([(-1, -1, square), (1, -1, square), (1, 1, square), (-1, 1, square)], 9.0, 4)
+    # Toward the hub two places a corner fewer: that side is small.
+    diagonal = np.abs(np.abs(o[:, 0]) - np.abs(o[:, 1])) < 1e-6
+    o = o[~((o[:, 0] < 0) & (np.abs(o) < 1 - 1e-6).all(1) & ~diagonal)]
+    some = []
+    for p_, q_ in zip(o, np.roll(o, -1, 0), strict=True):
+        cuts = 1 if np.linalg.norm(q_ - p_) < 1.01 * 2 * square * np.sin(np.pi / 16) else max(1, round(42 / many) - 4) if p_[0] > 0.99 and q_[0] > 0.99 else 2 if many < 6 and p_[0] < -0.99 and q_[0] < -0.99 else 1
+        some += [p_ + (q_ - p_) * k / cuts for k in range(cuts)]
+    o = np.array(some)
+    at = o / np.abs(o).max(1, keepdims=True)
+    n = len(at)
     share = np.pi / many
     mid, half = (inner + outer) / 2, (outer - inner) / 2
     # The tyre is laid before; what follows is the disc itself.
     out_r, out_a = mid + half * at[:, 0], share * at[:, 1]
-    d = np.maximum(np.abs(at[:, 0]) ** (2 / square) + np.abs(at[:, 1]) ** (2 / square), 1e-9) ** (square / 2)
-    in_r = (hole[0] + hole[1]) / 2 + (hole[1] - hole[0]) / 2 * at[:, 0] / d
+    in_r = (hole[0] + hole[1]) / 2 + (hole[1] - hole[0]) / 2 * o[:, 0]
     # Openings keep the width of the spokes between them, so they widen outward.
-    in_a = share * (1 - (1 - hole[2]) * mid / in_r) * at[:, 1] / d
+    in_a = share * (1 - (1 - hole[2]) * mid / in_r) * o[:, 1]
     v, f, walls, wall_f = [], [], [], []
     for i in range(many):
         t = spin + i * 2 * share
         p = lambda r_, a_, h: np.stack([r_ * np.cos(a_ + t), r_ * np.sin(a_ + t), h], -1)  # noqa: B023
-        k = len(v) * 8
+        k = len(v) * n
         bevel = 0.004
         v += [p(out_r, out_a, high(out_r)), p(in_r, in_a, high(in_r))]
-        f += [(k + j, k + (j + 1) % 8, k + 8 + (j + 1) % 8, k + 8 + j) for j in range(8)]
-        k = len(walls) * 8
+        f += [(k + j, k + (j + 1) % n, k + n + (j + 1) % n, k + n + j) for j in range(n)]
+        k = len(walls) * n
         c = np.array([in_r.mean(), 0.0])
         s_r, s_a = c[0] + (in_r - c[0]) * (1 - bevel / half), in_a * (1 - bevel / half)
         walls += [p(in_r, in_a, high(in_r)), p(s_r, s_a, high(in_r) - deep)]
-        wall_f += [(k + j, k + (j + 1) % 8, k + 8 + (j + 1) % 8, k + 8 + j) for j in range(8)]
+        wall_f += [(k + j, k + (j + 1) % n, k + n + (j + 1) % n, k + n + j) for j in range(n)]
     a = np.vstack(v)
     # Neighbours share their corners, or every spoke would have a seam down its middle.
     _, first, same = np.unique(np.round(a, 5), axis=0, return_index=True, return_inverse=True)
     same = same.reshape(-1)
     m.add(a[first], [tuple(same[j] for j in q) for q in f], mat, tint, smooth=True)
-    t = np.tile(np.array([[*np.array(tint[:3]) * s, 0.0] for s in (0.7, 0.05)])[:, None], (many, 8, 1)).reshape(-1, 4)
+    t = np.tile(np.array([[*np.array(tint[:3]) * s, 0.0] for s in (0.7, 0.05)])[:, None], (many, n, 1)).reshape(-1, 4)
     m.add(np.vstack(walls), wall_f, mat, t, smooth=True)
-    step = share / 2
-    return spin - share + step * np.arange(4 * many)
+    round_ = lambda side: (spin + np.arange(many)[:, None] * 2 * share + np.sort(share * at[(np.abs(at[:, 0] - side) < 1e-6) & (at[:, 1] < 1 - 1e-6), 1])[None]).ravel()
+    return round_(1), round_(-1)
 
 
 def wheel(m: Fine, r: float, kind: str, at: tuple[float, float], far: bool, rng: np.random.Generator, color: Sequence[float] = (0.42, 0.42, 0.43, 0.0)) -> None:
@@ -73,7 +82,7 @@ def wheel(m: Fine, r: float, kind: str, at: tuple[float, float], far: bool, rng:
     sink = 0.012
     # Its own z points outward along the axle, its own x down on the one side, up on the other.
     m.push((x, -z, r - sink), roll=90 * side)
-    n = 14 if far else 22
+    n = 14 if far else 36
     a = np.arange(n) * 2 * np.pi / n
     down = np.where(np.cos(a) * side > 0, np.exp(-((np.arccos(np.clip(np.cos(a) * side, -1, 1)) / 0.42) ** 2)), 0)
 
@@ -96,13 +105,14 @@ def wheel(m: Fine, r: float, kind: str, at: tuple[float, float], far: bool, rng:
             k = 0.62 if lug[i] else 0.40
             m.add(np.array([rows[-1][i], rows[-1][j], shoulder[j], shoulder[i]]), [(0, 1, 2, 3)], "rubber", (k, k, k, 0), smooth=False)
         salt = 1 + 0.12 * np.sin(3 * a + rng.uniform(0, 6)) + 0.08 * np.sin(7 * a + rng.uniform(0, 6))
-        tone = np.array([np.clip(np.outer(salt * s, grey[:3]), 0, 1) for s in (0.72, 0.95, 0.75)])
-        ring(m, [shoulder, tyre(0.85, 0.548, 0.012), tyre(0.672, 0.455)], "rubber", np.concatenate([tone, np.zeros((3, n, 1))], -1))
+        tone = np.array([np.clip(np.outer(salt * s, grey[:3]), 0, 1) for s in (0.72, 0.90, 0.95, 0.75)])
+        wall = [shoulder, tyre(0.925, 0.528, 0.009), tyre(0.80, 0.546, 0.011), tyre(0.672, 0.455)]
+        ring(m, wall, "rubber", np.concatenate([tone, np.zeros((4, n, 1))], -1))
         if kind == "wire":  # A thin white line round the wall.
             turned(m, [(r * 0.80, w * 0.548), (r * 0.765, w * 0.549)], a, "plastic", plain("#9f9c90"))
     back = np.stack([r * 0.985 * np.cos(a), r * 0.985 * np.sin(a), np.full(n, -w * 0.44)], -1)
     back[:, 0] = np.where(back[:, 0] * side > r - 0.013, (r - 0.013) * side, back[:, 0])
-    m.add(back, [range(n)[::-1]], "rubber", (0.3, 0.3, 0.3, 0))
+    m.add(back if far else back[::4], [range(len(back if far else back[::4]))[::-1]], "rubber", (0.3, 0.3, 0.3, 0))
     spin = float(rng.uniform(0, 6.28))
     if far:
         turned(m, [(r * 0.68, w * 0.45), (r * 0.645, w * 0.49), (r * 0.58, w * 0.40), (r * 0.30, w * 0.45), (0.0005, w * 0.47)], a, "chrome" if kind in ("wire", "flute") else "metal", np.array(color) * (0.55, 0.55, 0.55, 0))
@@ -122,17 +132,16 @@ def wheel(m: Fine, r: float, kind: str, at: tuple[float, float], far: bool, rng:
     lip = [(r * 0.612, w * 0.28), (r * 0.600, w * 0.450)]
     if kind in ("cast", "steel", "cover"):
         many, inner, line, hole, deep, square = {
-            "cast": (5, 0.24, [(0.24, 0.50), (0.42, 0.515), (0.60, 0.45)], (0.30, 0.56, 0.66), 0.045, 0.62),
-            "steel": (6, 0.36, [(0.36, 0.43), (0.46, 0.40), (0.56, 0.30), (0.60, 0.45)], (0.41, 0.555, 0.68), 0.012, 0.95),
+            "cast": (5, 0.24, [(0.24, 0.50), (0.42, 0.515), (0.60, 0.45)], (0.30, 0.56, 0.66), 0.045, 0.60),
+            "steel": (6, 0.36, [(0.36, 0.43), (0.46, 0.40), (0.56, 0.30), (0.60, 0.45)], (0.41, 0.555, 0.68), 0.012, 0.55),
             "cover": (6, 0.27, [(0.27, 0.53), (0.45, 0.545), (0.60, 0.45)], (0.39, 0.555, 0.58), 0.02, 0.6),
         }[kind]
-        b = windows(m, many, inner * r, 0.60 * r, [(q * r, h * w) for q, h in line], (hole[0] * r, hole[1] * r, hole[2]), deep, "metal", dull, spin, square)
+        b, c = windows(m, many, inner * r, 0.60 * r, [(q * r, h * w) for q, h in line], (hole[0] * r, hole[1] * r, hole[2]), deep, "metal", dull, spin, square)
         turned(m, lip, b, "metal", dull)
-        c = b[:: 2]
         # Drum or disc, a dark barrel round it, the nuts.
-        turned(m, [(r * 0.66, w * 0.26), (r * 0.42, w * 0.0), (r * 0.41, w * 0.14), (r * 0.2, w * 0.16)], c, "rubber", (0.22, 0.2, 0.19, 0))
+        turned(m, [(r * 0.66, w * 0.26), (r * 0.42, w * 0.0), (r * 0.41, w * 0.14), (r * 0.2, w * 0.16)], a[::3], "rubber", (0.22, 0.2, 0.19, 0))
         if kind == "steel":  # A pressed dish in the middle, chromed.
-            turned(m, [(r * 0.36, w * 0.43), (r * 0.352, w * 0.50), (r * 0.30, w * 0.60), (r * 0.17, w * 0.665), (0.0005, w * 0.68)], b[::2], "chrome", (0.44, 0.44, 0.44, 0))
+            turned(m, [(r * 0.358, w * 0.42), (r * 0.350, w * 0.51), (r * 0.27, w * 0.625), (0.0005, w * 0.68)], a, "chrome", (0.44, 0.44, 0.44, 0))
         else:
             top = line[0][1] * w
             turned(m, [(inner * r, top), (r * 0.15, top - 0.010), (r * 0.14, top + 0.010), (0.0005, top + 0.014)] if kind == "cast" else [(inner * r, top), (r * 0.235, top + 0.008), (r * 0.12, top + 0.012), (0.0005, top + 0.012)], c, "metal", dull * (0.95, 0.95, 0.95, 0))

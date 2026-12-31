@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 
 from boots import boot, fallen, low
-from card import carton
+from card import carton, printed
 from drape import shapes, throw
 from lying import combed, crushed, scrap, settle, stamp, torn
 from pieces import soft_box
@@ -32,9 +32,11 @@ Tint = tuple[float, ...]
 
 
 def slab(m: Fine, lo: Vec, hi: Vec, r: float, mat: str, tint: Tint, far: bool) -> None:
-    """A box, its edges taken off near by."""
+    """A box, its edges taken off near by; broad ones are round."""
     if far or r <= 0:
         m.box(lo, hi, mat, tint)
+    elif r > 0.0105:
+        soft_box(m, lo, hi, r, mat, tint, steps=1)
     else:
         m.bevel_box(lo, hi, r, mat, tint)
 
@@ -45,7 +47,7 @@ def sheet(m: Fine, fn: Callable[[Array, Array], Array], nu: int, nv: int, mat: s
     m.grid(lambda u, v: fn(1 - u, v) - (0, 0, 0.0015), nu, nv, mat, back or tint)
 
 
-def bar(m: Fine, a: Vec, b: Vec, r: float, mat: str, tint: Tint, far: bool, n: int = 7) -> None:
+def bar(m: Fine, a: Vec, b: Vec, r: float, mat: str, tint: Tint, far: bool, n: int = 10) -> None:
     m.tube([a, b], r, mat, 3 if far else n, tint, caps=not far)
 
 
@@ -66,7 +68,26 @@ def strung(a: Asset, path: Array, at: Sequence[float], kind: str, rng: np.random
 
 def dusting(m: Fine, lo: tuple[float, float], hi: tuple[float, float], z: float, thick: float, far: bool, seed: int = 0) -> None:
     """The snow of the last hour on something flat."""
-    m.snow([(lo[0], lo[1], z), (hi[0], lo[1], z), (hi[0], hi[1], z), (lo[0], hi[1], z)], thick, 0.004, 0.5 if far else max(0.05, min(hi[0] - lo[0], hi[1] - lo[1]) / 4), thick * 0.12, seed)
+    if far:
+        m.snow([(lo[0], lo[1], z), (hi[0], lo[1], z), (hi[0], hi[1], z), (lo[0], hi[1], z)], thick, 0.004, 0.5, thick * 0.12, seed)
+        return
+    # As long as the thing is, but soft at its corners, its edge standing in from the thing's own here and out over it there.
+    half, mid = (np.array(hi) - lo) / 2, (np.array(hi) + lo) / 2
+    ph = np.random.default_rng(seed).uniform(0, 6.28, 5)
+    k = 28
+    a = np.arange(k) / k * 2 * np.pi
+    c, s = (np.sign(q) * np.abs(q) ** 0.45 for q in (np.cos(a), np.sin(a)))
+    edge = min(thick, 0.8 * half.min())
+    wob = 0.10 * np.sin(2 * a + ph[0]) + 0.10 * np.sin(5 * a + ph[1]) + 0.06 * np.sin(8 * a + ph[2])
+    rows = []
+    for part, high in ((0.10, -0.03), (-0.04, 0.16), (-0.03, 0.40), (0.14, 0.70), (0.45, 0.92), (1.0, 1.0)):
+        q = np.maximum(half - edge * (part + wob)[:, None], 0.15 * half)
+        x, y = c * q[:, 0], s * q[:, 1]
+        rows.append(np.stack([mid[0] + x, mid[1] + y, z + thick * high * (1 + 0.10 * np.sin(x * 6 / half[0] + ph[3]) * (high > 0.5) + 0.08 * np.sin(y * 3 / half[1] + ph[4]) * (high > 0.5))], -1))
+    rows.append(rows[-1] * (0.45, 0.45, 1) + (*(mid * 0.55), thick * 0.03))
+    v = np.vstack([*rows, [(*mid, rows[-1][:, 2].mean() + thick * 0.01)]])
+    n = len(rows)
+    m.add(v, [(j * k + i, j * k + (i + 1) % k, (j + 1) * k + (i + 1) % k, (j + 1) * k + i) for j in range(n - 1) for i in range(k)] + [((n - 1) * k + i, (n - 1) * k + (i + 1) % k, n * k) for i in range(k)], "snow", uv=v[:, :2] + v[:, 2:], smooth=True)
 
 
 # --- show: untangling
@@ -82,7 +103,7 @@ def show_chair() -> Asset:
     path = clay.smooth(pts, 420)
 
     def draw(m: Fine, far: bool) -> None:
-        tin, n = (0.78, 0.78, 0.8, 0.1), 3 if far else 7
+        tin, n = (0.78, 0.78, 0.8, 0.1), 3 if far else 10
         for s in (-1, 1):
             x = s * 0.27
             for p in ([(x, -0.27, -0.06), (x, -0.25, 0.39), (x, 0.2, 0.37), (x, 0.36, 0.88)], [(x, 0.3, -0.06), (x, 0.1, 0.38)], [(x, -0.25, 0.39), (x, -0.22, 0.6), (x, 0.24, 0.6)]):
@@ -117,10 +138,10 @@ def show_chair() -> Asset:
             m.box((0.247, -0.15, 0.6665), (0.293, -0.115, 0.668), "paper", plain("#3a3630", "paper"), skip="b")
             wire(m, [(0.27, -0.16, 0.645), (0.24, -0.24, 0.6), (0.16, -0.2, 0.52), (0.1, -0.12, 0.55)], 0.0025, far, "#8d1c18", 14, 4)
             # The flask, its cup beside it on the snow.
-            m.lathe([(0.045, -0.04), (0.046, 0.2), (0.04, 0.23), (0.03, 0.245), (0.03, 0.27), (0, 0.27)], "metal", 12, (-0.44, -0.2, 0), plain("#27503c", "metal"))
-            m.lathe([(0.0465, 0.06), (0.047, 0.075), (0.047, 0.12), (0.0465, 0.135)], "metal", 12, (-0.44, -0.2, 0), plain("#b9b3a2", "metal"))
-            m.lathe([(0.026, 0.0), (0.034, 0.055), (0.031, 0.055), (0.025, 0.035)], "plastic", 10, (-0.33, -0.33, 0.0), plain("#c9c2b0"))
-            m.add(np.array([(-0.33 + 0.029 * np.cos(t), -0.33 + 0.029 * np.sin(t), 0.045) for t in np.arange(10) / 10 * 2 * np.pi]), [range(10)], "plastic", plain("#23140c"))
+            m.lathe([(0.045, -0.04), (0.046, 0.2), (0.04, 0.23), (0.03, 0.245), (0.03, 0.27), (0, 0.27)], "metal", 20, (-0.44, -0.2, 0), plain("#27503c", "metal"))
+            m.lathe([(0.0465, 0.06), (0.047, 0.075), (0.047, 0.12), (0.0465, 0.135)], "metal", 20, (-0.44, -0.2, 0), plain("#b9b3a2", "metal"))
+            m.lathe([(0.026, 0.0), (0.034, 0.055), (0.031, 0.055), (0.025, 0.035)], "plastic", 16, (-0.33, -0.33, 0.0), plain("#c9c2b0"))
+            m.add(np.array([(-0.33 + 0.029 * np.cos(t), -0.33 + 0.029 * np.sin(t), 0.045) for t in np.arange(16) / 16 * 2 * np.pi]), [range(16)], "plastic", plain("#23140c"))
             dusting(m, (-0.27, 0.345), (0.27, 0.375), 0.885, 0.018, far)
             for i, (x, y) in enumerate(((-0.27, -0.27), (0.27, -0.27), (-0.27, 0.3), (0.27, 0.3))):
                 heap(m, (x, y, -0.02), 0.07, 0.045, far, i + 4, n=8)
@@ -212,9 +233,11 @@ def figure_boxes() -> Asset:
         for x, y, z, yaw, size, kind, open_, flaps in ((-0.47, 0.05, -0.03, 6, (0.60, 0.48, 0.95), "santa", True, (0.9, 1.6, -0.5, 0.6)), (0.2, 0.0, -0.03, -6, (0.56, 0.5, 0.9), "snowman", False, ()), (0.2, 0.02, 0.873, 12, (0.50, 0.44, 0.4), "deer", True, (0.7, 1.4, -0.8, 1.7)),
                                                        (0.83, 0.12, -0.03, 8, (0.52, 0.52, 0.5), "deer", False, ()), (0.85, 0.1, 0.473, -5, (0.5, 0.5, 0.52), "deer", True, (0.4, 0.9, 0.5, -0.9)), (1.36, -0.35, -0.02, 34, (0.3, 0.3, 0.86), "candle", True, (1.5, 0.8, 0.5, 2.0))):
             m.push((x, y, z), yaw=yaw)
-            carton(m, size, card, far, open_, flaps, wet if z < 0.2 else None)
+            box = carton(m, size, card, far, open_, flaps, wet if z < 0.2 else None)
             if not far:
+                old = len(m.faces)
                 picture(m, kind, *size)
+                printed(m, old, box, size[1])
             else:  # From afar a picture is its ground and one patch of colour.
                 w_, h_, y_ = size[0] * 0.41, size[2], -size[1] / 2 - 0.003
                 for k, (u, z0_, z1_, col) in enumerate(((w_, 0.06, 0.94, {"snowman": "green", "santa": "gold"}.get(kind, "white")), (w_ * (0.3 if kind == "candle" else 0.5), 0.25, 0.65, {"snowman": "white", "deer": "brown"}.get(kind, "red")))):
@@ -286,7 +309,7 @@ def party_step() -> Asset:
                 low(m, colour, "#17120f", 0.06 if down else tall)
                 m.pop()
             else:
-                stamp(m, fallen(kind, colour, tall) if down else boot(kind, colour, tall, sag, i in (0, 2, 6, 9, 13)))
+                stamp(m, fallen(kind, colour, tall) if down else boot(kind, colour, tall, sag, i in (0, 2, 6, 9, 13), near=340))
             m.pop()
         for one in stand:
             shoe(*one)
@@ -380,20 +403,24 @@ def shovel_left() -> Asset:
     def draw(m: Fine, far: bool) -> None:
         wood = (0.74, 0.58, 0.38, 0.3)
         m.push((0, 0, 0), pitch=11, roll=-7)
-        n = 4 if far else 9
+        n = 4 if far else 13
         m.tube([(0, 0, 0.18), (0, 0, 1.22)], 0.0155, "wood_raw", n, wood, caps=False)
         for s in (-1, 1):
-            m.tube([(0, 0, 1.2), (s * 0.05, 0, 1.25), (s * 0.055, 0, 1.33)], 0.0095, "metal", 3 if far else 6, plain("#8c8f92", "metal"), caps=False)
-        bar(m, (-0.066, 0, 1.33), (0.066, 0, 1.33), 0.015, "wood_raw", wood, far, 8)
+            m.tube([(0, 0, 1.2), (s * 0.05, 0, 1.25), (s * 0.055, 0, 1.33)], 0.0095, "metal", 3 if far else 9, plain("#8c8f92", "metal"), caps=False)
+        bar(m, (-0.066, 0, 1.33), (0.066, 0, 1.33), 0.015, "wood_raw", wood, far, 12)
         # The blade: curved sheet, a ribbed face, half in the snow.
         blade = lambda u, v: np.stack([(u - 0.5) * (0.46 - 0.05 * v), -0.055 * np.cos((u - 0.5) * np.pi) * (0.4 + 0.6 * v) - 0.05 * (1 - v) ** 2 + 0.006 * (np.sin(u * 44) > 0.4), -0.14 + 0.44 * v], -1)
-        nu, nv = (3, 1) if far else (18, 5)
+        nu, nv = (3, 1) if far else (22, 7)
         steel, back = plain("#74797d", "metal"), plain("#4c4f52", "metal")
         m.grid(blade, nu, nv, "metal", steel)
         m.grid(lambda u, v: blade(1 - u, v) + (0, 0.003, 0), nu, nv, "metal", back)
         if not far:
-            m.box((-0.205, -0.03, 0.29), (0.205, 0.0, 0.305), "metal", steel)
-            m.lathe([(0.017, 0.16), (0.02, 0.18), (0.02, 0.42), (0.0165, 0.44)], "metal", 9, tint=steel)
+            # Its upper edge is rolled over, all along the curve.
+            top = blade(np.linspace(0, 1, 13), np.ones(13))
+            m.tube(top, 0.0075, "metal", 8, steel)
+            m.add(np.vstack([top, [(0, 0.002, 0.298)]]), [(i, i + 1, 13) for i in range(12)], "metal", steel, smooth=True)
+            m.add(np.vstack([top, [(0, 0.002, 0.294)]]), [(i + 1, i, 13) for i in range(12)], "metal", back, smooth=True)
+            m.lathe([(0.017, 0.16), (0.02, 0.18), (0.02, 0.42), (0.0165, 0.44)], "metal", 14, tint=steel)
         # A cap of snow on its grip: it has stood here for an hour.
         heap(m, (0.0, 0.0, 1.342), (0.062, 0.02), 0.03, far, 3)
         m.pop()
@@ -401,11 +428,17 @@ def shovel_left() -> Asset:
         for x, y, turn in ((-0.42, -0.2, 40), (-0.52, -0.02, 110)):
             m.push((x, y, 0.012), yaw=turn)
             t = plain("#7a5630", "cloth_plain")
-            m.tube([(0, 0.09, 0.022), (0, 0.03, 0.02), (0, -0.04, 0.022)], [0.036, 0.03, 0.04], "cloth_plain", 4 if far else 7, t)
+            if far:
+                m.tube([(0, 0.09, 0.022), (0, 0.03, 0.02), (0, -0.04, 0.022)], [0.036, 0.03, 0.04], "cloth_plain", 4, t)
+            else:  # Fallen flat, the cuff open and gone oval, the palm fuller toward the knuckles.
+                q = np.linspace(0, 2 * np.pi, 17)
+                rows = [np.stack([w * np.cos(q), np.full(17, y_), 0.004 + h * (1 + np.sin(q) * np.where(np.sin(q) < 0, 1.0, 0.95))], -1) for y_, w, h in ((0.112, 0.045, 0.019), (0.095, 0.044, 0.018), (0.065, 0.038, 0.017), (0.035, 0.034, 0.017), (0.005, 0.038, 0.019), (-0.025, 0.043, 0.019), (-0.048, 0.044, 0.016), (-0.062, 0.040, 0.010))]
+                m.add(np.vstack(rows), [(j * 17 + i, j * 17 + i + 1, (j + 1) * 17 + i + 1, (j + 1) * 17 + i) for j in range(7) for i in range(16)], "cloth_plain", t, smooth=True)
+                m.add(np.vstack([rows[0], rows[0] * (0.9, 1, 0.9) + (0, -0.03, 0.001)]), [(i, 17 + i, 18 + i, i + 1) for i in range(16)], "cloth_plain", tuple(c * 0.35 for c in t[:3]) + (0.0,), smooth=True)
             if not far:
                 for k in range(4):
-                    m.tube([(-0.03 + 0.02 * k, -0.04, 0.022), (-0.036 + 0.024 * k, -0.085, 0.022), (-0.036 + 0.024 * k, -0.12 - 0.01 * (k in (1, 2)), 0.012)], [0.012, 0.011, 0.008], "cloth_plain", 5, t)
-                m.tube([(0.03, 0.01, 0.02), (0.062, -0.02, 0.016), (0.07, -0.05, 0.012)], [0.014, 0.012, 0.009], "cloth_plain", 5, t)
+                    m.tube([(-0.03 + 0.02 * k, -0.04, 0.022), (-0.036 + 0.024 * k, -0.085, 0.022), (-0.036 + 0.024 * k, -0.12 - 0.01 * (k in (1, 2)), 0.012)], [0.0125, 0.0115, 0.0085], "cloth_plain", 9, t)
+                m.tube([(0.03, 0.01, 0.02), (0.062, -0.02, 0.016), (0.07, -0.05, 0.012)], [0.0145, 0.0125, 0.009], "cloth_plain", 9, t)
             m.pop()
         # What was thrown up beside the path, clods and all.
         rng = np.random.default_rng(9)

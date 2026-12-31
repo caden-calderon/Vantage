@@ -112,7 +112,7 @@ export class Radio extends Indoors {
   private offset: number;
   private whole: number;
 
-  constructor(ctx: BaseAudioContext, private shelf: Shelf, out: AudioNode, source: Source) {
+  constructor(ctx: BaseAudioContext, protected shelf: Shelf, out: AudioNode, source: Source) {
     super(ctx, out, source, 62);
     const songs = shelf.cuts('song'), first = Math.floor(quirk(source, 1) * songs.length);
     this.order = songs.map((_, i) => (first + i) % songs.length);
@@ -122,9 +122,12 @@ export class Radio extends Indoors {
     this.by = 17;
     this.wall = [380, 820, 1500, 2300];
     this.rise = 0.35;
+    this.tune = ctx.createGain(); this.tune.connect(this.input);
   }
 
   private static PAUSE = 2.5;
+  /** All of its music, for a set in which something else comes in over it. */
+  protected tune: GainNode;
 
   /** Of all that goes on indoors a tune is what the ear picks out first, so quiet brings it from much further off. */
   protected override heard(air: Air) { const h = super.heard(air); return { ...h, loud: h.loud * air.keen ** 1.6, near: h.near + 130 * (air.keen - 1) }; }
@@ -140,7 +143,7 @@ export class Radio extends Indoors {
         const source = this.playing = this.shelf.source(this.ctx, 'song'), gain = this.ctx.createGain();
         gain.gain.setValueAtTime(0, now);
         gain.gain.linearRampToValueAtTime(1, now + 0.05);
-        source.connect(gain).connect(this.input);
+        source.connect(gain).connect(this.tune);
         release(source, gain);
         source.start(now, cut.at + t, cut.for - t);
         this.next = now + cut.for - t + 0.02;
@@ -152,7 +155,7 @@ export class Radio extends Indoors {
   }
 
   private end(): void { try { this.playing?.stop(); } catch { /* it had ended already */ } this.playing = null; }
-  override stop(): void { this.end(); super.stop(); }
+  override stop(): void { this.end(); this.tune.disconnect(); super.stop(); }
 }
 
 /** A clock on a wall. It has a battery: when the street goes dark it is one of the few things that go on. */
@@ -207,21 +210,16 @@ export const TURNING = 0.959;
 
 /** What simply goes on in a room, seen to by nobody. */
 const GOING = {
-  // The beat comes through the wall long before the tune does.
-  party: { row: 'party', reach: 27, base: -19.5, by: 21, wall: [115, 420, 900, 1700], rise: 0.05 },
   // Heard through the wall it was all there was of the house; within it is hardly there.
   runout: { row: 'runout', reach: 9.5, rate: TURNING, base: -11, close: -20, wall: [600, 1900, 1900, 3200], rise: 1.2 },
-  // The tin train of the park in half its size.
-  railway: { row: 'lap', reach: 10, rate: 1.62, base: -14, wall: [500, 1700, 1700, 3000], rise: 0.5 },
+  // The signalman's train, before one can go in to it.
+  railway: { row: 'rails', reach: 10, base: -14, wall: [500, 1700, 1700, 3000], rise: 0.5 },
   fire: { row: 'fire', reach: 10, base: -10, wall: [330, 1700, 1500, 3600], mains: false },
   static: { row: 'static', reach: 10, base: -14, wall: [450, 1300, 1600, 3000], rise: 0.05 },
   fridge: { row: 'fridge', reach: 11, base: -32, close: -14, wall: [200, 400, 600, 900], rise: 0.7 },
   monitor: { row: 'monitor', reach: 9, base: -47, close: -29, wall: [300, 600, 900, 900], rise: 0.05 },
   // Taken off the flame a moment ago, or about to be put back.
   kettle: { row: 'kettle', reach: 6, base: -44, close: -19.5, wall: [260, 500, 700, 900], mains: false },
-  // The receiver lies beside the telephone, and whoever was at the other end has not hung up either: a hush that is not of this room, and far down in it another room's clock. It lives on the
-  // telephone company's own batteries, so in the dark it is still there.
-  line: { row: 'line', reach: 2.9, base: -80, close: -15, wall: [300, 300, 900, 900], thins: 34, mains: false },
 } satisfies Partial<Record<Kind, Going>>;
 
 export class Goes extends Indoors {

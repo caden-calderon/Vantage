@@ -87,6 +87,8 @@ try {
       console.log(`${name}: ${Date.now() - t1} ms`);
     }
   }
+  // SAY is an expression, worked out in the page at the end and printed.
+  if (process.env.SAY) console.log(await read(`((scene) => JSON.stringify(${process.env.SAY}))(vantage.inside())`));
   const bad = [...new Set(log)].filter((l) => !/favicon|404/.test(l));
   if (bad.length) { failed = true; console.log(bad.slice(0, 5).map((l) => '! ' + l.slice(0, 1500)).join('\n')); }
 } catch (e) { failed = true; console.error(e.message); }

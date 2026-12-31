@@ -1,0 +1,8 @@
+{"things": [
+ ["dark", "back_dark_house", -3.0, -14.4, 0],
+ ["dark", "back_dark_rope", -0.45, -10.45, 0],
+ ["dark", "back_dark_walk", -0.75, -18.0, 0]],
+ "moves": [["dark", "back_dark_glow", -3.0, -14.4, 0, 0]],
+ "prints": [
+ {"who": "he, to the greenhouse, his hand on the rope", "way": [[1.0, -8.95], [0.25, -9.5], [-0.85, -10.65], [-2.1, -11.75], [-2.95, -12.55]], "size": 1.0, "ends": "goes in"},
+ {"who": "he, back, deeper on one side: he carried something", "way": [[-3.1, -12.45], [-2.45, -11.6], [-1.2, -10.5], [0.1, -9.35], [1.2, -8.95]], "size": 1.0, "ends": "goes in"}]}

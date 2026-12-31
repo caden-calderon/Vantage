@@ -1,0 +1,55 @@
+{
+  "finger": {
+    "seconds": 2,
+    "text": "A fingertip draws a small circle and then one short line on a wet, fogged bathroom mirror. Soft rubbery squeak of skin on wet glass, quiet tiled bathroom, nothing else."
+  },
+  "mallet": {
+    "seconds": 2,
+    "text": "Two dull knocks: a rubber mallet with a sock over its head taps two pieces of wooden furniture together, in a bare empty room. Nothing else."
+  },
+  "bolt": {
+    "seconds": 1.5,
+    "text": "A small steel bolt is dropped into a metal baking tin and rolls once before it lies still, in a quiet room."
+  },
+  "mug": {
+    "seconds": 1,
+    "text": "A ceramic coffee mug is set down on a kitchen counter, one soft clunk with a little ring of china."
+  },
+  "scissors": {
+    "seconds": 1.5,
+    "text": "A pair of steel scissors snips once through paper and is laid down on a table, light metal clatter."
+  },
+  "door": {
+    "seconds": 4,
+    "text": "In an empty house an old wooden door that has not been oiled for a year swings slowly open by itself in a draught: one long, soft, dry creak of its hinges."
+  },
+  "bell": {
+    "seconds": 2.5,
+    "text": "A small brass shop bell on a spring above a door is barely touched by a draught: one tiny, clear ring that dies away."
+  },
+  "finger2": {
+    "seconds": 2,
+    "takes": 4,
+    "text": "Squeaky clean: a wet finger rubs on window glass, one long squeak and then two short squeaks, high and rubbery, like somebody drawing on a steamed-up window."
+  },
+  "shiver": {
+    "seconds": 3,
+    "takes": 2,
+    "text": "Close microphone, dry, outdoors at night: a man shivers from cold. One short breath in through the mouth, then a trembling, fluttering breath out. Only air, no voice, no teeth, no words."
+  },
+  "hands": {
+    "seconds": 3,
+    "takes": 2,
+    "text": "Close microphone, dry: a man warms his cold hands with his breath, two slow, soft, open-mouthed huffs of warm air into cupped hands. Only air, no voice, nothing else."
+  },
+  "catch": {
+    "seconds": 1.5,
+    "takes": 2,
+    "text": "Close microphone, dry: a man is startled in the dark and catches his breath, one short quiet breath in through the mouth, then silence. Subtle, realistic, no voice."
+  },
+  "cough": {
+    "seconds": 2.5,
+    "takes": 2,
+    "text": "Close microphone, dry, outdoors: a healthy man has run in icy air and coughs twice, short and dry, then breathes out. Natural, not ill, no words."
+  }
+}

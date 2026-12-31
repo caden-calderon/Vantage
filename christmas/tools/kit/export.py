@@ -7,6 +7,7 @@ which corner of the mesh in the .blend each vertex came from, so that light work
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -14,7 +15,11 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from kit import KIT, NUMBER, fresh, load
+import kit
+from kit import NUMBER, fresh, load
+
+KIT = kit.KIT = Path(os.environ.get("KIT") or kit.KIT).resolve()
+"""KIT=folder takes out what somebody built into a folder of their own."""
 
 
 def arrays(ob: bpy.types.Object) -> dict[str, np.ndarray]:

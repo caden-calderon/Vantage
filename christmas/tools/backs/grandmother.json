@@ -1,0 +1,13 @@
+{"things": [
+ ["grandmother", "back_grandmother_ramp", -1.4, -12.0, 0],
+ ["grandmother", "back_grandmother_sleds", -3.35, -10.75, 0.06],
+ ["grandmother", "back_grandmother_light", -2.45, -13.7, 0.4],
+ ["grandmother", "back_grandmother_light", -0.35, -15.7, 2.1, 0.94],
+ ["grandmother", "back_grandmother_light", -2.5, -18.0, 4.0, 0.88],
+ ["grandmother", "back_grandmother_light", -0.25, -20.4, 5.2, 0.82],
+ ["grandmother", "back_grandmother_table", -6.0, -11.6, -0.15]],
+ "prints": [
+ {"who": "she, to the birds' table", "way": [[0.2, -8.8], [-1.2, -9.4], [-3.6, -9.7], [-5.8, -10.95]], "size": 0.86, "ends": "stands"},
+ {"who": "she, from there along the sleds to the steps, up three and down again", "way": [[-5.6, -11.0], [-4.3, -10.15], [-3.2, -10.05], [-1.5, -9.85]], "size": 0.86, "ends": "stands"},
+ {"who": "she, down one side with the candles", "way": [[-0.4, -10.3], [0.0, -12.5], [0.15, -15.5], [0.2, -18.0], [0.25, -20.3]], "size": 0.86, "ends": "stands"},
+ {"who": "and up the other: round the end of the run, never across it", "way": [[0.2, -20.8], [-0.3, -24.0], [-1.6, -24.3], [-3.0, -22.0], [-3.05, -18.0], [-2.95, -13.8], [-4.9, -12.2], [-4.9, -10.4], [-2.0, -9.3], [0.1, -8.8]], "size": 0.86, "ends": "goes in"}]}

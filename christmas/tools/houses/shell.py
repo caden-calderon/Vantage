@@ -47,6 +47,10 @@ def coat(hex_: str) -> tuple[str, Tint]:
     return ("trim", hue(hex_, "trim")) if max(c) > 0xAC else ("paint", hue(hex_, "paint"))
 
 
+def dimmed(t: Tint, k: float = 0.85) -> Tint:
+    return (*(c * k for c in t[:3]), t[3])
+
+
 FOOT = 0.22
 """How high the concrete shows below siding."""
 SILLS = {"brick": "#a4604a", "brick_old": "#96604c", "brick_tan": "#c0a077"}
@@ -173,6 +177,10 @@ class House:
         ring(m, r, trim, -0.028, 0.0, "trim", tint, inner=self.lip, grow=True, arch=arch, fill=fill)
         if fine and not arch and trim > 0.05:
             nosed(m, (x0 - trim - 0.012, -0.044, z1 + trim), (x1 + trim + 0.012, 0.0, z1 + trim + 0.018), "trim", tint, 0.005)
+            for q, s in ((x0, -1), (x1, 1)):  # its mitres have opened a hair
+                a, b, g = q + s * 0.002, q + s * (trim - 0.002), 0.0007
+                v = [(a - g, -0.0284, z1 + 0.002 + g), (a + g, -0.0284, z1 + 0.002 - g), (b + g, -0.0284, z1 + trim - 0.002 - g), (b - g, -0.0284, z1 + trim - 0.002 + g)]
+                m.poly(v if s > 0 else v[::-1], "trim", dimmed(tint, 0.3))
         run = sum(k for _, k in units)
         at, n = x0, len(units)
         spring = z1 - w / 2 if arch else z1
@@ -553,17 +561,16 @@ class House:
                 for q in (np.linspace(0, np.pi, 6)[1:-1] if style == "fan" else np.linspace(0, 2 * np.pi, 9)[:-1]):
                     m.tube([(x, y - 0.006, cz), (x + rx * math.cos(q), y - 0.006, cz + rz * math.sin(q))], 0.004, "metal", 3, gold, caps=False)
         if fine:
-            kx = x + knob * (w / 2 - 0.07)
-            for dz, rad in ((0.95, 0.028), (1.13, 0.022)):
-                m.push((kx, y, z + dz), 0, 90)
-                m.lathe([(0.032, 0), (0.03, 0.008), (0.012, 0.014), (0.012, 0.03), (rad, 0.04), (rad * 0.85, 0.056), (0, 0.06)] if dz < 1 else [(0.026, 0), (0.024, 0.014), (0, 0.016)], "metal", 10, tint=gold)
-                m.pop()
+            from fittings import catch, closer, hinge
+            from fittings import knob as handle
+
+            handle(self, x + knob * (w / 2 - 0.07), y, z + 0.95, gold, out=knob)
             if z > 0.2 and style != "lights":  # a spyhole
                 with self.at((x, y, z + 1.52 if style == "six" else z + 1.5), 0, 90):
                     m.lathe([(0.011, 0), (0.0105, 0.003), (0.007, 0.004)], "metal", 12, tint=gold)
                     m.lathe([(0.007, 0.003), (0, 0.0035)], "glass_dark", 12)
-            for q in (0.2, 1.0, 1.8):  # hinges, on the side the knob is not
-                m.box((x - knob * (w / 2 + 0.004) - 0.008, y - 0.012, z + q), (x - knob * (w / 2 + 0.004) + 0.008, y + 0.002, z + q + 0.09), "metal", gold, skip="k")
+            for q in (0.2, 1.0, 1.8):  # on the side the knob is not
+                hinge(self, x - knob * (w / 2 + 0.003), y, z + q, 0.09, "metal", dimmed(gold), knob)
         if step:
             pale = hue("#c4bfb2", "trim")  # a worn board: metal would be a black gap at night
             nosed(m, (a, -0.055, z - 0.03), (b, 0.062, z + 0.026), "trim", pale, 0.008) if fine else m.box((a, -0.055, z - 0.03), (b, 0.062, z + 0.026), "trim", pale, skip="kb")
@@ -576,13 +583,10 @@ class House:
             if fine:
                 for u, v in ((z + 0.42, mid - 0.03), (mid + 0.03, z1 - 0.07)):
                     self.a.pane.poly([(s[0] + 0.065, 0, u), (s[2] - 0.065, 0, u), (s[2] - 0.065, 0, v), (s[0] + 0.065, 0, v)], "glass_dark")
-                kx = x + knob * (w / 2 - 0.035)
-                m.box((kx - 0.012, -0.05, z + 0.93), (kx + 0.012, -0.012, z + 1.07), "metal", BLACK, skip="k")
-                m.tube([(x - knob * (w / 2 - 0.05), 0.018, mid - 0.06), (x + knob * 0.02, 0.018, mid - 0.06)], 0.014, storm[0], 12, storm[1])
-                m.tube([(x + knob * 0.02, 0.018, mid - 0.06), (x + knob * 0.2, 0.018, mid - 0.06)], 0.0045, "metal", 8, hue("#a9abab", "metal"))
-                m.box((kx - 0.019, -0.016, z + 0.9), (kx + 0.019, -0.012, z + 1.1), "metal", BLACK, skip="k")
+                catch(self, x + knob * (w / 2 - 0.036), -0.012, z + 1.0)
+                closer(self, x - knob * (w / 2 - 0.045), x + knob * 0.2, 0.029, mid - 0.075, storm[1])
                 for q in (0.12, 1.0, 1.84):
-                    m.box((x - knob * (w / 2 - 0.004) - 0.011, -0.02, z + q), (x - knob * (w / 2 - 0.004) + 0.011, -0.008, z + q + 0.07), *storm, skip="k")
+                    hinge(self, x - knob * (w / 2 - 0.002), -0.012, z + q, 0.07, *storm, knob)
         if glass and hall > 0:
             # The hall's light shows through the side panes: a shallow box with a thin curtain.
             d = 0.11
@@ -615,9 +619,11 @@ class House:
             m.poly([(q[0], y - 0.002, q[1]), (q[2], y - 0.002, q[1]), (q[2], y - 0.002, q[3]), (q[0], y - 0.002, q[3])], "glass_dark")
         m.box((x0, y - 0.01, z0 - 0.03), (x1, y + 0.02, z0 + 0.02), "rubber", skip="kblr")
         if self.fine:
-            m.box((x - 0.06, y - 0.04, z0 + h + 0.1), (x + 0.06, y - 0.03, z0 + h + 0.125), "metal", BLACK)
-            for k in (-0.05, 0.05):
-                m.box((x + k - 0.008, y - 0.035, z0 + h + 0.1), (x + k + 0.008, y, z0 + h + 0.125), "metal", BLACK, skip="kf")
+            from fittings import grip, lift
+
+            lift(self, x, y, z0 + 2 * h - 0.045)
+            for k in (1, cols - 1) if w > 3.5 else (cols // 2,):
+                grip(self, x0 + k * c, y, z0 + h + 0.045)
         return r
 
     # --- Snow lying on narrow things: sills, rails, sockets, gutters

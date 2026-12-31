@@ -1,5 +1,5 @@
 import { toward } from './place';
-import { Dial, type Shelf, clamp, db, release, smooth } from './shelf';
+import { type Deck, Dial, type Shelf, clamp, db, release, smooth } from './shelf';
 import type { Listener } from './soundscape';
 
 /** Where the railway crosses the road, miles off, counted as yaw is. */
@@ -138,17 +138,17 @@ export class Midnight {
 const AWAY = 78, HIGH = 104, BEGINS = 264;
 /** Metres a second that sound goes in such cold. */
 const SOUND = 326;
-/** Hz: what so much snow in the air leaves of a voice from there, of the walls' answer, and of the woods'. */
-const VOICE = 950, WALLS = 620, WOODS = 430;
+/** Hz: what so much snow in the air leaves of a voice from there, of the walls' answer, and of the woods'. A hundred metres take the edge off a voice and no more: the words arrive. */
+const VOICE = 2100, WALLS = 760, WOODS = 560;
 
-/** Decibels: just enough that one is nearly sure. */
-const CALL_LEVEL = -14;
+/** Decibels: a big man who calls up there with all his chest is heard down here, over snow that swallows everything else; and by how much softer the walls and the woods say it after him. */
+const CALL_LEVEL = -10.5, FROM_WALLS = -13, FROM_WOODS = -10;
 
 type Flat = readonly [x: number, z: number];
 
 /**
- * Something passing very high up: harness bells, so thin that the snow might be making them, and as they go one soft note. Once, about where it is nearest, somebody up there calls out: two or three
- * times out of a deep chest, without an edge to it, then once more off the houses, and at last out of the woods. Now and then again, from much further off.
+ * Something passing very high up: harness bells, so thin that the snow might be making them, and as they go one soft note. Where it is nearest somebody up there laughs, out of a deep chest and in no hurry;
+ * the houses say it after him, and at last the woods. Mostly he does it once more, otherwise and from much further off, and never as he did the last time he came.
  * It is heard from where it flies, whichever way one turns one's head meanwhile.
  */
 export class Flight {
@@ -161,10 +161,11 @@ export class Flight {
   private way: [Flat, Flat, Flat];
   private was: Flat;
   private calls: { at: number; which: number; loud: number; dull: number }[] = [];
-  private rate: number;
+  /** What is being called just now: its pitch goes with the flight. */
+  private voices: { rate: number; dial: Dial; until: number }[] = [];
 
   /** `from` is where it comes from, counted as yaw is, or a place. */
-  constructor(private ctx: BaseAudioContext, private shelf: Shelf, private out: AudioNode, who: Listener, from: number | { x: number; z: number }, seconds: number, private tile: readonly [number, number], private random: () => number) {
+  constructor(private ctx: BaseAudioContext, private shelf: Shelf, private out: AudioNode, who: Listener, from: number | { x: number; z: number }, seconds: number, private tile: readonly [number, number], private random: () => number, laughs: Deck<number>) {
     const now = this.begun = ctx.currentTime + 0.05, long = this.long = Math.max(4, seconds);
     const direction = typeof from === 'number' ? from : Math.atan2(-(from.x - who.x), -(from.z - who.z)), off = typeof from === 'number' ? BEGINS : Math.hypot(from.x - who.x, from.z - who.z);
     // It is nearest straight ahead of whoever looks that way as it comes; or, if they look elsewhere, somewhere to that side.
@@ -175,10 +176,9 @@ export class Flight {
     this.pan = ctx.createStereoPanner(); this.pan.connect(out);
     this.side = new Dial(this.pan.pan, 0.2);
     this.harness(now, long);
-    this.rate = 0.9 + 0.07 * random();
-    const slow = 0.8 + 0.16 * random(), loud = db(-1.5 + 3 * random()), say = (at: number, from: number, loud: number, dull: number) => { for (let i = from; i < 3; i++) this.calls.push({ at: at + (i - from) * slow + 0.07 * random(), which: i, loud: loud * [0.72, 0.84, 1][i], dull }); };
-    say(long * (0.46 + 0.06 * random()), random() < 0.27 ? 1 : 0, loud, 1);
-    if (random() < 0.4) say(long * (0.8 + 0.07 * random()), random() < 0.6 ? 1 : 0, loud * db(-6.5), 0.62);
+    // He begins a little before it is nearest, so that he is overhead while he laughs.
+    this.calls.push({ at: long * (0.43 + 0.04 * random()), which: laughs.draw(), loud: db(-1 + 2 * random()), dull: 1 });
+    if (random() < 0.7) this.calls.push({ at: long * (0.74 + 0.05 * random()), which: laughs.draw(), loud: db(-4.5), dull: 0.6 });
     this.update(who, ctx.currentTime);
   }
 
@@ -202,28 +202,33 @@ export class Flight {
     this.side.set(clamp(0.72 * right, -0.6, 0.6), now);
     // Coming, everything is a little higher than going.
     const bend = 1 + (nears / 0.5) / SOUND;
-    for (const b of this.bells) b.dial.set(b.rate * bend, now);
+    this.voices = this.voices.filter((v) => now < v.until);
+    for (const b of [...this.bells, ...this.voices]) b.dial.set(b.rate * bend, now);
     while (this.calls.length && this.begun + this.calls[0].at + d / SOUND < now + 0.25) {
       const c = this.calls.shift()!;
       if (this.shelf.has('call')) this.call(Math.max(now + 0.02, this.begun + c.at + d / SOUND), c, bend, clamp(0.72 * right, -0.6, 0.6));
     }
-    return now < this.begun + this.long + 5;
+    return now < this.begun + this.long + 8;
   }
 
   private call(when: number, { which, loud, dull }: { which: number; loud: number; dull: number }, bend: number, side: number): void {
-    const { ctx, shelf, random } = this, cuts = shelf.cuts('call'), rate = this.rate * bend * (1 + 0.02 * (random() - 0.5));
+    const { ctx, shelf, random } = this, cuts = shelf.cuts('call'), own = 0.98 + 0.04 * random();
     const play = (index: number, at: number, much: number, tone: number, to: AudioNode | number) => {
-      const source = shelf.source(ctx, 'call'), low = ctx.createBiquadFilter(), gain = ctx.createGain(), place = typeof to === 'number' ? ctx.createStereoPanner() : null;
-      source.playbackRate.value = rate; low.type = 'lowpass'; low.Q.value = 0.4; low.frequency.value = tone * dull; gain.gain.value = much * loud;
+      const source = shelf.source(ctx, 'call'), low = ctx.createBiquadFilter(), gain = ctx.createGain(), place = typeof to === 'number' ? ctx.createStereoPanner() : null, long = cuts[index].for / own;
+      source.playbackRate.value = own * bend; low.type = 'lowpass'; low.Q.value = 0.4; low.frequency.value = tone * dull;
+      // So much moving air between him and here carries now more of it, now less.
+      gain.gain.setValueAtTime(much * loud, at);
+      for (let k = 1; k <= 6; k++) gain.gain.linearRampToValueAtTime(much * loud * (0.86 + 0.24 * random()), at + (k * long) / 6);
       source.connect(low).connect(gain);
       if (place) { place.pan.value = to as number; gain.connect(place).connect(this.out); } else gain.connect(to as AudioNode);
       release(source, low, gain, ...(place ? [place] : []));
       source.start(at, cuts[index].at, cuts[index].for);
+      this.voices.push({ rate: own, dial: new Dial(source.playbackRate, 0.3), until: at + long * 1.1 });
     };
     play(which, when, db(CALL_LEVEL), VOICE, this.pan);
     // The fronts across the road, then everything behind them.
-    play(which, when + 0.37 + 0.05 * random(), db(CALL_LEVEL - 9), WALLS, clamp(-0.5 * side + 0.3 * (random() - 0.5), -0.6, 0.6));
-    play(which + 3, when + 0.85 + 0.1 * random(), db(CALL_LEVEL - 10), WOODS, clamp(0.4 * side + 0.8 * (random() - 0.5), -0.6, 0.6));
+    play(which, when + 0.37 + 0.05 * random(), db(CALL_LEVEL + FROM_WALLS), WALLS, clamp(-0.5 * side + 0.3 * (random() - 0.5), -0.6, 0.6));
+    play(which + cuts.findIndex((c) => c.what === 'late'), when + 0.85 + 0.1 * random(), db(CALL_LEVEL + FROM_WOODS), WOODS, clamp(0.4 * side + 0.8 * (random() - 0.5), -0.6, 0.6));
   }
 
   private harness(now: number, long: number): void {
@@ -252,7 +257,7 @@ export class Flight {
       release(source, ...(i ? [high, soft, trot, swell] : []));
       this.bells.push({ source, rate, dial: new Dial(source.playbackRate, 0.4) });
     });
-    const at = now + long * 0.8, note = shelf.cuts('chime')[1], source = shelf.source(ctx, 'chime'), gain = ctx.createGain(), dull = ctx.createBiquadFilter();
+    const at = now + long * 0.95, note = shelf.cuts('chime')[1], source = shelf.source(ctx, 'chime'), gain = ctx.createGain(), dull = ctx.createBiquadFilter();
     dull.type = 'lowpass'; dull.frequency.value = 2600; dull.Q.value = 0.3;
     gain.gain.setValueAtTime(0, at); gain.gain.linearRampToValueAtTime(db(-21), at + 0.03);
     source.playbackRate.value = 2 ** (3 / 12);

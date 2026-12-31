@@ -8,8 +8,8 @@ import math
 import numpy as np
 from drape import fall, shapes
 from kit import Asset, Mesh, srgb
-from small import cable
-from things import at, sheets
+from small import cable, draped
+from things import at
 from trees import tree as fir
 
 AT = (2.65, 0.76)
@@ -30,7 +30,7 @@ def cloth(p: Mesh) -> None:
     for part in (p.faces, p.uvs, p.mats, p.tints, p.smooth):
         del part[first:]
     red, white = srgb("#8f1a1c", "cloth_plain"), srgb("#d8ccb4", "cloth_plain")
-    sheets(p, x, rest, "cloth_plain", lambda i, j: white if min(i, j, n - 1 - i, n - 1 - j) == 1 else red)
+    draped(p, x, rest, "cloth_plain", lambda i, j: white if min(i, j, n - 1 - i, n - 1 - j) == 1 else red, mm=1.8)
 
 
 def tree(a: Asset) -> None:

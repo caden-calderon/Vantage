@@ -27,7 +27,7 @@ kit.unwrap = unwrap
 if "HOME_OUT" in os.environ:
     kit.KIT = Path(os.environ["HOME_OUT"])
 
-ROOMS = {"living": ("living", 2100), "entry": ("living", 260), "dining": ("kitchen", 1100), "kitchen": ("kitchen", 700), "hall": ("hall", 160), "girl": ("girl", 520), "bath": ("bath", 60), "baby": ("baby", 160), "parents": ("parents", 260)}
+ROOMS = {"living": ("living", 2100), "entry": ("living", 260), "dining": ("kitchen", 1100), "kitchen": ("kitchen", 700), "hall": ("hall", 160), "girl": ("girl", 520), "bath": ("bath", 60), "baby": ("baby", 160), "parents": ("parents", 260), "tonight": ("tonight", 0), "film": ("film", 0)}
 """Function of what is in each part of the house, its module, and how many triangles of it are left when seen from across the street."""
 
 
@@ -60,6 +60,7 @@ def main() -> None:
             if (HERE / f"{module}.py").exists():
                 group(name, getattr(importlib.import_module(module), name), far)
     a.far.pop()
+    assert "film" not in only or list(only)[-1] == "film", "film lies on what the others have built: it comes last"
     for name, (bits, most) in kept.items():
         began = time.time()
         thinned(a.far, bits, most)

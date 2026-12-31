@@ -3,11 +3,17 @@
 Christmas Eve in a 90s/2000s suburb, walked alone. Started 2026-12-24 at 1:00, on branch `christmas`; `main` holds round two (tags `christmas-v1`, `-v2`, `-v4`; the third round went into the fourth). ROUND2.md says what came of his first walk, ROUND3.md what round three made more real, ROUND4.md what he marked on his second walk and what became of it, GRAN.md how the grandmother's house is laid out, STORIES.md who lives in which house. BRIEF.md says what it is and what Caden decided, PLAN.md how the
 parts fit together, README.md how to run, build and look.
 
+**Round five (2026-12-27, docs/ROUND5.md):** eight houses can be walked into (`ladder`, `grandmother`, `blue`, `couple`, `dark`, `engineer`, `candles`, `party`), every one with a back yard and a way out to it; walks are cleared; the camcorder has a lamp. How each house was thought: docs/houses/, out/v5/HOUSE/*.md. Not committed until he says so.
+
+**Round eight (from 2026-12-30, docs/ROUND8.md):** the last five houses. First `kids` (Santa) and `dinner` (the watcher), one story in two houses: docs/houses/friends.md. Then `den` and `icicles`, then `show`.
+
 ## What Caden has decided (2026-12-24)
 - Old incandescent colours are the point. 80% cozy, 20% uneasy. Deep blue night with a few orange lamps. Oval road, houses outside only, a park within, woods that lead back in.
 - Odd things: the power cut, and something overhead that never gets clear. **The house that keeps coming back changed waits until he says so.**
 - The camcorder is how one sees, by default; whether full screen or between bars is still open. It should keep getting more real.
-- Every house has a silent story. Three of them, `ladder`, `grandmother` (with its upstairs) and `blue`, can be walked into.
+- Every house has a silent story. By the end all thirteen shall be walked into, none of them rushed (2026-12-27). For now no further ones: the eight there are come first.
+- **Nobody is made to wait:** what changes answers to where one goes, never to a clock (docs/DEEDS.md).
+- A steady 60 frames a second comes before everything; a bigger download is fine.
 - Family photographs in frames are made with image generation: invented people, their faces blurred. Everything else stays free (CC0) or our own.
 - The night before December 25 he gave a free hand: Santa's "ho, ho, ho", the power going by itself once or twice, a little tree in the woods. About 10 ms a frame on his T550 is fine as long as 60 a second holds.
 - Everything reviewed by fresh eyes; Claude leads on design and speed, Neon gives second opinions.
@@ -25,7 +31,10 @@ parts fit together, README.md how to run, build and look.
 | Haze, far snow, flakes | `haze.ts`, `weather.ts`, `snow.ts`, `flurry.ts` |
 | What passes over | `omen.ts` |
 | Eyes; the camcorder; exposure, breath | `lens.ts`, `camcorder.ts`, `optics.ts`, `breath.ts` |
-| Where a body cannot go, by the height of its feet | `obstacles.ts` |
+| Where a body cannot go, by the height of its feet; where a face has no room; stairs as a slope | `obstacles.ts`, `headroom.ts`, `src/core/footing.ts` |
+| What answers to a visitor: doors that swing, things that come and go, a flash | `deeds.ts` (docs/DEEDS.md) |
+| The signalman's train; what hangs and turns; painted flowers that glow; light out of an opened door | `rail.ts`, `moving.ts` |
+| The camcorder's lamp, and what only it finds: reflectors, a doe's eyes | `torchAt` in `light.ts`, `solids.ts`, `eyes.ts` |
 | The second line of prints in the woods | `company.ts` |
 | Floors indoors; the zoom; the date on the tape | `floors.ts`, `zoom.ts`, `stamp.ts` |
 | Films and photographs | `src/core/film.ts`, `src/audio/film.ts`, `scripts/film.mjs`, `scripts/cut.mjs`, `film/` |
@@ -37,7 +46,7 @@ that is still moving. Another stops in the middle of the grandmother's lawn besi
 The snowman in the park looks at the houses. Once Santa has passed over, the cookies in the open house are eaten and three parcels lie by the little tree in the woods; in the middle of the woods somebody smaller may have walked beside one for a while.
 
 ## Speed (T550, 1680x945, walking, through the camcorder)
-4 to 6 ms on the street and in the park, 5 to 6 in the three houses, 6.8 to 8.4 in the middle of the woods; at the 95th percentile 10.8 at worst. A frame at 60 a second has 16.7. A minute of a visitor's walk with every key, power cut and flyover
+(Round four; for round five see ROUND5.md.) 4 to 6 ms on the street and in the park, 5 to 6 in the three houses, 6.8 to 8.4 in the middle of the woods; at the 95th percentile 10.8 at worst. A frame at 60 a second has 16.7. A minute of a visitor's walk with every key, power cut and flyover
 among it: 3,572 frames, 99 of 100 within 16.8 ms, the longest 50 (`scripts/smoke.mjs`). About 128 MB in `public/world`; Caden wants to be asked above 130. The list of places: `scripts/shoot.mjs` with `NAME=time@VIEW`.
 
 ## What blind reviewers said
@@ -60,6 +69,10 @@ All but the streamers were changed after that. Through the tape both found lampl
 First of all what Caden marks after his walk. Then the weak spots above; the recurring house, once he says the scene itself is good.
 
 ## Traps already paid for
+- The ground has light of its own: after new lamps out of doors run `tools/light/air.py`, then `things.py --all`, or snow that was built shines out of snow that was not.
+- A front doorway laid with snow is no floor to `src/audio/floors.ts` unless it is thin and in the doorway itself; without it a house is silent. The console says so.
+- `public/world/tex` must hold as many pictures as the palette has materials: new ones go at its END, and `pack.py` puts in a stand-in for what is not made yet.
+- A command an agent leaves running in the background dies with its turn.
 - `solids.ts` draws fronts only, `trees.ts` both sides: a leaf or twig that is one triangle needs winding toward where people stand, or a second face. A roof wound the wrong way is black.
 - Dark paint in the dark is a hole: doors at the back of a house need pale paint, not more light.
 - What the bake has not met cannot catch light: things of their own indoors get it from `light_at` in pack.py.

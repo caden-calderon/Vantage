@@ -1,0 +1,3 @@
+# Behind the houses
+Ideas and rules: docs/BACKYARDS.md. Shapes: `by_HOUSE.py` here, written like tools/props/yards2.py, each with `ASSETS = [function, ...]`; built by `PROPS_OUT=folder tools/blender.sh -b --factory-startup -P tools/props/build.py -- ASSET`.
+Places: `HOUSE.json`, `{"things": [[house, asset, x, z, yaw, scale?], ...], "prints": [{"who": "...", "way": [[x, z], ...], "size": 1.0, "ends": "stands | goes in | stops"}]}`, in the lot's own metres: x as in tools/houses, z out from the front, so behind the house z is below -8; the woods begin about z -20. The parent puts them into the plan, makes the prints and lights it all.

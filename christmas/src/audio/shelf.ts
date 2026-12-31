@@ -8,12 +8,14 @@ export interface Cut { at: number; for: number;
 
 export const MUSIC: Row[] = ['celesta', 'bowed'];
 /** Nobody needs these in the first minute: the inside of the house, what goes on behind windows, a far train. They come once the place itself can be heard. */
-export const LATER: Row[] = ['call', 'dog', 'bell', 'toll', 'piano', 'carpet', 'wood', 'lino', 'tile', 'concrete', 'wet', 'drip', 'fridge', 'blower', 'duct', 'creak', 'draft', 'monitor', 'runout', 'fire', 'static', 'party', 'rumble', 'steam', 'knock', 'icebox', 'kettle', 'ember', 'line', 'frost', 'glass'];
-export const AMBIENCE = (Object.keys(cuts) as Row[]).filter((r) => !MUSIC.includes(r) && !LATER.includes(r));
+export const LATER: Row[] = ['call', 'dog', 'bell', 'toll', 'piano', 'stirred', 'carpet', 'wood', 'lino', 'tile', 'concrete', 'wet', 'drip', 'fridge', 'blower', 'duct', 'creak', 'draft', 'monitor', 'runout', 'fire', 'static', 'rumble', 'steam', 'knock', 'icebox', 'kettle', 'ember', 'line', 'frost', 'glass', 'study', 'yard', 'meanwhile'];
+/** And these only for whoever comes near what makes them: they are asked for by name (Shelf.want). */
+export const RARE: Row[] = ['disc', 'band', 'tails', 'guests', 'machine', 'night', 'offhook', 'branch', 'tape', 'rails', 'caller'];
+export const AMBIENCE = (Object.keys(cuts) as Row[]).filter((r) => !MUSIC.includes(r) && !LATER.includes(r) && !RARE.includes(r));
 /** What is only ever heard dulled is kept at a lower rate: seven minutes of old records would take 80 MB otherwise. */
 const RATES: Partial<Record<Row, number>> = { song: 16000, talk: 16000, laugh: 16000, sting: 16000, horn: 16000, breeze: 16000, vent: 24000, bowed: 16000,
-  fridge: 16000, blower: 24000, draft: 16000, monitor: 16000, runout: 16000, fire: 16000, static: 16000, party: 16000, rumble: 8000,
-  steam: 24000, icebox: 16000, kettle: 16000, line: 16000, call: 16000, dog: 16000, bell: 24000, toll: 8000, piano: 24000 };
+  fridge: 16000, blower: 24000, draft: 16000, monitor: 16000, runout: 16000, fire: 16000, static: 16000, disc: 16000, band: 16000, guests: 24000, machine: 16000, night: 16000, offhook: 16000, tape: 16000, branch: 16000, study: 24000, yard: 24000, rumble: 8000,
+  steam: 24000, icebox: 16000, kettle: 16000, line: 16000, call: 16000, dog: 16000, bell: 24000, toll: 8000, piano: 24000, stirred: 8000, meanwhile: 24000, rails: 24000, breath: 24000, caller: 16000 };
 
 /** The recordings: fetched early, decoded when there is something to play them on. */
 export class Shelf {
@@ -40,6 +42,14 @@ export class Shelf {
       // Decoded once is enough: the packed file can go.
       this.files.set(row, Promise.resolve(new ArrayBuffer(0)));
     }));
+  }
+
+  private wanted = new Set<Row>();
+  /** Fetches and unpacks it behind what plays, once; it is there when it is there. */
+  want(ctx: BaseAudioContext, row: Row): void {
+    if (this.wanted.has(row) || this.buffers.has(row)) return;
+    this.wanted.add(row);
+    this.decode(ctx, [row]).catch((e: unknown) => console.error('A sound is missing:', e));
   }
 
   cuts(row: Row): Cut[] { return cuts[row]; }

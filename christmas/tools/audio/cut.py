@@ -15,8 +15,14 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import band as players
 import made
+import booth
+import breaths
 import numpy as np
+import rails
+import santa
+import voices
 from scipy.ndimage import uniform_filter1d
 from scipy.signal import butter, fftconvolve, sosfiltfilt
 
@@ -29,7 +35,7 @@ GAP = 0.08
 FREESOUND = {
     "559459": 2679905, "613849": 9250976, "419708": 2247456, "773740": 13973196, "500556": 10752666,
     "181252": 499617, "719961": 2247456, "512741": 2587400, "448391": 2294740, "850705": 9616576,
-    "172404": 2814100, "732880": 1544275, "387896": 2341984, "320479": 4834203, "434841": 1738686, "574427": 97550, "841541": 6998158,
+    "172404": 2814100, "732880": 1544275, "387896": 2341984, "320479": 4834203, "434841": 1738686, "574427": 97550, "574665": 97550, "483338": 2524442, "344433": 3278936, "513776": 1654547, "320912": 2636846, "71273": 71257, "856380": 10427641, "383774": 7146007, "535629": 2535988, "481935": 2524442, "495645": 1380624, "841541": 6998158,
     "637566": 612689, "339322": 1154439, "139970": 968325, "131599": 823769, "637546": 612689, "698992": 4452941,
     # The camcorder.
     "118210": 2043421, "104816": 71257, "762652": 720593, "447889": 1637116, "676889": 7680896,
@@ -40,7 +46,14 @@ FREESOUND = {
     # The grandmother's house.
     "413475": 7723777, "104370": 179538, "144267": 2580450, "500545": 2535988, "471160": 9938764, "727387": 14889307,
     # Who calls from up there, a dog that hears the street go dark, and what the frost does to trees.
-    "172302": 3032944, "516904": 2247456, "164472": 2104797, "221174": 2121868, "456433": 3902754, "481969": 10201334,
+    "876604": 19482572,
+    # The party, the teachers, the back yards and the lamp on the camcorder.
+    "775018": 13973196, "389425": 5103176, "452571": 612689, "581669": 7807217, "791970": 7813, "410559": 7122722, "540889": 4844765, "425467": 4437940, "750171": 5109200, "323626": 5503971, "346776": 5690194, "137393": 2507354,
+    # A man who breathes, others who run, cough and sniff.
+    "371173": 3706809, "427365": 2188, "538870": 6801313, "701403": 5289203, "125418": 2268347, "412854": 7386498, "445975": 9159316,
+    # A tin train pushed over its track.
+    "335376": 1433145,
+    "555191": 4474247, "465053": 3765329, "862995": 15375955, "733608": 2853872, "369982": 1196518, "626660": 10360787, "516904": 2247456, "164472": 2104797, "221174": 2121868, "456433": 3902754, "481969": 10201334,
 }
 # Items of archive.org, and the file in each.
 SONGS = {
@@ -249,19 +262,134 @@ def even(x: np.ndarray, target: float, band: tuple[float, float]) -> np.ndarray:
     return x * 10 ** ((target - float(level(passband(x, list(band), "band"), 200).max())) / 20)
 
 
-def calling() -> list[np.ndarray]:
-    """Two short ones and a long one, out of a real chest, slower than they were called: near, as the air under the clouds leaves them, and then as the woods give them back."""
+LAUGHS = [("876604", 56.9, 1.85), ("876604", 0.42, 2.5), ("876604", 25.75, 2.2), ("876604", 88.45, 1.95)]
+"""Three, five, two and a long one, and five that run down: no two flights need call alike."""
+BODY = {"rate": 0.6, "size": 0.87, "chest": 0.45, "breath": 0.2, "press": 6}
+
+
+def calling(laughs: list[tuple[str, float, float]] = LAUGHS, body: dict[str, float] = BODY) -> list[np.ndarray]:
+    """Whole laughs of one big old man: as they come down through a hundred metres of snow, and then as the woods give them back."""
     near, late = [], []
-    for i, (a, b, slower) in enumerate(((0.065, 0.26, 0.6), (0.365, 0.6, 0.62), (0.685, 1.36, 0.78))):
-        x = fade(passband(load("172302", a, b - a), [82, 2400], "band"), 0.012, 0.05)
-        raw = subprocess.run(["ffmpeg", "-v", "error", "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", "-", "-af", f"atempo={slower}", "-f", "f32le", "-"], input=x.astype(np.float32).tobytes(), capture_output=True, check=True).stdout
-        x = fade(np.frombuffer(raw, np.float32).astype(np.float64)[:, None], 0.045, 0.12)
-        around = scattered(x, 0.06, 1100, i)
-        soft = 0.75 * around
+    for i, (name, start, length) in enumerate(laughs):
+        x = fade(santa.laugh(load(name, start, length)[:, 0], **body, seed=80 + i)[:, None], 0.02, 0.12)
+        x = passband(x, 62, "high")
+        around = scattered(x, 0.05, 1800, i)
+        soft = 0.16 * around
         soft[: len(x)] += x
-        near.append(even(fade(soft, 0.01, 0.2), -22, (85, 1500)))
-        late.append(even(scattered(x, 0.42, 620, 20 + i), -22, (85, 1500)))
+        near.append(even(fade(soft, 0.01, 0.2), -17, (85, 1500)))
+        late.append(even(scattered(x, 0.42, 720, 20 + i), -22, (85, 1500)))
     return near + late
+
+
+PARTY = ROOT / "out/audio/band"
+
+
+def dance(which: str) -> np.ndarray:
+    """The tune at the party, from its beginning to its beginning (tools/audio/band.py). Its parts are kept, since they take a few minutes."""
+    missing = [n for n in players.PARTS if not (PARTY / f"{n}.npy").exists()]
+    if missing:
+        players.make(missing, PARTY)
+    x = players.mix(PARTY)[which][:, None]
+    return seam(np.tanh(x / np.percentile(np.abs(x), 99.95) * 1.1), -21)
+
+
+def guests() -> list[tuple[str, np.ndarray]]:
+    """What has just been touched at the party: a pan, its lid going round until it lies, ice in a tub, a glass, a chair; and the photographer's lamp with its whine, and the motor that pushes a picture out."""
+    out = [("pan", x) for x in pieces("389425", [(3.26, 3.95)], 90, 0.002, 0.25, -24)] + [("lid", x) for x in pieces("775018", [(11.2, 16.0)], 160, 0.003, 0.5, -27)]
+    out += [("ice", x) for x in pieces("452571", [(0.93, 1.6), (2.7, 3.3), (4.15, 4.8), (7.0, 7.85), (10.17, 10.8)], 200, 0.003, 0.2, -27)]
+    out += [("glass", x) for x in pieces("581669", [(2.22, 2.7), (7.47, 8.05), (11.2, 11.7)], 130, 0.002, 0.2, -28)] + [("chair", x) for x in pieces("791970", [(8.1, 9.1)], 80, 0.05, 0.3, -27)]
+    flash = pieces("410559", [(0.0, 2.6)], 120, 0.001, 0.3, -25)[0]
+    # The pop is the photograph; the whine after it is only the lamp getting its breath back.
+    flash = passband(flash, 6500, "low", 1) * (0.1 + 0.9 * np.exp(-np.arange(len(flash)) / SR / 0.06))[:, None]
+    return [*out, ("flash", flash)] + [("motor", x) for x in pieces("540889", [(14.8, 16.75)], 120, 0.01, 0.08, -26)]
+
+
+def study() -> list[tuple[str, np.ndarray]]:
+    """The two teachers': leaves turned, half a second of a nib, a tall clock (an old one at a little over half its speed: a longer pendulum in a larger case), and the bookcase."""
+    out = [("page", x) for x in pieces("425467", [(6.95, 8.35), (21.6, 23.0), (27.7, 29.1)], 180, 0.05, 0.2, -30)] + [("pen", x) for x in pieces("750171", [(44.08, 44.83)], 900, 0.01, 0.02, -30)]
+    old = passband(load("323626"), 420, "high", 3)[:, 0]
+    for what, a, b in (("tick", 5.03, 5.42), ("tock", 5.45, 5.98)):
+        x = old[int(a * SR) : int(b * SR)]
+        x = np.interp(np.arange(0, len(x) - 1, 0.56), np.arange(len(x)), x)[:, None]
+        # Behind it a case of oak as tall as a man.
+        ring = np.arange(int(0.2 * SR)) / SR
+        wood = sum(m * np.exp(-ring / d) * np.sin(2 * np.pi * f * ring) for f, d, m in ((142, 0.035, 1.0), (231, 0.022, 0.6), (388, 0.012, 0.35)))
+        body = fftconvolve(x[:, 0], wood)[: len(x)][:, None]
+        out.append((what, even(fade(x + body * 0.9 * np.abs(x).max() / np.abs(body).max(), 0.001, 0.15), -27, (100, 3000))))
+    n = int(4.3 * SR)
+    door = np.zeros((n, 1))
+
+    def lay(x: np.ndarray, at: float, loud: float) -> None:
+        i = int(at * SR)
+        x = x[: n - i] / np.abs(x).max() * 10 ** (loud / 20)
+        door[i : i + len(x)] += x
+
+    # A catch lets go; three hundred books begin to move on one small wheel; oiled iron gives a little; and wood comes to rest on felt.
+    lay(pieces("555191", [(12.42, 12.85)], 120, 0.002, 0.2, -26)[0], 0.0, -9)
+    roll = passband(load("346776", 39.3, 3.6), [60, 1500], "band")
+    lay(fade(roll, 0.7, 1.0), 0.35, -8)
+    creak = load("137393", 8.1, 0.95)
+    creak = np.interp(np.arange(0, len(creak) - 1, 0.55), np.arange(len(creak)), creak[:, 0])[:, None]
+    lay(fade(passband(creak, [180, 2600], "band"), 0.15, 0.6), 0.9, -13)
+    lay(fade(passband(load("346776", 51.35, 0.7), [50, 420], "band"), 0.02, 0.4), 3.35, -6)
+    return [*out, ("case", even(fade(door, 0.002, 0.3), -24, (90, 2000)))]
+
+
+def yard() -> list[tuple[str, np.ndarray]]:
+    """Behind the houses. The wind on the wires of an old piano's frame: nobody strikes them, so they swell; low ones of the Knight, pulled down to where he keeps them. Paper that shakes, a rope, a chain, ice that gives, and the switch of a lamp."""
+    out: list[tuple[str, np.ndarray]] = []
+    for name in ("vl1_rr1_C#1", "vl1_rr1_G0", "vl1_rr1_D#1"):
+        x = load(f"{KNIGHT}{name}.wav", 0, 9)
+        x = passband(passband(x, 1700, "low"), 45, "high")
+        t = np.arange(len(x)) / SR
+        # The wind does not let go at once either; a second wire beside it is not quite in tune.
+        slow = np.interp(np.arange(0, len(x) - 1, 1.0021), np.arange(len(x)), x[:, 0])
+        y = x[: len(slow), 0] + 0.7 * slow
+        y *= (1 - np.exp(-((t[: len(y)] / 0.9) ** 2))) * (1 + 0.8 * np.clip(t[: len(y)] / 3, 0, 1))
+        out.append(("harp", even(fade(y[:, None], 0.05, 3.5), -27, (60, 1200))))
+    out += [("paper", x) for x in pieces("465053", [(9.1, 10.6), (11.1, 12.7), (15.1, 15.6)], 250, 0.12, 0.35, -29)]
+    rope = passband(load("862995"), [500, 6000], "band")
+    for a, b in ((15.9, 16.32), (18.78, 19.2), (14.42, 14.85)):
+        x = rope[int(a * SR) : int(b * SR), 0]
+        out.append(("rope", even(fade(np.interp(np.arange(0, len(x) - 1, 0.5), np.arange(len(x)), x)[:, None], 0.03, 0.12), -28, (250, 3000))))
+    out += [("chain", x) for x in pieces("733608", [(2.15, 2.65), (3.95, 4.75), (0.2, 1.2)], 300, 0.02, 0.2, -29)]
+    out += [("crack", x) for x in pieces("369982", [(0.47, 0.7), (1.22, 1.42), (1.92, 2.1), (5.43, 5.62)], 90, 0.001, 0.12, -26)]
+    return out + [("on", x) for x in pieces("626660", [(6.49, 6.63)], 700, 0.001, 0.04, -27)] + [("off", x) for x in pieces("626660", [(4.2, 4.42)], 700, 0.001, 0.05, -28)]
+
+
+def told(name: str, a: float, b: float, high: float, fall: float, target: float) -> np.ndarray:
+    """A stretch of a sound that was asked for in words (effects.py), where no recording said what it was."""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(a), "-t", str(b - a), "-i", voices.TAKES / f"fx_{name}.mp3", "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"], capture_output=True, check=True).stdout
+    x = fade(passband(np.frombuffer(raw, np.float32).astype(np.float64)[:, None], high, "high"), 0.003, fall)
+    return x * 10 ** ((target - presence(x)) / 20)
+
+
+def meanwhile() -> list[tuple[str, np.ndarray]]:
+    """In the girl's house, in the room one has just left: paper folded over, scissors laid down, a finger that draws on wet glass (a ring, and a stroke), foil lifted off a plate."""
+    out = [("paper", x) for x in pieces("344433", [(3.92, 4.95), (15.14, 16.6)], 160, 0.04, 0.25, -27)] + [("scissors", x) for x in pieces("513776", [(3.7, 4.2)], 90, 0.003, 0.2, -27)]
+    out += [("finger", x) for x in pieces("320912", [(25.02, 25.98), (23.08, 23.6)], 500, 0.02, 0.06, -28, 9000)]
+    # At the young couple's: a mallet with a sock over its head, a bolt laid in a tin, a mug.
+    there = [("mallet", x) for x in pieces("535629", [(8.485, 8.86), (8.91, 9.4)], 70, 0.001, 0.2, -27, 3200)] + [("bolt", x) for x in pieces("481935", [(6.16, 6.62)], 250, 0.004, 0.12, -30)] + [("mug", x) for x in pieces("495645", [(0.0, 0.3)], 110, 0.002, 0.1, -29)]
+    # In rooms with next to nothing in them, and heard from another one: more of the room than of the thing.
+    bare = players.room(0.75, 2600, [(0.0083, 0.5), (0.0131, -0.45), (0.0194, 0.4), (0.0272, 0.3)], 96)[:, None]
+    for what, x in there:
+        dry = np.concatenate([x, np.zeros((int(0.7 * SR), 1))])
+        wet = fftconvolve(x, bare, axes=0)[: len(dry)]
+        y = (0.9 if what == "mallet" else 0.5) * dry
+        y[: len(wet)] += wet
+        out.append((what, even(fade(y, 0.002, 0.3), -27, (150, 5000))))
+    # Overhead at the signalman's: a blanket, and the springs under whoever has turned over.
+    out += [("blanket", x) for x in pieces("856380", [(56.9, 60.7)], 90, 0.3, 0.6, -28)] + [("springs", x) for x in pieces("383774", [(17.3, 20.1)], 60, 0.08, 0.5, -27, 2600)]
+    out.append(("door", told("door_v3_3", 0.0, 2.88, 90, 0.5, -27)))
+    return out + [("foil", x) for x in pieces("71273", [FOIL], 160, 0.03, 0.4, -27)]
+
+
+FOIL = (8.7, 9.95)
+
+
+def named(name: str, cuts: list[tuple[str, np.ndarray]], rate: int) -> list[dict]:
+    # A blow is all peak: it is turned down until it fits, and said louder where it is played.
+    return write(name, [x * min(1, 0.85 / np.abs(x).max()) for _, x in cuts], rate, [{"what": w} for w, _ in cuts])
 
 
 def frost() -> list[np.ndarray]:
@@ -345,9 +473,7 @@ def main() -> None:
         "scuff": lambda: write("scuff", pieces("500556", [(10.75, 11.5), (11.5, 12.2), (11.95, 12.7)], 120, 0.12, 0.35, -26), 88),
         "cloth": lambda: write("cloth", pieces("448391", [(21.7, 22.9), (23.85, 24.95), (25.4, 26.1), (28.0, 28.45), (28.5, 29.1), (30.1, 30.85)], 180, 0.08, 0.2, -26)
                                + pieces("850705", [(1.2, 1.9), (2.3, 2.9), (3.4, 4.0), (4.0, 4.7), (6.4, 7.0), (8.4, 9.1)], 180, 0.12, 0.25, -26), 72),
-        "breath": lambda: write("breath", pieces("512741", [(0.12, 1.14), (2.5, 3.52), (4.84, 5.86), (7.1, 8.26), (9.42, 10.54)], 170, 0.12, 0.3, -26)
-                                + pieces("512741", [(1.2, 2.56), (3.56, 4.9), (5.92, 7.18), (8.32, 9.5), (10.64, 11.6)], 170, 0.03, 0.5, -26), 72,
-                                [{"in": i < 5} for i in range(10)]),
+        "breath": lambda: (lambda all_: write("breath", [x for _, x in all_], 40, [w for w, _ in all_]))(breaths.row()),
         # The air.
         "hush": lambda: write("hush", [loop("719961", 60, 31, 120, -33)], 128),
         "flakes": lambda: write("flakes", [seam(made.flakes(19), -40)], 56),
@@ -363,7 +489,8 @@ def main() -> None:
         "clock": lambda: write("clock", pieces("434841", [(i + 0.665, i + 0.9) for i in (10, 11, 12, 14, 25, 26, 28, 30, 32, 34)], 300, 0.004, 0.06, -30), 56),
         "swing": lambda: write("swing", pieces("320479", [(1.62, 2.3), (4.3, 4.95), (14.33, 14.95), (16.78, 17.45), (19.27, 19.98), (0.42, 0.9), (2.97, 3.4), (8.0, 8.42), (13.05, 13.45)], 480, 0.06, 0.16, -26, 7500), 56,
                                  [{"back": i > 4} for i in range(9)]),
-        "lap": lambda: write("lap", [seam(made.lap(passband(load("698992", 4, 19), 260, "high")), -30)], 56),
+        "lap": lambda: write("lap", [seam(rails.park()[:, None], -30)], 56),
+        "rails": lambda: write("rails", [seam(x[:, None], -30) for x in rails.signalman().values()], 56, [{"what": w} for w in ("shelf", "bridge", "trestle")]),
         "horn": lambda: write("horn", pieces("574427", [(0.42, 7.6)], 190, 0.05, 0.7, -24, 1500) + pieces("841541", [(2.1, 7.4), (11.25, 14.2), (15.4, 18.0), (18.6, 21.9)], 190, 0.08, 1.2, -24, 1500), 32),
         "sleigh": lambda: write("sleigh", [seam(shake("Sleigh Bells/sleighbell1_shake1.wav", 0.7, 3.0), -30), seam(shake("Sleigh Bells/sleighbell2_shake1.wav", 0.9, 3.6), -30)], 72),
         "power": lambda: write("power", [made.thump(), *pieces("139970", [(1.33, 1.9)], 40, 0.002, 0.25, -20), *pieces("131599", [(0.29, 1.1)], 40, 0.004, 0.4, -20),
@@ -402,18 +529,36 @@ def main() -> None:
                                 [{"what": "tick"}] * 7 + [{"what": "fall"}] * 3),
         "line": lambda: write("line", [seam(made.line(), -38)], 32),
         # What passes over in the night, who hears it, and the woods: the frost in the trunks, glass balls that touch, snow on a warm bulb.
-        "call": lambda: write("call", calling(), 40, [{"what": w} for w in ("near",) * 3 + ("late",) * 3]),
+        "call": lambda: write("call", calling(), 48, [{"what": w} for w in ("near", "late") for _ in LAUGHS]),
+        # The party, that is always next door.
+        "disc": lambda: write("disc", [dance("record")], 56),
+        "band": lambda: write("band", [dance("band")], 48),
+        "tails": lambda: named("tails", [(w, x[:, None]) for w, x in players.tails()], 48),
+        "guests": lambda: named("guests", guests(), 56),
+        "study": lambda: named("study", study(), 56),
+        "yard": lambda: named("yard", yard(), 48),
         "bell": lambda: write("bell", bell(), 56, [{"what": w} for w in ("ring",) * 3 + ("last", "late")]),
         "piano": lambda: write("piano", tuning(), 64, [{"what": w} for w in ("high", "low", *("blow",) * 4, "under")]),
+        "stirred": lambda: write("stirred", [even(x, -24, (80, 1500)) for x in made.stirred()], 40),
+        "meanwhile": lambda: named("meanwhile", meanwhile(), 48),
         "toll": lambda: write("toll", toll(), 22),
         "dog": lambda: write("dog", pieces("516904", [(0.47, 1.35), (2.04, 2.68), (2.68, 3.6), (4.02, 4.95), (5.52, 6.4), (7.87, 8.9)], 240, 0.02, 0.4, -26, 2600), 32),
         "frost": lambda: write("frost", frost(), 48),
         "glass": lambda: write("glass", made.balls() + made.flakes_on_glass(), 64, [{"what": "ball"}] * 7 + [{"what": "tick"}] * 6),
+        # An answering machine in the quiet man's kitchen, and a radio in the young couple's.
+        "machine": lambda: named("machine", voices.machine(lambda n, a, b: fade(passband(load(n, a, b - a), 120, "high"), 0.003, 0.03), footsteps("559459", 0, 45, 14, (0.3, 0.6))[2:4]), 40),
+        # The payphone: its receiver taken off, and who is on the line.
+        "caller": lambda: named("caller", [("lift", pieces("483338", [(5.84, 6.6)], 160, 0.004, 0.08, -26)[0]),
+                                           ("line", booth.line(load, KNIGHT, pieces("434841", [(i + 0.665, i + 0.9) for i in (10, 11, 12, 14)], 300, 0.004, 0.06, -30), footsteps("798870", 0, 19, 12, (0.12, 0.6), 25, 60, target=-30), pieces("483338", [(22.38, 22.95)], 120, 0.003, 0.05, -26)[0])[:, None])], 40),
+        # The grandmother's receiver, off its hook; and a branch line that is not there any more, on the signalman's radio.
+        "offhook": lambda: named("offhook", voices.offhook(), 32),
+        "branch": lambda: named("branch", voices.branch(), 32),
+        "tape": lambda: named("tape", voices.tape(lambda n, a, b: fade(passband(load(n, a, b - a), 120, "high"), 0.003, 0.03)), 32),
+        "night": lambda: named("night", voices.radio(), 28),
         # Behind other people's windows.
         "runout": lambda: write("runout", [turning("838458", 20, 7, 110, -36)], 40),
         "fire": lambda: write("fire", [loop("382616", 9, 24, 130, -33, 1, 7000)], 40),
         "static": lambda: write("static", [chain("721495", [(0.4, 6.8)], 1.0, 200, -34)], 32),
-        "party": lambda: write("party", [seam(made.party(), -22)], 20),
         # A freight train miles off, without its horn.
         "rumble": lambda: write("rumble", [loop("451212", 97, 36, 28, -44, 1, 260)], 20),
         # The music.
@@ -443,4 +588,5 @@ def shake(path: str, start: float, length: float) -> np.ndarray:
     return body
 
 
-main()
+if __name__ == "__main__":
+    main()

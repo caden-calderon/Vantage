@@ -7,7 +7,9 @@ Object.assign(globalThis, { document: { addEventListener: none, pointerLockEleme
 const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } });
 const { Obstacles } = await server.ssrLoadModule('/src/world/obstacles.ts'), { Floors } = await server.ssrLoadModule('/src/world/floors.ts'), { Walker } = await server.ssrLoadModule('/src/core/walker.ts'), { PerspectiveCamera } = await server.ssrLoadModule('three/webgpu');
 const raw = gunzipSync(readFileSync(new URL('../public/world/world.crate', import.meta.url))), head = JSON.parse(raw.subarray(4, 4 + raw.readUInt32LE(0)).toString())[''];
-const floors = new Floors(head.floors, head.lots), blocks = new Obstacles(head.solids), ground = { height: (x, z, y) => floors.at(x, z, y)?.y ?? 0, confine: (p) => blocks.confine(p, 1) };
+const { Headroom } = await server.ssrLoadModule('/src/world/headroom.ts'), { openCrate } = await server.ssrLoadModule('/src/world/crate.ts');
+globalThis.fetch = async () => new Response(readFileSync(new URL('../public/world/world.crate', import.meta.url)));
+const rooms = new Headroom({ head, crate: await openCrate('world') }), floors = new Floors(head.floors, head.lots), blocks = new Obstacles(head.solids), ground = { height: (x, z, y) => floors.at(x, z, y)?.y ?? 0, confine: (p) => { for (let k = 0; k < 3; k++) { blocks.confine(p, 1); if (!rooms.clear(p)) break; } }, clear: (p) => { blocks.clear(p); rooms.clear(p); } };
 const lot = head.lots.find((l) => l.name === 'grandmother'), c = Math.cos(lot.yaw), s = Math.sin(lot.yaw), at = (x, y) => [lot.x + x * c - y * s, lot.z - x * s - y * c], back = (p) => { const dx = p.x - lot.x, dz = p.z - lot.z; return [dx * c - dz * s, -(dx * s + dz * c)].map((v) => v.toFixed(2)).join(','); };
 let ok = true;
 // Kit x, y: the foot of the stairs, their head, into the girls' room, the boys', and back down to the door.

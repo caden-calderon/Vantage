@@ -580,16 +580,19 @@ def details(k: Skeleton, near: Heap, far: Heap, dark: Slivers, white: Slivers, d
     s, rng = k.s, np.random.default_rng(k.s.seed + 51)
     kind = s.kind
     thick = [i for i in range(k.old) if k.p[i][2] > max(1.4, s.low * 0.5) and k.r[i] > 0.03 and k.parent[i] >= 0]
-    for _ in range(s.stubs if thick else 0):
-        i = int(rng.choice(thick))
+    # A birch sheds its dead twigs low down and leaves no pegs; what is left higher up is thin, dark, broken, and points up as it grew.
+    birch = kind == "birch"
+    high_ = [i for i in thick if k.p[i][2] > 3.0] if birch else thick
+    for _ in range((max(1, s.stubs // 2) if birch else max(1, round(s.stubs * 0.7))) if high_ else 0):
+        i = int(rng.choice(high_))
         d = unit(k.p[i] - k.p[k.parent[i]])
         o = unit(np.cross(d, rng.normal(size=3)))
-        go = unit(o + d * rng.uniform(0.2, 0.9))
-        r = float(k.r[i]) * rng.uniform(0.18, 0.42)
-        long = r * rng.uniform(3, 14) + 0.05
-        p = np.array([k.p[i], k.p[i] + go * (k.r[i] + long * 0.4), k.p[i] + unit(go + rng.normal(0, 0.18, 3)) * (k.r[i] + long)])
-        w = np.array([r * 1.35, r * 1.05, r * 0.85])
-        limb(near, p, w, RIDGED if kind != "dead" else "wood_raw", colour("maple" if kind != "dead" else kind, w), 6)
+        go = unit(o + d * rng.uniform(0.7, 1.5))
+        r = min(0.011, float(k.r[i]) * 0.2) if birch else float(k.r[i]) * rng.uniform(0.13, 0.3)
+        long = r * rng.uniform(6, 16) + 0.05
+        p = np.array([k.p[i], k.p[i] + go * (k.r[i] + long * 0.4), k.p[i] + unit(go + UP * 0.25 + rng.normal(0, 0.18, 3)) * (k.r[i] + long)])
+        w = np.array([r * 1.35, r * 1.0, r * 0.7])
+        limb(near, p, w, RIDGED if kind != "dead" else "wood_raw", colour("maple" if kind != "dead" else kind, w) * (0.55 if birch else 0.8), 6)
         e = unit(p[2] - p[1])
         # Broken, not sawn: pale splinters.
         for j in range(5):
@@ -680,20 +683,21 @@ def skin(k: Skeleton, near: Heap, drawn: list) -> None:
                     patch(x - 0.02, b, 0.05 + 3.2 * w, 0.025 + 1.4 * w, 0.03 + 1.6 * w, black)
             for _ in range(9):
                 patch(base + 0.45 + rng.exponential(0.5), rng.uniform(0, 6.28), rng.uniform(0.04, 0.09), rng.uniform(0.03, 0.10), 0.0, black)
-            for _ in range(15):
-                at, a, tall, turn = base + rng.uniform(0.5, 2.7), rng.uniform(0, 6.28), rng.uniform(0.015, 0.05), rng.choice([-1, 1])
+            # Shavings, thin and close: what lifts by a hand's breadth reads as a peg.
+            for _ in range(6):
+                at, a, tall, turn = base + rng.uniform(0.5, 2.9), rng.uniform(0, 6.28), rng.uniform(0.008, 0.022), rng.choice([-1, 1])
                 w = float(np.interp(at, long, r))
-                long_ = rng.uniform(0.05, 0.15)
+                long_ = rng.uniform(0.035, 0.085)
                 pts = []
                 for t in np.linspace(0, 1, 6):
                     # Off the trunk, and round upon itself.
                     q, o = on(at, a + turn * long_ * min(t, 0.45) / w, 0.0)
                     x = np.cross(UP, o) * turn
                     loose = max(0.0, t - 0.25) / 0.75
-                    ring = long_ * 0.3
+                    ring = long_ * 0.09
                     q = q + o * ring * (1 - np.cos(loose * 3.6)) + x * ring * np.sin(loose * 3.6) * 0.9
                     pts.append(np.stack([q, q + UP * tall * (1 - 0.5 * t) + o * 0.004]))
-                peel.append((np.array(pts).reshape(-1, 3), quads(6, 2), np.repeat(np.array([[0.60, 0.55, 0.47], [0.52, 0.40, 0.29], [0.36, 0.2, 0.12]])[[0, 0, 0, 1, 1, 2]], 2, 0)))
+                peel.append((np.array(pts).reshape(-1, 3), quads(6, 2), np.repeat(np.array([[0.46, 0.41, 0.34], [0.34, 0.24, 0.16], [0.20, 0.12, 0.08]])[[0, 0, 0, 1, 1, 2]], 2, 0)))
     flat.put(near, "bark_maple")
     for v, f, c in peel:
         near.put(v, f, "plaster", np.array([tint("plaster", q) for q in c]))

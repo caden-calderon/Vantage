@@ -1,4 +1,4 @@
-import { BufferGeometry, Float32BufferAttribute, Frustum, Matrix4, Mesh, NodeMaterial, PerspectiveCamera, RenderPipeline, Scene, Vector2, type Vector3, type WebGPURenderer } from 'three/webgpu';
+import { BufferGeometry, Float32BufferAttribute, Frustum, Matrix4, Mesh, NodeMaterial, PerspectiveCamera, RenderPipeline, Scene, Vector2, Vector3, type WebGPURenderer } from 'three/webgpu';
 import { pass, positionGeometry, rtt, sampler, screenCoordinate, screenUV, texture, texture3D, vec4 } from 'three/tsl';
 import type { Look } from '../core/gaze';
 import { Glow, deviceOf } from '../core/glow';
@@ -6,6 +6,8 @@ import type { Ground, Step } from '../core/walker';
 import { Bulbs } from './bulbs';
 import { Company } from './company';
 import type { World } from './data';
+import { type Deed, Deeds } from './deeds';
+import { Hill } from './hill';
 import { cloud, clumps, veilTile } from './flurry';
 import { Floors, type Surface } from './floors';
 import { GroundMesh } from './ground';
@@ -19,6 +21,7 @@ import { Moving } from './moving';
 import { Obstacles } from './obstacles';
 import { Omen } from './omen';
 import { Optics, type Visitor } from './optics';
+import { Headroom } from './headroom';
 import { Power } from './power';
 import { Prints } from './prints';
 import { Smoke } from './smoke';
@@ -35,13 +38,17 @@ export const SHOTS: Record<string, [number, number, number, number]> = {
   hill: [9, -9, 2.6, -0.05], down: [20, 33, 1.0, -0.7], lamp: [2, 41, 0.5, 0.2], dark: [-18, 40, 2.9, 0.05],
 };
 
+/** The camcorder's lamp against a table lamp, a metre before it and all in one direction. */
+const LAMP = 0.075;
+/** How many of those a photographer's flash is. */
+const FLASH = 14;
 /** Extinction per metre on the street. */
 const CLEAR = 0.0105;
 
 interface Scaled { setResolutionScale(k: number): unknown }
 
 export class Christmas {
-  readonly camera = new PerspectiveCamera(62, 1, 0.06, 260);
+  readonly camera = new PerspectiveCamera(62, 1, 0.05, 260);
   readonly view = createView();
   readonly optics = new Optics();
   readonly power: Power;
@@ -55,8 +62,11 @@ export class Christmas {
   private trees: Trees;
   private bulbs: Bulbs;
   private moving: Moving;
+  private hill: Hill;
   private snow!: Snowfall;
+  readonly deeds: Deeds;
   private blocks: Obstacles;
+  private rooms: Headroom;
   private floors: Floors;
   /** 0 outside, 1 well inside a house: what ears go by. */
   inside = 0;
@@ -79,25 +89,35 @@ export class Christmas {
   /** Pictures drawn so far. */
   private drawn = 0;
 
-  constructor(private renderer: WebGPURenderer, quality: Quality, world: World) {
+  constructor(private renderer: WebGPURenderer, quality: Quality, private world: World) {
     this.road = world.head.road.line;
     this.power = new Power(world);
     this.light = createLight(world, this.power);
     this.prints = new Prints(world.head);
     this.land = new GroundMesh(this.view, world, this.light, this.prints);
     this.mirrors = new Mirrors(deviceOf(renderer), placesOf(world));
-    this.solids = new Solids(this.view, world, this.light, this.power, this.optics.state, this.land.snow, this.optics.look, this.mirrors);
+    this.deeds = new Deeds(world);
+    this.deeds.onDeed = (lot, name, deed) => { if (deed?.flash) this.flash(deed); this.onDeed(lot, name); };
+    this.solids = new Solids(this.view, world, this.light, this.power, this.optics.state, this.land.snow, this.optics.look, this.mirrors, this.deeds);
     this.trees = new Trees(this.view, world, this.light, this.land.snow);
     this.bulbs = new Bulbs(this.view, world, this.power, this.land.ice, this.optics.state);
     this.moving = new Moving(this.view, world, this.light, this.power);
-    this.blocks = new Obstacles(world.head.solids);
+    this.moving.opened = (lot) => this.deeds.opened(lot);
+    this.moving.done = (what) => this.deeds.has(what);
+    this.blocks = new Obstacles(world.head.solids, (what) => this.deeds.has(what));
+    this.rooms = new Headroom(world);
     this.floors = new Floors(world.head.floors ?? [], world.head.lots);
     this.omen = new Omen(this.view, world);
-    this.omen.onGone = () => { this.moving.visited(); this.onGone(); };
-    this.scene.add(this.omen.group, this.solids.scene, this.trees.scene, ...this.land.meshes, this.bulbs.sparks, this.bulbs.glass, this.bulbs.mirrored, this.moving.group);
+    this.hill = new Hill(this.view, world);
+    this.omen.onGone = () => { this.moving.visited(); this.deeds.flown(); this.onGone(); };
+    this.scene.add(this.omen.group, this.solids.scene, this.trees.scene, ...this.land.meshes, this.bulbs.sparks, this.bulbs.glass, this.bulbs.mirrored, this.moving.group, this.hill.mesh);
     this.ground = {
       height: (x, z, y) => this.floors.at(x, z, y)?.y ?? this.land.height(x, z) + 0.02 * this.land.under(x, z).packed,
-      confine: (p) => this.blocks.confine(p, this.floors.indoors(p.x, p.z) ? 1 : this.inside),
+      confine: (p) => {
+        // A wall may push one back under the slope, and the slope against the wall.
+        for (let k = 0; k < 3; k++) { this.blocks.confine(p, this.floors.indoors(p.x, p.z) ? 1 : this.inside); if (!this.rooms.clear(p)) break; }
+      },
+      clear: (p) => { this.blocks.clear(p); this.rooms.clear(p); },
       wrap: (p) => { const [x, z] = wrap(p); if (x || z) { this.optics.shift(x, z); this.omen.shift(x, z); } },
       sight: (p, yaw, pitch) => this.blocks.sight(p, yaw, pitch),
     };
@@ -155,10 +175,12 @@ export class Christmas {
 
   /** What a foot at that spot stands on. */
   surface(x: number, z: number): Surface { return this.floors.at(x, z, this.level)?.kind ?? 'snow'; }
+  /** Something a visitor has done by walking there. */
+  onDeed: (lot: string, name: string) => void = () => {};
   /** He is out of sight again. */
   onGone: () => void = () => {};
   /** As if he had been already. */
-  visited(): void { this.moving.visited(); this.tape.burnt.midnight(true); }
+  visited(): void { this.moving.visited(); this.deeds.flown(); this.tape.burnt.midnight(true); }
   /** The date on the tape is about to turn; `struck` is called in that second. */
   midnight(struck: () => void): void { this.tape.burnt.onStrike = struck; this.tape.burnt.midnight(); }
   /** Whether that is in a house, this very moment. */
@@ -202,6 +224,8 @@ export class Christmas {
     this.power.update(dt > 0 && dt < 0.5 ? dt : 0);
     this.omen.update(dt > 0 && dt < 0.5 ? dt : 0);
     this.level = visitor?.position.y;
+    // Put somewhere all at once, one is there all at once.
+    if (visitor && dt === 0) this.inside = this.floors.indoors(visitor.position.x, visitor.position.z) ? 1 : 0;
     if (visitor && dt > 0 && dt < 0.5) this.inside += ((this.floors.indoors(visitor.position.x, visitor.position.z) ? 1 : 0) - this.inside) * (1 - Math.exp(-dt * 3.5));
     // Gusts are part of the distance blown, never a changing speed times the clock.
     const gust = now + 0.8 * Math.sin(now * 0.23) + 0.35 * Math.sin(now * 0.61 + 1), w = v.wind.value, gale = 1 + 0.8 * 0.23 * Math.cos(now * 0.23) + 0.35 * 0.61 * Math.cos(now * 0.61 + 1);
@@ -220,20 +244,25 @@ export class Christmas {
     this.trees.follow(v.eye.value, this.frustum, v.tele.value);
     this.bulbs.follow(v.eye.value);
     this.tape.burnt.update(now);
+    if (visitor) this.deeds.update(visitor.position, this.power.up, dt > 0 && dt < 0.5 ? dt : 0);
+    this.shine(dt);
+    this.hill.update(v.eye.value, this.inside > 0.5, dt > 0 && dt < 0.5 ? dt : 0);
     this.moving.follow(now, v.eye.value, dt > 0 && dt < 0.5 ? dt : 0);
     this.prints.follow(this.renderer, v.eye.value.x, v.eye.value.z);
     const t = Math.tan((c.fov * Math.PI) / 360);
     v.lens.value.set(t * c.aspect, t);
     this.solids.live.value = this.tape.last;
     // Once everything has been drawn, and its shaders are there, the rooms' reflections are taken.
-    if (this.drawn++ === 1) this.reflect();
+    // Rooms that come later are looked at one a picture, once they are all there.
+    if (this.drawn++ >= 1 && this.solids.settled) { const left = this.mirrors.left((own) => !own.startsWith('in') || this.furnished.has(Number(own.slice(2)))); this.reflect(this.drawn === 2 ? left : left.slice(0, 1)); }
     this.pipeline.render();
     this.omen.rest();
     this.optics.expose(this.renderer);
   }
 
   /** Looks round from the middle of every place that has reflections, then puts everything back where the eye is. */
-  private reflect(): void {
+  private reflect(which: number[]): void {
+    if (!which.length) return;
     const { view: v, camera: c, frustum } = this, seen = { eye: v.eye, right: v.right, up: v.up, ahead: v.ahead, lens: v.lens, pixels: v.pixels }, kept = Object.values(seen).map((u) => u.value.clone()), tele = v.tele.value;
     const stand = (from: PerspectiveCamera, times = 1) => {
       from.matrixWorld.extractBasis(v.right.value, v.up.value, v.ahead.value); v.ahead.value.negate();
@@ -242,13 +271,62 @@ export class Christmas {
       this.land.follow(v.eye.value, frustum); this.solids.follow(v.eye.value, frustum, times); this.trees.follow(v.eye.value, frustum, times); this.bulbs.follow(v.eye.value);
     };
     v.lens.value.set(1, 1); v.pixels.value.set(64, 64); v.tele.value = 1;
-    this.mirrors.take(this.renderer, this.scene, this.samples, v.night.value, (from) => stand(from));
+    this.mirrors.take(this.renderer, this.scene, this.samples, v.night.value, (from) => stand(from), which);
     v.tele.value = tele;
     stand(c, tele);
     Object.values(seen).forEach((u, i) => (u.value as Vector3).copy(kept[i] as Vector3));
   }
 
+  /** The camcorder's own little lamp: whether it is on, and how far it has come up. */
+  lamp = false;
+  private burns = 0;
+  /** A photographer's lamp that has just gone off: where, toward what, and seconds since. */
+  private flashed: { at: Vector3; to: Vector3; since: number }[] = [];
+  private flash({ lot, flash }: Deed): void {
+    const l = this.world.head.lots[lot], c = Math.cos(l.yaw), s = Math.sin(l.yaw), out = ([x, y, z]: number[]) => new Vector3(l.x + x * c + z * s, l.y + y, l.z - x * s + z * c), ways = [[flash!.at, flash!.to], ...(flash!.out ? [flash!.out] : [])];
+    this.flashed = ways.map(([a, b]) => { const at = out(a); return { at, to: out(b).sub(at).normalize(), since: 0 }; });
+  }
+  /** It points where the lens does, a hand's breadth off it, and a hot wire takes a moment either way. */
+  private shine(dt: number): void {
+    const { torch, from } = this.light, v = this.view, goal = this.lamp ? 1 : 0;
+    this.burns = dt > 0 && dt < 0.5 ? this.burns + (goal - this.burns) * (1 - Math.exp(-dt / (goal ? 0.07 : 0.045))) : goal;
+    if (this.burns < 0.002) this.burns = 0;
+    torch.set(v.ahead.value.x, v.ahead.value.y, v.ahead.value.z, LAMP * this.burns);
+    from.copy(v.eye.value).addScaledVector(v.right.value, 0.05).addScaledVector(v.up.value, 0.08);
+    this.moving.lamp = this.burns;
+    if (!this.flashed.length) return;
+    // For as long as it burns it is the one lamp there is: up at once, and gone in a quarter of a second.
+    // There is one lamp only: the room itself and what falls out of its door take turns, field by field, and the tape makes one of them.
+    const [one] = this.flashed, { at, to } = this.flashed[this.view.frame.value % this.flashed.length], t = one.since, eye = v.eye.value;
+    one.since += dt > 0 && dt < 0.5 ? dt : 0.02;
+    torch.set(to.x, to.y, to.z, LAMP * FLASH * Math.exp(-t / 0.055));
+    from.set(eye.x + way(eye.x, at.x, W), at.y, eye.z + way(eye.z, at.z, D));
+    if (t > 0.3) this.flashed = [];
+  }
+
+  /** Lots whose inside is there. */
+  private furnished = new Set<number>();
+
+  /** Fetches the insides of all houses, the nearest to wherever one is by then always first. `rest` is waited for between two pieces of work for the card, for a page that is being walked in. */
+  async furnish(rest?: () => Promise<unknown>): Promise<void> {
+    const left = [...this.world.insides], { lots } = this.world.head;
+    const far = ({ lot }: { lot: number }) => Math.hypot(way(this.camera.position.x, lots[lot].x, W), way(this.camera.position.z, lots[lot].z, D));
+    while (left.length) {
+      const next = left.reduce((a, b) => (far(b) < far(a) ? b : a));
+      left.splice(left.indexOf(next), 1);
+      // One house that cannot be had must not keep the others empty as well.
+      const model = await next.load(rest).catch(async () => { await new Promise((r) => { setTimeout(r, 3000); }); return next.load(rest); }).catch((e: unknown) => { console.error(`${lots[next.lot].name} stays empty:`, e); return null; });
+      if (!model) continue;
+      this.solids.furnish(model, next.lot);
+      this.furnished.add(next.lot);
+      // Its shaders, one a picture, before the next house comes.
+      while (rest && !this.solids.settled) await rest();
+    }
+  }
+
+  /** Where the signalman's engine is and how fast it goes: for the ears. */
+  get engine() { return this.moving.engine; }
   get gust(): number { return this.view.gale.value.x / this.view.wind.value.x; }
 
-  dispose(): void { for (const d of [...this.disposables, this.power, this.light, this.optics, this.land, this.solids, this.mirrors, this.trees, this.bulbs, this.moving, this.omen, this.snow, this.prints]) d.dispose(); }
+  dispose(): void { for (const d of [...this.disposables, this.power, this.light, this.optics, this.land, this.solids, this.deeds, this.mirrors, this.trees, this.bulbs, this.moving, this.hill, this.omen, this.snow, this.prints]) d.dispose(); }
 }

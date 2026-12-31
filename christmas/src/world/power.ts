@@ -8,12 +8,14 @@ import { D, W } from './layout';
 export const MOST = 24;
 /** Street lamps, each a circuit after the park's. */
 const LAMPS = 5;
-/** Seconds the first house may be kept waiting. */
-const LONGEST = 100;
+/** Seconds the first house may be kept waiting: long enough for a telephone to ring once or twice after what flew over is gone. Longer than that the dark is only dark. */
+const LONGEST = 17;
 /** The one bulb in the house whose people are away hangs on a timer: seconds it burns, and seconds it does not. */
 const BURNS = 100, RESTS = 45;
+/** Seconds of dark somebody who comes back in to it still gets. */
+const RESTED = 8;
 /** Seconds a sodium lamp stays dark before it strikes again, and how long it takes to come up. Really minutes; the walker is not kept that long. */
-const RESTRIKE = 16, RUN_UP = 55, LULL = 7.5;
+const RESTRIKE = 6, RUN_UP = 26, LULL = 7.5;
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t, ease = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -64,14 +66,25 @@ export class Power {
 
   get dark(): boolean { return this.since >= 0; }
 
-  /** The whole street at once, and back house by house: one alone at first, then a few together, the great tree among the last. `haste` below 1 brings them sooner. */
-  cut(seed = 0, haste = 1): void {
+  /** The timer's switch falls now, if its bulb has burnt for a little: it goes by the visitor's steps and not only by its clock. */
+  tick(): void { if (this.timer > 12 && this.timer < BURNS) this.timer = BURNS; }
+
+  /** Somebody has come in to the bulb while it was out: true once it burns, which it does as soon as it has rested long enough for what glows in there to be seen. Nobody is made to wait for the clock. */
+  wake(): boolean {
+    if (this.timer < BURNS) return true;
+    if (this.timer - BURNS >= RESTED) this.timer = BURNS + RESTS - 1e-3;
+    return false;
+  }
+
+  /** The whole street at once, and back house by house: one alone at first, then a few together, the great tree among the last. `haste` below 1 brings them sooner, `last` is a house that has to wait for all others. */
+  cut(seed = 0, haste = 1, last = 0): void {
     if (this.since >= 0) return;
     this.since = this.waited = 0;
     this.told.clear();
     const rand = seeded(900 + seed), order = Array.from({ length: this.houses }, (_, i) => i + 1).sort(() => rand() - 0.5);
+    if (last) order.push(...order.splice(order.indexOf(last), 1));
     let t = 21;
-    order.forEach((c, i) => { this.back[c] = t; this.waver[c] = 0.5 + rand() * 1.4; t += i === 0 ? 6.5 : 0.5 + 2.6 * rand() * rand() + (i === 4 ? 2.5 : 0); });
+    order.forEach((c, i) => { this.back[c] = t; this.waver[c] = 0.5 + rand() * 1.4; t += i === 0 ? 4 : 0.4 + 2 * rand() * rand() + (i === 4 ? 1.6 : 0); });
     this.back[this.park] = t - 1.5; this.waver[this.park] = 2.4;
     // The street lamps hang on one feed, and strike together.
     for (let c = this.park + 1; c < MOST; c++) this.back[c] = this.back[order[5]];

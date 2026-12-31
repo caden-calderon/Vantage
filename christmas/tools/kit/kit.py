@@ -166,6 +166,8 @@ class Mesh:
         a = np.arange(sides + 1) / sides * 2 * math.pi
         for i in range(len(p)):
             u = u - d[i] * (u @ d[i])
+            if np.linalg.norm(u) < 1e-6:  # it turned square into its own side: any other side will do, or 0/0 throws the ring to the origin
+                u = np.cross(d[i], (0, 0, 1) if abs(d[i][2]) < 0.9 else (1, 0, 0))
             u /= np.linalg.norm(u)
             w = np.cross(d[i], u)
             rings.append(p[i] + r[i] * (np.cos(a)[:, None] * u + np.sin(a)[:, None] * w))
@@ -363,6 +365,8 @@ class Asset:
         self.sounds: list[dict] = []
         self.rooms: list[dict] = []
         self.floors: list[dict] = []
+        self.pieces: list[dict] = []
+        self.deeds: list[dict] = []
         self._ratio: float | None = None
 
     def bulb(self, kind: str, color: str, at: Vec, dir: Vec = (0, 0, -1), string: int = 0, dead: bool = False, blink: int = 0, buried: float = 0, clear: bool = False) -> None:
@@ -401,6 +405,20 @@ class Asset:
     def sound(self, kind: str, at: Vec) -> None:
         self.sounds.append({"kind": kind, "at": [round(float(v), 3) for v in self.near.world(at)]})
 
+    def deed(self, name: str, box: tuple[float, float, float, float], on: str = "enter", after: str = "", upper: bool = False, flash: Sequence[Vec] | None = None) -> None:
+        """Something a visitor does by walking there, which the page remembers for the night (src/world/deeds.ts): on "enter" or "leave" of x0, y0, x1, y1, once, and only after another deed if one is named.
+        upper: on the upper floor. flash: a photographer's lamp goes off in that moment, from where and toward what; and, if whoever set it off is next door by then, where it jumps out of that room and toward what. Only in a house's inside; asset axes."""
+        assert on in ("enter", "leave"), on
+        self.deeds.append({"name": name, "box": list(box), "on": on, "after": after, "upper": upper, "flash": [list(v) for v in flash] if flash else None})
+
+    def piece(self, name: str, lo: Vec, hi: Vec, does: str, when: str, hinge: tuple[float, float] | None = None, turn: float = 0, takes: float = 0, until: str = "") -> None:
+        """Whatever of `near` and `far` lies in that box answers to a deed. does: "swings" round a hinge by `turn` degrees (seen from above, against the clock) in `takes` seconds; "comes" (it is there only from then on); "goes"; "blinks" once a second until the deed is done, while the house has power.
+        until: with "comes", another deed that takes it away again. when: a deed's name, "been:HOUSE" (the visitor has stood at that door), or "lit:HOUSE" with does="burns": there while that house has light. Build it where it stands BEFORE the deed if it swings; what comes is built where it will be.
+        The box must hold the thing whole and cut through nothing else: tools/pack.py checks. Solids inside of it swing, come and go with it; the light on it is baked as it is built. Asset axes, not a frame's."""
+        assert does in ("swings", "comes", "goes", "burns", "blinks") and (does != "swings" or hinge), (name, does)
+        assert not until or does == "comes", (name, until)
+        self.pieces.append({"until": until, "name": name, "lo": list(lo), "hi": list(hi), "does": does, "when": when, "hinge": hinge, "turn": turn, "takes": takes})
+
     def far_from_near(self, ratio: float) -> None:
         """The distant version is the near one thinned out: fine for props. Houses are better built twice."""
         self._ratio = ratio
@@ -434,7 +452,7 @@ class Asset:
         if self.house:
             for part in ("near", "far"):
                 unwrap(made[part], picture)
-        info = {"name": self.name, "house": self.house, "bulbs": self.bulbs, "lamps": self.lamps, "solids": self.solids, "sounds": self.sounds, "rooms": self.rooms, "floors": self.floors, "picture": picture if self.house else 0,
+        info = {"name": self.name, "house": self.house, "bulbs": self.bulbs, "lamps": self.lamps, "solids": self.solids, "sounds": self.sounds, "rooms": self.rooms, "floors": self.floors, "pieces": self.pieces, "deeds": self.deeds, "picture": picture if self.house else 0,
                 "triangles": {k: tris(o) for k, o in made.items()}}
         box = np.array([v.co for v in made["near"].data.vertices])
         info["box"] = [np.round(box.min(0), 3).tolist(), np.round(box.max(0), 3).tolist()]

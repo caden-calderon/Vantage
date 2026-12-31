@@ -195,7 +195,12 @@ def roof(h: House, x0: float, x1: float, y0: float, y1: float, z: float, pitch: 
 
 def gutter(h: House, x0: float, x1: float, y: float, z: float, tint: Tint) -> None:
     """Five-inch K-profile along a fascia at y, its rim at z."""
-    section = [(0.0, -0.088), (-0.078, -0.088), (-0.086, -0.05), (-0.122, -0.022), (-0.124, 0.0)] if h.fine else [(0.0, -0.088), (-0.08, -0.088), (-0.124, 0.0)]
+    if h.fine and h.m.world((0, 0, z))[2] < 3.4:  # higher up nobody sees more than its outline
+        from fittings import trough
+
+        trough(h, x0, x1, y, z, tint)
+        return
+    section = [(0.0, -0.088), (-0.08, -0.088), (-0.124, 0.0)]
     n = len(section)
     v = np.array([(x, y + a, z + b) for x in (x0, x1) for a, b in section])
     f = [(k + 1, k, n + k, n + k + 1) for k in range(n - 1)]
@@ -215,12 +220,15 @@ def downspout(h: House, x: float, y: float, z: float, wall: float, foot: float =
         w = step[1] - 0.045
     p += [(x, w, foot + 0.12), (x + side * 0.1, w - 0.1 * (side == 0), foot + 0.04), (x + side * 0.3, w - 0.3 * (side == 0), foot - 0.02)]
     q = np.array(p)
-    for k in range(len(q) - 1):  # square pipe: each length by itself, so that elbows stay crisp
-        square(h.m, [q[k], q[k + 1]], 0.046, "trim", tint, 4 if h.fine else 3)
     if h.fine:
-        for t in (0.15, 0.55, 0.9):
-            zz = q[-3][2] + (q[-4][2] - q[-3][2]) * t
-            h.m.box((x - 0.055, w - 0.04, zz), (x + 0.055, w + 0.045, zz + 0.025), "trim", tint, skip="k")
+        from fittings import spout, strap
+
+        spout(h, p, tint)
+        for t in (0.12, 0.88) if q[-4][2] - q[-3][2] < 3 else (0.1, 0.5, 0.9):
+            strap(h, x, w, q[-3][2] + (q[-4][2] - q[-3][2]) * t, tint)
+        return
+    for k in range(len(q) - 1):
+        square(h.m, [q[k], q[k + 1]], 0.046, "trim", tint, 3)
 
 
 def drain(h: House, r: Roof, x: float, front: bool = False, foot: float = 0.05, tint: Tint = WHITE) -> None:
@@ -352,6 +360,9 @@ def snowfall(h: House) -> None:
     for r in h.roofs:
         if r.cut:  # under this one people walk about
             outdoors(h.m, first, r, 0.03, r.walls)
+    from lights import fasten
+
+    fasten(h)
 
 
 def icicles(h: House, runs: Sequence[tuple[float, float]], y: float, z: float, tag: str, longest: float = 0.3, every: float = 0.11) -> None:

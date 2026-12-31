@@ -69,9 +69,12 @@ def bowl(a: Asset, x: float, y: float, r: float = 0.15, much: float = 0.0, room:
         p.lathe([(0.062, 0), (0.06, 0.012), (0.03, 0.028), (0.03, 0.034)] if not hang else [(0.055, 0), (0.05, 0.015), (0.011, 0.028), (0.009, hang), (0.045, hang + 0.012), (0.05, hang + 0.03)], "chrome", 8, tint=BRASS_C)
         s = hang + 0.026
         prof = [(0.052, s), (r * 0.85, s + 0.014), (r, s + 0.05), (r * 0.8, s + 0.1), (0.018, s + 0.128)]
-        n = 15 if much else 11
+        q, hot = np.array(prof), np.array([0.35, 0.65, 0.9, 1.0, 0.8]) * min(0.9, 1.7 * much + 0.12)
+        at_ = np.array([0, 1, 1.5, 2, 2.5, 3, 3.5, 4])  # its belly round, and not three cones on each other
+        mid = lambda i: (9 * (q[i] + q[i + 1]) - q[max(i - 1, 0)] - q[min(i + 2, 4)]) / 16
+        prof = [tuple(q[int(s_)] if s_ == int(s_) else mid(int(s_))) for s_ in at_]
+        hot, n = np.interp(at_, np.arange(5), hot), 21 if much else 19
         if much:
-            hot = np.array([0.35, 0.65, 0.9, 1.0, 0.8]) * min(0.9, 1.7 * much + 0.12)
             tint: np.ndarray | Tint = np.array([(1.0, 0.60 + 0.05 * k, 0.25 + 0.06 * k, k * 0.55) for k in np.repeat(hot, n)])
         else:
             tint = GLASS

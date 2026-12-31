@@ -5,7 +5,7 @@ import {
 import { Fn, If, atomicAdd, instanceIndex, sampler, storage, texture, uint, uniform, varyingProperty, vec3, vertexIndex } from 'three/tsl';
 import { shader } from '../core/shader';
 import { D, W } from './layout';
-import { type Light, airAt, heaven } from './light';
+import { type Light, airAt, torchAt, heaven } from './light';
 import type { View } from './view';
 import { curtains, swirl } from './weather';
 
@@ -46,7 +46,7 @@ export class Snowfall {
     // Each flake has a fixed home in the moving air, repeated every box. The box hangs in front of the eye, where it is
     // seen, and flakes fade by their distance alone, so walking and turning never make one appear.
     const flake = shader<'mat4'>(`
-fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec3f, t: f32, open: f32, air: vec3f, seen: mat4x4f, tall: f32, screen: vec2f, amount: f32, night: vec3f, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler, roofs: texture_2d<f32>, cloud: texture_3d<f32>, cloudS: sampler) -> mat4x4f {
+fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec3f, t: f32, open: f32, air: vec3f, seen: mat4x4f, tall: f32, screen: vec2f, amount: f32, night: vec3f, torch: vec4f, from_: vec3f, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler, roofs: texture_2d<f32>, cloud: texture_3d<f32>, cloudS: sampler) -> mat4x4f {
   let nothing = mat4x4f(vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
   let layer = select(select(0, 1, id >= ${ends[0]}u), 2, id >= ${ends[1]}u);
   var h = vec4u(id, id ^ 0x9e3779b9u, id + 0x7f4a7c15u, id * 3u) * 1664525u + 1013904223u;
@@ -100,7 +100,8 @@ fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec
   let sparkle = smoothstep(1.6, 4.5, d);
   let glint = 0.5 + mix(0.3, 1.0, sparkle) * r4 * r4 * r4 + 1.4 * pow(max(0.0, sin(t * (4.0 + 9.0 * r1) + turn.x)), 10.0) * r3 * sparkle;
   // Dim until it crosses a light, and white under any.
-  let round_ = airAt(at, sodium, air3, mains, smooth_); let much = dot(round_, vec3f(0.35, 0.5, 0.15)); let lit_ = mix(round_, much * vec3f(1.05, 0.98, 0.9), 0.5) * much / (much + 0.008) * 1.25;
+  let round_ = airAt(at, sodium, air3, mains, smooth_); let much = dot(round_, vec3f(0.35, 0.5, 0.15)); var lit_ = mix(round_, much * vec3f(1.05, 0.98, 0.9), 0.5) * much / (much + 0.008) * 1.25;
+  lit_ += 2.6 * torchAt(at, vec3f(0.0), torch, from_);
   // Where no lamp reaches, a flake is a shade paler than the dark behind it and no more.
   let glow = (lit_ * 0.2 + heaven(to / d, night) * 0.25) * glint;
   let light = max(max(glow.r, glow.g), max(glow.b, 1e-7));
@@ -113,7 +114,7 @@ fn flake(id: u32, eye: vec3f, ahead: vec3f, drift: vec3f, gale: vec3f, walk: vec
     // The longer it is open the farther each is drawn out, and the thinner.
     / (1.0 + half * smoothstep(0.008, 0.016, open));
   return mat4x4f(vec4f(0.5 * (pa + pb), dir), vec4f(light, cover, d, r), vec4f(half, seed.y, blur / r, hue), vec4f(f32(layer) + 1.0, 0.0, 0.0, 0.0));
-}`, [airAt, curtains, heaven, swirl]);
+}`, [airAt, torchAt, curtains, heaven, swirl]);
 
     const orders = storage(this.orders, 'uint').toAtomic(), list3 = storage(kept, 'vec4');
     this.sift = Fn(() => {

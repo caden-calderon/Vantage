@@ -8,11 +8,12 @@ from collections.abc import Callable, Sequence
 
 import numpy as np
 from drape import curtain, fall, shapes
+from forms import bend
 from gwalls import BRASS_C, tread
 from kit import PLAIN, Asset, Mesh, Tint, srgb
 from prints import SHEETS, SPINES, covered, framed, hang
 from prints import moulding as border_of
-from small import WEAVE, blob, cable, coil, ink, pencil, write
+from small import WEAVE, blob, cable, coil, draped, ink, pencil, true_folds, write
 from things import (
     at,
     ball,
@@ -26,7 +27,6 @@ from things import (
     puff,
     quad,
     rounded,
-    sheets,
     sofa,
 )
 from walls import on
@@ -123,18 +123,19 @@ def laid(p: Mesh, onto: range | None, start: Callable[[np.ndarray, np.ndarray], 
     run = lambda line: np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))] * slack
     rest = np.stack(np.meshgrid(run(q[nv // 2]), run(q[:, nu // 2])), -1)
     x = fall(q, rest, held(q[..., 0], q[..., 1]) if held else np.zeros(u.shape, bool), onto=shapes(p, onto) if onto is not None else None, thick=thick, **how)  # type: ignore[arg-type]
-    sheets(p, x, np.stack([u * 0.12 * rounds[0], v * 0.12 * rounds[1]], -1) if rounds else rest * finer, mat, tint)
+    draped(p, x, np.stack([u * 0.12 * rounds[0], v * 0.12 * rounds[1]], -1) if rounds else rest * finer, mat, tint, mm=2.5 if mat == "lace" else 1.4)
     return x
 
 
 def panel_of(p: Mesh, x0: float, x1: float, z0: float, z1: float, mat: str, tint: Tint, *, folds: int, full: float, rows: Sequence[float], back: bool, finer: float = 1.0, shade_: float = 0.2, net: int = 0, **how: float) -> None:
-    """A curtain worked out by drape.curtain, kept only where it bends: rows (0 to 1 from the hem up). Darker in its valleys. Its hem is let down until it is level. net: another lace, made of the one there is: small and on the slant,
+    """A curtain worked out by drape.curtain, with points only where it bends. rows: of these only the second counts, how far up (0 to 1) the border of `net` goes. Darker in its valleys. Its hem is let down until it is level. net: another lace, made of the one there is: small and on the slant,
     like filet, and under it a border of so many rows of whole rounds, up to the first of `rows` after the hem."""
     m = Mesh()
     x = curtain(m, x0, x1, z0, z1, mat, tint, folds=folds, full=full, cell=9.0, **how)  # type: ignore[arg-type]
     nv, nu = x.shape[0] - 1, x.shape[1] - 1
     x[..., 2] = z0 + (x[..., 2] - x[:1, :, 2]) * (z1 - z0) / np.maximum(x[-1:, :, 2] - x[:1, :, 2], 1e-6)
-    j = np.array(rows) * nv
+    net = net or 0
+    j = np.unique(np.r_[np.arange(nv + 1.0), [rows[1] * nv] if net else []])
     low = np.minimum(j.astype(int), nv - 1)
     part = (j - low)[:, None]
     y = x[low] * (1 - part[..., None]) + x[low + 1] * part[..., None]
@@ -144,20 +145,27 @@ def panel_of(p: Mesh, x0: float, x1: float, z0: float, z1: float, mat: str, tint
     k = 1 - shade_ * np.clip(ridge / 0.03, -1, 1)
     ink_ = np.clip(k[..., None] * np.array(tint[:3]), 0, 1)
     ink_ = np.concatenate([ink_, np.zeros((*k.shape, 1))], -1)
+    below = np.broadcast_to((j[:-1] < rows[1] * nv - 1e-6)[:, None], (len(j) - 1, nu)) & bool(net)
+    whole = y, np.concatenate([rest, ink_], -1)
+    y, more, _, cj = true_folds(*whole, below, mm=(2.2, 3.5) if mat == "lace" else (1.3, 3.0))
+    rest, ink_, a_ = more[..., :2], np.clip(more[..., 2:], 0, 1), y.shape[1]
     way = np.cross(np.gradient(y, axis=1), np.gradient(y, axis=0))
     way /= np.maximum(np.linalg.norm(way, axis=-1, keepdims=True), 1e-9)
     bits = [(slice(None), rest)]
     if net:
+        cut = int(np.argmax(~below[cj, 0])) if below[cj, 0].any() else 0
         across = 0.12 * max(1, round(abs(x1 - x0) * full * net / ((z1 - z0) * rows[1])))
-        border_ = np.stack(np.meshgrid(np.linspace(0, across, nu + 1), np.array(rows) / rows[1] * 0.12 * net), -1)
+        flat = rest / finer
+        border_ = np.stack([flat[..., 0] / (abs(x1 - x0) * full) * across, flat[..., 1] / (z1 - z0) / rows[1] * 0.12 * net], -1)
         c = 1.9 * math.sqrt(0.5)
         slant = np.stack([(rest[..., 0] - rest[..., 1]) * c, (rest[..., 0] + rest[..., 1]) * c], -1)
-        bits = [(slice(0, 2), border_), (slice(1, None), slant)]
-    for cut, uv in bits:
-        a, b, t = y[cut], uv[cut], ink_[cut]
-        sheets(p, a, b, mat, t.reshape(-1, 4))
+        bits = [(slice(0, cut + 1), border_[: cut + 1]), (slice(cut, None), slant[cut:])]
+    for part_, uv in bits:
+        a, t = y[part_], ink_[part_]
+        f = [(q * a_ + i, q * a_ + i + 1, (q + 1) * a_ + i + 1, (q + 1) * a_ + i) for q in range(len(a) - 1) for i in range(a_ - 1)]
+        p.add(a.reshape(-1, 3), f, mat, t.reshape(-1, 4), uv.reshape(-1, 2), True)
         if back:
-            sheets(p, (a - way[cut] * 0.002)[:, ::-1], b[:, ::-1], mat, t[:, ::-1].reshape(-1, 4))
+            p.add((a - way[part_] * 0.002).reshape(-1, 3), [(q[0], q[3], q[2], q[1]) for q in f], mat, t.reshape(-1, 4), uv.reshape(-1, 2), True)
 
 
 RIM = ((0.0, 0.0), (0.0, 0.8), (0.45, 1.0), (1.0, 0.45))
@@ -316,7 +324,7 @@ def wing_chair(p: Mesh) -> dict[str, range]:
     long = np.r_[0, np.cumsum(np.linalg.norm(np.diff(cover_[:, 6], axis=0), axis=1))]
     many = round(long[-1] / (2 * half / 6))
     first_lace = len(p.faces)
-    sheets(p, cover_, np.stack(np.meshgrid(np.linspace(0, 0.72, 13), long / long[-1] * 0.12 * many), -1), "lace", COTTON)
+    draped(p, cover_, np.stack(np.meshgrid(np.linspace(0, 0.72, 13), long / long[-1] * 0.12 * many), -1), "lace", COTTON)
     lace_ = range(first_lace, len(p.faces))
     got["back"] = got["wings"] = range(k, first_lace)
     for s in (-1, 1):
@@ -358,7 +366,7 @@ def her_chair(a: Asset) -> None:
         start = np.stack([0.26 - 0.62 * u + 0.16 * v * (0.8 - u) - 0.05 * np.sin(v * 4), np.interp(w, run2, path[:, 0]) + 0.05 * u, np.interp(w, run2, path[:, 1]) + 0.012 * np.sin(u * 14) * v], -1)
         rest = np.stack([u * 0.86, v * run2[-1] * 1.12], -1)
         x = fall(start, rest, np.zeros(u.shape, bool), onto=shapes(p, part["all"]), floor=0.004, thick=0.008, seconds=1.7, stiff=0.12, rub=0.7, seed=6)
-        sheets(p, x, rest, "wool", lambda i, j: cream if i in (1, 10) or j in (1, 14) or (i in (4, 7)) != (j in (4, 7, 11)) else blue)
+        draped(p, x, rest, "wool", lambda i, j: cream if i in (1, 10) or j in (1, 14) or (i in (4, 7)) != (j in (4, 7, 11)) else blue)
         # Her handkerchief, on the arm toward the telephone
         laid(p, part["all"], lambda u, v: np.c_[-0.47 + 0.25 * u + 0.06 * v, -0.12 + 0.24 * v - 0.06 * u, 0.70 + 0 * u], 6, 6, "cloth_plain", (0.95, 0.93, 0.88, 0), thick=0.012, seconds=1.6, rub=0.55, stiff=0.02, slack=1.05, floor=0.004)
     # A stool worked in wool, pushed aside
@@ -385,8 +393,8 @@ def silk(p: Mesh, z: float, r0: float, r1: float, tall: float, hue: str, much: f
         v.append(np.c_[r * np.cos(a), r * np.sin(a), np.full(n + 1, z + tall * s)])
         t.append(np.c_[np.tile(rgb, (n + 1, 1)) * [1, 0.8 + 0.2 * m, 0.55 + 0.45 * m], np.clip(e / 8, 0, 1)])
     p.add(np.vstack(v), [(j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i) for j in range(4) for i in range(n)], "lit", np.vstack(t), smooth=True)
-    q = np.arange(13) / 12 * 2 * math.pi
-    p.add(np.vstack([np.c_[r * np.cos(q), r * np.sin(q), np.full(13, zz)] for r, zz in ((r0 - 0.007, z), (r1 - 0.007, z + tall))]), [(i, 13 + i, 14 + i, i + 1) for i in range(12)], "lit", (*rgb * [1, 0.95, 0.85], min(1.0, much * 1.3 / 8)), smooth=True)
+    q = np.arange(25) / 24 * 2 * math.pi
+    p.add(np.vstack([np.c_[r * np.cos(q), r * np.sin(q), np.full(25, zz)] for r, zz in ((r0 - 0.007, z), (r1 - 0.007, z + tall))]), [(i, 25 + i, 26 + i, i + 1) for i in range(24)], "lit", (*rgb * [1, 0.95, 0.85], min(1.0, much * 1.3 / 8)), smooth=True)
     c = z + tall * 0.42
     p.lathe([(0.013, c - 0.05), (0.03, c - 0.004), (0.026, c + 0.018), (0.0005, c + 0.03)], "lit", 7, tint=(1, 0.72, 0.4, 0.6))
 
@@ -560,7 +568,7 @@ def knitting(a: Asset, x: float, y: float) -> None:
     red, straw = srgb("#8c1f22", "wool"), srgb("#8a6236", "wood_raw")
     a.solid_circle((x, y), 0.15, 0.3)
     with at(p, (x, y, 0), 24):
-        n = 11
+        n = 20
         q = np.arange(n + 1) / n * 2 * math.pi
         rows = [(0.105, 0.004), (0.125, 0.05), (0.137, 0.1), (0.142, 0.15), (0.146, 0.162), (0.136, 0.158), (0.115, 0.06)]
         v = np.vstack([np.c_[r * np.cos(q) * 1.15, r * np.sin(q) * 0.92, np.full(n + 1, z)] for r, z in rows])
@@ -706,7 +714,7 @@ def couch(a: Asset) -> None:
         crease = np.abs(w - run[6]) < 0.024
         x = fall(start, rest, crease, onto=shapes(p, whole), thick=0.017, seconds=1.3, stiff=0.12, rub=0.8, seed=4)
         dye = [srgb(c, "wool") for c in ("#5e3a22", "#b06a2c", "#d8caa4", "#6c6a34", "#d8caa4", "#b06a2c")]
-        sheets(p, x, rest, "wool", lambda i, j: dye[(j // 2 + 1) % 6])
+        draped(p, x, rest, "wool", lambda i, j: dye[(j // 2 + 1) % 6], mm=1.5)
         own = np.random.default_rng(8)
         for i in range(2 * nu):  # its fringe, knotted in bundles
             c = x[-1, i // 2] * (1 - i % 2 / 2) + x[-1, min(nu, i // 2 + 1)] * (i % 2 / 2) + (0, -0.003, 0.004)
@@ -907,7 +915,7 @@ def mantel(a: Asset) -> None:
                 with at(p, (0, 0, -h / 2)):
                     hang(p, kind, name, w - 0.008, h - 0.008, -0.0012)
         with at(p, (0.0, 0, 1.73), roll=-0.5):
-            framed(p, "prints", "snow", 0.86, None, "chrome", GOLD, 0.062)
+            framed(p, "prints", "express", 0.86, None, "chrome", GOLD, 0.062)  # not the farm in the snow: that hangs over the fire of `candles`
 
 
 def clock(a: Asset) -> None:
@@ -1059,14 +1067,13 @@ def chest(p: Mesh, w: float, d: float, z0: float, z1: float) -> None:
     # The mask, then the glass: sides bowed, corners round
     quad(p, -x + 0.034, z0 + 0.034, split, z1 - 0.034, "plastic", srgb("#1c1a18", "plastic"), y)
     cx, cz, sw, sh = (-x + 0.034 + split) / 2, (z0 + z1) / 2, split + x - 0.1, h - 0.13
-    u, w_ = np.meshgrid(np.linspace(-1, 1, 9), np.linspace(-1, 1, 7))
-    ru, rv = u * (1 - 0.03 * w_**2 - 0.05 * np.abs(w_) ** 9 * np.abs(u) ** 3), w_ * (1 - 0.04 * u**2 - 0.06 * np.abs(u) ** 9 * np.abs(w_) ** 3)
+    m = 40
+    t = (np.arange(m) + 0.5) / m * 2 * math.pi
+    ru, rv = (np.outer((1, 0.72, 0.36), np.sign(k) * np.abs(k) ** 0.36) for k in (np.cos(t), np.sin(t)))
     q = np.c_[cx + (ru * sw / 2).ravel(), (y - 0.026 + 0.012 * (ru**2 + rv**2)).ravel(), cz + (rv * sh / 2).ravel()]
-    p.add(q, [(j * 9 + i, j * 9 + i + 1, (j + 1) * 9 + i + 1, (j + 1) * 9 + i) for j in range(6) for i in range(8)], "glass_dark", (0.95, 1.0, 0.92, 0), smooth=True)
-    edge = np.array([*range(9), *(j * 9 + 8 for j in range(1, 7)), *(54 + i for i in range(7, -1, -1)), *(j * 9 for j in range(5, 0, -1))])
-    o = q[edge]
+    p.add(q, [*((j * m + i, j * m + (i + 1) % m, (j + 1) * m + (i + 1) % m, (j + 1) * m + i) for j in range(2) for i in range(m)), tuple(range(2 * m, 3 * m))], "glass_dark", (0.95, 1.0, 0.92, 0), smooth=True)
+    o = q[:m]
     out = np.c_[cx + (o[:, 0] - cx) * 1.045, np.full(len(o), y - 0.0005), cz + (o[:, 2] - cz) * 1.06]
-    m = len(o)
     p.add(np.vstack([out, o]), [(i, (i + 1) % m, m + (i + 1) % m, m + i) for i in range(m)], "chrome", GOLD, smooth=True)
     quad(p, split + 0.018, z0 + 0.06, x - 0.05, z0 + 0.36, "cloth_plain", srgb("#8a7448", "cloth_plain"), y - 0.002)
     for i in range(4):
@@ -1243,12 +1250,12 @@ def window(a: Asset) -> None:
             x0, x1 = sorted((s * 0.86, s * 1.44))
             panel_of(p, x0, x1, 0.04, 2.19, "curtain", gold, folds=6, full=1.8, rows=(0, 0.14, 0.28, 0.37, 0.42, 0.47, 0.54, 0.66, 0.83, 1), back=False, deep=0.034, seed=seed, tied=0.95, tie_to=s * 1.33)
             cord_ = srgb("#8a4a44", "wool")
-            p.tube([(s * 1.46, 0.02, 1.02), (s * 1.42, -0.045, 0.985), (s * 1.33, -0.075, 0.955), (s * 1.25, -0.045, 0.965), (s * 1.235, 0.0, 0.985)], 0.0075, "wool", 7, cord_, caps=False)
+            p.tube(bend([(s * 1.46, 0.02, 1.02), (s * 1.42, -0.045, 0.985), (s * 1.33, -0.075, 0.955), (s * 1.25, -0.045, 0.965), (s * 1.235, 0.0, 0.985)], 4), 0.0075, "wool", 7, cord_, caps=False)
             p.tube([(s * 1.29, -0.075, 0.955), (s * 1.285, -0.085, 0.91), (s * 1.284, -0.083, 0.88)], [0.004, 0.004, 0.005], "wool", 5, cord_, caps=False)
             p.lathe([(0.0005, 0.0), (0.017, 0.0), (0.0145, 0.05), (0.008, 0.075), (0.0125, 0.083), (0.010, 0.095), (0.0005, 0.10)], "wool", 9, (s * 1.284, -0.083, 0.79), cord_)
         pole(p, 1.52, 2.205)
     with at(p, (2.9, 0.375, 0), 180):  # the flounce: pleats from a formula, too short to fall
-        n = 56
+        n = 118  # seven or eight to a pleat
         u = np.arange(n + 1) / n
         x, w = -1.44 + 2.88 * u, 2 * math.pi * 15.7 * u + 0.6 * np.sin(u * 17)
         v = np.vstack([np.c_[x + 0.012 * np.cos(w) * s, -k * np.sin(w) - 0.004, z + 0.012 * np.cos(u * 2 * math.pi * 7) * s] for z, k, s in ((1.93, 0.021, 1), (1.955, 0.021, 1), (2.20, 0.009, 0), (2.235, 0.013, 0))])

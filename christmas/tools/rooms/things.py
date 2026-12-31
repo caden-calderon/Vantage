@@ -14,7 +14,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kit"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from drape import curtain, fall, shapes
+import plush
+from drape import curtain, fall, rounder, shapes
 from kit import PLAIN, TEX, Asset, Mesh, Tint, Vec, flat, srgb
 from pictures import hung
 from prints import SPINES, material, where
@@ -159,7 +160,10 @@ def puff(p: Mesh, lo: Vec, hi: Vec, r: float, mat: str, tint: Tint = PLAIN, plum
     a, b = np.asarray(lo, float), np.asarray(hi, float)
     mid, half = (a + b) / 2, (b - a) / 2
     r = min(r, half.min() * 0.98)
-    line = [np.r_[-h, -(h - r * 0.7), np.linspace(-(h - r * 1.4) if n > 1 else 0, h - r * 1.4 if n > 1 else 0, n), h - r * 0.7, h] if h > r * 1.45 else np.array([-h, -h * 0.5, 0, h * 0.5, h]) for h in half]
+    # How far in from an edge the rows lie that make it round: a large one is turned in five flats, a small one in three.
+    turn = np.array([0.0, 0.42, 0.73]) if r > 0.034 else np.array([0.0, 0.7])
+    last = 1.4 if r <= 0.034 else 1.04
+    line = [np.r_[-(h - r * turn), np.linspace(-(h - r * last) if n > 1 else 0, h - r * last if n > 1 else 0, n), (h - r * turn)[::-1]] if h > r * (last + 0.05) else -h * np.cos(np.linspace(0, math.pi, 5 if r <= 0.034 else 7)) for h in half]
     rng = np.random.default_rng(seed)
     wave = rng.uniform(0, 6.28, 3)
     corners, plain, faces, laid = [], [], [], []
@@ -206,10 +210,10 @@ def puff(p: Mesh, lo: Vec, hi: Vec, r: float, mat: str, tint: Tint = PLAIN, plum
             ax = next(i for i, names in enumerate(("lr", "fk", "bt")) if letter in names)
             on &= np.abs(flat_[:, ax] - (half[ax] if letter in "rkt" else -half[ax])) < 1e-6
         along = v[on][np.argsort(flat_[on].sum(1))]
-        p.tube(along[1:-1] + mid, 0.0046, mat, 3, pipe or dim(tint, 0.6), caps=False)
+        p.tube(along[1:-1] + mid, 0.0046, mat, 6, pipe or dim(tint, 0.6), caps=False)
 
 
-def cord(p: Mesh, points: Sequence[Vec], mat: str, tint: Tint, r: float = 0.0045, sides: int = 3) -> None:
+def cord(p: Mesh, points: Sequence[Vec], mat: str, tint: Tint, r: float = 0.0045, sides: int = 6) -> None:
     """Piping: the cord sewn into a seam."""
     p.tube(points, r, mat, sides, tint, caps=False)
 
@@ -318,7 +322,7 @@ def door(p: Mesh, tint: Tint = PLAIN, mat: str = "trim", w: float = 0.76, h: flo
             for z0, z1 in ((0.2, 0.8), (0.95, 1.55), (1.68, h - 0.12)):
                 moulded(p, lambda g, a=x0, b=z0, c=x1, d=z1: [(a + g, b + g), (c - g, b + g), (c - g, d - g), (a + g, d - g)], -0.012, mat, tint, 0.04, 0.007)
         with at(p, (w - 0.07, -0.012, 0.96), pitch=90):
-            p.lathe([(0.032, 0), (0.028, 0.008), (0.011, 0.012), (0.012, 0.03), (0.029, 0.044), (0.021, 0.062), (0.0005, 0.065)], "chrome", 7, tint=srgb(knob, "chrome"))
+            p.lathe([(0.032, 0), (0.028, 0.008), (0.011, 0.012), (0.012, 0.03), (0.029, 0.044), (0.021, 0.062), (0.0005, 0.065)], "chrome", 18, tint=srgb(knob, "chrome"))
 
 
 def window(p: Mesh, w: float, z0: float, z1: float, frame: Tint = PLAIN, bars: tuple[int, int] = (2, 2)) -> None:
@@ -400,10 +404,10 @@ def drape(p: Mesh, x0: float, x1: float, z0: float, z1: float, mat: str = "curta
 def rod(p: Mesh, x0: float, x1: float, z: float, tint: Tint = PLAIN, mat: str = "metal") -> None:
     if mat == "metal":  # brass, or painted, but never raw: it has a sheen
         mat, tint = "chrome", (*(min(1.0, c * 0.6) for c in tint[:3]), 0)
-    p.tube([(x0 - 0.03, 0, z), (x1 + 0.03, 0, z)], 0.012, mat, 7, tint, caps=False)
+    p.tube([(x0 - 0.03, 0, z), (x1 + 0.03, 0, z)], 0.012, mat, 12, tint, caps=False)
     for s, x in ((-1, x0 - 0.03), (1, x1 + 0.03)):
         with at(p, (x, 0, z), pitch=0, roll=90 * s):
-            p.lathe([(0.012, 0), (0.02, 0.004), (0.02, 0.012), (0.01, 0.018), (0.026, 0.036), (0.026, 0.05), (0.012, 0.068), (0.0005, 0.076)], mat, 8, tint=tint)
+            p.lathe([(0.012, 0), (0.0205, 0.003), (0.0205, 0.011), *lean(rounded([(0.0095, 0.018), (0.0245, 0.034), (0.0275, 0.046), (0.0185, 0.063), (0.0005, 0.075)], 4), 0.0012)], mat, 14, tint=tint)
 
 
 def doily(p: Mesh, r: float, z: float = 0.002, wide: float = 1.0, sides: int = 20, tint: Tint = PLAIN) -> None:
@@ -490,11 +494,20 @@ def sheets(p: Mesh, x: np.ndarray, rest: np.ndarray, mat: str, tint: Tint | np.n
     """A fallen cloth, one side of it (drape.sheet makes both and an edge: twice as dear). tint: one for all, one for each corner, or fn(i, j) for each cell. hanging: seen from -y only, so where a fold turns its back
     that way it is that side which is drawn. Never both: light would have to come through it twice, and it would be black."""
     nv, nu = x.shape[:2]
-    q = [(j * nu + i, j * nu + i + 1, (j + 1) * nu + i + 1, (j + 1) * nu + i) for j in range(nv - 1) for i in range(nu - 1)]
-    v, uv = x.reshape(-1, 3), rest.reshape(-1, 2)
-    if callable(tint):
-        patch(p, v, q, mat, [tint(i, j) for j in range(nv - 1) for i in range(nu - 1)], True, uv)
+    grid = lambda nv, nu: [(j * nu + i, j * nu + i + 1, (j + 1) * nu + i + 1, (j + 1) * nu + i) for j in range(nv - 1) for i in range(nu - 1)]
+    if callable(tint):  # each cell keeps its colour, into however many it is cut
+        x, rest, cell = rounder(x, rest, np.stack(np.meshgrid(np.arange(nu), np.arange(nv)), -1).astype(float), mm=2.0)
+        nv, nu = x.shape[:2]
+        at_ = lambda j, i: ((cell[j, i] + cell[j + 1, i + 1]) / 2).astype(int)
+        patch(p, x.reshape(-1, 3), grid(nv, nu), mat, [tint(*map(int, at_(j, i))) for j in range(nv - 1) for i in range(nu - 1)], True, rest.reshape(-1, 2))
         return
+    if np.ndim(tint) == 2:
+        x, rest, tint = rounder(x, rest, tint, mm=3.0 if hanging else 1.5)
+        tint = tint.reshape(-1, tint.shape[-1])
+    else:
+        x, rest = rounder(x, rest, mm=3.0 if hanging else 1.5)
+    nv, nu = x.shape[:2]
+    q, v, uv = grid(nv, nu), x.reshape(-1, 3), rest.reshape(-1, 2)
     away = np.cross(x[1:, 1:] - x[:-1, :-1], x[1:, :-1] - x[:-1, 1:]).reshape(-1, 3)[:, 1] > 0 if hanging else np.zeros(len(q), bool)
     p.add(v, [k for k, a in zip(q, away) if not a], mat, tint, uv, True)
     if away.any():
@@ -504,7 +517,7 @@ def sheets(p: Mesh, x: np.ndarray, rest: np.ndarray, mat: str, tint: Tint | np.n
 def rolled_arm(p: Mesh, s: int, wide: float, deep: float, mat: str, t: Tint, dark: Tint, foot: float = 0.03) -> None:
     """The arm of a sofa at x = s * wide / 2: straight below, rolled outward above, padded, its front a flat piece with a cord round it. 0.2 across."""
     c, z, r = s * (wide / 2 - 0.09), 0.55, 0.112
-    a = np.radians([-62, -30, 5, 40, 75, 110, 145, 180, 215, 238])
+    a = np.radians(np.linspace(-62, 238, 19))
     roll = [(c + s * r * math.cos(q) * 1.06, z + r * math.sin(q)) for q in a]
     line = np.array([(c + s * 0.052, foot), (c + s * 0.05, 0.3), *roll, (c - s * 0.062, 0.36), (c - s * 0.066, foot)])  # from the outside over the top to the seat
     y0, y1 = -deep / 2 + 0.012, deep / 2 - 0.06
@@ -543,7 +556,7 @@ def sofa(p: Mesh, rng: Rng, cloth: str = "floral", seats: int = 3, wide: float =
             else:
                 puff(p, (a, -deep / 2 + 0.02, 0.06), (b, deep / 2 - 0.05, 0.62), 0.07, mat, t, 0.02, 2, skip="bk", shade=0.25)
                 e = a + 0.022, b - 0.022
-                cord(p, [(e[0], -deep / 2 + 0.036, 0.08), (e[0], -deep / 2 + 0.036, 0.56), (e[0] + 0.03, -deep / 2 + 0.034, 0.6), (e[1] - 0.03, -deep / 2 + 0.034, 0.6), (e[1], -deep / 2 + 0.036, 0.56), (e[1], -deep / 2 + 0.036, 0.08)], mat, dark)
+                cord(p, [(e[0], -deep / 2 + 0.036, 0.08), (e[0], -deep / 2 + 0.036, 0.56), *((e[0] + 0.035 * (1 - math.cos(q)), -deep / 2 + 0.035, 0.565 + 0.035 * math.sin(q)) for q in np.linspace(0.3, math.pi / 2, 4)), *((e[1] - 0.035 * (1 - math.sin(q)), -deep / 2 + 0.035, 0.565 + 0.035 * math.cos(q)) for q in np.linspace(0, math.pi / 2 - 0.3, 4)), (e[1], -deep / 2 + 0.036, 0.56), (e[1], -deep / 2 + 0.036, 0.08)], mat, dark)
         if style == "rolled":  # the rail, a cord, and a skirt with a pleat at each end and between the cushions
             y = -deep / 2 + 0.04
             quad(p, x0 - 0.02, 0.17, x1 + 0.02, 0.29, mat, dim(t, 0.9), y)
@@ -665,25 +678,27 @@ def pillow(p: Mesh, size: float, mat: str, tint: Tint, seed: int = 0) -> None:
         z = (b * pinch + 1) * size / 2 - dent * size / 0.42
         return np.c_[a * size / 2 * pinch * s, -(thick + crease) * s * (1 - 5 * dent) + 0.012 * np.sin(b * 2.2 + seed), z]
 
-    line = np.array([0, 0.045, 0.14, 0.28, 0.42, 0.56, 0.72, 0.86, 0.955, 1])
+    line = np.array([0, 0.018, 0.06, 0.13, 0.22, 0.33, 0.45, 0.56, 0.68, 0.79, 0.88, 0.945, 0.984, 1])
     for s in (1, -1):
-        q = lambda u, v, s=s: f(np.interp(u, np.linspace(0, 1, 10), line), np.interp(v, np.linspace(0, 1, 10), line), s)
-        n = 9 if s > 0 else 5
+        q = lambda u, v, s=s: f(np.interp(u, np.linspace(0, 1, 14), line), np.interp(v, np.linspace(0, 1, 14), line), s)
+        n = 13 if s > 0 else 6
         k = len(p.faces)
         p.grid(q, n, n, mat, tint)
         for i in range(k, len(p.faces)):  # its cloth is cut straight, whatever is stuffed into it
             p.uvs[i] = p.uvs[i] * (s, 1)
-    t = np.linspace(0, 1, 9)[:-1]
+    t = np.linspace(0, 1, 11)[:-1]
     edge = np.vstack([np.c_[t, t * 0], np.c_[t * 0 + 1, t], np.c_[1 - t, t * 0 + 1], np.c_[t * 0, 1 - t], [(0, 0)]])
-    cord(p, f(edge[:, 0], edge[:, 1], 1), "cloth_plain", dim((*np.array(tint[:3]) * 0.6, 0), 1) if mat == "cloth_plain" else (0.42, 0.2, 0.18, 0), 0.0055, 4)
+    cord(p, f(edge[:, 0], edge[:, 1], 1), "cloth_plain", dim((*np.array(tint[:3]) * 0.6, 0), 1) if mat == "cloth_plain" else (0.42, 0.2, 0.18, 0), 0.0055, 5)
 
 
 def beanbag(p: Mesh, tint: Tint, seed: int = 0, r: float = 0.46) -> None:
     rng = np.random.default_rng(seed)
     ph = rng.uniform(0, 6.28, 3)
-    sides, rings = 14, 8
+    sides, rings = 28, 13
     line = np.linspace(0, 1, 9)
     rad_, tall = [0, 0.8, 1.0, 1.02, 0.95, 0.8, 0.58, 0.3, 0], [0, 0.0, 0.07, 0.17, 0.29, 0.4, 0.48, 0.53, 0.54]
+    smooth = rounded([(r_ + 1e-3, z_) for r_, z_ in zip(rad_, tall)], 5)
+    line, rad_, tall = np.linspace(0, 1, len(smooth)), [q[0] for q in smooth], [max(0.0, q[1]) for q in smooth]
 
     def f(u: np.ndarray, v: np.ndarray) -> np.ndarray:  # a slumped drop, its top leaning back, the hollow of a sitter in front
         a = u * 2 * math.pi
@@ -693,7 +708,7 @@ def beanbag(p: Mesh, tint: Tint, seed: int = 0, r: float = 0.46) -> None:
         dent = 0.2 * np.exp(-((x + 0.02) ** 2 + (y + 0.13) ** 2) / 0.055) * (v > 0.4)
         return np.c_[x, y, np.maximum(z - dent, 0)]
 
-    cells(p, f, sides, rings, "cloth_plain", lambda i, j: dim(tint, 1.12 if (i // 2) % 2 else 0.9), True)
+    cells(p, f, sides, rings, "cloth_plain", lambda i, j: dim(tint, 1.12 if (i // 4) % 2 else 0.9), True)
 
 
 def chair(p: Mesh, style: str = "windsor", mat: str = "oak", tint: Tint = PLAIN, seat: Tint | None = None) -> None:
@@ -701,7 +716,7 @@ def chair(p: Mesh, style: str = "windsor", mat: str = "oak", tint: Tint = PLAIN,
     z = 0.45
     if style == "windsor":
         # A seat hollowed for whoever sits in it, wider in front, its edge round.
-        n = 16
+        n = 24
         a = np.arange(n) / n * 2 * math.pi
         rim = np.c_[0.212 * np.cos(a) * (1 - 0.06 * np.sin(a)), 0.2 * np.sin(a)]
         rows = [np.c_[rim * k, np.full(n, z + h)] for k, h in ((0.86, -0.036), (1.0, -0.016), (0.97, 0.0), (0.7, -0.009), (0.3, -0.013))]
@@ -711,15 +726,15 @@ def chair(p: Mesh, style: str = "windsor", mat: str = "oak", tint: Tint = PLAIN,
         for sx in (-1, 1):
             for sy in (-1, 1):
                 f = np.array([(0.13, 0.13, z - 0.028), (0.139, 0.14, z * 0.8), (0.152, 0.156, z * 0.58), (0.168, 0.174, z * 0.36), (0.2, 0.21, 0)]) * (sx, sy, 1)
-                p.tube(f, [0.0125, 0.0135, 0.0212, 0.0125, 0.0095], mat, 7, tint, caps=False)
+                p.tube(f, [0.0125, 0.0135, 0.0212, 0.0125, 0.0095], mat, 9, tint, caps=False)
             p.tube([(sx * 0.164, -0.17, z * 0.42), (sx * 0.164, 0, z * 0.43), (sx * 0.164, 0.17, z * 0.42)], [0.007, 0.0115, 0.007], mat, 6, tint, caps=False)
         p.tube([(-0.164, 0, z * 0.43), (0, 0, z * 0.43), (0.164, 0, z * 0.43)], [0.007, 0.0115, 0.007], mat, 6, tint, caps=False)
-        bow_ = [(0.19 * math.cos(t) * 1.06, 0.13 + 0.07 * math.sin(t) ** 0.8, z - 0.006 + 0.506 * math.sin(t) ** 0.7) for t in np.r_[0.0, np.linspace(0.08, math.pi - 0.08, 13), math.pi]]
+        bow_ = [(0.2014 * math.cos(t) * float(np.interp(math.sin(t), (0, 0.12, 0.45), (0.71, 0.86, 1))), 0.13 + 0.07 * math.sin(t) ** 0.8, z - 0.006 + 0.506 * math.sin(t) ** 0.7) for t in np.r_[0.0, np.linspace(0.08, math.pi - 0.08, 17), math.pi]]
         p.tube(bow_, 0.0125, mat, 7, tint, caps=False)
         for x in np.linspace(-0.13, 0.13, 6):
             s = math.sin(math.acos(max(-1, min(1, x / 0.201))))
             top, back = 0.5 * s**0.7, 0.13 + 0.07 * s**0.8
-            p.tube([(x * 0.75, 0.148, z - 0.012), (x * 0.86, 0.148 + (back - 0.148) * 0.35, z + top * 0.35), (x, back, z + top)], [0.006, 0.008, 0.005], mat, 4, tint, caps=False)
+            p.tube([(x * 0.75, 0.148, z - 0.012), (x * 0.86, 0.148 + (back - 0.148) * 0.35, z + top * 0.35), (x, back, z + top)], [0.006, 0.008, 0.005], mat, 6, tint, caps=False)
         return
     for sx in (-1, 1):
         if style == "queen":  # knee and foot
@@ -874,7 +889,7 @@ def shade(p: Mesh, z: float, r0: float, r1: float, tall: float, hue: str = "#ffc
     m_ = n + 1
     p.add(np.vstack(v), [(j * m_ + i, j * m_ + i + 1, (j + 1) * m_ + i + 1, (j + 1) * m_ + i) for j in range(len(levels) - 1) for i in range(n)], "lit", np.vstack(t), smooth=True)
     # Its inside, white and bright, and a sixty watt bulb on its stem.
-    k = 16
+    k = 24
     q = np.arange(k + 1) / k * 2 * math.pi
     rows, ink_ = [], []
     for s in (0.0, bulb, 1.0):
@@ -883,7 +898,7 @@ def shade(p: Mesh, z: float, r0: float, r1: float, tall: float, hue: str = "#ffc
         ink_.append(np.tile((*rgb * [1, 0.95, 0.85], min(1.0, much * (1.9 if s == bulb else 0.9) / 8)), (k + 1, 1)))
     p.add(np.vstack(rows), [(j * (k + 1) + i, (j + 1) * (k + 1) + i, (j + 1) * (k + 1) + i + 1, j * (k + 1) + i + 1) for j in range(2) for i in range(k)], "lit", np.vstack(ink_), smooth=True)
     c = z + tall * bulb
-    p.lathe([(0.013, c - 0.055), (0.016, c - 0.035), (0.03, c - 0.005), (0.027, c + 0.018), (0.0005, c + 0.03)], "lit", 10, tint=(1, 0.72, 0.4, 0.6))
+    p.lathe([(0.013, c - 0.055), (0.016, c - 0.035), (0.03, c - 0.005), (0.027, c + 0.018), (0.0165, c + 0.0265), (0.0005, c + 0.03)], "lit", 12, tint=(1, 0.72, 0.4, 0.6))
     for zz, r in ((z, r0 + 0.0065), (z + tall, r1 + 0.0065)):  # tape over its rims, outside the deepest pleat; what light gets through it is little and brown
         p.lathe([(r - 0.004, zz - 0.005), (r, zz - 0.003), (r, zz + 0.0085)], "cloth_plain", 24, tint=srgb("#a08050", "cloth_plain"))
 
@@ -899,11 +914,38 @@ def rounded(prof: Sequence[tuple[float, float]], fine: int = 3) -> list[tuple[fl
     return [(max(float(r), 0.0004), float(z)) for r, z in [*out, q[-1]]]
 
 
-def light_bulb(p: Mesh, c: Vec, much: float = 6.0, r: float = 0.03, down: bool = True, sides: int = 10) -> None:
+def lean(prof: Sequence[tuple[float, float]], off: float = 0.0005) -> list[tuple[float, float]]:
+    """The same outline with only as many points as it takes to stay within `off` metres of it: round where it bends, nothing spent where it is straight."""
+    q = np.asarray(prof, float)
+    keep, todo = {0, len(q) - 1}, [(0, len(q) - 1)]
+    while todo:
+        a, b = todo.pop()
+        if b - a < 2:
+            continue
+        d = q[b] - q[a]
+        far = np.abs(d[0] * (q[a + 1 : b, 1] - q[a, 1]) - d[1] * (q[a + 1 : b, 0] - q[a, 0])) / max(float(np.hypot(*d)), 1e-9)
+        k = a + 1 + int(far.argmax())
+        if far.max() > off:
+            keep.add(k)
+            todo += [(a, k), (k, b)]
+    return [tuple(q[i]) for i in sorted(keep)]
+
+
+def globe(p: Mesh, c: Vec, r: float, mat: str, tint: Tint = PLAIN, sides: int = 14, rings: int = 7, tall: float = 1.0) -> None:
+    """A ball whose poles are closed with single triangles: a seventh fewer than `ball` for the same outline."""
+    a = np.arange(sides) / sides * 2 * math.pi
+    t = np.linspace(0, math.pi, rings + 1)[1:-1]
+    v = np.vstack([*(np.c_[r * math.sin(q) * np.cos(a), r * math.sin(q) * np.sin(a), np.full(sides, -r * tall * math.cos(q))] for q in t), [(0, 0, -r * tall), (0, 0, r * tall)]]) + np.asarray(c, float)
+    n, low, high = sides, len(v) - 2, len(v) - 1
+    top = (rings - 2) * n
+    p.add(v, [*((j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i) for j in range(rings - 2) for i in range(n)), *(((i + 1) % n, i, low) for i in range(n)), *((top + i, top + (i + 1) % n, high) for i in range(n))], mat, tint, smooth=True)
+
+
+def light_bulb(p: Mesh, c: Vec, much: float = 6.0, r: float = 0.03, down: bool = True, sides: int = 20) -> None:
     """A sixty watt pear, its middle at c: white where the wire is, yellower at its neck, in a brass socket. down: it hangs."""
     s = -1 if down else 1
-    prof = [(0.0004, 1.22), (0.55, 1.05), (0.93, 0.5), (1.0, 0.0), (0.82, -0.62), (0.5, -1.2), (0.42, -1.55)]
-    hot = [0.8, 0.9, 1.0, 1.0, 0.75, 0.45, 0.3]
+    prof = [(0.0004, 1.05), (0.36, 0.98), (0.7, 0.74), (0.94, 0.36), (1.0, 0.0), (0.93, -0.36), (0.76, -0.75), (0.55, -1.13), (0.45, -1.4), (0.43, -1.55)]
+    hot = [0.8, 0.86, 0.95, 1.0, 1.0, 0.88, 0.7, 0.5, 0.38, 0.3]
     a = np.arange(sides + 1) / sides * 2 * math.pi
     rows = prof if not down else prof[::1]
     v = np.vstack([np.c_[k * r * np.cos(a), k * r * np.sin(a), np.full(sides + 1, s * h * r)] for k, h in rows]) + np.asarray(c, float)
@@ -912,7 +954,7 @@ def light_bulb(p: Mesh, c: Vec, much: float = 6.0, r: float = 0.03, down: bool =
     f = [(j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i) for j in range(len(rows) - 1) for i in range(sides)]
     p.add(v, f if down else [g[::-1] for g in f], "lit", t, smooth=True)
     z0, z1 = sorted((-s * 1.5 * r, -s * 2.6 * r))
-    p.lathe([(0.0005, z0), (0.45 * r, z0), (0.5 * r, z0 + 0.1 * r), (0.5 * r, z1), (0.0005, z1)], "chrome", 7, c, srgb("#b08a40", "chrome"))
+    p.lathe([(0.0005, z0), (0.45 * r, z0), (0.5 * r, z0 + 0.1 * r), (0.5 * r, z1), (0.0005, z1)], "chrome", 14, c, srgb("#b08a40", "chrome"))
 
 
 def dome(p: Mesh, prof: Sequence[tuple[float, float]], bulb: Vec, hue: str, much: float, sides: int = 16, at_: Vec = (0, 0, 0), red: float = 0.45, inside: bool = True) -> None:
@@ -941,23 +983,23 @@ def lamp_table(a: Asset, room: str, base: str = "brass", tall: float = 0.66, muc
     k = tall / 0.66
     brass = srgb("#a87c34", "chrome")
     if base in ("ginger", "green", "white", "rose"):
-        prof = [(0.058, 0.02), (0.052, 0.03), (0.1, 0.11), (0.105, 0.18), (0.06, 0.27), (0.03, 0.298), (0.026, 0.305)]
-        p.lathe([(0.0725 * k, 0), (0.074 * k, 0.008 * k), (0.066 * k, 0.013 * k), (0.062 * k, 0.022 * k), (0.05 * k, 0.026 * k)], "walnut" if base != "white" else "chrome", 16, tint=(0.7, 0.6, 0.5, 0) if base != "white" else brass)
-        p.lathe(rounded([(r * k, z * k) for r, z in prof], 2), foot[0], 18, tint=foot[1])
+        prof = [(0.055, 0.02), (0.056, 0.03), (0.081, 0.068), (0.102, 0.118), (0.108, 0.168), (0.099, 0.216), (0.074, 0.258), (0.044, 0.285), (0.031, 0.297), (0.0305, 0.305)]
+        p.lathe([(0.0725 * k, 0), (0.074 * k, 0.008 * k), (0.066 * k, 0.013 * k), (0.062 * k, 0.022 * k), (0.05 * k, 0.026 * k)], "walnut" if base != "white" else "chrome", 18, tint=(0.7, 0.6, 0.5, 0) if base != "white" else brass)
+        p.lathe(lean(rounded([(r * k, z * k) for r, z in prof], 4), 0.0012), foot[0], 20, tint=foot[1])
         p.lathe([(0.028 * k, 0.3 * k), (0.029 * k, 0.309 * k), (0.014 * k, 0.314 * k), (0.011 * k, 0.33 * k), (0.011 * k, 0.42 * k)], "chrome", 10, tint=brass)
     else:
         prof = [(0.085, 0), (0.085, 0.018), (0.03, 0.045), (0.022, 0.09), (0.055, 0.14), (0.05, 0.19), (0.018, 0.23), (0.026, 0.27), (0.01, 0.3), (0.01, 0.42)]
-        p.lathe(rounded([(r * k, z * k) for r, z in prof], 2), foot[0], 18, tint=foot[1])
+        p.lathe(lean(rounded([(r * k, z * k) for r, z in prof], 4), 0.0014), foot[0], 16, tint=foot[1])
     if on:
         shade(p, 0.38 * k, 0.205 * k, 0.12 * k, 0.26 * k, hue)
         a.lamp("table", (0, 0, 0.5 * k), much, room=room, size=0.03)
     else:
         p.lathe([(0.205 * k, 0.38 * k), (0.12 * k, 0.64 * k)], "curtain", 24, tint=PLAIN)
     # The bow over the bulb and the knob that holds the shade down
-    p.lathe([(0.0035 * k, 0.632 * k), (0.004 * k, 0.65 * k), (0.009 * k, 0.654 * k), (0.0095 * k, 0.664 * k), (0.005 * k, 0.676 * k), (0.0005, 0.681 * k)], "chrome", 8, tint=brass)
+    p.lathe([(0.0035 * k, 0.632 * k), (0.004 * k, 0.65 * k), (0.009 * k, 0.654 * k), (0.0095 * k, 0.664 * k), (0.005 * k, 0.676 * k), (0.0005, 0.681 * k)], "chrome", 9, tint=brass)
     for s in range(3):  # what the shade rests on
         q = s * 2.094 + 0.4
-        p.tube([(0, 0, 0.632 * k), (0.119 * k * math.cos(q), 0.119 * k * math.sin(q), 0.6375 * k)], 0.0018, "chrome", 3, brass, caps=False)
+        p.tube([(0, 0, 0.632 * k), (0.119 * k * math.cos(q), 0.119 * k * math.sin(q), 0.6375 * k)], 0.0018, "chrome", 4, brass, caps=False)
 
 
 def flex(p: Mesh, points: Sequence[Vec], plate: bool = True, tint: Tint | None = None) -> None:
@@ -967,7 +1009,7 @@ def flex(p: Mesh, points: Sequence[Vec], plate: bool = True, tint: Tint | None =
     line = np.stack([np.interp(s, np.arange(len(q)), q[:, k]) for k in range(3)], -1)
     for _ in range(3):
         line[1:-1] = (line[:-2] + 2 * line[1:-1] + line[2:]) / 4
-    p.tube(line, 0.0028, "plastic", 5, tint or srgb("#6a4a2a", "plastic"), caps=False)
+    p.tube(line, 0.0028, "plastic", 7, tint or srgb("#6a4a2a", "plastic"), caps=False)
     if plate:
         x, y, z = q[-1]
         p.bevel_box((x - 0.036, y + 0.012, z - 0.058), (x + 0.036, y + 0.02, z + 0.058), 0.003, "plastic", srgb("#d0c8b0", "plastic"))
@@ -978,10 +1020,11 @@ def flex(p: Mesh, points: Sequence[Vec], plate: bool = True, tint: Tint | None =
 
 def flame_bulb(p: Mesh, z: float, k: float = 1.0, much: float = 6.0) -> None:
     """The bulb of a chandelier, drawn out to a point, its wire bright in its belly; foot at z."""
-    prof = ((0.0045, 0.0, 0.25), (0.0105, 0.012, 0.75), (0.0128, 0.024, 1.0), (0.0095, 0.045, 0.8), (0.004, 0.064, 0.5), (0.0003, 0.076, 0.35))
-    a = np.arange(7) / 6 * 2 * math.pi
-    v = np.vstack([np.c_[r * k * np.cos(a), r * k * np.sin(a), np.full(7, z + h * k)] for r, h, _ in prof])
-    p.add(v, [(j * 7 + i, j * 7 + i + 1, (j + 1) * 7 + i + 1, (j + 1) * 7 + i) for j in range(5) for i in range(6)], "lit", np.vstack([np.tile((1.0, 0.36 + 0.2 * e, 0.07 + 0.2 * e, min(1.0, much * e / 8)), (7, 1)) for *_, e in prof]), smooth=True)
+    prof = ((0.0045, 0.0, 0.25), (0.0082, 0.006, 0.55), (0.0113, 0.0135, 0.8), (0.0128, 0.024, 1.0), (0.0117, 0.035, 0.92), (0.0085, 0.0475, 0.76), (0.0048, 0.0595, 0.56), (0.0022, 0.069, 0.42), (0.0003, 0.076, 0.35))
+    m = 12
+    a = np.arange(m + 1) / m * 2 * math.pi
+    v = np.vstack([np.c_[r * k * np.cos(a), r * k * np.sin(a), np.full(m + 1, z + h * k)] for r, h, _ in prof])
+    p.add(v, [(j * (m + 1) + i, j * (m + 1) + i + 1, (j + 1) * (m + 1) + i + 1, (j + 1) * (m + 1) + i) for j in range(len(prof) - 1) for i in range(m)], "lit", np.vstack([np.tile((1.0, 0.36 + 0.2 * e, 0.07 + 0.2 * e, min(1.0, much * e / 8)), (m + 1, 1)) for *_, e in prof]), smooth=True)
 
 
 def candle(a: Asset, room: str, tall: float = 0.2, r: float = 0.011, tint: Tint = PLAIN, much: float = 0.016, lit: bool = True) -> None:
@@ -989,12 +1032,17 @@ def candle(a: Asset, room: str, tall: float = 0.2, r: float = 0.011, tint: Tint 
     p = a.near
     # The last of it is soft, and the flame shines down into it.
     warm = tint if not lit else (*(min(1.0, c * 1.5 + 0.12 * k) for c, k in zip(tint[:3], (1.0, 0.45, 0.12))), 0)
-    p.lathe([(r * (1.12 if tall > 0.08 else 1), 0), (r * 0.94, tall * 0.93)], "plastic", 7, tint=tint)
-    p.lathe([(r * 0.94, tall * 0.93), (r * 0.98, tall * 0.99), (r * 0.7, tall), (0.0008, tall - 0.005)], "plastic", 7, tint=warm)
-    if tall > 0.1:  # one drip down its side
-        q = tall * 90 % 1.6 - 2.3
-        p.tube([(r * 0.96 * math.cos(q), r * 0.96 * math.sin(q), z) for z in (tall * 0.98, tall * 0.8, tall * 0.7)], [0.0014, 0.002, 0.0026], "plastic", 3, warm, caps=False)
-    p.tube([(0, 0, tall - 0.005), (0.0006, 0, tall + 0.007)], 0.0009, "plastic", 3, (0.02, 0.015, 0.01, 0), caps=False)
+    m = 18 if r > 0.02 else 11
+    p.lathe([(r * (1.12 if tall > 0.08 else 1), 0), (r * 0.94, tall * 0.93)], "plastic", m, tint=tint)
+    n = np.arange(m + 1)
+    lip = 0.0022 * min(1.0, tall / 0.1) * np.sin(n / m * 2 * math.pi - 1.1) + 0.0007 * np.sin(n / m * 6 * math.pi)  # it never burns down level
+    rows = np.vstack([np.c_[k * r * np.cos(n / m * 2 * math.pi), k * r * np.sin(n / m * 2 * math.pi), z + lip * e] for k, z, e in ((0.94, np.full(m + 1, tall * 0.93), 0.0), (0.985, np.full(m + 1, tall * 0.985), 0.7), (0.86, np.full(m + 1, tall), 1.0), (0.5, np.full(m + 1, tall - 0.0044), 0.2), (0.02, np.full(m + 1, tall - 0.005), 0.0))])
+    p.add(rows, [(j * (m + 1) + i, j * (m + 1) + i + 1, (j + 1) * (m + 1) + i + 1, (j + 1) * (m + 1) + i) for j in range(4) for i in range(m)], "plastic", warm, smooth=True)
+    if tall > 0.1:  # wax that ran over where its rim is lowest, and set
+        for q, z1, w in ((tall * 90 % 1.6 - 2.3, 0.7, 1.0), (tall * 90 % 1.6 - 1.75, 0.86, 0.75)):
+            z = np.array([tall * 0.985, tall * 0.95, tall * (z1 + 0.09), tall * (z1 + 0.02), tall * z1])
+            p.tube(np.c_[r * 0.955 * math.cos(q) + z * 0, r * 0.955 * math.sin(q) + z * 0, z], np.array([0.0011, 0.0016, 0.0017, 0.0026, 0.0006]) * w, "plastic", 5, warm, caps=False)
+    p.tube([(0, 0, tall - 0.005), (0.0002, 0, tall + 0.002), (0.0011, 0, tall + 0.0068)], [0.0009, 0.0009, 0.0006], "plastic", 4, (0.02, 0.015, 0.01, 0))
     if lit:
         a.lamp("candle", (0, 0, tall + 0.024), much, (1, 0.36, 0.06), 0.008, room)
 
@@ -1014,9 +1062,10 @@ def television(a: Asset, room: str, w: float = 0.7, on: str = "snowman", wood: b
     e = 0.028
     lip = [(cx - sw / 2 - e, 0.0, cz - sh / 2 - e), (cx + sw / 2 + e, 0.0, cz - sh / 2 - e), (cx + sw / 2 + e, 0.0, cz + sh / 2 + e), (cx - sw / 2 - e, 0.0, cz + sh / 2 + e)]
     lip = [(float(np.clip(x, -w / 2 + b * 1.4, w / 2 - b * 1.4)), y, float(np.clip(z, b * 1.4, h - b * 1.4))) for x, y, z in lip]
-    rows = np.array(rim(w / 2, h / 2, d * 0.45) + rim(w / 2, h / 2, b) + rim(w / 2 - b * 0.3, h / 2 - b * 0.3, b * 0.3) + rim(w / 2 - b, h / 2 - b, 0.0) + lip)
-    p.add(rows, [(j * 4 + i, j * 4 + (i + 1) % 4, j * 4 + 4 + (i + 1) % 4, j * 4 + 4 + i) for j in (1, 2) for i in range(4)], body, t, smooth=True)
-    p.add(rows, [(j * 4 + i, j * 4 + (i + 1) % 4, j * 4 + 4 + (i + 1) % 4, j * 4 + 4 + i) for j in (0, 3) for i in range(4)], body, t)
+    bend = [b * (1 - math.cos(q)) for q in np.linspace(0, math.pi / 2, 5)]  # how far in it has drawn, on its way round the edge
+    rows = np.array(rim(w / 2, h / 2, d * 0.45) + [q for i, e_ in enumerate(bend) for q in rim(w / 2 - e_, h / 2 - e_, bend[4 - i])] + lip)
+    p.add(rows, [(j * 4 + i, j * 4 + (i + 1) % 4, j * 4 + 4 + (i + 1) % 4, j * 4 + 4 + i) for j in range(1, 5) for i in range(4)], body, t, smooth=True)
+    p.add(rows, [(j * 4 + i, j * 4 + (i + 1) % 4, j * 4 + 4 + (i + 1) % 4, j * 4 + 4 + i) for j in (0, 5) for i in range(4)], body, t)
     p.bevel_box((-w * 0.4, d * 0.42, h * 0.08), (w * 0.4, d, h * 0.86), 0.03, "plastic", srgb("#1a1a1d", "plastic"))
     for i in range(4):  # slits for the warmth to leave by
         p.box((-w * 0.3, d * 0.55 + 0.03 * i, h * 0.86), (w * 0.3, d * 0.55 + 0.03 * i + 0.012, h * 0.863), "plastic", dim(dark, 0.3), skip="b")
@@ -1052,7 +1101,7 @@ def television(a: Asset, room: str, w: float = 0.7, on: str = "snowman", wood: b
         quad(p, x - 0.052, h * 0.13, x + 0.052, h * 0.9, "plastic", srgb("#2a2a2c", "plastic"), -0.0012)
         for k in range(2):
             with at(p, (x, -0.002, h * (0.78 - k * 0.2)), pitch=90):
-                p.lathe([(0.034, 0), (0.032, 0.006), (0.024, 0.008), (0.022, 0.022), (0.018, 0.025), (0.0005, 0.025)], "chrome", 12, tint=(0.4, 0.4, 0.41, 0))
+                p.lathe([(0.034, 0), (0.032, 0.006), (0.024, 0.008), (0.022, 0.022), (0.018, 0.025), (0.0005, 0.025)], "chrome", 20, tint=(0.4, 0.4, 0.41, 0))
         for k in range(6):  # cloth over the loudspeaker
             quad(p, x - 0.04, h * (0.18 + 0.045 * k), x + 0.04, h * (0.205 + 0.045 * k), "cloth_plain", srgb("#6a5a40", "cloth_plain"), -0.003)
     else:
@@ -1247,7 +1296,7 @@ def stocking(p: Mesh, tint: Tint, cuff: Tint = (0.9, 0.86, 0.8, 0), tall: float 
     #        x       z      half   way it runs, degrees off straight down, and how thick it is
     marks = np.array([(0.0, -0.05, 0.068, 0, 0.55), (0.0, -0.13, 0.066, 0, 0.8), (0.001, -0.2, 0.064, 1, 0.76), (0.003, -0.255, 0.062, 5, 0.8), (0.009, -0.303, 0.071, 22, 0.92), (0.03, -0.34, 0.078, 50, 1.02),
                       (0.068, -0.357, 0.066, 76, 1.04), (0.108, -0.36, 0.056, 88, 1.0), (0.142, -0.359, 0.047, 92, 0.86), (0.163, -0.358, 0.031, 93, 0.6), (0.172, -0.358, 0.009, 93, 0.25)])
-    n, sides = 16, 12
+    n, sides = 16, 16
     s = np.linspace(0, len(marks) - 1, n)
     rings = np.stack([np.interp(s, np.arange(len(marks)), marks[:, c]) for c in range(5)], -1)
     rings[1:-1, :4] = (rings[:-2, :4] + 2 * rings[1:-1, :4] + rings[2:, :4]) / 4  # no corners: it is wool
@@ -1274,56 +1323,59 @@ def stocking(p: Mesh, tint: Tint, cuff: Tint = (0.9, 0.86, 0.8, 0), tall: float 
     tone.append(cuff)
     patch(p, np.vstack(v), faces, mat, tone)
     # Its cuff, turned down and fluffy, a little open at the top, its lower edge not cut with a ruler.
-    m = 14
+    m = 20
     a = np.arange(m) / m * 2 * math.pi
     rows = []
     for z, half, deep in ((-0.012, 0.064, 0.02), (0.004, 0.072, 0.029), (-0.004, 0.083, 0.038), (-0.045, 0.088, 0.042), (-0.088, 0.085, 0.039), (-0.096, 0.074, 0.03)):
         f = 1 + 0.035 * np.sin(a * 5 + z * 90) + 0.02 * np.sin(a * 11 + z * 200)
         rows.append(np.c_[half * k * np.cos(a) * f, np.minimum(-0.002, -(deep + 0.012 * full) * (1 + np.sin(a) * f)), np.full(m, z * k) + 0.004 * np.sin(a * 4 + 1) * (z < -0.05)])
     p.add(np.vstack(rows), [(j * m + (i + 1) % m, j * m + i, (j + 1) * m + i, (j + 1) * m + (i + 1) % m)[::-1] for j in range(5) for i in range(m)], "wool", np.c_[np.outer(np.repeat((0.3, 0.8, 1.05, 1.02, 0.92, 0.5), m), cuff[:3]), np.zeros(6 * m)], smooth=True)
-    p.tube([(-0.05 * k, -0.02, -0.01), (-0.066 * k, -0.016, 0.014), (-0.058 * k, -0.01, 0.034), (-0.04 * k, -0.01, 0.034), (-0.036 * k, -0.016, 0.012), (-0.044 * k, -0.02, -0.01)], 0.0036, mat, 5, dim(tint, 0.9), caps=False)
+    p.tube([((-0.0505 + 0.0155 * math.sin(q)) * k, -0.0155 + 0.0045 * math.cos(q), 0.013 - 0.023 * math.cos(q)) for q in np.linspace(0, 2 * math.pi, 13)], 0.0036, mat, 6, dim(tint, 0.9), caps=False)
     if cane:
         sugar(p, (0.022 * k, -0.034, -0.03 * k), 0.15, -9)
 
 
-def sugar(p: Mesh, foot: Vec, tall: float = 0.14, lean: float = 0.0, r: float = 0.0058) -> None:
-    """A sugar stick with its crook, red running round white; foot at its lower end, its crook to the left."""
-    t = np.linspace(0, 1, 17)
+def sugar(p: Mesh, foot: Vec, tall: float = 0.14, lean: float = 0.0, r: float = 0.0058, fine: int = 2) -> None:
+    """A sugar stick with its crook, red running round white; foot at its lower end, its crook to the left. fine: 1 on a tree."""
+    t = np.linspace(0, 1, 37 if fine > 1 else 21)
     bend, crook = 0.68, tall * 0.17
     up = np.clip(t / bend, 0, 1) * (tall - crook)
     q = np.clip((t - bend) / (1 - bend), 0, 1) * math.pi * 1.08
     line = np.c_[-crook * (1 - np.cos(q)), t * 0, up + crook * np.sin(q)]
-    sides, n = 5, len(t)
+    sides, n = 10 if fine > 1 else 8, len(t)
     a = np.arange(sides) / sides * 2 * math.pi
     d = np.gradient(line, axis=0)
     d /= np.linalg.norm(d, axis=1, keepdims=True)
     side = np.cross(d, (0, 1.0, 0))
-    v = np.vstack([line[i] + r * (np.cos(a)[:, None] * side[i] + np.sin(a)[:, None] * np.array([0, 1.0, 0])) for i in range(n)])
+    run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))] / (8.5 * r)  # each ring turned a little against the last, so the stripes wind round
+    v = np.vstack([line[i] + r * (np.cos(a + 2 * math.pi * run[i])[:, None] * side[i] + np.sin(a + 2 * math.pi * run[i])[:, None] * np.array([0, 1.0, 0])) for i in range(n)])
     red, white = srgb("#b81420", "plastic"), srgb("#ece4d4", "plastic")
     faces = [(j * sides + i, j * sides + (i + 1) % sides, (j + 1) * sides + (i + 1) % sides, (j + 1) * sides + i) for j in range(n - 1) for i in range(sides)]
     mid = v.reshape(n, sides, 3)
     if np.cross(mid[0, 1] - mid[0, 0], mid[1, 0] - mid[0, 0]) @ (mid[0, 0] - line[0]) < 0:
         faces = [f[::-1] for f in faces]
     with at(p, foot, roll=lean):
-        patch(p, v, faces, "plastic", [red if (j + i) % 4 < 2 else white for j in range(n - 1) for i in range(sides)])
+        for j in (0, n - 1):
+            p.poly(v[j * sides : (j + 1) * sides][:: 1 if j else -1], "plastic", white)
+        patch(p, v, faces, "plastic", [red if i < 3 or i == 6 else white for j in range(n - 1) for i in range(sides)])
 
 
 def mug(p: Mesh, tint: Tint = PLAIN, r: float = 0.04, h: float = 0.09, inside: str = "#3a2010") -> None:
     """Glazed, whoever's tint it was asked for in."""
     t = (*(min(1.0, c * GLAZED) for c in tint[:3]), 0)
-    p.lathe([(r * 0.8, 0), (r * 0.93, 0.004), (r, 0.013), (r, h - 0.003), (r * 0.97, h), (r * 0.92, h - 0.003), (r * 0.91, h - 0.014)], "glaze", 12, tint=t)
-    disc(p, (0, 0, h - 0.014), r * 0.92, "glaze", srgb(inside, "glaze"), 12)
-    a = np.linspace(-1.25, 1.25, 6)
-    p.tube(np.c_[r - 0.004 + 0.029 * np.cos(a) ** 0.8, a * 0, h * 0.52 + 0.028 * np.sin(a)], [0.0065, 0.0055, 0.005, 0.005, 0.0055, 0.0065], "glaze", 5, t, caps=False)
+    p.lathe([(r * 0.8, 0), (r * 0.93, 0.004), (r, 0.013), (r, h - 0.003), (r * 0.97, h), (r * 0.92, h - 0.003), (r * 0.91, h - 0.014)], "glaze", 18, tint=t)
+    disc(p, (0, 0, h - 0.014), r * 0.92, "glaze", srgb(inside, "glaze"), 18)
+    a = np.linspace(-1.25, 1.25, 8)
+    p.tube(np.c_[r - 0.004 + 0.029 * np.cos(a) ** 0.8, a * 0, h * 0.52 + 0.028 * np.sin(a)], 0.005 + 0.0015 * (np.abs(a) / 1.25) ** 3, "glaze", 7, t, caps=False)
 
 
-def plate(p: Mesh, r: float = 0.11, tint: Tint = (0.55, 0.55, 0.53, 0), rim: Tint | None = None, sides: int = 16) -> None:
+def plate(p: Mesh, r: float = 0.11, tint: Tint = (0.55, 0.55, 0.53, 0), rim: Tint | None = None, sides: int = 20) -> None:
     """Thick, its well sunk, its lip rolled, on a foot."""
     n, white = sides, (*(min(1.0, c * GLAZED) for c in tint[:3]), 0)
     edge = (*(min(1.0, c * GLAZED) for c in rim[:3]), 0) if rim else white
     disc(p, (0, 0, 0.006), r * 0.6, "glaze", white, n)
-    p.lathe([(r, 0.0174), (r * 0.985, 0.0193), (r * 0.7, 0.011), (r * 0.6, 0.006)], "glaze", n, tint=white)
-    p.lathe([(r * 0.58, 0.0), (r, 0.0174)], "glaze", n, tint=dim(white, 0.85))
+    p.lathe([(r * 1.004, 0.0172), (r * 0.992, 0.0196), (r * 0.72, 0.0112), (r * 0.6, 0.006)], "glaze", n, tint=white)
+    p.lathe([(r * 0.6, 0.0), (r * 0.65, 0.0035), (r * 1.004, 0.0172)], "glaze", n, tint=dim(white, 0.85))
     if rim:
         p.lathe([(r * 0.978, 0.0198), (r * 0.9, 0.0174)], "glaze", n, tint=edge)
 
@@ -1371,7 +1423,7 @@ def cookies(p: Mesh, rng: Rng, n: int = 4) -> None:
     for i in range(n):
         ang, r = i * 2.4 + 0.4, 0.02 + 0.045 * (i > 0)
         c = np.array((r * math.cos(ang), r * math.sin(ang), 0.012 + 0.0095 * (i // 2)))
-        m = 16
+        m = 18
         a = np.arange(m) / m * 2 * math.pi
         rad = 0.0355 * (1 + 0.045 * np.sin(a * 2 + i) + 0.03 * np.sin(a * 5 + 2 * i))
         if i == n - 1:  # bitten: three teeth wide, out of the side toward the window
@@ -1386,54 +1438,28 @@ def cookies(p: Mesh, rng: Rng, n: int = 4) -> None:
             t, e = j * 2.4 + i, 0.0055 + 0.0088 * math.sqrt(j)
             if i == n - 1 and abs((t % 6.283) - 4.4) < 0.9:
                 continue
-            p.lathe([(0.0042, -0.001), (0.0036, 0.0016), (0.0004, 0.0032)], "plastic", 6, (c[0] + e * math.cos(t), c[1] + e * math.sin(t), c[2] + 0.0112 - 9 * max(0.0, e - 0.02) ** 2), srgb("#241008", "plastic"))
+            p.lathe([(0.0043, -0.001), (0.0034, 0.0019), (0.0004, 0.0033)], "plastic", 7, (c[0] + e * math.cos(t), c[1] + e * math.sin(t), c[2] + 0.0112 - 9 * max(0.0, e - 0.02) ** 2), srgb("#241008", "plastic"))
     for _ in range(5):  # crumbs beside it
         x, y, s = float(rng.uniform(-0.17, 0.17)), float(rng.uniform(-0.19, -0.12)), float(own.uniform(0.0016, 0.0036))
-        ball(p, (x, y, s * 0.6), s, "paint", dim(gold, float(own.uniform(0.6, 1.1))), 5, 3, 0.7)
+        ball(p, (x, y, s * 0.6), s, "paint", dim(gold, float(own.uniform(0.6, 1.1))), 6, 3, 0.7)
 
 
 def milk(p: Mesh, full: float = 0.45) -> None:
     """A glass, drunk to `full`. The film the milk left on its side is what tells that it was just now."""
     r, h = 0.032, 0.125
-    p.lathe([(r * 0.8, 0.004), (r * 0.86, 0.008), (r * (0.86 + 0.14 * full), h * full)], "glaze", 12, tint=(1, 1, 0.95, 0))
-    disc(p, (0, 0, h * full), r * (0.86 + 0.14 * full), "glaze", (1, 1, 0.97, 0), 12)
-    p.lathe([(r * 1.0, h - 0.003), (r * 1.03, h - 0.001), (r * 1.0, h + 0.001)], "chrome", 12, tint=(0.6, 0.6, 0.62, 0))
-    p.lathe([(r * 0.7, 0.0), (r * 0.84, 0.001), (r * 0.86, 0.005)], "chrome", 12, tint=(0.5, 0.5, 0.52, 0))
+    p.lathe([(r * 0.8, 0.004), (r * 0.86, 0.008), (r * (0.86 + 0.14 * full), h * full)], "glaze", 24, tint=(1, 1, 0.95, 0))
+    disc(p, (0, 0, h * full), r * (0.86 + 0.14 * full), "glaze", (1, 1, 0.97, 0), 24)
+    p.lathe([(r * 1.0, h - 0.003), (r * 1.03, h - 0.001), (r * 1.0, h + 0.001)], "chrome", 24, tint=(0.6, 0.6, 0.62, 0))
+    p.lathe([(r * 0.7, 0.0), (r * 0.84, 0.001), (r * 0.86, 0.005)], "chrome", 24, tint=(0.5, 0.5, 0.52, 0))
     for i in range(4):
         x = i * 1.57 + 0.4
         q = [(r * math.cos(x + s) * k, r * math.sin(x + s) * k, z) for s, k, z in ((0, 0.93, h * full), (0.12, 0.93, h * full), (0.12, 1.01, h), (0, 1.01, h))]
         p.poly(q, "chrome", (0.45, 0.45, 0.47, 0))
 
 
-def bear(p: Mesh, tint: Tint, k: float = 1.0, bow: Tint | None = None) -> None:
-    """Sitting, legs out in front of him, loved for years: his seam runs down the middle, his head hangs a little, his feet have pale soles."""
-    pale, dark = dim(tint, 1.55), dim(tint, 0.72)
-    with at(p, scale=k):
-        p.lathe(rounded([(0.02, 0.0), (0.085, 0.018), (0.116, 0.08), (0.108, 0.15), (0.078, 0.215), (0.05, 0.245), (0.0005, 0.25)], 1), "wool", 12, tint=tint)
-        p.tube([(0.0, -0.113, 0.06), (0.0, -0.119, 0.1), (0.0, -0.104, 0.165), (0.0, -0.075, 0.215)], 0.0028, "wool", 4, dark, caps=False)
-        with at(p, (0.004, -0.022, 0.325), pitch=9, roll=4):
-            ball(p, (0, 0, 0), 0.092, "wool", tint, 12, 7, 0.93)
-            ball(p, (0, -0.074, -0.022), 0.043, "wool", pale, 9, 5, 0.86)
-            p.lathe([(0.0145, -0.004), (0.012, 0.004), (0.0005, 0.0075)], "plastic", 8, (0, -0.112, -0.008), srgb("#0e0c0c", "plastic"))
-            p.tube([(0, -0.117, -0.014), (0, -0.115, -0.03), (-0.016, -0.106, -0.041)], 0.0022, "plastic", 3, srgb("#1a1210", "plastic"), caps=False)
-            p.tube([(0, -0.115, -0.03), (0.016, -0.106, -0.041)], 0.0022, "plastic", 3, srgb("#1a1210", "plastic"), caps=False)
-            for s in (-1, 1):
-                ball(p, (s * 0.034, -0.0815, 0.021), 0.0088, "plastic", srgb("#100a08", "plastic"), 8, 4)
-                with at(p, (s * 0.067, 0.004, 0.066), roll=s * 36):
-                    ball(p, (0, 0, 0), 0.036, "wool", tint, 8, 4, 1.05)
-                    p.poly([(0.021 * math.cos(q), -0.0345 + 0.004 * abs(math.cos(q)), 0.004 + 0.022 * math.sin(q)) for q in np.arange(8) * math.pi / 4], "wool", pale)
-        for s in (-1, 1):
-            p.tube([(s * 0.07, -0.005, 0.21), (s * 0.108, -0.03, 0.17), (s * 0.128, -0.07, 0.115), (s * 0.118, -0.1, 0.085)], [0.034, 0.04, 0.037, 0.026], "wool", 7, tint)
-            p.tube([(s * 0.055, -0.045, 0.052), (s * 0.088, -0.12, 0.048), (s * 0.105, -0.175, 0.052), (s * 0.108, -0.2, 0.06)], [0.05, 0.05, 0.044, 0.04], "wool", 8, tint, caps=False)
-            with at(p, (s * 0.108, -0.2, 0.06), s * 8, pitch=90 - 20):
-                p.lathe([(0.0405, 0.0), (0.041, 0.006), (0.03, 0.013), (0.0005, 0.014)], "wool", 10, tint=pale)
-        if bow:
-            p.tube([(0.062 * math.cos(q), -0.012 + 0.062 * math.sin(q), 0.236) for q in np.linspace(0, 2 * math.pi, 13)], 0.008, "cloth_plain", 4, bow, caps=False)
-            for s in (-1, 1):
-                v = np.array([(0, -0.082, 0.232), (s * 0.03, -0.098, 0.206), (s * 0.062, -0.088, 0.21), (s * 0.066, -0.084, 0.262), (s * 0.03, -0.1, 0.262)])
-                p.poly(v[::s], "cloth_plain", bow)
-                p.poly([(s * 0.004, -0.08, 0.23), (s * 0.012, -0.108, 0.17), (s * 0.034, -0.106, 0.176), (s * 0.014, -0.08, 0.232)][::-s], "cloth_plain", dim(bow, 0.85))
-            ball(p, (0, -0.084, 0.234), 0.012, "cloth_plain", dim(bow, 1.1), 6, 4)
+def bear(p: Mesh, tint: Tint, k: float = 1.0, bow: Tint | None = None, fine: int = 1, seed: int | None = None, **how: object) -> plush.Skin:
+    """Sitting, legs out in front of him, loved for years: tools/kit/plush.py, where the rest of what he can be told is written. Without a seed each colour and size is one of his own."""
+    return plush.bear(p, tint, k, bow, fine=fine, seed=round(1000 * (tint[0] + 2 * tint[1] + k)) % 97 if seed is None else seed, **how)
 
 
 def star_points(r: float, n: int = 5, inner: float = 0.42, turn: float = math.pi / 2) -> list[tuple[float, float]]:
@@ -1458,7 +1484,7 @@ def crumple(p: Mesh, r: float, tint: Tint, seed: int) -> None:
 
 def slippers(p: Mesh, tint: Tint) -> None:
     """Stepped out of a moment ago: one straight, one not."""
-    n = 10
+    n = 16
     a = np.arange(n) / n * 2 * math.pi
     sole = np.c_[(0.043 - 0.006 * np.sin(a)) * np.cos(a), 0.132 * np.sin(a)]
     for x, y, yaw in ((-0.075, 0, 4), (0.085, -0.05, -24)):
@@ -1467,9 +1493,16 @@ def slippers(p: Mesh, tint: Tint) -> None:
             p.add(v, [(j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i) for j in range(2) for i in range(n)], "wool", dim(tint, 0.65), smooth=True)
             p.poly(v[2 * n :], "wool", dim(tint, 0.8))
             # Its upper: a vault over the toes, open behind, with a fur edge
-            p.grid(lambda u, w: np.c_[-0.047 * np.cos(u * math.pi) * (1 - 0.25 * (1 - w) ** 2), -0.137 + 0.137 * w + 0.03 * (1 - np.sin(u * math.pi)) * (1 - w), 0.014 + (0.026 + 0.046 * np.sin(w * 1.45)) * np.sin(u * math.pi) ** 0.7], 6, 4, "wool", tint)
-            q = np.linspace(0, math.pi, 7)
-            p.tube(np.c_[-0.047 * np.cos(q), np.full(7, 0.002), 0.016 + 0.071 * np.sin(q) ** 0.7], 0.0095, "wool", 5, (0.85, 0.82, 0.75, 0))
+            def upper(u: np.ndarray, w: np.ndarray) -> np.ndarray:
+                y = -0.1335 + 0.1355 * w  # along the sole, from its toe to the instep
+                under = 0.008 * np.clip(1 - w / 0.16, 0, 1)
+                half = (0.047 - 0.0065 * y / 0.132) * np.sqrt(np.clip(1 - (y / 0.1365) ** 2, 0.0, 1))
+                rise = 0.071 * np.sin(np.clip(w * 1.35, 0, 1) * math.pi / 2) ** 0.62 * (0.8 + 0.2 * w)
+                return np.c_[-half * np.sign(np.cos(u * math.pi)) * np.abs(np.cos(u * math.pi)) ** 0.8, y, 0.014 - under + rise * np.sin(u * math.pi) ** 0.72]
+            p.grid(upper, 11, 7, "wool", tint)
+            p.grid(lambda u, w: upper(1 - u, 0.12 + 0.88 * w) * (0.93, 1, 0.93) + (0, 0.0006, 0), 8, 2, "wool", dim(tint, 0.4))
+            q = np.linspace(0, math.pi, 10)
+            p.tube(np.c_[-0.047 * np.sign(np.cos(q)) * np.abs(np.cos(q)) ** 0.8, np.full(10, 0.002), 0.015 + 0.071 * np.sin(q) ** 0.72], 0.0095 + 0.0012 * np.sin(q * 9), "wool", 7, (0.85, 0.82, 0.75, 0))
 
 
 def recorder(p: Mesh, clock: bool = True) -> None:
@@ -1488,8 +1521,8 @@ def vase_plant(p: Mesh, rng: Rng, kind: str = "poinsettia", pot: Tint | None = N
     """kind: poinsettia (red leaves in whorls over green ones), fern (fronds with their leaflets, arching over its pot), ivy (long strands down the front)."""
     with at(p, scale=k):
         t = pot or srgb("#9a5a3a")
-        p.lathe([(0.058, 0), (0.06, 0.004), (0.078, 0.095), (0.0775, 0.097), (0.087, 0.098), (0.09, 0.124), (0.088, 0.128), (0.08, 0.126), (0.075, 0.11)], "paint" if pot is None else "plastic", 18, tint=t)
-        disc(p, (0, 0, 0.112), 0.078, "paint", srgb("#1e140e"), 12)
+        p.lathe([(0.058, 0), (0.06, 0.004), (0.078, 0.095), (0.0775, 0.097), (0.087, 0.098), (0.09, 0.124), (0.088, 0.128), (0.08, 0.126), (0.075, 0.11)], "paint" if pot is None else "plastic", 28, tint=t)
+        disc(p, (0, 0, 0.112), 0.078, "paint", srgb("#1e140e"), 28)
 
         def leaf(c: np.ndarray, way: np.ndarray, long: float, wide: float, tint: Tint, sag: float = 0.3) -> None:
             """Pointed, folded along its rib, bent under its own weight; seen from above and below."""

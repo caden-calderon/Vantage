@@ -99,15 +99,19 @@ def rolled(m: Fine, r: float, long: float, far: bool = False, n: int = 14, band:
         m.add(np.vstack([np.stack([(rr + 0.0012) * np.sin(t), np.full(k, y + d), (rr + 0.0012) * np.cos(t)], -1) for d in (0.003, -0.003)]), [(i, k + i, k + i + 1, i + 1) for i in range(n)], "rubber", plain("#a5532a", "rubber"), smooth=True)
 
 
-def mitten(m: Fine, line: Sequence[Vec], size: float, tint: Tint, cuff: Tint, thumb: int = 1, flat: float = 0.42, n: int = 10, far: bool = False, stripe: Tint | None = None) -> None:
+def mitten(m: Fine, line: Sequence[Vec], size: float, tint: Tint, cuff: Tint, thumb: int = 1, flat: float = 0.42, n: int = 14, far: bool = False, stripe: Tint | None = None) -> None:
     """A knitted mitten along a line from the edge of its cuff to its tip, its width along x: it can hang, lie or be folded over something. thumb: to which side. The line is stretched to 0.235 * size."""
-    p = clay.smooth(line, 9) if len(line) > 2 else np.asarray(line[0], float) + np.linspace(0, 1, 9)[:, None] * (np.asarray(line[1], float) - np.asarray(line[0], float))
+    p = clay.smooth(line, 9 if far else 25) if len(line) > 2 else np.asarray(line[0], float) + np.linspace(0, 1, 9 if far else 25)[:, None] * (np.asarray(line[1], float) - np.asarray(line[0], float))
     run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
     s = np.array((0.0, 0.02, 0.058, 0.066, 0.10, 0.135, 0.17, 0.205, 0.225, 0.235)) / 0.235
     half = np.array((0.039, 0.040, 0.036, 0.037, 0.047, 0.050, 0.049, 0.040, 0.026, 0.008)) * size
     if far:
         s, half = s[[0, 3, 6, 9]], half[[0, 3, 6, 9]]
         n = 5
+    else:  # More places where it bends, over its knuckles and round its tip.
+        at = np.sort(np.r_[s, np.array((0.083, 0.1175, 0.153, 0.188, 0.216, 0.231)) / 0.235])
+        half = np.interp(at, s, half) + np.interp(at, np.array((0.0, 0.2, 0.216, 0.226, 0.231, 0.235)) / 0.235, (0, 0, 0.0025, 0.0, 0.0045, 0)) * size
+        s = at
     q = np.stack([np.interp(s * run[-1], run, p[:, k]) for k in range(3)], -1)
     d = np.gradient(q, axis=0)
     d /= np.linalg.norm(d, axis=1, keepdims=True)
@@ -126,7 +130,35 @@ def mitten(m: Fine, line: Sequence[Vec], size: float, tint: Tint, cuff: Tint, th
         m.add(deep[:-1], [range(n)[::-1]], "wool", (0.06, 0.05, 0.05, 0.0))
     a, b = (int(np.abs(s - w).argmin()) for w in (0.40, 0.70))
     root, tip = q[a] + np.array((thumb * half[a] * 0.72, 0, 0)), q[b] + np.array((thumb * half[b] * 1.55, 0, 0))
-    m.tube([root, (root + tip) / 2 + np.array((thumb * 0.008 * size, 0, 0)), tip], np.array((0.017, 0.0165, 0.008)) * size, "wool", 4 if far else 7, tint)
+    m.tube([root, (root + tip) / 2 + np.array((thumb * 0.008 * size, 0, 0)), tip], np.array((0.017, 0.0165, 0.008)) * size, "wool", 4 if far else 10, tint)
 
 
-__all__ = ["bow", "mitten", "ribbon", "rolled", "soft_box"]
+def cushion(m: Fine, half: tuple[float, float], tall: float, mat: str, tint: Tint, dent: tuple[float, float, float] = (0.0, 0.0, 0.4), far: bool = False, n: int = 14, cord: Tint | None = None, seed: int = 0) -> None:
+    """A stuffed cushion lying on the frame's floor, somebody has sat on it: fullest between middle and edge, its sides drawn in between the corners, a corded seam all round. half: half its width and depth, to the seam.
+    dent: where it gave way (shares of the half sizes) and how much of its fullness went there."""
+    if far:
+        m.box((-half[0], -half[1], 0), (half[0], half[1], tall * 0.8), mat, tint, "b")
+        return
+    rng = np.random.default_rng(seed)
+    t = np.sin(np.linspace(-1, 1, n + 1) * np.pi / 2)
+    u, v = np.meshgrid(t, t)
+    ph = rng.uniform(0, 6.28, 3)
+    x, y = u * (1 - 0.075 * (1 - v**2) * np.abs(u) ** 3), v * (1 - 0.075 * (1 - u**2) * np.abs(v) ** 3)
+    full = np.sqrt(np.clip(1 - u**4, 0, 1) * np.clip(1 - v**4, 0, 1))
+    pull = 1 + 0.05 * np.sin(9 * u + ph[0]) * v**4 + 0.05 * np.sin(8 * v + ph[1]) * u**4
+    sat = 1 - dent[2] * np.exp(-(((u - dent[0]) / 0.52) ** 2 + ((v - dent[1]) / 0.48) ** 2))
+    low = 0.30 * tall * np.clip(np.maximum(np.abs(u), np.abs(v)), 0, 1) ** 6
+    k = n + 1
+    f = [(j * k + i, j * k + i + 1, (j + 1) * k + i + 1, (j + 1) * k + i) for j in range(n) for i in range(n)]
+    at = np.stack([x * half[0], y * half[1]], -1)
+    up = np.where(full > 0, low + (tall - 0.30 * tall * np.clip(np.maximum(np.abs(u), np.abs(v)), 0, 1) ** 6) * full**0.9 * pull * sat, low)
+    m.add(np.c_[at.reshape(-1, 2), up.ravel()], f, mat, tint, at.reshape(-1, 2), smooth=True)
+    rim = [(0, i) for i in range(n)] + [(j, n) for j in range(n)] + [(n, i) for i in range(n, 0, -1)] + [(j, 0) for j in range(n, 0, -1)]
+    seam = np.array([(*at[j, i], low[j, i]) for j, i in rim])
+    g = len(seam)
+    foot = np.vstack([seam, seam * (0.90, 0.90, 0)])
+    m.add(foot, [(g + i, g + (i + 1) % g, (i + 1) % g, i) for i in range(g)], mat, tuple(c * 0.75 for c in tint[:3]) + (0.0,), foot[:, :2], smooth=True)
+    m.tube(np.vstack([seam, seam[:1]]), 0.0045, "cloth_plain", 3, cord or tuple(c * 0.7 for c in tint[:3]) + (0.0,), caps=False)
+
+
+__all__ = ["bow", "cushion", "mitten", "ribbon", "rolled", "soft_box"]

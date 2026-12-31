@@ -13,9 +13,12 @@ const DRUM = -37;
 export class Camcorder {
   /** Everything heard goes in here. */
   readonly input: GainNode;
+  /** And voices here: turning towards one has to tell, so the microphone's two ears are not brought together for them. */
+  readonly clear: GainNode;
   /** Its own works. */
   private own: AudioNode;
   private take: GainNode;
+  private spoken: GainNode;
   private bare: Dial;
   private taped: Dial;
   private nodes: AudioNode[] = [];
@@ -36,9 +39,9 @@ export class Camcorder {
   constructor(private ctx: BaseAudioContext, private shelf: Shelf, out: AudioNode, private random: () => number) {
     const keep = <T extends AudioNode>(n: T): T => { this.nodes.push(n); return n; }, gain = (v: number) => { const g = keep(ctx.createGain()); g.gain.value = v; return g; };
     const filter = (type: BiquadFilterType, f: number, q: number, much = 0) => { const b = keep(ctx.createBiquadFilter()); b.type = type; b.frequency.value = f; b.Q.value = q; b.gain.value = much; return b; };
-    this.input = gain(1);
+    this.input = gain(1); this.clear = gain(1);
     const bare = gain(1), taped = gain(0);
-    this.input.connect(bare).connect(out);
+    this.input.connect(bare).connect(out); this.clear.connect(bare);
     // Two ears a hand apart: half of what they hear they hear together.
     this.take = gain(1);
     const wide = gain(0.52), both = gain(0.48), thin = filter('highpass', 135, 0.6), box = filter('peaking', 1150, 0.7, 2.5), late = keep(ctx.createDelay(0.05));
@@ -47,6 +50,7 @@ export class Camcorder {
     late.delayTime.value = 0.006;
     const level = keep(ctx.createDynamicsCompressor());
     level.threshold.value = -40; level.knee.value = 16; level.ratio.value = 2.4; level.attack.value = 0.035; level.release.value = 0.95;
+    this.spoken = gain(1); this.spoken.connect(thin);
     thin.connect(box).connect(level);
     this.works = gain(1); this.own = filter('highpass', 190, 0.6);
     this.own.connect(filter('peaking', 820, 0.8, 4)).connect(filter('lowpass', 7200, 0.5)).connect(this.works).connect(level);
@@ -85,7 +89,7 @@ export class Camcorder {
     // It may be put down again before it is quite up.
     this.bare.clear(now); this.taped.clear(now);
     if (on) {
-      if (!this.joined) { this.input.connect(this.take); this.joined = true; }
+      if (!this.joined) { this.input.connect(this.take); this.clear.connect(this.spoken); this.joined = true; }
       this.start(now, quiet);
       this.bare.jump(0, now, 0.07); this.taped.jump(1, now, 0.07);
       // The hand through the strap, the switch, the tape laid round the drum.
@@ -168,7 +172,7 @@ export class Camcorder {
   update(now: number): void {
     if (now < this.leaves || this.on || !this.joined) return;
     this.halt();
-    this.input.disconnect(this.take);
+    this.input.disconnect(this.take); this.clear.disconnect(this.spoken);
     this.joined = false;
   }
 

@@ -8,6 +8,7 @@ from collections.abc import Callable, Sequence
 
 import numpy as np
 from drape import fall
+from forms import bend
 from gcloth import (
     BRASS,
     body,
@@ -355,10 +356,10 @@ def empty(p: Mesh, x: np.ndarray, rest: np.ndarray, full: Callable[[np.ndarray, 
     u, v = np.meshgrid(np.linspace(0, 1, nu), np.linspace(0, 1, nv))
     top = x + (out * 0.4 + (0, 0, 0.6)) * full(u, v)[..., None]
     first = len(p.faces)
-    layer(p, top, rest, mat, tint(0, 0) if callable(tint) else tint, edge=0.007)
-    if callable(tint):
-        for k in range((nv - 1) * (nu - 1)):
-            p.tints[first + k] = np.tile(np.asarray(tint(k % (nu - 1), k // (nu - 1)), float), (4, 1))
+    dyes = np.array([[tint(i, j) for i in range(nu - 1)] for j in range(nv - 1)], float) if callable(tint) else None
+    cut = layer(p, top, rest, mat, tint(0, 0) if callable(tint) else tint, edge=0.007, keep=dyes)
+    for k, (i, j) in enumerate(cut if dyes is not None else [], first):
+        p.tints[k] = np.tile(dyes[j, i], (len(p.tints[k]), 1))
     return top
 
 
@@ -632,17 +633,17 @@ def brush(p: Mesh) -> None:
 def stool(a: Asset) -> None:
     """Low, skirted in the chintz of a curtain that is no more; pushed back when she rose."""
     p = a.near
-    n, r = 22, 0.185
+    n, r = 66, 0.185  # eleven folds, six points to each
     a.solid_circle((0, 0), 0.17, 0.47)
     t = np.arange(n + 1) / n * 2 * math.pi
-    fold = 1 + 0.05 * np.where(np.arange(n + 1) % 2, 1, -1)
-    rows = [np.c_[(r + 0.012 * (1 - k)) * f * np.cos(t), (r + 0.012 * (1 - k)) * f * np.sin(t), np.full(n + 1, z) + 0.004 * np.sin(t * 4) * (1 - k)] for k, z, f in ((0, 0.02, fold), (0.5, 0.2, 1 + (fold - 1) * 0.7), (1, 0.39, 1 + (fold - 1) * 0.2))]
+    wave = np.sin(t * 11 + 0.5 * np.sin(t * 3))
+    rows = [np.c_[(r + 0.012 * (1 - k)) * (1 + 0.05 * wave * k_) * np.cos(t), (r + 0.012 * (1 - k)) * (1 + 0.05 * wave * k_) * np.sin(t), np.full(n + 1, z) + 0.004 * np.sin(t * 4) * (1 - k)] for k, z, k_ in ((0, 0.02, 1.0), (0.5, 0.2, 0.7), (1, 0.39, 0.2))]
     chintz = (0.52, 0.33, 0.32, 0)
-    tone = np.where(np.arange(n + 1) % 2, 1.12, 0.7)
+    tone = 0.91 + 0.21 * wave
     p.add(np.vstack(rows), [(j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i) for j in range(2) for i in range(n)], "wallpaper_small", np.c_[np.clip(np.outer(np.tile(tone, 3), chintz[:3]), 0, 1), np.zeros(3 * (n + 1))],
           np.c_[np.tile(t * r * 1.3, 3), np.repeat((0.0, 0.18, 0.37), n + 1)], smooth=True)
-    p.lathe([(r * 1.0, 0.385), (r * 1.03, 0.41), (r * 0.98, 0.44), (r * 0.7, 0.456), (0.0004, 0.45)], "wallpaper_small", 18, tint=chintz)
-    p.tube([(r * 1.02 * math.cos(q), r * 1.02 * math.sin(q), 0.392) for q in np.linspace(0, 2 * math.pi, 19)], 0.005, "cloth_plain", 4, srgb("#7a3f40", "cloth_plain"), caps=False)
+    p.lathe([(r * 1.0, 0.385), (r * 1.03, 0.41), (r * 0.98, 0.44), (r * 0.7, 0.456), (0.0004, 0.45)], "wallpaper_small", 24, tint=chintz)
+    p.tube([(r * 1.02 * math.cos(q), r * 1.02 * math.sin(q), 0.392) for q in np.linspace(0, 2 * math.pi, 25)], 0.005, "cloth_plain", 4, srgb("#7a3f40", "cloth_plain"), caps=False)
 
 
 def chest(a: Asset) -> None:
@@ -663,10 +664,10 @@ def chest(a: Asset) -> None:
             a.sound("clock", (0, 0, 0.12))
         with at(p, (0.215, -0.2, 0.002), -8):  # a round box from a shop that closed, its lid not quite on
             r = 0.15
-            p.lathe([(r * 0.97, 0), (r * 0.97, 0.15)], "wallpaper_small", 20, tint=(0.42, 0.45, 0.52, 0))
+            p.lathe([(r * 0.97, 0), (r * 0.97, 0.15)], "wallpaper_small", 30, tint=(0.42, 0.45, 0.52, 0))
             with at(p, (0.004, 0, 0.115), roll=2):
-                p.lathe([(r, 0), (r * 1.01, 0.045), (r * 0.985, 0.05), (0.0004, 0.052)], "paper", 20, tint=ink("#b9a9b8"))
-            p.tube([(0.151 * math.cos(q), 0.151 * math.sin(q), 0.112) for q in np.linspace(0, 2 * math.pi, 15)], 0.003, "cloth_plain", 3, srgb("#6a4a68", "cloth_plain"), caps=False)
+                p.lathe([(r, 0), (r * 1.01, 0.045), (r * 0.985, 0.05), (0.0004, 0.052)], "paper", 30, tint=ink("#b9a9b8"))
+            p.tube([(0.151 * math.cos(q), 0.151 * math.sin(q), 0.112) for q in np.linspace(0, 2 * math.pi, 31)], 0.003, "cloth_plain", 3, srgb("#6a4a68", "cloth_plain"), caps=False)
         with at(p, (0.0, -0.13, 0.002), -4):
             framed(p, "snaps", "fair", 0.15, 0.2, "metal", GILT, 0.015, 0.008, stand=True)
         with at(p, (-0.04, -0.28, 0.003), 20):  # pearls out of their dish already
@@ -702,14 +703,14 @@ def window(p: Mesh) -> None:
         pole(p, -0.68, 0.68, high, y)
         for g, seed in ((-1, 4), (1, 9)):
             x0, x1 = sorted((g * 0.24, g * 0.645))
-            x = panel(p, x0, x1, 0.64, high - 0.03, rose, y=y, full=2.0, folds=7, seed=seed, tied=1.16, tie_to=g * 0.575, rings=0.008, cells=(17, 9))
+            x = panel(p, x0, x1, 0.64, high - 0.03, rose, y=y, full=2.0, folds=7, seed=seed, tied=1.16, tie_to=g * 0.575, sill=0.70, rings=0.008, cells=(17, 9))
             # The cord goes round it to a hook in the wall, its tassel hangs in front
             j = int(np.argmin(np.abs(x[:, x.shape[1] // 2, 2] - 1.16)))
             lo, hi, fore, rear = x[j, :, 0].min() - 0.008, x[j, :, 0].max() + 0.008, x[j, :, 1].min() - 0.01, x[j, :, 1].max() + 0.012
             z, gold = float(x[j, :, 2].mean()), srgb("#a88a58", "cloth_plain")
             out, near = (lo, hi) if g < 0 else (hi, lo)
             hook = (out + g * 0.02, 0.0, z + 0.05)
-            p.tube([hook, (out, (rear + fore) / 2, z + 0.02), ((lo + hi) / 2, fore, z - 0.004), (near, (rear + fore) / 2, z - 0.002), ((lo + hi) / 2, min(rear, -0.004), z + 0.012), hook], 0.0052, "cloth_plain", 6, gold, caps=False)
+            p.tube(bend([hook, (out, (rear + fore) / 2, z + 0.02), ((lo + hi) / 2, fore, z - 0.004), (near, (rear + fore) / 2, z - 0.002), ((lo + hi) / 2, min(rear, -0.004), z + 0.012), hook], 4), 0.0052, "cloth_plain", 6, gold, caps=False)
             with at(p, ((lo + hi) / 2 + g * 0.012, fore - 0.003, z - 0.012)):
                 p.lathe([(0.013, -0.1), (0.0115, -0.05), (0.0085, -0.028), (0.0105, -0.018), (0.0085, -0.006), (0.0004, 0.0)], "cloth_plain", 9, tint=gold)
             with at(p, hook, pitch=90):

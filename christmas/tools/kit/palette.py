@@ -91,6 +91,12 @@ PALETTE: dict[str, Stuff] = {
     "wares2": Stuff(1.0, "wares2", None, 0.45, 0.2),
     # For the trees of the woods, which have it in the place of `sprig` (src/world/trees.ts): it covers more, and less has to be drawn behind it. Close to a lamp the other is finer.
     "sprig_wild": Stuff(1.0, "SpruceSet", (52, 74, 50), 0.7, 0.8, "leaf"),
+    "plush": Stuff(0.35, None, (140, 140, 140), 1.0, 1.0),  # the fur of stuffed animals (tools/kit/plush.py), to be tinted
+    "prints3": Stuff(1.0, "prints3", None, 0.45, 0.2),  # the retired teachers': forty class photographs, a wall map, the bench of 1931
+    "snaps6": Stuff(1.0, "snaps6", None, 0.35, 0.1),  # the signalman's four, large
+    "cat_eye": Stuff(1.0, None, (128, 128, 128), 0.3, 0.0),  # reflectors: dull until the visitor's own lamp finds them (src/world/solids.ts)
+    "wares3": Stuff(1.0, "wares3", None, 0.35, 0.1),  # the party's: nineteen photographs of one picture, tonight's, labels
+    "nineties": Stuff(1.0, "nineties", None, 0.4, 0.15),  # tools/kit/nineties.py: a mail-order catalogue, labels of tapes, a radio's scale, keys, prints out of an envelope
 }
 NUMBER = {name: i for i, name in enumerate(PALETTE)}
 

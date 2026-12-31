@@ -163,7 +163,7 @@ def room(a: Asset, name: str) -> None:
     for h in HOLES.values():
         if mine(h) == name:
             hole(p, h)
-            if h.kind in ("door", "front"):  # an open leaf stops a body too
+            if h.kind in ("door", "front", "back"):  # an open leaf stops a body too
                 with along(p, h), at(p, *hinge(h)):
                     a.solid_box(0.04, -0.02, h.b - h.a - 0.04, 0.02)
             if open_(h):
@@ -182,6 +182,7 @@ def walls(a: Asset) -> None:
     """What stops a body, all rooms together."""
     for b in solid():
         a.solid_box(*b)
+    a.solid_box(0.53, 0.2, 0.95, 0.98)  # the pocket behind the leaf that stands open: a body got in there and did not come out
 
 
 # --- Floors
@@ -298,7 +299,7 @@ def under(p: Mesh, name: str) -> None:
 # --- Holes
 def hole(p: Mesh, h: Hole) -> None:
     """Jambs, casings on the sides one sees, a stool under a window, a leaf in a door."""
-    out = 0 if h.kind not in ("window", "front") else -1 if (h.lo < Y0 and h.along == "x") or h.lo < X0 else 1
+    out = 0 if h.kind not in ("window", "front", "back") else -1 if (h.lo < Y0 and h.along == "x") or h.lo < X0 else 1
     """on which side the street is, if on any"""
     seen = (-out,) if out else (h.into,) if h.kind == "shut" else (-1, 1)
     if h.kind == "hearth":
@@ -314,7 +315,7 @@ def hole(p: Mesh, h: Hole) -> None:
             deep = (lo, hi) if h.kind != "shut" else (hi - 0.075, hi) if h.into > 0 else (lo, lo + 0.075)
             lay4(p, a + t, deep[0], z0, b - t, deep[1], z1 - t, tint, sill=False)
             for y, s in ((lo, 1), (hi, -1)):  # the edges a casing leaves in sight
-                if (-s in seen) or h.kind == "front":
+                if (-s in seen) or h.kind in ("front", "back"):
                     c = trim_of(facing(h, -s))
                     for x0, x1, c0, c1 in ((a, a + t, 0, z1), (b - t, b, 0, z1), (a + t, b - t, z1 - t, z1)):
                         p.poly([(x0, y, c0), (x1, y, c0), (x1, y, c1), (x0, y, c1)][::s], "trim", c)
@@ -333,6 +334,10 @@ def hole(p: Mesh, h: Hole) -> None:
         elif h.kind == "door":
             with at(p, *hinge(h)):
                 leaf(p, b - a - 0.044, z1 - 0.03, plain=-h.hinge * h.into if h.swing > 60 else 0)
+                hinges(p, h.hinge * h.into)
+        elif h.kind == "back":  # it leads to her garden
+            with at(p, *hinge(h)):
+                leaf(p, b - a - 0.044, z1 - 0.03)
                 hinges(p, h.hinge * h.into)
         elif h.kind == "front":
             with at(p, *hinge(h)):

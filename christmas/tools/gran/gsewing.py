@@ -262,11 +262,10 @@ def jacket(p: Mesh, soft: np.ndarray) -> np.ndarray:
     x = skin(np.broadcast_to(t, z.shape), z)
     rest = np.stack([np.broadcast_to(t * 0.16, z.shape), z], -1)
     first = len(p.faces)
-    layer(p, x, rest, "cloth_plain", green, edge=0.011)
-    for k in range(nu * nv):  # the last strip has not got its cloth yet
-        if k % nu > nu - 5:
-            p.tints[first + k] = np.tile(np.asarray(canvas, float), (4, 1))
-    dash = lambda q0, q1: p.tube([q0, (q0 + q1) / 2 + (q1 - q0) * 0.0, q1], 0.0011, "cloth_plain", 3, white, caps=False)
+    for k, (i, _) in enumerate(layer(p, x, rest, "cloth_plain", green, edge=0.011, keep=np.broadcast_to(np.arange(nu) > nu - 5, (nv, nu))), first):
+        if i > nu - 5:  # the last strip has not got its cloth yet
+            p.tints[k] = np.tile(np.asarray(canvas, float), (len(p.tints[k]), 1))
+    dash = lambda q0, q1: p.tube([q0, q1], 0.0011, "cloth_plain", 3, white, caps=False)
     for at_, z0, z1 in ((a0 + 0.10, 0.76, 1.26), (a1 - 0.62, 0.76, 1.33), (0.0, 0.76, 1.10), (math.pi, 0.76, 1.10), (math.pi / 2, 0.76, 1.38)):  # tacking, long stitches
         for q in np.arange(z0, z1, 0.034):
             c = skin([at_, at_ + 0.006], [q, q + 0.019], 0.0032)
@@ -373,13 +372,11 @@ def quilt(p: Mesh) -> None:
     # It has its own weight: cut a little wider than it hangs, it falls into slow folds, more of them toward its hem
     x[..., 1] -= 0.014 * np.sin(u * 15 + 1.2 * np.sin(v * 2.5)) * np.clip(-v * 1.6, 0, 1)
     x = fall(x, rest * (1.045, 1), v > -0.02, wall=-0.012, seconds=1.3, stiff=0.5, thick=0.004, rounds=10, seed=4)
-    show(p, x, rest, "cloth_plain", WHITE, thick=0.012, sewn=sew, puffed=0.0045, back=False, rim=False)
-    for j in range(nv):
-        for i in range(nu):
+    squares = np.array([[-1 if (i // sew, min(j // sew, nz)) in gone else pick[i // sew, min(j // sew, nz)] for i in range(nu)] for j in range(nv)])
+    for k, (i, j) in enumerate(show(p, x, rest, "cloth_plain", WHITE, thick=0.012, sewn=sew, puffed=0.0045, back=False, rim=False, keep=squares), first):
+        if squares[j, i] >= 0:
             a, b = i // sew, min(j // sew, nz)
-            stuff = CLOTHES[pick[a, b]]
-            if (a, b) not in gone:
-                redo(p, first + j * nu + i, stuff, float(1 + 0.12 * math.sin(a * 5 + b * 3)))
+            redo(p, k, CLOTHES[squares[j, i]], float(1 + 0.12 * math.sin(a * 5 + b * 3)))
     for a, b, lean, k in ((5, 0, 3, 5), (6, 0, -4, 9), (7, 1, 6, 0)):  # pinned
         cx, cz = (a + 0.5) * s - w / 2, top - nz * s + (b + 0.5) * s
         with at(p, (cx, min(-0.1, float(x[(b * sew) : (b * sew) + 3, a * sew : a * sew + 3, 1].min()) - 0.011), cz), roll=lean):
@@ -441,7 +438,7 @@ def right_wall(p: Mesh) -> None:
 def reel(p: Mesh, dye: str) -> None:
     """spool, for thirty at once: thread, and the end one looks at."""
     wood: Tint = (0.5, 0.52, 0.56, 0)
-    p.lathe([(0.0145, 0.004), (0.0126, 0.012), (0.0112, 0.0325)], "cloth_plain", 8, tint=srgb(dye, "cloth_plain"))
+    p.lathe([(0.0145, 0.004), (0.0112, 0.0325)], "cloth_plain", 8, tint=srgb(dye, "cloth_plain"))
     p.lathe([(0.0112, 0.0325), (0.0145, 0.036), (0.0145, 0.04), (0.0042, 0.0402)], "oak", 8, tint=wood)
     disc(p, (0, 0, 0.0385), 0.0043, "rubber", PLAIN, 6)
 

@@ -596,7 +596,7 @@ class Plates:
         self.house = Panel(h, np.vstack([np.stack([v, self.eave], -1), np.stack([v, foot - 0.012], -1)[::-1]]))
         self.lid = Panel(self.roof, shut(self.loft[:, [0, 2]]))
         # --- Rows that hold a curve in place
-        for part in (0.62,) if far else (0.9,):
+        for part in (0.62,) if far else (0.9, 0.42):
             self.under.rows.append(np.stack([u, self.brow - part * r(u)], -1))
             if part < 1:
                 self.over.rows.append(self.inward(self.loop, part * r(u)))
@@ -724,7 +724,7 @@ class Plates:
 
     def arch(self, z: float, r: float) -> Array:
         """The wheel's opening, from the side, from one foot over to the other."""
-        t = np.linspace(0, np.pi, 7 if self.far else 13)
+        t = np.linspace(0, np.pi, 7 if self.far else 19)
         y = self.shell.wheel
         return np.vstack([[(z + r, self.bottom)], np.stack([z + r * np.cos(t), y + r * np.sin(t)], -1), [(z - r, self.bottom)]])
 

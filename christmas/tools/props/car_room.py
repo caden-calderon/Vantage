@@ -64,7 +64,7 @@ class Room:
     def __init__(self, c: Car, plan: Plan, far: bool) -> None:
         self.c, self.plan, self.far = c, plan, far
         b = self.body = plan.body
-        self.windows = [self.reveal(w, 0) for w in plan.side]
+        self.windows = [self.reveal(w, 0) for w in plan.lights(far)]
         self.fore, self.aft = self.reveal(plan.fore, 1), self.reveal(plan.aft, -1)
         self.foot = float(self.fore[:, 1].min()) - 0.03
         self.floor = c.floor

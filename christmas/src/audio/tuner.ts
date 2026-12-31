@@ -8,9 +8,15 @@ const DOOR = 3.5, GLASS = 4.8, ROUND = 6.3;
 const GONE = 11, AGAIN = [65, 125];
 /** Hundredths of a semitone: how far off a string is that he takes up, and when it is true. */
 const OFF = [4, 8.5], TRUE = 0.22;
+/** Seconds a note of it can be heard. */
+const RINGS = 5.2;
+/** The deed of having been in the living room or at the table after hers. */
+const AWAY = 'blue/away';
+/** Decibels of the open strings against a blow of his, and seconds before they answer again. */
+const STIRRED = 9, REST = 1.4;
 
 /** What it was at when it was last heard: it goes on whether one is near enough or not. `out` is since when the visitor has been gone. */
-interface State { stopped: boolean; out: number; wait: number }
+interface State { clean?: boolean; stopped: boolean; out: number; wait: number }
 const LEFT = new WeakMap<Source, State>();
 
 /**
@@ -26,8 +32,21 @@ export class Tuner extends Indoors {
   private rest = 0;
   private notes: { gain: GainNode; at: number; low: boolean }[] = [];
 
-  constructor(ctx: BaseAudioContext, private shelf: Shelf, out: AudioNode, source: Source, private random: () => number) {
+  /** A foot has come down on a floor in some house, this hard, 0 to 1; and until when nobody here may make a sound, because the telephone speaks. */
+  static trod = 0;
+  static hush = 0;
+  /** When its strings last answered, and whether somebody stood in the room. */
+  private stirred = -9;
+  private here = false;
+  /** Until when its last note is in the air, and whether somebody is at it. */
+  private static sounds = 0;
+  private static plays = false;
+  /** Whether nothing is heard of it any more: the telephone waits for that. */
+  static rests(now: number): boolean { return !Tuner.plays && now > Tuner.sounds; }
+
+  constructor(ctx: BaseAudioContext, private shelf: Shelf, out: AudioNode, source: Source, private random: () => number, private done: ReadonlySet<string>) {
     super(ctx, out, source, 40);
+    Tuner.sounds = 0; Tuner.hush = 0; Tuner.trod = 0;
     this.base = -13; this.by = 17; this.close = -19; this.thins = 13; this.wall = [900, 1500, 2600, 2600]; this.mains = false;
     this.state = LEFT.get(source) ?? { stopped: false, out: 0, wait: 0 };
     LEFT.set(source, this.state);
@@ -38,7 +57,9 @@ export class Tuner extends Indoors {
 
   protected run({ now, at, home }: Air): void {
     const { state, random } = this, within = home?.within ?? 0, d = within > 0.3 ? home?.far ?? at.d : at.d;
+    Tuner.plays = !state.stopped;
     if (state.stopped) {
+      this.answers(now, home);
       if (within > 0.05 || at.d < GONE) { state.out = 0; return; }
       state.out ||= now;
       if (now - state.out < state.wait) return;
@@ -65,11 +86,26 @@ export class Tuner extends Indoors {
     if (this.rest < 0) { this.rest = 0; this.strike(now + 2.1 + 0.6 * random(), 'low', 0, 0, 0.7); }
   }
 
+  /**
+   * He has left the dampers off four strings. In her room they give back whatever moves the floor, so softly that one takes it for the house, and most to whoever has just come through the door. And when somebody has gone to
+   * sit in the other room for a while and comes in again, the key that stuck is played, once, and is true. While the telephone speaks there is nothing.
+   */
+  private answers(now: number, home: Air['home']): void {
+    const { shelf, random, state } = this, trod = Tuner.trod, here = !!home && home.within > 0.6 && home.apart < 0.15, comes = here && !this.here;
+    Tuner.trod = 0; this.here = here;
+    if (!here || !trod || now < Tuner.hush) { if (comes) this.here = false; return; }
+    if (!state.clean && this.done.has(AWAY)) { state.clean = true; this.stirred = now + 2; this.strike(now + 0.7, 'high', 0, 0, 1.5); return; }
+    if (now - this.stirred < REST || now < Tuner.sounds - 2 || !shelf.has('stirred')) return;
+    this.stirred = now;
+    this.cut1(shelf, 'stirred', Math.floor(random() * shelf.cuts('stirred').length), now + 0.02, db(STIRRED + (comes ? 2 : 0)) * trod * (0.6 + 0.4 * random()), 1);
+  }
+
   private fresh(): number { return (this.random() < 0.5 ? -1 : 1) * (OFF[0] + (OFF[1] - OFF[0]) * this.random()); }
 
   /** Somebody is coming. What sounds may sound to its end; if nothing does, there is one more, and that one is true: its key stays down. */
   private hears(now: number): void {
     const { state, random } = this, last = this.notes.at(-1);
+    Tuner.plays = false;
     state.stopped = true; state.out = 0; state.wait = AGAIN[0] + (AGAIN[1] - AGAIN[0]) * random();
     if (!last || last.low || now - last.at > 2.6) this.strike(now + 0.05, 'high', 0, 0, 0.7);
   }
@@ -77,6 +113,7 @@ export class Tuner extends Indoors {
   /** Two strings of a note under one hammer, the second so many cents off it, and drawn from there to where it stays. */
   private strike(now: number, what: 'high' | 'low', from: number, to: number, loud: number): void {
     const { ctx, shelf, random } = this, cuts = shelf.cuts('piano'), wire = cuts.find((c) => c.what === what)!, blows = cuts.filter((c) => c.what === (what === 'high' ? 'blow' : 'under')), blow = blows[Math.floor(random() * blows.length)], at = now + 0.03;
+    Tuner.sounds = at + RINGS;
     const gain = ctx.createGain(), tone = ctx.createBiquadFilter(), rate = (cents: number) => 2 ** (cents / 1200);
     // Softer is duller.
     tone.type = 'highshelf'; tone.frequency.value = 1700; tone.gain.value = -9 + 7 * loud; gain.gain.value = loud;
@@ -98,6 +135,8 @@ export class Tuner extends Indoors {
     release(knock, much);
     knock.start(at, blow.at, blow.for);
   }
+
+  override stop(): void { Tuner.plays = false; super.stop(); }
 
   /** The pin gives in its block: an oaken peep, for whoever is in the house already. */
   private creak(when: number, loud: number): void {

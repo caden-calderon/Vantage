@@ -1,3 +1,6 @@
+// What a new house needs here: nothing. Its rooms, doorways, stairs, creaking boards and the way in are read off its floors (floors.ts) once the page can walk into it, and what its builder says sounds (a.sound) stands where it was put.
+// If something there is called otherwise (a stove for a furnace), or is there or silent without the builder saying so, or the rooms are bare: one entry in LIKE, below; that is all of it.
+// Its floors must be: one piece in the front doorway (0 to 0.18 back), one in every inner doorway as thin as the wall, one for each tread; to write all of it down by hand instead, put it into HOUSES.
 import type { Kind } from './place';
 import { clamp, smooth } from './shelf';
 import type { Surface } from './steps';
@@ -13,11 +16,17 @@ export interface Room { box: Box[]; floor: Floor; live: number;
   /** Under the roof, over all the others. */
   upper?: boolean;
   /** What a builder calls a thing in here, where that is not what it is in the rest of the house. */
-  called?: Partial<Record<Kind, Kind>> }
+  called?: Partial<Record<string, Kind>> }
 /** An open doorway or arch: from one end of it to the other, which rooms it joins, and what a sound loses on its way round its corner, 1 for a whole wall. */
-export interface Way { a: readonly [number, number]; b: readonly [number, number]; joins: readonly [string, string]; costs: number }
+export interface Way { a: readonly [number, number]; b: readonly [number, number]; joins: readonly [string, string]; costs: number;
+  /** Shut until somebody has done that (world/deeds.ts), and what it costs then. */
+  opens?: { by: string; costs: number } }
 /** A board or a tread that gives, always with the same voice: where, how far round it, which of the recorded ones, how fast that is played, and decibels. */
 export interface Board { at: readonly [number, number]; reach: readonly [number, number]; voice: number; rate: number; loud: number; upper?: boolean }
+/** One tread, or a landing between two flights: where, how high over the ground floor, and its voice if it has one. */
+export interface Tread { box: Box; up: number; board?: Board }
+/** Its treads from the lowest up. */
+export type Flight = Tread[];
 /** How a room answers: seconds until nothing is left, how soon it dies away, how much of the treble lives on, and the first walls. */
 export interface Answer { long: number; fades: number; open: number; first: readonly (readonly [at: number, loud: number])[] }
 
@@ -29,6 +38,8 @@ export interface House {
   floor: number;
   /** The front door, which stands open. */
   door: readonly [number, number];
+  /** And those at the back, that stand open too (floors.ts finds them). */
+  backs?: (readonly [number, number])[];
   /** The first that holds a spot is where it is. */
   rooms: Record<string, Room>;
   /** What divides it: either `lines`, inner walls that run right through the house (at so much to the right, at so much to the back), or `ways`, the doorways a sound has to find. */
@@ -46,12 +57,14 @@ export interface House {
   tread?: { loud: number; rate: number };
   /** Where they creak. Without any, a board anywhere gives a little now and then. */
   boards?: Board[];
+  /** Its stairs, read off the floors: nobody writes them down. */
+  flights?: Flight[];
   /** What a builder may call a thing, and what it is here. */
-  called: Partial<Record<Kind, Kind>>;
+  called: Partial<Record<string, Kind>>;
   /** What sounds in it, unless its own list (out/kit/NAME_in.json) has something of that kind. */
   has: Spot[];
   /** What is not heard in it, whoever names it; with a place, only there: the house as it was before one could go in still speaks of its clock. */
-  not?: readonly (readonly [kind: Kind, right?: number, back?: number])[];
+  not?: readonly (readonly [kind: string, right?: number, back?: number])[];
 }
 
 /** By their names among the lots. */
@@ -69,7 +82,7 @@ export const HOUSES: Record<string, House> = {
     soft: { long: 0.3, fades: 0.052, open: 0.5, first: [[0.0052, 0.5], [0.0081, -0.36], [0.0127, 0.3], [0.0189, 0.2]], room: -11, boots: -8 },
     hard: { long: 0.36, fades: 0.085, open: 0.85, first: [[0.0036, 0.55], [0.0061, -0.42], [0.0088, 0.38], [0.0131, 0.28]], room: -13, boots: -10 },
     called: { hum: 'fridge', furnace: 'duct', tv: 'feed' },
-    has: [['feed', -3.87, 2.75, 0.75], ['clock', 1.7, 6.95, 2.27], ['fridge', 0.45, 7.2, 0.3], ['duct', -2.2, 6.6, 0.6], ['monitor', -8.74, 5.05, 1], ['strings', -1.46, 0.97, 1.15], ['draft', 0, 0.1, 0.17]],
+    has: [['feed', -3.87, 2.75, 0.75], ['clock', 1.7, 6.95, 2.27], ['fridge', 0.45, 7.2, 0.3], ['duct', -2.2, 6.6, 0.6], ['monitor', -8.74, 5.05, 1], ['babyphone', -2.4, 2.8, 0.47], ['tap', -4.65, 0.55, 0.51, -4], ['strings', -1.46, 0.97, 1.15], ['draft', 0, 0.1, 0.17]],
   },
   // A cape of 1948 (tools/gran/gplan.py): plaster and oak, doors that stand open, steam in the pipes, single panes behind lace. Quieter than the other one, and it answers more.
   grandmother: {
@@ -139,7 +152,33 @@ export const HOUSES: Record<string, House> = {
   },
 };
 
+/** What is particular about a house that is otherwise read off its floors; `empty` is how much more of it answers than of a furnished one, 0 to 1. */
+export const LIKE: Record<string, Partial<House> & { empty?: number;
+  /** A doorway that is none until a deed has been done, which side of it, and rooms that answer more or less than their floors say: each by a spot in it. */
+  shut?: { at: readonly [number, number]; by: string }; live?: readonly (readonly [right: number, back: number, live: number])[] }> = {
+  // Where the party is always next door (party.ts): the record in the living room, the band among the garage's things; and each room with what somebody has only just let go of.
+  party: {
+    called: { music: 'disc', hum: 'amp', timer: 'selftimer', ice: 'tub', clock: 'mantel', drip: 'tap', line: 'receiver' },
+    // The shell still names the record player that stood in the window before one could go in. And the ice in the washing machine has a drum of its own round it.
+    not: [['tv'], ['furnace'], ['music', 3.9, 0.5], ['ice', 7.16, 7.27]], live: [[-8, 4, 0.7], [8, 2, 0], [3, 2, 0]],
+    has: [['band', -8.3, 1.1, 1], ['pan', -6.16, 6.2, 0.95], ['drum', 7.16, 7.27, 0.86], ['nextdoor', 3.4, 2.4, 0.8], ['nextdoor', -4.35, 1.4, 0.8], ['nextdoor', -8.2, 4.4, 0.7], ['nextdoor', 3.4, 6, 0.6]],
+  },
+  // Books to the ceiling; and behind them a room so full of paper that nothing in it answers.
+  candles: { called: { hum: 'fridge' }, not: [['tv'], ['music'], ['clock']], shut: { at: [-1.7, 6], by: 'up' }, live: [[-0.8, 7, 0], [-4, 4, 0]] },
+  // The signalman's: his train is heard where it is (engine.ts), and there is a box of relays under the table it runs on. On his bench the radio is low: somebody sleeps upstairs, or will.
+  engineer: { called: { hum: 'relay' }, not: [['tv'], ['railway'], ['music']], has: [['benchradio', -3.52, 3.13, 1.02, 3], ['sleeper', -0.4, 2.8, 3.2]] },
+  // Just moved in: a mattress, boxes, bare oak where the carpets were, and their refrigerator is the second somebody else has had.
+  couple: { empty: 0.25, called: { hum: 'icebox', fridge: 'icebox', furnace: 'duct', clock: 'shelfclock' }, has: [['nightradio', 5.6, 7.3, 1]] },
+  // Nobody has heated it since November. The refrigerator stands open, there are sheets over everything, and the wind has the house to itself; and a lamp on a timer, and a tap.
+  dark: { empty: 0.3, shell: { hz: 230, loud: -10 }, called: { clock: 'timer' }, has: [['timer', 2.26, 3.5, 0.3], ['tape', 2.26, 3.4, 0.95], ['tap', 2.75, 0.42, 1]], not: [['fridge'], ['hum'], ['furnace'], ['duct'], ['radiator'], ['tv'], ['music']] },
+};
+
 const holds = (b: Box, right: number, back: number) => right >= b[0] && right <= b[2] && back >= b[1] && back <= b[3];
+/** The tread at a spot, for feet about so high; its number in its flight, from 1. */
+export function stair(h: House, right: number, back: number, up: number): { tread: Tread; number: number; of: number } | null {
+  for (const f of h.flights ?? []) for (const [i, tread] of f.entries()) if (holds(tread.box, right, back) && Math.abs(tread.up - up) < 0.6) return { tread, number: i + 1, of: f.length };
+  return null;
+}
 export const indoors = (h: House, right: number, back: number): boolean => right > h.extent[0] && right < h.extent[2] && back > h.extent[1] && back < h.extent[3];
 /** Which side of a wall something is on, with a step's width of doorway between. */
 const side = (at: number, wall: number) => smooth(wall - 0.5, wall + 0.5, at);
@@ -175,11 +214,11 @@ export class Rooms {
   /** Whether something so high stands on the upper floor; whoever climbs is there with the last step. */
   private upper(up: number): boolean { return !!this.house.above && up > this.house.above - 0.12; }
 
-  /** The room at a spot, or the nearest one on that floor: thresholds and walls belong to nobody. */
-  at(right: number, back: number, up = 0): string {
-    const upper = this.upper(up);
+  /** The room at a spot, or the nearest one on that floor: thresholds and walls belong to nobody. `feet`: somebody stands there. A thing may be on a shelf; whoever is between two floors is on the stairs, also where the hall goes on beneath. */
+  at(right: number, back: number, up = 0, feet = false): string {
+    const upper = this.upper(up), climbing = feet && !upper && !!this.house.above && up > 0.35 && this.names.some((n) => n.startsWith('stairs'));
     let near = Infinity, found = this.names[0];
-    for (const name of this.names) if (!!this.house.rooms[name].upper === upper) for (const b of this.house.rooms[name].box) {
+    for (const name of this.names) if (climbing ? name.startsWith('stairs') || this.house.rooms[name].upper : !!this.house.rooms[name].upper === upper) for (const b of this.house.rooms[name].box) {
       if (holds(b, right, back)) return name;
       const d = Math.hypot(Math.max(b[0] - right, 0, right - b[2]), Math.max(b[1] - back, 0, back - b[3]));
       if (d < near) { near = d; found = name; }
@@ -190,10 +229,12 @@ export class Rooms {
   between([right, back, up = 0]: Where, [r, b, high = 0]: Where): Between {
     const { lines, above } = this.house;
     if (lines) return { apart: lines.right.reduce((sum, w) => sum + Math.abs(side(right, w) - side(r, w)), 0) + lines.back.reduce((sum, w) => sum + Math.abs(side(back, w) - side(b, w)), 0) };
-    const ways = this.routes.get(`${this.at(right, back, up)} ${this.at(r, b, high)}`) ?? [], loses = (apart: number, far: number) => 4.5 * apart + 15 * Math.log10(Math.max(far, 1.2));
+    const ways = this.routes.get(`${this.at(right, back, up, true)} ${this.at(r, b, high)}`) ?? [], loses = (apart: number, far: number) => 4.5 * apart + 15 * Math.log10(Math.max(far, 1.2));
     let best: Between = { apart: 0 }, least = Infinity;
     // Up or down as well, or a sound would leap as one passes a threshold.
     const rise = up + EARS - high;
+    // Where nobody knows the way from one to the other, there are walls.
+    if (!ways.length) best = { apart: 3, far: Math.hypot(right - r, back - b, rise) };
     if (above) {
       // Boards and plaster are all there is between two floors. On the stairs that way opens as one climbs, or closes.
       const roof = this.upper(high), climbed = smooth(0.4, 0.95, up / above), t = roof ? 1 - climbed : climbed;
@@ -229,5 +270,5 @@ export class Rooms {
   }
 
   /** What is underfoot, roughly: the page knows it from the floors themselves. */
-  surface(right: number, back: number, up = 0): Surface { return back < 0.18 ? 'snow' : this.house.rooms[this.at(right, back, up)].floor; }
+  surface(right: number, back: number, up = 0): Surface { return back < 0.18 ? 'snow' : this.house.rooms[this.at(right, back, up, true)].floor; }
 }

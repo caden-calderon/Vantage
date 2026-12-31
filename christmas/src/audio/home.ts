@@ -1,5 +1,5 @@
 import { Indoors } from './indoors';
-import { type Answer, EARS, type House, Rooms, type Where } from './open';
+import { type Answer, EARS, type House, Rooms, type Where, stair } from './open';
 import { loop } from './outdoors';
 import { type Air, type Bearing, type Source, type Threshold, round } from './place';
 import { Deck, Dial, type Shelf, clamp, db, grains, release, smooth } from './shelf';
@@ -141,6 +141,8 @@ const AWAY: Threshold = { within: 0, ajar: 0, apart: 0 };
 export class Home {
   /** Everything that stands in such a house goes here. */
   readonly input: GainNode;
+  /** And whatever of it speaks: it has two ears' worth of direction already, which the camcorder leaves it. */
+  readonly voices: GainNode;
   /** 0 outside to 1 inside. */
   within = 0;
   private at: Threshold = { within: 0, ajar: 0, apart: 0 };
@@ -162,12 +164,13 @@ export class Home {
   /** The nearest of them, and the room in it. */
   private now: { lot: Lot; rooms: Rooms } | undefined;
 
-  constructor(private ctx: BaseAudioContext, private shelf: Shelf, private out: AudioNode, readonly near: AudioNode, private world: AudioNode, private inside: Map<Source, Lot>, houses: [Lot, House][], private tile: readonly [number, number], private random: () => number) {
+  constructor(private ctx: BaseAudioContext, private shelf: Shelf, private out: AudioNode, readonly near: AudioNode, private world: AudioNode, private inside: Map<Source, Lot>, houses: [Lot, House][], private tile: readonly [number, number], private random: () => number, clear: AudioNode = out) {
     this.houses = houses.map(([lot, house]) => ({ lot, rooms: new Rooms(house) }));
     const keep = <T extends AudioNode>(n: T): T => { this.nodes.push(n); return n; }, gain = (v = 0) => { const g = keep(ctx.createGain()); g.gain.value = v; return g; };
     const lowpass = (f: number, q = 0.4) => { const l = keep(ctx.createBiquadFilter()); l.type = 'lowpass'; l.frequency.value = f; l.Q.value = q; return l; };
     this.input = gain(1);
     this.input.connect(out);
+    this.voices = gain(1); this.voices.connect(clear);
     const open = gain(1), walls = gain(), door = gain(), tone = lowpass(3000), pan = keep(ctx.createStereoPanner());
     world.connect(open).connect(out);
     const brick = lowpass(330);
@@ -180,7 +183,7 @@ export class Home {
     this.soft = keep(ctx.createConvolver()); this.hard = keep(ctx.createConvolver());
     this.answers = [{ node: this.soft, hard: false, until: 0 }, { node: this.hard, hard: true, until: 0 }];
     this.input.connect(send); near.connect(boots); this.input.connect(bare); near.connect(heels);
-    send.connect(this.soft); boots.connect(this.soft); bare.connect(this.hard); heels.connect(this.hard);
+    this.voices.connect(send); this.voices.connect(bare); send.connect(this.soft); boots.connect(this.soft); bare.connect(this.hard); heels.connect(this.hard);
     this.dials = { open: new Dial(open.gain, 0.12), walls: new Dial(walls.gain, 0.12), dull: new Dial(brick.frequency, 0.2, true), door: new Dial(door.gain, 0.15), tone: new Dial(tone.frequency, 0.15, true), pan: new Dial(pan.pan, 0.1), room: new Dial(send.gain, 0.1), boots: new Dial(boots.gain, 0.1), bare: new Dial(bare.gain, 0.1), heels: new Dial(heels.gain, 0.1) };
     this.dials.open.set(1, ctx.currentTime);
     for (const k of ['walls', 'door', 'room', 'boots', 'bare', 'heels'] as const) this.dials[k].set(0, ctx.currentTime);
@@ -218,6 +221,11 @@ export class Home {
   }
 
   holds(s: Source): boolean { return this.inside.has(s); }
+  /** Something that has only just begun to stand in a house, or no longer does. */
+  adopt(s: Source, lot: Lot): void { this.inside.set(s, lot); }
+  /** Something stands open now that was a wall. */
+  opens(house: string, by: string): void { for (const { lot, rooms } of this.houses) if (lot.name === house) for (const w of rooms.house.ways ?? []) if (w.opens?.by === by) w.costs = w.opens.costs; }
+  forget(s: Source): void { this.inside.delete(s); }
 
   /** Where these ears are against the house that something stands in, or nothing for what stands in none. */
   of(s: Source): Threshold | null {
@@ -234,16 +242,23 @@ export class Home {
   /** From where something in the house comes: out of the doorway it has found, unless that is right here. */
   seen(s: Source, at: Bearing, who: Listener): Bearing {
     const { now } = this, lot = this.inside.get(s);
-    if (!lot || lot !== now?.lot || this.at.within < 0.5) return at;
-    const { from } = now.rooms.between(this.here, this.place(lot, s));
+    if (!lot || lot !== now?.lot) return at;
+    // From outside it is the open door that speaks, as far as it lets anything out.
+    const [r, b] = this.here, out = this.at.within < 0.5, door = this.standing(), from = out ? (door === this.here ? null : [door[0], b < 0.18 ? 0 : door[1]]) : now.rooms.between(this.here, this.place(lot, s)).from;
     if (!from) return at;
-    const [r, b] = this.here, u = from[0] - r, v = from[1] - b, flat = Math.hypot(u, v), turned = smooth(0.1, 1.3, flat), c = Math.cos(who.yaw - lot.yaw), n = Math.sin(who.yaw - lot.yaw), away = Math.max(flat, 0.3);
+    const u = from[0] - r, v = from[1] - b, flat = Math.hypot(u, v), turned = smooth(0.1, 1.3, flat) * (out ? smooth(0, 0.35, this.at.ajar) : 1), c = Math.cos(who.yaw - lot.yaw), n = Math.sin(who.yaw - lot.yaw), away = Math.max(flat, 0.3);
     return { ...at, right: at.right + ((u * c + v * n) / away - at.right) * turned, ahead: at.ahead + ((v * c - u * n) / away - at.ahead) * turned };
   }
 
   private place(lot: Lot, s: Source): Where { return [...into(lot, round(s.x - lot.x, this.tile[0]), round(s.z - lot.z, this.tile[1])), s.y - lot.y - (this.now?.rooms.house.floor ?? 0)]; }
   /** The spot in the house from which one hears it: before the front door that is the door. */
-  private standing(): Where { const { here, now } = this; return now?.rooms.house.ways && here[1] < 0.18 ? [now.rooms.house.door[0], 0.18] : here; }
+  private standing(): Where {
+    const { here, now } = this, house = now?.rooms.house;
+    if (!house?.ways) return here;
+    if (here[1] < 0.18) return [house.door[0], 0.18];
+    const back = house.backs?.find((d) => here[1] > d[1] - 0.05);
+    return back ? [back[0], back[1] - 0.2] : here;
+  }
   private before(): number { const s = this.standing(); return Math.hypot(s[0] - this.here[0], s[1] - this.here[1]); }
 
   /** What a floor is made of there, as far as the plan knows. */
@@ -252,12 +267,23 @@ export class Home {
     return now ? now.rooms.surface(...into(now.lot, round(x - now.lot.x, tile[0]), round(z - now.lot.z, tile[1])), this.here[2]) : 'snow';
   }
 
-  /** A foot comes down in the house: what that does to the floor. */
+  /** How high the floor lay on which the last foot came down, over the ground floor; nothing since one came in. */
+  private trod: number | null = null;
+
+  /** A foot comes down in the house: what that does to the floor, and how far down or up it came. */
   tread(x: number, z: number): Tread | null {
     const { now } = this;
-    if (!now || this.within < 0.02) return null;
+    if (!now || this.within < 0.02) { this.trod = null; return null; }
     const { rooms, lot } = now, [right, back] = into(lot, round(x - lot.x, this.tile[0]), round(z - lot.z, this.tile[1]));
-    return { loud: 0, rate: 1, ...rooms.house.tread, boards: !!rooms.house.boards, board: back > 0 ? rooms.board(right, back, this.here[2]) : null, hollow: rooms.at(right, back, this.here[2]) === 'stairs' };
+    const { house } = rooms, up = this.here[2], on = back > 0 ? stair(house, right, back, up) : null, high = on ? on.tread.up : house.above && up > house.above - 0.4 ? house.above : 0, rise = this.trod === null ? 0 : high - this.trod;
+    this.trod = high;
+    return {
+      loud: 0, rate: 1, ...house.tread, boards: !!house.boards, board: on ? on.tread.board ? { board: on.tread.board, how: 1.5 } : null : back > 0 ? rooms.board(right, back, up) : null,
+      // Nobody comes further in one step: whoever does has been put there.
+      rise: Math.abs(rise) < 0.6 ? rise : 0,
+      // Under the lowest tread there is hardly any room, under the highest a cupboard. Where nobody knows the treads, the plan may still know the stairs.
+      hollow: on ? (on.number - 0.5) / on.of : !house.flights && rooms.at(right, back, up, true) === 'stairs' ? 0.5 : undefined,
+    };
   }
 
   update(who: Listener, now: number): void {
@@ -271,13 +297,17 @@ export class Home {
     let off = 3, across = 0, past = 0, live = 0, dull = 330, walls = -7, roof = 0;
     const lot = this.now?.lot, rooms = this.now?.rooms, house = rooms?.house, soft = house?.soft ?? { room: -11, boots: -8 }, hard = house?.hard;
     if (lot && rooms && house) {
-      const [right, front] = house.door, dx = round(lot.x - who.x, this.tile[0]), dz = round(lot.z - who.z, this.tile[1]);
+      const dx = round(lot.x - who.x, this.tile[0]), dz = round(lot.z - who.z, this.tile[1]);
       this.here = [...into(lot, -dx, -dz), house.above ? clamp(who.y - EARS - lot.y - house.floor, 0, house.above) : 0];
-      const [r, b, up] = this.here, u = right - r, v = front - b, turn = who.yaw - lot.yaw, way = rooms.between(this.here, [right, front, EARS]), [fu, fv] = way.from ? [way.from[0] - r, way.from[1] - b] : [u, v];
+      const [r, b, up] = this.here, turn = who.yaw - lot.yaw;
+      // Of its doors the one that lets most of the world in from here.
+      const ways = [house.door, ...(house.backs ?? [])].map(([right, front]) => { const way = rooms.between(this.here, [right, front, EARS]), d = way.far ?? Math.hypot(right - r, front - b); return { right, front, way, lost: 14 * Math.log10(Math.max(d, 0.6)) + 4 * way.apart }; });
+      const { right, front, way } = ways.reduce((a, z) => (z.lost < a.lost ? z : a)), u = right - r, v = front - b, [fu, fv] = way.from ? [way.from[0] - r, way.from[1] - b] : [u, v];
       off = Math.hypot(u, v); across = (fu * Math.cos(turn) + fv * Math.sin(turn)) / Math.max(Math.hypot(fu, fv), 0.4);
-      at.ajar = b < 0.5 ? smooth(8, 0.8, off) * (0.5 + 0.5 * smooth(-0.2, 0.7, v / Math.max(off, 0.3))) : 0;
+      const out = front > 1 ? -v : v;
+      at.ajar = (front > 1 ? b > front - 0.5 : b < 0.5) ? smooth(8, 0.8, off) * (0.5 + 0.5 * smooth(-0.2, 0.7, out / Math.max(off, 0.3))) : 0;
       past = way.apart; off = way.far ?? off;
-      live = house.rooms[rooms.at(r, b, up)].live;
+      live = house.rooms[rooms.at(r, b, up, true)].live;
       const through = ({ hz, loud, panes = [] }: House['shell']): [hz: number, loud: number] => {
         let f = hz, l = loud;
         for (const p of panes) { const near = smooth(2.8, 0.5, Math.hypot(p.at[0] - r, p.at[1] - b)); if (near > 0) { f *= (p.hz / hz) ** near; l += (p.loud - loud) * near; } }

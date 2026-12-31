@@ -4,7 +4,7 @@ import { shader } from '../core/shader';
 import { DISTANCE } from './haze';
 import type { World } from './data';
 import { D, W, mod, way } from './layout';
-import { type Light, airAt, heaven } from './light';
+import { type Light, airAt, torchAt, heaven } from './light';
 import { LOWEST, MIDDLE, type Prints, SHARP } from './prints';
 import { GRAIN, LUMPS, LUMPS_TALL, snowfield } from './snowfield';
 import type { View } from './view';
@@ -53,7 +53,7 @@ fn dusty(q: vec2f, kind: f32, broad: texture_2d<f32>, tile: sampler) -> f32 {
   let a = textureSampleLevel(broad, tile, ${turned(LUMPS, 0.9)} * q, 1.0).b; let b = textureSampleLevel(broad, tile, ${turned(LUMPS * 2.63, 2.6)} * q, 1.0).b;
   // Swept hours ago: snow has drifted back in from the edges, in tongues, and lies in a thin veil over the rest.
   let c = textureSampleLevel(broad, tile, ${turned(LUMPS * 6.3, 0.35)} * q, 1.0).b;
-  return clamp(0.06 + 0.5 * smoothstep(0.35, 0.95, a * 0.45 + c * 0.6) + smoothstep(0.55, 1.0, a * 0.25 + b * 0.25 + c * 0.3 + 0.85 * (1.0 - kind)), 0.0, 0.95);
+  return clamp(0.05 + 0.66 * smoothstep(0.40, 0.82, a * 0.4 + c * 0.65) + smoothstep(0.55, 1.0, a * 0.25 + b * 0.25 + c * 0.3 + 0.85 * (1.0 - kind)), 0.0, 0.95);
 }`);
 
 /** The snow everything stands on, and the ice. */
@@ -114,7 +114,7 @@ fn layGround(corner: vec3f, spot: vec4f, land: texture_2d<f32>) -> vec4f {
       return cameraProjectionMatrix.mul(cameraViewMatrix).mul(p as never);
     })();
     material.fragmentNode = shader(`
-fn snowGround(p: vec3f, eye: vec3f, tele: f32, land: texture_2d<f32>, kind: texture_2d<f32>, dirs: texture_2d<f32>, sharp: texture_2d<f32>, middle: texture_2d<f32>, wide: texture_2d<f32>, smp: sampler, a: texture_2d<f32>, b: texture_2d<f32>, aS: sampler, fine: texture_2d<f32>, broad: texture_2d<f32>, tile: sampler, night: vec3f, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler) -> vec4f {
+fn snowGround(p: vec3f, eye: vec3f, tele: f32, land: texture_2d<f32>, kind: texture_2d<f32>, dirs: texture_2d<f32>, sharp: texture_2d<f32>, middle: texture_2d<f32>, wide: texture_2d<f32>, smp: sampler, a: texture_2d<f32>, b: texture_2d<f32>, aS: sampler, fine: texture_2d<f32>, broad: texture_2d<f32>, tile: sampler, night: vec3f, torch: vec4f, from_: vec3f, sodium: vec3f, air3: texture_3d<f32>, mains: texture_2d<f32>, smooth_: sampler) -> vec4f {
   let dx = dpdx(p.xz); let dy = dpdy(p.xz);
   let away = distance(p, eye); let v = (p - eye) / away; let looks = away / tele;
   let at = p.xz * ${SIZE} + 0.5;
@@ -225,7 +225,8 @@ fn snowGround(p: vec3f, eye: vec3f, tele: f32, land: texture_2d<f32>, kind: text
   // The sky is a little brighter over the town than over the woods; without that, blue snow has no shape at all.
   let skylit = sky * mix(open * open * 0.55, 1.0, open) * (0.45 + 0.55 * n.y) * clamp(1.0 - dot(swell, vec2f(-0.83, 0.56)) * 1.5, 0.45, 1.6);
   let edge = clamp((h - round_) / 0.02, 0.0, 1.0) * (1.0 - far.x);
-  let lit = (direct * (1.0 + 0.3 * edge) + skylit) * nook;
+  let own_lamp = torchAt(p, n, torch, from_);
+  let lit = (direct * (1.0 + 0.3 * edge) + skylit + own_lamp) * nook;
 
   // Trodden snow is greyer; on the road it is half ice, with a little of the grit and the dark below.
   let grey = clamp(pressed * 0.34 + packed * (0.33 + 0.18 * clamp(blotch, 0.0, 1.0) + 0.5 * pressed), 0.0, 1.0);
@@ -234,6 +235,8 @@ fn snowGround(p: vec3f, eye: vec3f, tele: f32, land: texture_2d<f32>, kind: text
   let l = normalize(vec3f(main.x, high, main.y));
   let sparkle = select(0.0, glint(q, v, px, l), looks < 8.0) * (1.0 - smoothstep(4.0, 8.0, looks)) * (1.0 - 0.7 * pressed) * (1.0 - packed * 0.6);
   var sum = albedo * 0.3183 * lit + (electric + lamp + sky) * sparkle * 2.2 * open;
+  // Before the camcorder's own lamp the crystals light up one after the other as one walks.
+  if (torch.w > 0.0 && looks < 8.0) { sum += own_lamp * glint(q, v, px, normalize(vec3f(-v.x, max(-v.y, 0.15), -v.z))) * 2.4 * (1.0 - smoothstep(4.0, 8.0, looks)) * (1.0 - 0.7 * pressed); }
   // Packed snow shines a little when looked at low, toward the light.
   let gloss = packed * pow(1.0 - clamp(-v.y, 0.0, 1.0), 5.0) * 0.16;
   if (gloss > 0.002) { let r = reflect(v, normalize(vec3f(-slope.x * 0.3, 1.0, -slope.y * 0.3))); sum += gloss * airAt(p + r * 5.0, sodium, air3, mains, smooth_) * 0.2; }
@@ -248,11 +251,14 @@ fn snowGround(p: vec3f, eye: vec3f, tele: f32, land: texture_2d<f32>, kind: text
     // Lines skates have cut, white in the black.
     let cut = abs(fract(length(q - vec2f(-30.0, 2.0)) * 0.9 + 0.35 * sin(q.x * 0.9 + q.y * 0.4)) - 0.5); let cut2 = abs(fract(length(q - vec2f(-5.0, 21.0)) * 0.7 + 0.3 * sin(q.y * 1.1 - q.x * 0.6)) - 0.5);
     let scratch = (1.0 - smoothstep(0.0, 0.006 + long, min(cut, cut2))) * 0.006 / (0.006 + long) * 1.0 * smoothstep(0.34, 0.58, l_2.b * 0.6 + g1.b * 0.4);
-    let black = vec3f(0.010, 0.013, 0.017) * lit * 0.3183 + f0 * (airAt(p + r * 7.0, sodium, air3, mains, smooth_) * 0.15 + heaven(r, night)) + albedo * 0.3183 * lit * scratch;
+    // Dark ice takes from lamps how bright they are and little of their colour: in their full brown it was mud. A lamp's own image lies in it as a streak (bulbs.ts).
+    let near_ = airAt(p + r * 7.0, sodium, air3, mains, smooth_) * 0.15; const GREY = vec3f(0.35, 0.5, 0.15);
+    let mirror = mix(dot(near_, GREY) * vec3f(0.62, 0.92, 1.45), near_, 0.18);
+    let black = vec3f(0.007, 0.013, 0.022) * mix(vec3f(dot(lit, GREY)), lit, 0.2) * 0.3183 + f0 * (mirror + heaven(r, night)) + albedo * 0.3183 * lit * scratch;
     sum = mix(sum, mix(black, sum, dust), smoothstep(0.12, 0.75, icy));
   }
   return vec4f(sum, exp(-${DISTANCE} * away));
-}`, [printAt, glint, airAt, heaven, dusty])({ p: place, eye: cameraPosition, tele: v.tele, land: lands, kind, dirs, sharp, middle, wide, smp: sampler(sharp), a, b, aS: sampler(a), fine, broad, tile: sampler(fine), night: v.night, ...light.place }) as never;
+}`, [printAt, glint, airAt, torchAt, heaven, dusty])({ p: place, eye: cameraPosition, tele: v.tele, land: lands, kind, dirs, sharp, middle, wide, smp: sampler(sharp), a, b, aS: sampler(a), fine, broad, tile: sampler(fine), night: v.night, ...light.place }) as never;
 
     for (const { step } of LEVELS) {
       const n = (PIECE * FINE) / step, pos: number[] = [], idx: number[] = [], c = step / FINE, N = n + 3;

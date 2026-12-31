@@ -36,7 +36,7 @@ const ANCHORS = [
 const PACK = /* wgsl */ `
 @group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var<storage, read_write> blocks: array<vec4u>;
-@group(0) @binding(2) var<uniform> lay: vec4u; // first block, blocks from row to row, blocks across, blocks down
+@group(0) @binding(2) var<uniform> lays: array<vec4u, 2>; // first block, blocks from row to row, blocks across, blocks down; the row of blocks to begin with
 const SPLITS = array<u32, 64>(${SPLITS.map((v) => `${v}u`).join(', ')});
 const ANCHORS = array<u32, 64>(${ANCHORS.map((v) => `${v}u`).join(', ')});
 var<private> px: array<vec3f, 16>;
@@ -95,7 +95,8 @@ fn put(v: u32, n: u32) {
   bit += n;
 }
 
-@compute @workgroup_size(8, 8) fn pack(@builtin(global_invocation_id) id: vec3u) {
+@compute @workgroup_size(8, 8) fn pack(@builtin(global_invocation_id) nth: vec3u) {
+  let lay = lays[0]; let id = nth + vec3u(0u, lays[1].x, 0u);
   if (any(id.xy >= lay.zw)) { return; }
   let last = textureDimensions(source) - 1u;
   for (var i = 0u; i < 16u; i++) { px[i] = textureLoad(source, min(id.xy * 4u + vec2u(i & 3u, i >> 2u), last), 0).rgb * 255.0; }
@@ -132,6 +133,9 @@ fn put(v: u32, n: u32) {
   blocks[lay.x + id.y * lay.y + id.x] = out;
 }`;
 
+/** Rows of texels sent and packed at a time: what the card does between two pictures of a walk without anybody noticing. */
+const BAND = 512;
+
 export class Squeezer {
   private mips: Record<'halve' | 'light', GPURenderPipeline>;
   private packer: GPUComputePipeline | null = null;
@@ -148,20 +152,37 @@ export class Squeezer {
 
   /** Pictures of one size, stacked if there are several. Sides must be whole blocks of 4, and halves of them too for as many `most` levels as there are to be. Alpha is not kept. */
   squeeze(images: ImageBitmap[], kind: 'halve' | 'light' = 'halve', most = 99): GPUTexture {
+    const { small, work } = this.begin(images, kind, most);
+    for (const one of work) while (!one.next().done);
+    return small;
+  }
+
+  /** The same a little at a time, waiting for `rest` in between. */
+  async gently(images: ImageBitmap[], kind: 'halve' | 'light', rest: () => Promise<unknown>): Promise<GPUTexture> {
+    const { small, work } = this.begin(images, kind, 99);
+    for (const one of work) while (!one.next().done) await rest();
+    return small;
+  }
+
+  private begin(images: ImageBitmap[], kind: 'halve' | 'light', most: number): { small: GPUTexture; work: Generator<void, void>[] } {
     const { device, packer } = this, [{ width, height }] = images, format = packer ? 'bc7-rgba-unorm' as const : 'rgba8unorm' as const;
     let levels = 1;
     while (levels < most && (width >> levels) >= 4 && (height >> levels) >= 4 && !((width >> levels) % 4) && !((height >> levels) % 4)) levels++;
     const small = device.createTexture({ label: 'packed', size: [width, height, images.length], mipLevelCount: levels, format, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
-    images.forEach((image, layer) => this.one(image, small, layer, levels, kind));
-    return small;
+    return { small, work: images.map((image, layer) => this.one(image, small, layer, levels, kind)) };
   }
 
-  private one(image: ImageBitmap, small: GPUTexture, layer: number, levels: number, kind: 'halve' | 'light'): void {
+  /** One picture, with a pause wherever there may be one. */
+  private *one(image: ImageBitmap, small: GPUTexture, layer: number, levels: number, kind: 'halve' | 'light'): Generator<void, void> {
     const { device, packer } = this, size = [image.width, image.height], pipeline = this.mips[kind];
     const plain = device.createTexture({ label: 'plain', size, mipLevelCount: levels, format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | GPUTextureUsage.RENDER_ATTACHMENT });
-    device.queue.copyExternalImageToTexture({ source: image }, { texture: plain }, size);
+    for (let y = 0; y < size[1]; y += BAND) {
+      device.queue.copyExternalImageToTexture({ source: image, origin: [0, y] }, { texture: plain, origin: [0, y] }, [size[0], Math.min(BAND, size[1] - y)]);
+      if (y + BAND < size[1]) yield;
+    }
     const views = Array.from({ length: levels }, (_, i) => plain.createView({ baseMipLevel: i, mipLevelCount: 1 }));
-    const e = device.createCommandEncoder({ label: 'squeeze' });
+    let e = device.createCommandEncoder({ label: 'squeeze' });
+    const send = () => { device.queue.submit([e.finish()]); e = device.createCommandEncoder({ label: 'squeeze' }); };
     for (let i = 1; i < levels; i++) {
       const p = e.beginRenderPass({ colorAttachments: [{ view: views[i], loadOp: 'clear', storeOp: 'store' }] });
       p.setPipeline(pipeline);
@@ -182,18 +203,21 @@ export class Squeezer {
       return lay;
     });
     const blocks = device.createBuffer({ size: first * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC }), spent: { destroy(): void }[] = [plain, blocks];
-    const pass = e.beginComputePass();
-    pass.setPipeline(packer);
-    lays.forEach((lay, i) => {
-      const where = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-      device.queue.writeBuffer(where, 0, new Uint32Array(lay));
+    if (size[1] > BAND) { send(); yield; }
+    for (const [i, lay] of lays.entries()) for (let from = 0; from < lay[3]; from += BAND / 4) {
+      const where = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      device.queue.writeBuffer(where, 0, new Uint32Array([...lay, from, 0, 0, 0]));
       spent.push(where);
+      const pass = e.beginComputePass();
+      pass.setPipeline(packer);
       pass.setBindGroup(0, device.createBindGroup({ layout: packer.getBindGroupLayout(0), entries: [{ binding: 0, resource: views[i] }, { binding: 1, resource: { buffer: blocks } }, { binding: 2, resource: { buffer: where } }] }));
-      pass.dispatchWorkgroups(Math.ceil(lay[2] / 8), Math.ceil(lay[3] / 8));
-    });
-    pass.end();
+      pass.dispatchWorkgroups(Math.ceil(lay[2] / 8), Math.ceil(Math.min(BAND / 4, lay[3] - from) / 8));
+      pass.end();
+      // The large ones in several goes; all small ones together.
+      if (lay[2] * 4 > BAND) { send(); yield; }
+    }
     lays.forEach(([at, stride, across, down], i) => e.copyBufferToTexture({ buffer: blocks, offset: at * 16, bytesPerRow: stride * 16 }, { texture: small, mipLevel: i, origin: [0, 0, layer] }, [across * 4, down * 4]));
-    device.queue.submit([e.finish()]);
+    send();
     for (const x of spent) x.destroy();
   }
 }

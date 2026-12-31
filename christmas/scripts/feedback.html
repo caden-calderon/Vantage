@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Vantage feedback</title>
+<style>
+  :root { --bg: #12151d; --card: #1b2030; --line: #2c3448; --text: #e4e8f2; --dim: #93a0ba; --warm: #f0b45a; --blue: #7da2ff; --good: #7ecb8f; --bad: #f0796b; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; padding-bottom: 90px; }
+  header, main { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
+  header { padding-top: 24px; }
+  h1 { font-size: 22px; margin: 0 0 2px; }
+  h2 { font-size: 15px; margin: 28px 0 10px; color: var(--dim); font-weight: 600; }
+  p { margin: 0; color: var(--dim); }
+  button, select, textarea, input { font: inherit; color: inherit; }
+  button { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+  button:hover { border-color: var(--dim); }
+  :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .strip { display: flex; gap: 10px; overflow-x: auto; padding: 4px 0 10px; }
+  .strip button { flex: none; padding: 0; width: 190px; overflow: hidden; position: relative; text-align: left; }
+  .strip img { width: 100%; height: 106px; object-fit: cover; display: block; }
+  .strip span { display: block; padding: 4px 8px; font-size: 13px; color: var(--dim); }
+  .strip .used { opacity: 0.4; }
+  .drop { border: 2px dashed var(--line); border-radius: 12px; padding: 18px; text-align: center; color: var(--dim); margin-top: 12px; }
+  body.over .drop { border-color: var(--warm); color: var(--text); }
+  .item { background: var(--card); border: 1px solid var(--line); border-radius: 12px; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); margin-bottom: 14px; overflow: hidden; }
+  .item.note { grid-template-columns: 1fr; }
+  .shots { background: #0b0d13; display: grid; align-content: start; }
+  .shots figure { margin: 0; position: relative; }
+  .shots img { width: 100%; display: block; }
+  .shots figcaption { position: absolute; left: 8px; top: 8px; background: #000a; padding: 1px 8px; border-radius: 6px; font-size: 13px; pointer-events: none; }
+  .pinned { cursor: crosshair; }
+  .pin { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; border: 2px solid #111; background: var(--warm); color: #111; font-weight: 700; font-size: 13px; padding: 0; display: grid; place-items: center; }
+  .side { padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  textarea { width: 100%; min-height: 84px; resize: vertical; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .chip { padding: 3px 10px; border-radius: 20px; font-size: 14px; }
+  .chip[aria-pressed='true'] { background: var(--blue); border-color: var(--blue); color: #0d1220; }
+  .chip.big[aria-pressed='true'] { background: var(--warm); border-color: var(--warm); }
+  select { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; }
+  .pins { display: grid; gap: 6px; }
+  .pins label { display: grid; grid-template-columns: 22px 1fr auto; gap: 6px; align-items: center; color: var(--warm); font-weight: 700; }
+  .pins input { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font-weight: 400; color: var(--text); min-width: 0; }
+  .small { font-size: 13px; color: var(--dim); }
+  .reply { border-left: 3px solid var(--blue); padding: 4px 10px; background: #0002; }
+  .reply b { color: var(--blue); } .reply.fixed { border-color: var(--good); } .reply.fixed b { color: var(--good); } .reply.question { border-color: var(--warm); } .reply.question b { color: var(--warm); }
+  .quiet { background: none; border-color: transparent; color: var(--dim); }
+  footer { position: fixed; inset: auto 0 0; background: #0d1017ee; border-top: 1px solid var(--line); padding: 12px 20px; display: flex; gap: 14px; justify-content: center; align-items: center; }
+  .send { background: var(--warm); color: #1a1204; border-color: var(--warm); font-weight: 700; padding: 9px 22px; } .send:disabled { opacity: 0.4; cursor: default; }
+  @media (max-width: 800px) { .item { grid-template-columns: 1fr; } }
+</style>
+<header>
+  <h1>Vantage feedback</h1>
+  <p>Pick your screenshots, say what you saw, press Send. Click on a picture to pin the exact spot. Everything saves as you type.</p>
+  <h2>Recent screenshots <select id="hours" aria-label="How far back"><option value="6">last 6 hours</option><option value="12" selected>last 12 hours</option><option value="72">last 3 days</option></select> <button id="all">Add all new ones</button></h2>
+  <div class="strip" id="recent"></div>
+  <div class="drop">Or drop pictures anywhere on this page, or paste with Ctrl+V. <button id="pick">Choose files</button> <button id="note">Write a note without a picture</button><input id="files" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden /></div>
+</header>
+<main id="main"></main>
+<footer><span id="said" role="status" class="small"></span><button class="send" id="send">Send to Claude</button></footer>
+<script type="module">
+  const HOUSES = ['blue', 'ladder', 'couple', 'dark', 'engineer', 'candles', 'party', 'grandmother', 'show', 'icicles', 'kids', 'den', 'dinner', 'street', 'park', 'woods'];
+  const NAMED = { candles: 'teachers (candles)' }, KINDS = ['looks wrong', 'low poly', 'too dark', 'too bright', 'lag', 'sound', 'idea', 'love it', 'question'];
+  const STATE = { sent: 'sent', seen: 'Claude has read it', working: 'being worked on', fixed: 'fixed', question: 'Claude asks', later: 'kept for later' };
+  const $ = (id) => document.getElementById(id), el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(Boolean)); return e; };
+  const ask = async (path, body, type) => { const r = await fetch(path, body === undefined ? {} : { method: 'POST', body: body instanceof Blob ? body : JSON.stringify(body), headers: type ? { 'Content-Type': type } : {} }); if (!r.ok) throw new Error(`${path}: ${r.status}`); return r.json(); };
+  let items = [];
+  const clock = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const say = (t) => { $('said').textContent = t; };
+  const waiting = new Map();
+  const flush = async () => { const all = [...waiting]; waiting.clear(); await Promise.all(all.map(([e, w]) => { clearTimeout(w.timer); return ask(`/item/${e.id}`, w.what); })); };
+  const save = (e, what, soon = 400) => {
+    Object.assign(e, what); const w = waiting.get(e) ?? { what: {} }; Object.assign(w.what, what); clearTimeout(w.timer);
+    w.timer = setTimeout(() => { waiting.delete(e); ask(`/item/${e.id}`, w.what).then(() => say('Saved'), () => say('Not saved. Is the server running?')); }, soon); waiting.set(e, w); count();
+  };
+  const count = () => { const n = items.filter((e) => e.status === 'draft' || e.verdict === 'still off').length; $('send').disabled = !n; $('send').textContent = n ? `Send ${n} to Claude` : 'Nothing new to send'; };
+
+  function card(e) {
+    const side = el('div', { className: 'side' }), box = el('article', { className: `item${e.img ? '' : ' note'}` }), pins = el('div', { className: 'pins' });
+    if (e.img) {
+      const pic = el('img', { src: `/img/${e.img}`, alt: 'Your screenshot', loading: 'lazy' }), fig = el('figure', { className: 'pinned' }, pic);
+      if (e.after) fig.append(el('figcaption', { textContent: 'before' }));
+      const draw = () => {
+        fig.querySelectorAll('.pin').forEach((p) => p.remove()); pins.replaceChildren();
+        e.pins.forEach((p, i) => {
+          fig.append(Object.assign(el('span', { className: 'pin', textContent: i + 1 }), { style: `left:${p.x * 100}%;top:${p.y * 100}%` }));
+          const field = el('input', { value: p.text ?? '', placeholder: 'What about this spot?' }); field.oninput = () => { p.text = field.value; save(e, { pins: e.pins }); };
+          const off = el('button', { className: 'quiet', textContent: 'Remove', type: 'button' }); off.onclick = () => { e.pins.splice(i, 1); save(e, { pins: e.pins }); draw(); };
+          pins.append(el('label', {}, `${i + 1}`, field, off));
+        });
+      };
+      pic.onclick = (v) => { const r = pic.getBoundingClientRect(); e.pins.push({ x: (v.clientX - r.left) / r.width, y: (v.clientY - r.top) / r.height, text: '' }); save(e, { pins: e.pins }); draw(); pins.lastChild?.querySelector('input').focus(); };
+      draw();
+      const shots = el('div', { className: 'shots' }, fig); if (e.after) shots.append(el('figure', {}, el('img', { src: `/img/${e.after}`, alt: 'After the fix' }), el('figcaption', { textContent: 'after' }))); box.append(shots);
+    }
+    if (e.reply || (e.status !== 'draft' && e.status !== 'sent')) {
+      const r = el('div', { className: `reply ${e.status}` }, el('b', { textContent: STATE[e.status] ?? e.status }), el('div', { textContent: e.reply ?? '' }));
+      const again = el('textarea', { value: e.again ?? '', placeholder: e.status === 'question' ? 'Your answer' : 'What is still off?' }); again.oninput = () => save(e, { again: again.value, verdict: 'still off' });
+      const row = el('div', { className: 'row' });
+      for (const v of e.status === 'question' ? [] : ['good', 'still off']) { const b = el('button', { className: 'chip', textContent: v === 'good' ? 'Looks good' : 'Still off' }); b.ariaPressed = String(e.verdict === v); b.onclick = () => { save(e, { verdict: v }, 0); box.replaceWith(card(e)); }; row.append(b); }
+      side.append(r, row); if (e.status === 'question' || e.verdict === 'still off') side.append(again);
+    }
+    const text = el('textarea', { value: e.text, placeholder: 'What did you notice?', ariaLabel: 'What did you notice?' }); text.oninput = () => save(e, { text: text.value });
+    const kinds = el('div', { className: 'row' });
+    for (const k of KINDS) { const b = el('button', { className: 'chip', textContent: k, type: 'button' }); b.ariaPressed = String(e.kinds.includes(k)); b.onclick = () => { const has = e.kinds.includes(k); save(e, { kinds: has ? e.kinds.filter((o) => o !== k) : [...e.kinds, k] }); b.ariaPressed = String(!has); }; kinds.append(b); }
+    const big = el('button', { className: 'chip big', textContent: 'Important', type: 'button' }); big.ariaPressed = String(e.big); big.onclick = () => { save(e, { big: !e.big }); big.ariaPressed = String(e.big); }; kinds.append(big);
+    const house = el('select', { ariaLabel: 'Where' }, el('option', { value: '', textContent: 'Where? (optional)' }), ...HOUSES.map((h) => el('option', { value: h, textContent: NAMED[h] ?? h }))); house.value = e.spot?.house ?? ''; house.onchange = () => save(e, { house: house.value });
+    const drop = el('button', { className: 'quiet', textContent: 'Remove', type: 'button' }); drop.onclick = async () => { if ((e.text || e.pins.length) && !confirm('Remove this one, with what you wrote?')) return; const w = waiting.get(e); if (w) { clearTimeout(w.timer); waiting.delete(e); } await ask(`/remove/${e.id}`, {}); items = items.filter((o) => o !== e); box.remove(); count(); void recent(); };
+    side.append(text, pins, kinds, el('div', { className: 'row' }, house, e.spot?.view ? el('span', { className: 'small', textContent: 'exact spot found' }) : null, e.taken ? el('span', { className: 'small', textContent: clock(e.taken) }) : null, drop));
+    box.append(side); return box;
+  }
+  function show() {
+    const main = $('main'); main.replaceChildren();
+    const groups = [['For you to look at', (e) => (['fixed', 'question'].includes(e.status) && e.verdict !== 'good')], ['Not sent yet', (e) => e.status === 'draft'], ['With Claude', (e) => ['sent', 'seen', 'working'].includes(e.status)], ['Done', (e) => (e.status === 'fixed' && e.verdict === 'good') || e.status === 'later']];
+    for (const [name, is] of groups) { const some = items.filter(is); if (some.length) main.append(el('h2', { textContent: `${name} (${some.length})` }), ...some.map(card)); }
+    count();
+  }
+  async function recent() {
+    const list = await ask(`/recent?hours=${$('hours').value}`), box = $('recent'); box.replaceChildren();
+    for (const s of list) { const b = el('button', { className: s.used ? 'used' : '', title: s.name }, el('img', { src: `/shot/${encodeURIComponent(s.name)}`, alt: '', loading: 'lazy' }), el('span', { textContent: `${clock(s.at)}${s.used ? ', added' : ''}` })); b.onclick = async () => { if (s.used) return; s.used = true; await add(() => ask(`/shot/${encodeURIComponent(s.name)}`, {})); }; box.append(b); }
+    if (!list.length) box.append(el('p', { textContent: 'None in this time.' }));
+    $('all').disabled = !list.some((s) => !s.used); $('all').onclick = async () => { $('all').disabled = true; for (const s of list.filter((o) => !o.used).reverse()) { items.push(await ask(`/shot/${encodeURIComponent(s.name)}`, {})); } show(); void recent(); };
+  }
+  const add = async (make) => { try { await flush(); const e = await make(); items.push(e); show(); void recent(); [...document.querySelectorAll('.item textarea')].find((t) => t.closest('.item').querySelector(`img[src$="${e.img}"]`) || !e.img && !t.value)?.focus(); } catch (x) { say(String(x)); } };
+  const files = async (list, pasted) => { for (const f of list) if (/^image\/(png|jpeg|webp)$/.test(f.type)) await add(() => ask(`/image?name=${encodeURIComponent(f.name)}&taken=${pasted ? 0 : f.lastModified}`, f, f.type)); else say(`${f.name} is not a picture I can take`); };
+  addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('over'); });
+  addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('over'); });
+  addEventListener('drop', (e) => { e.preventDefault(); document.body.classList.remove('over'); void files([...e.dataTransfer.files]); });
+  addEventListener('paste', (e) => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); void files(f, true); } });
+  $('pick').onclick = () => $('files').click(); $('files').onchange = () => { void files([...$('files').files]); $('files').value = ''; };
+  $('note').onclick = () => add(() => ask('/note', {})); $('hours').onchange = recent;
+  $('send').onclick = async () => { await flush(); const { count: n } = await ask('/send', {}); ({ items } = await ask('/items')); show(); say(`Sent ${n}. Claude has them.`); };
+  // What Claude answers turns up by itself, but never under somebody's typing.
+  let seen = '';
+  setInterval(async () => { if (waiting.size || document.hidden || /TEXTAREA|INPUT|SELECT/.test(document.activeElement?.tagName)) return; const o = await ask('/items').catch(() => null); if (!o) return; const now = JSON.stringify(o.items); if (seen && now !== seen && now !== JSON.stringify(items)) { items = o.items; show(); } seen = now; }, 5000);
+  addEventListener('focus', () => void recent().catch(() => {}));
+  ({ items } = await ask('/items')); show(); await recent();
+</script>
+</html>

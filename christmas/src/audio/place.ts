@@ -3,13 +3,20 @@ import type { Listener } from './soundscape';
 
 export type Kind = 'tv' | 'music' | 'furnace' | 'hum' | 'clock' | 'creak' | 'train' | 'payphone' | 'hinge' | 'spruce'
   // Behind other people's windows (stories.ts).
-  | 'party' | 'runout' | 'railway' | 'mantel' | 'fire' | 'static'
+  | 'disc' | 'band' | 'runout' | 'railway' | 'mantel' | 'fire' | 'static'
   // In the house one can walk into (home.ts).
   | 'fridge' | 'duct' | 'monitor' | 'strings' | 'draft' | 'feed'
   // In the grandmother's (widow.ts).
   | 'radiator' | 'icebox' | 'kettle' | 'embers' | 'pane' | 'line' | 'alarm' | 'eaves'
   // In the quiet man's (quiet.ts, tuner.ts).
-  | 'baseboard' | 'piano' | 'shelfclock';
+  | 'baseboard' | 'piano' | 'shelfclock'
+  // Where nobody is at home (vacant.ts).
+  | 'timer' | 'tap'
+  // At the party, at the two teachers' and behind the houses (things.ts, party.ts), and the signalman's train (engine.ts).
+  | 'amp' | 'tub' | 'pan' | 'selftimer' | 'nextdoor' | 'tallclock' | 'page' | 'pen' | 'engine' | 'relay' | 'campfire' | 'receiver' | 'drum' | 'bags'
+  // The two voices (voices.ts).
+  | 'answering' | 'nightradio' | 'benchradio' | 'babyphone' | 'tape' | 'sleeper'
+  | 'back_harp' | 'back_lantern' | 'back_line' | 'back_ice' | 'back_chain' | 'back_rope' | 'back_glass' | 'candles_bell_rope';
 /** What a television has on, where a house knows it. */
 export type Show = 'comedy' | 'film' | 'weather';
 /** Something that sounds, in the world's metres, and the circuit it hangs on. */
@@ -43,6 +50,8 @@ export interface Air { now: number; at: Bearing; up: number;
   through: number;
   /** The wind against its mean. */
   gust: number;
+  /** Whether whoever listens is walking. */
+  moves?: boolean;
   /** For what stands in a house one can walk into. */
   home: Threshold | null;
 }
@@ -50,6 +59,11 @@ export interface Air { now: number; at: Bearing; up: number;
 /** Where the ears are against a house one can walk into: `within` 0 outside to 1 inside, `ajar` how much comes out to them by its open front door, `apart` how many of its own walls lie between,
  * and `far` how many metres it is round them, where that is known. */
 export interface Threshold { within: number; ajar: number; apart: number; far?: number }
+
+/** What the head takes from something straight behind it: decibels, and the treble over so many Hz. A camcorder's microphone looks where its lens does, and takes as much. */
+const BEHIND = -7.5, SHADE = 2600;
+/** How much further to one side a voice is put than ears alone would have it, for loudspeakers. */
+const ASIDE = 0.62;
 
 /**
  * One thing sounding somewhere: whatever goes into `input` is dulled, set to its loudness, cut off with the mains and placed to the left or right.
@@ -64,6 +78,8 @@ export abstract class Place {
   private pan: StereoPannerNode;
   private dials: { near: Dial; far: Dial; loud: Dial; pan: Dial };
   private wasUp = -1;
+  /** For what speaks: two ears with a head between them, so that it is ahead or behind and not only left or right. */
+  private head: { node: PannerNode; x: Dial; y: Dial; z: Dial } | null = null;
   /** What the mains gives, for what does not simply stop without it. */
   protected volts = 1;
 
@@ -74,6 +90,13 @@ export abstract class Place {
     this.input.connect(this.near).connect(this.far).connect(this.juice).connect(this.loud).connect(this.pan).connect(out);
     this.dials = { near: new Dial(this.near.frequency, 0.15, true), far: new Dial(this.far.frequency, 0.15, true), loud: new Dial(this.loud.gain, 0.2), pan: new Dial(this.pan.pan, 0.1) };
     this.dials.loud.set(0, ctx.currentTime);
+  }
+
+  /** It is somebody's voice, and one turns towards it. This costs what forty filters do, so only voices have it. */
+  protected speaks(): void {
+    const { ctx, loud, pan } = this, node = new PannerNode(ctx, { panningModel: 'HRTF', distanceModel: 'linear', rolloffFactor: 0, channelCount: 1, channelCountMode: 'explicit' });
+    loud.disconnect(); loud.connect(node).connect(pan);
+    this.head = { node, x: new Dial(node.positionX, 0.06), y: new Dial(node.positionY, 0.06), z: new Dial(node.positionZ, 0.06) };
   }
 
   /** How loud it is from here and how dull, two cutoffs in Hz. */
@@ -90,10 +113,17 @@ export abstract class Place {
   update(air: Air): void {
     const { now, at } = air, { loud, near, far } = this.heard(air), up = this.mains ? air.up : 1;
     this.volts = air.up;
-    this.dials.near.set(near, now); this.dials.far.set(far, now);
-    this.dials.loud.set(loud * smooth(this.reach, this.reach * 0.62, at.d), now);
+    let back = 0;
+    if (this.head) {
+      // Overhead is neither here nor there: that is where something goes that one stands right beside.
+      const w = smooth(0.1, 0.7, at.flat), x = at.right * w, z = at.ahead * w;
+      this.head.x.set(x, now); this.head.y.set(Math.sqrt(Math.max(0.01, 1 - x * x - z * z)), now); this.head.z.set(-z, now);
+      back = smooth(0.35, -0.9, z);
+      this.dials.pan.set(clamp(x * ASIDE, -ASIDE, ASIDE), now);
     // Close by, something fills both ears.
-    this.dials.pan.set(clamp(at.right * 0.8 * smooth(0.2, 2.5, at.flat), -0.8, 0.8), now);
+    } else this.dials.pan.set(clamp(at.right * 0.8 * smooth(0.2, 2.5, at.flat), -0.8, 0.8), now);
+    this.dials.near.set(near * (Math.min(near, SHADE) / near) ** back, now); this.dials.far.set(far, now);
+    this.dials.loud.set(loud * 10 ** ((BEHIND * back) / 20) * smooth(this.reach, this.reach * 0.62, at.d), now);
     const power = this.power(up, now);
     if (Math.abs(power - this.wasUp) > 0.01 || (power === 0 && this.wasUp !== 0)) {
       const first = this.wasUp < 0;
@@ -117,7 +147,7 @@ export abstract class Place {
   /** Fades out over so many seconds; `stop` must follow. */
   leave(now: number): void { this.dials.loud.set(0, now); }
 
-  stop(): void { for (const n of [this.input, this.near, this.far, this.juice, this.loud, this.pan]) n.disconnect(); }
+  stop(): void { for (const n of [this.input, this.near, this.far, this.juice, this.loud, this.pan]) n.disconnect(); this.head?.node.disconnect(); }
 }
 
 /** Decibels lost from `from` metres on, `by` for every tenfold. */

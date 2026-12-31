@@ -10,6 +10,7 @@ import math
 from collections.abc import Callable
 
 import numpy as np
+import plush
 from kit import PLAIN, Asset, Mesh, Tint, srgb
 from prints import PRINTS, framed
 from things import at, ball, dim, disc, glow, quad, star_points
@@ -292,16 +293,8 @@ def bear(m: Mesh, fine: bool, seed: int) -> None:
     t = (srgb("#6a4526", "wool"), srgb("#a8906a", "wool"), srgb("#4a3020", "wool"))[seed % 3]
     if not fine:
         return card(m, [(-0.09, 0), (0.09, 0), (0.1, 0.06), (0.065, 0.12), (0.09, 0.15), (0.06, 0.2), (0.07, 0.25), (0.045, 0.29), (0, 0.3), (-0.045, 0.29), (-0.07, 0.25), (-0.06, 0.2), (-0.09, 0.15), (-0.065, 0.12), (-0.1, 0.06)], t, "wool")
-    with at(m, scale=(1, 0.75, 1)):
-        ball(m, (0, 0, 0.085), 0.078, "wool", t, 7, 4, 1.1)
-        ball(m, (0, -0.01, 0.215), 0.06, "wool", t, 7, 4)
-        ball(m, (0, -0.062, 0.202), 0.026, "wool", dim(t, 1.7), 5, 3)
-        ball(m, (0, -0.088, 0.21), 0.008, "plastic", srgb("#101010", "plastic"), 4, 2)
-        for s in (-1, 1):
-            ball(m, (s * 0.048, 0, 0.263), 0.022, "wool", t, 5, 3)
-            ball(m, (s * 0.022, -0.064, 0.232), 0.006, "plastic", srgb("#0a0a0a", "plastic"), 4, 2)
-            m.tube([(s * 0.06, 0, 0.135), (s * 0.095, -0.04, 0.08)], [0.026, 0.021], "wool", 5, t)
-            m.tube([(s * 0.045, -0.03, 0.03), (s * 0.075, -0.12, 0.03)], [0.034, 0.03], "wool", 5, t)
+    with at(m, (0, 0.02, 0)):
+        plush.bear(m, t, 0.68, seed=seed, fine=1)
 
 
 def jars(m: Mesh, fine: bool, seed: int) -> None:

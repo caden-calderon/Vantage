@@ -47,6 +47,7 @@ LOANS: dict[str, Loan] = {
     "sofa": Loan("sofa_03", 1500, ("cloth_plain",), lift=1.5),
     "armchair": Loan("ArmChair_01", 1900, ("cloth_plain", "walnut"), lift=1.0),
     "rocker": Loan("Rockingchair_01", 700, ("walnut",), lift=1.6),
+    "rocker_near": Loan("Rockingchair_01", 2600, ("walnut",), lift=1.6),  # for a room one stands in: its arms and spindles stay round
     "chair": Loan("painted_wooden_chair_01", 230, ("trim",)),
     "ottoman": Loan("Ottoman_01", 220, ("cloth_plain",)),
     "clock_mantel": Loan("mantel_clock_01", 760, ("walnut", "trim"), lift=1.4),

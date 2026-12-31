@@ -1,13 +1,35 @@
 import { seeded } from '../core/random';
 import { CELLS } from './boots';
-import { mod } from './layout';
+import { D, W, mod, way } from './layout';
 
-/** heading: which way it points, as the walker's yaw. mirror: -1 for a left foot. fill: how far it has snowed in, 0 to 1. wide: how much wider than long it is stretched. */
-export interface Stamp { x: number; z: number; heading: number; size: number; mirror: number; cell: number; fill: number; depth: number; wide?: number; born?: number }
+/** A shovel's stroke is no picture on the sheet of prints: the shader draws it. */
+export const SPADE = 8;
+/** Nor is this: a breath of grey round feet so small that the ground's first coarse look would take the snow for untouched and never draw them (`trodden` in ground.ts). Nobody sees it. */
+export const HINT = 9;
+const hint = (x: number, z: number): Stamp => ({ x, z, heading: 0, size: 1.8, mirror: 1, cell: HINT, fill: 0, depth: 0, wide: 0.95 });
 
-interface Place { road: { line: [number, number][]; half: number }; trails: [number, number][][]; lots: { name: string; x: number; y: number; z: number; yaw: number; drive: number }[]; pond: { x: number; z: number; a: number; b: number }; things: { asset: string; x: number; z: number; yaw: number; lot?: string }[] }
+/** base: how deep the snow had been cleared before the foot came down on it. heading: which way it points, as the walker's yaw. mirror: -1 for a left foot. fill: how far it has snowed in, 0 to 1. wide: how much wider than long it is stretched. */
+export interface Stamp { x: number; z: number; heading: number; size: number; mirror: number; cell: number; fill: number; depth: number; wide?: number; born?: number; base?: number }
+
+interface Place { road: { line: [number, number][]; half: number }; trails: [number, number][][]; cleared?: number[][]; prints?: { way: [number, number][]; size: number; ends: string }[]; lots: { name: string; x: number; y: number; z: number; yaw: number; drive: number }[]; pond: { x: number; z: number; a: number; b: number }; things: { asset: string; x: number; z: number; yaw: number; lot?: string }[] }
 /** Cars somebody has got out of tonight: their snow is thin and their windscreens are swept. The others have stood. */
 const DRIVEN = new Set(['van', 'sedan_new']);
+
+/** Walks and drives that somebody has shovelled: one stamp a stroke, and the clods beside them. tools/walks.py lays them out. */
+export function shovelled(world: Place): Stamp[] {
+  const rand = seeded(4);
+  return (world.cleared ?? []).map(([x, z, heading, w, l, depth, fill, cell]) => { const size = l / 0.42; return { x, z, heading, size, mirror: rand() < 0.5 ? 1 : -1, cell, fill, depth, wide: w / 0.22 / size - 1 }; });
+}
+/** How deep it has been cleared at a spot. Later strokes lie on earlier ones. */
+export function clearedAt(strokes: Stamp[], x: number, z: number): number {
+  for (let i = strokes.length - 1; i >= 0; i--) {
+    const s = strokes[i];
+    if (s.cell !== SPADE) continue;
+    const dx = way(s.x, x, W), dz = way(s.z, z, D), c = Math.cos(s.heading), t = Math.sin(s.heading);
+    if (Math.abs(dx * c - dz * t) < 0.11 * s.size * (1 + (s.wide ?? 0)) && Math.abs(dx * t + dz * c) < 0.21 * s.size) return s.depth;
+  }
+  return 0;
+}
 
 /** Everyone and everything that went before you tonight. Each line of prints means something; nobody who made one is to be seen. */
 export function earlier(world: Place): Stamp[] {
@@ -127,10 +149,53 @@ export function earlier(world: Place): Stamp[] {
   shoes.forEach((s, i) => walk([[2 + i * 0.6, 33], [3 + i * 0.5, 24], [5 + i * 0.3, 15 + i * 0.3], [9 + i * 0.2, 13.8 + i * 0.3], [13.8 + 0.2 * i, 8.5], [10, 2.6 - 0.3 * i], [3.5 - 0.2 * i, 4.5], [-1.8, 9 + i * 0.4], [-3.4, 12]], 0.1, 0.42 + 0.05 * i, s, 0.62));
   for (let k = 0; k < 7; k++) walk([[-4.4 + normal() * 0.5, 1], [-4.5 + normal() * 0.3, -8.5], [-2 + normal(), -15], [4 + normal(), -13.5], [9 + normal() * 0.6, -9.2]], 0.1, 0.3 + 0.4 * rand(), boot(0.7 + 0.3 * rand()), 0.58);
   // One line out of the trees behind the blue house, across the road and to the swings, where it ends.
-  walk([[-78, -4], [-70, -3], at('blue', -9.5, -4), at('blue', -9.5, 9), [-50, 2], [-46, -8], [-30, -19], [-8, -21], [10, -21.5], [20.4, -19.7]], 0.09, 0.18, boot(0.9), 0.66);
+  walk([at('blue', -6, -34), at('blue', -8, -22), at('blue', -9.5, -12), at('blue', -9.5, -4), at('blue', -9.5, 9), [-50, 2], [-46, -8], [-30, -19], [-8, -21], [10, -21.5], [20.4, -19.7]], 0.09, 0.18, boot(0.9), 0.66);
   // And one that stops in the middle of a lawn: two feet side by side.
   const stop: [number, number][] = [at('grandmother', 5.5, 10.8), at('grandmother', 4.2, 9), at('grandmother', 4.0, 7.2)];
   walk(stop, 0.1, 0.12, boot(0.8), 0.55);
+  // A doe comes down to the gardens when the lights are out: out of the wood, to what there is to eat, and back in by another way. Two slender halves to each foot (src/world/eyes.ts has her own two).
+  const doe = (house: string, way_: [number, number][], fill: number) => {
+    const p = way_.map(([x, z]) => at(house, x, z)), a = rand() * 6; let step = 0;
+    for (let i = 1, s = 0; i < p.length; i++) {
+      const [ax, az] = p[i - 1], [bx, bz] = p[i], long = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / long, dz = (bz - az) / long, heading = Math.atan2(-dx, -dz);
+      for (; s < long; s += 0.46 + 0.1 * rand()) {
+        const off = (++step & 1 ? 0.055 : -0.055) + 0.14 * Math.sin(s * 0.9 + a + i), x = ax + dx * s - dz * off, z = az + dz * s + dx * off, h = heading + normal() * 0.1, depth = 0.08 + 0.02 * rand();
+        out.push(hint(x, z));
+        for (const k of [-1, 1]) out.push({ x: x + Math.cos(h) * 0.017 * k, z: z - Math.sin(h) * 0.017 * k, heading: h + 0.13 * k, size: 0.25, mirror: k, cell: 4, fill, depth });
+      }
+      s -= long;
+    }
+  };
+  doe('candles', [[9, -40], [7.5, -30], [5, -24], [3.5, -19], [2.6, -17.6], [3.8, -17], [5.5, -20], [10, -27], [13, -38]], 0.22);
+  doe('grandmother', [[-12, -38], [-9.5, -28], [-8, -20], [-6.4, -13.4], [-7.4, -12.6], [-10.5, -17], [-13, -26], [-17, -37]], 0.3);
+  doe('dark', [[-8, -40], [-5, -28], [-2, -17], [1.5, -12.5], [5, -13.5], [8, -20], [9, -30], [12, -40]], 0.12);
+  // The lost cat: from under the notice with its picture, through the park and the gap in the ridge, to a back step where somebody has put out two dishes. One foot in the hole of the other, as cats go.
+  const paws: [number, number][] = [[3.2, 38.4], [2.2, 35.5], [0.6, 31], [-1.8, 24], [-0.2, 17.5], [-0.4, 13.2], [0.8, 8], [-2, 1], [-4.2, -7], [-5, -16], [-3.6, -25], [-1.2, -33], at('grandmother', 7.4, 11), at('grandmother', 8.1, 4), at('grandmother', 8.3, -6), at('grandmother', 6.2, -10.4), at('grandmother', 2.4, -10), at('grandmother', 0.5, -9.1)];
+  for (let i = 1, s = 0; i < paws.length; i++) {
+    const [ax, az] = paws[i - 1], [bx, bz] = paws[i], long = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / long, dz = (bz - az) / long, heading = Math.atan2(-dx, -dz);
+    for (; s < long; s += 0.24 + 0.07 * rand()) {
+      const off = 0.35 * Math.sin((s / long) * Math.PI) * Math.sin(i * 2.4) + 0.05 * Math.sin(s * 1.9) + normal() * 0.012;
+      out.push(hint(ax + dx * s - dz * off, az + dz * s + dx * off));
+      out.push({ x: ax + dx * s - dz * off, z: az + dz * s + dx * off, heading: heading + normal() * 0.15, size: 0.19 + 0.02 * rand(), mirror: rand() < 0.5 ? 1 : -1, cell: 4, fill: 0.12 + 0.2 * rand(), depth: 0.05 + 0.015 * rand(), wide: 0.45 });
+    }
+    s -= long;
+  }
+  // Behind the houses, all of it tonight: tools/backs/*.json. Whoever stopped to do something stood there with both feet side by side.
+  for (const w of world.prints ?? []) {
+    const shoe = boot(w.size), fill = 0.08 + 0.12 * rand();
+    walk(w.way, 0.09, fill, shoe, 0.62);
+    if (w.ends === 'stands') { const [[a, b], [x, z]] = w.way.slice(-2), h = Math.atan2(-(x - a), -(z - b)); for (const k of [-1, 1]) out.push({ x: x + Math.cos(h) * 0.1 * k * w.size, z: z - Math.sin(h) * 0.1 * k * w.size, heading: h - 0.12 * k, size: shoe.size, mirror: k, cell: shoe.cell, fill, depth: 0.095 }); }
+  }
+  // Twenty to a party, from the cars along the road and from the drive, all to one door and none away from it.
+  for (let k = 0; k < 20; k++) {
+    const u = -1 + 2 * rand(), v = normal() * 0.3, shoe = boot(0.82 + 0.25 * rand()), fill = 0.12 + 0.5 * rand();
+    walk(k % 3 ? [at('party', 5 * u, 12.6), at('party', 0.8 * u + v, 10.4), at('party', 0.2 + v, 6), at('party', 0.05 + 0.8 * v, 2.1)] : [at('party', -5.6, 3.6 + 2 * rand()), at('party', -3.5, 3.4 + v), at('party', -1.1, 3.2 + v), at('party', 0.6 * v, 2.1)], 0.07, fill, shoe, 0.6);
+  }
+  // To the dark house somebody came tonight and went again: in by himself, out with short wide steps, his arms full.
+  walk([at('dark', -1.9, 12.2), at('dark', -1.5, 9.2), at('dark', -0.5, 4.6), at('dark', 0.05, 1.8)], 0.1, 0.42, { ...boot(), stance: 0.08 }, 0.66);
+  walk([at('dark', -0.15, 1.8), at('dark', 0.2, 4.4), at('dark', 1.6, 9.2), at('dark', 2.9, 12.2)], 0.11, 0.3, { ...boot(), stance: 0.13, toes: 0.26 }, 0.5);
+  // Nobody has cleared the den's: a pizza, a paper, a child fetched and brought.
+  for (let k = 0; k < 4; k++) walk([at('den', 2.2, 3.4 + 0.5 * rand()), at('den', 1.2, 2.7 + 0.2 * normal()), at('den', 0.1, 1.7)], 0.08, 0.2 + 0.4 * rand(), boot(k === 3 ? 0.72 : 1), 0.6);
   // A way through the woods, gone over by one other person, some time ago.
   (world.trails ?? []).forEach((t, i) => walk(t, 0.12, 0.2 + 0.1 * i));
   return out;

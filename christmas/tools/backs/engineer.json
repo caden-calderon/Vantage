@@ -1,0 +1,93 @@
+{
+ "things": [
+  [
+   "engineer",
+   "engineer_trestle",
+   -1.6,
+   -11.8,
+   0
+  ],
+  [
+   "engineer",
+   "engineer_loop",
+   3.2,
+   -14.4,
+   0
+  ]
+ ],
+ "prints": [
+  {
+   "who": "he: out of the kitchen to his crate, where he sat",
+   "way": [
+    [
+     2.2,
+     -9.6
+    ],
+    [
+     1.9,
+     -10.9
+    ],
+    [
+     1.25,
+     -12.2
+    ],
+    [
+     0.75,
+     -12.9
+    ]
+   ],
+   "size": 1.0,
+   "ends": "stands"
+  },
+  {
+   "who": "he: on along the inside of the loop to the plough, and there he stood for a while",
+   "way": [
+    [
+     0.45,
+     -13.6
+    ],
+    [
+     0.1,
+     -14.6
+    ],
+    [
+     0.35,
+     -15.6
+    ],
+    [
+     0.75,
+     -16.6
+    ]
+   ],
+   "size": 1.0,
+   "ends": "stands"
+  },
+  {
+   "who": "he: straight back in, faster",
+   "way": [
+    [
+     0.55,
+     -15.9
+    ],
+    [
+     0.55,
+     -14.4
+    ],
+    [
+     1.5,
+     -12.0
+    ],
+    [
+     2.3,
+     -10.6
+    ],
+    [
+     2.35,
+     -9.6
+    ]
+   ],
+   "size": 1.0,
+   "ends": "goes in"
+  }
+ ]
+}

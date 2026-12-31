@@ -7,6 +7,7 @@ import math
 from typing import TYPE_CHECKING
 
 import numpy as np
+import plush
 from borrow import borrow, put
 from clutter import (
     bicycle,
@@ -325,24 +326,8 @@ def nursery(c: Room) -> None:
 
 
 def rabbit(p: Mesh) -> None:
-    """Of grey plush, sitting up, one ear fallen over, a stitched nose, paler inside its ears and down its front."""
-    grey, pale = srgb("#b0a494", "wool"), srgb("#d8cdbc", "wool")
-    p.lathe(rounded([(0.03, 0.0), (0.075, 0.015), (0.083, 0.06), (0.07, 0.115), (0.045, 0.155), (0.0005, 0.17)], 2), "wool", 14, tint=grey)
-    ball(p, (0, -0.03, 0.082), 0.055, "wool", pale, 10, 6, 1.15)
-    ball(p, (0, -0.012, 0.212), 0.055, "wool", grey, 13, 8, 0.95)
-    ball(p, (0, -0.052, 0.198), 0.026, "wool", pale, 9, 5, 0.8)
-    for s in (-1, 1):
-        bend = [(s * 0.02, 0, 0.25), (s * 0.028, 0.006, 0.3), (s * 0.034, 0.008, 0.35), (s * 0.034, 0.006, 0.395)] if s < 0 else [(0.022, 0, 0.25), (0.036, 0.004, 0.3), (0.062, -0.004, 0.328), (0.095, -0.014, 0.306)]
-        p.tube(bend, [0.013, 0.0195, 0.0185, 0.006], "wool", 9, grey)
-        inner = np.array(bend) + (0, -0.0125, 0)
-        p.tube(inner[:3], [0.006, 0.0098, 0.007], "wool", 6, pale)
-        ball(p, (s * 0.023, -0.0615, 0.221), 0.0068, "plastic", srgb("#101010", "plastic"), 8, 4)
-        p.tube([(s * 0.04, -0.02, 0.028), (s * 0.055, -0.08, 0.026), (s * 0.062, -0.132, 0.026)], [0.036, 0.03, 0.022], "wool", 9, grey)
-        ball(p, (s * 0.063, -0.142, 0.026), 0.0195, "wool", pale, 8, 5)
-        p.tube([(s * 0.052, -0.006, 0.142), (s * 0.078, -0.03, 0.105), (s * 0.07, -0.058, 0.072)], [0.019, 0.02, 0.015], "wool", 8, grey)
-    p.lathe([(0.0065, 0.0), (0.0055, 0.003), (0.0005, 0.0045)], "paint", 7, (0, -0.074, 0.2035), srgb("#b06a68"))
-    for s in (-1, 1):
-        p.tube([(0, -0.0755, 0.201), (0, -0.0765, 0.193), (s * 0.009, -0.0735, 0.187)], 0.0009, "plastic", 3, srgb("#5a4038", "plastic"), caps=False)
+    """Of grey plush, sitting up, one ear fallen over, paler inside its ears and on its soles. New: nobody has held it yet."""
+    plush.rabbit(p, srgb("#b0a494", "wool"), worn=0.0, seed=6, fine=1, pale=srgb("#d8cdbc", "wool"))
 
 
 def teen(c: Room) -> None:

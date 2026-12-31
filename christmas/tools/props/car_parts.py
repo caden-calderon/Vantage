@@ -164,9 +164,10 @@ def rod(m: Fine, points: Line, r: float | Sequence[float], mat: str, sides: int 
 
 
 def bank(m: Fine, p: Array, out: Array, wide: Array | float, high: Array | float, sections: int = 4, sink: float = 0.004) -> None:
-    """Snow that lies along a ledge, against what stands behind it. p: along the ledge at its back; out: which way it is open; how wide and high it lies there."""
+    """Snow that lies along a ledge, against what stands behind it, and runs out to nothing at both its ends. p: along the ledge at its back; out: which way it is open; how wide and high it lies there."""
     k = len(p)
-    wide, high = np.broadcast_to(wide, k)[:, None], np.broadcast_to(high, k)[:, None]
+    end = np.r_[0.03, np.ones(k - 2), 0.03]
+    wide, high = (np.broadcast_to(wide, k) * end)[:, None], (np.broadcast_to(high, k) * end)[:, None]
     up = np.array([0.0, 1, 0])
     rows = []
     for a in np.linspace(0, np.pi / 2, sections + 1):
@@ -175,6 +176,31 @@ def bank(m: Fine, p: Array, out: Array, wide: Array | float, high: Array | float
     # Outward is up and away, whichever way the ledge runs.
     n = np.cross(v[0, k // 2 + 1] - v[0, k // 2 - 1], v[-1, k // 2] - v[0, k // 2])
     sheet(m, v, "snow", flip=n @ (out[k // 2] + up) < 0)
+
+
+def loaf(m: Fine, p: Array, out: Array, wide: Array, high: Array, sections: int = 6) -> None:
+    """Snow lying free along a bar: round over its back and down to it on both sides, a little fuller toward the open one. p: along the middle of what it rests on; out: across it; wide, high: its size at each place,
+    0 at the ends, where it closes."""
+    a = np.linspace(-0.12, np.pi + 0.18, sections + 1)
+    up = np.array([0.0, 1, 0])
+    c, s = -np.cos(a), np.sin(a)
+    rows = np.array([p + out * (wide / 2 * np.sign(x) * np.abs(x) ** 0.8 * (1.06 if x > 0 else 1.0))[:, None] + up * (high * (y ** 0.75 if y > 0 else 0.35 * y) - 0.002)[:, None] for x, y in zip(c, s)])
+    k = len(p) // 2
+    n = np.cross(rows[sections // 2, k + 1] - rows[sections // 2, k - 1], rows[sections // 2 + 1, k] - rows[sections // 2, k])
+    sheet(m, rows, "snow", flip=n[1] < 0)
+
+
+def pat(m: Fine, at: Sequence[float], wide: float, deep: float, high: float, seed: int = 0, nu: int = 18, fall: float = 0.0) -> None:
+    """A soft cap of snow on something small: it hangs a little over all round, is fullest beside its middle and has no corner anywhere. fall: how far what it lies on has dropped at its two ends."""
+    ph = np.random.default_rng(seed).uniform(0, 6.28, 4)
+    a = np.linspace(0, 2 * np.pi, nu, endpoint=False)
+    q = lambda v: np.sign(v) * np.abs(v) ** 0.80
+    wob = 1 + 0.045 * np.sin(2 * a + ph[0]) + 0.035 * np.sin(3 * a + ph[1]) + 0.02 * np.sin(5 * a + ph[2])
+    rows = []
+    for r, y in ((0.86, -0.12), (1.03, 0.12), (1.01, 0.44), (0.85, 0.74), (0.50, 0.95), (1e-5, 1.02)):
+        x, z = r * q(np.cos(a)) * wob, r * q(np.sin(a)) * wob
+        rows.append(np.stack([at[0] + wide * x, at[1] + high * y * (1 + 0.13 * np.sin(a + ph[3]) * min(r, 0.8)) - fall * np.clip(np.abs(x), 0, 1.05) ** 3, at[2] - deep * z], -1))
+    sheet(m, np.array(rows), "snow", loop=True)
 
 
 def heap(m: Fine, at: Sequence[float], wide: float, deep: float, high: float, seed: int = 0, nu: int = 14, rings: int = 4, bulge: float = 0.10) -> None:

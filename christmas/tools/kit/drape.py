@@ -107,8 +107,52 @@ def fall(q: np.ndarray, rest: np.ndarray, pins: np.ndarray, *, onto: tuple[np.nd
     return x
 
 
-def sheet(p: Mesh, x: np.ndarray, rest: np.ndarray, mat: str, tint: Tint | np.ndarray | Callable[[np.ndarray, np.ndarray], np.ndarray] = PLAIN, thick: float = 0.004, back: bool = True) -> None:
-    """Puts a fallen sheet into the mesh, both its sides and its edge. tint: one, or fn(a, b) over its flat metres giving one for each corner; colours that must meet sharply want p.faces of their own: see `patched`."""
+def _along(q: np.ndarray, off: float, most: int) -> np.ndarray:
+    """Rows of points, the first axis the one that is cut anew: curves through them, then only as many points as keep every chord within `off` of its curve."""
+    n = len(q)
+    if n < 3:
+        return q
+    s = np.linspace(0, n - 1, (n - 1) * most + 1)
+    ext = np.concatenate([2 * q[:1] - q[1:2], q, 2 * q[-1:] - q[-2:-1]])
+    i = np.minimum(s.astype(int), n - 2)
+    f = (s - i).reshape(-1, *[1] * (q.ndim - 1))
+    a, b, c, d = ext[i], ext[i + 1], ext[i + 2], ext[i + 3]
+    fine = 0.5 * (2 * b + (c - a) * f + (2 * a - 5 * b + 4 * c - d) * f**2 + (3 * b - a - 3 * c + d) * f**3)
+    keep, at, last = [0], 0, len(fine) - 1
+    while at < last:
+        to = at + 1
+        while to < last:
+            one, two, mid = fine[at, ..., :3], fine[to + 1, ..., :3], fine[at + 1 : to + 1, ..., :3]
+            way = two - one
+            way = way / np.maximum(np.linalg.norm(way, axis=-1, keepdims=True), 1e-9)
+            away = mid - one
+            away = np.linalg.norm(away - (away * way).sum(-1, keepdims=True) * way, axis=-1)
+            # A single stray thread does not make the whole panel finer.
+            if np.percentile(away.max(0), 92) > off:
+                break
+            to += 1
+        keep.append(to)
+        at = to
+    return fine[keep]
+
+
+def rounder(x: np.ndarray, rest: np.ndarray, *more: np.ndarray, mm: float = 1.0, most: int = 5) -> tuple[np.ndarray, ...]:
+    """A fallen sheet with its folds round: more points where it bends, fewer where it hangs straight, so that nothing is off by more than `mm`. more: anything else that goes by the same grid, as colours do.
+    For whoever makes the faces of a fallen sheet himself: `x, rest = rounder(x, rest)` before that."""
+    q = np.concatenate([x, *(np.asarray(m, float).reshape(*x.shape[:2], -1) for m in (rest, *more))], -1)
+    q = _along(np.swapaxes(_along(np.swapaxes(q, 0, 1), mm / 1000, most), 0, 1), mm / 1000, most)
+    cut = np.cumsum([3, *(np.asarray(m).size // (x.shape[0] * x.shape[1]) for m in (rest, *more))])[:-1]
+    return tuple(np.split(q, cut, -1))
+
+
+def sheet(p: Mesh, x: np.ndarray, rest: np.ndarray, mat: str, tint: Tint | np.ndarray | Callable[[np.ndarray, np.ndarray], np.ndarray] = PLAIN, thick: float = 0.004, back: bool = True, mm: float = 1.0) -> None:
+    """Puts a fallen sheet into the mesh, both its sides and its edge. tint: one, or fn(a, b) over its flat metres giving one for each corner; colours that must meet sharply want p.faces of their own: see `patched`.
+    mm: how far off a true fold may be; 0 leaves the grid as it is."""
+    if mm and np.ndim(tint) == 2:
+        x, rest, tint = rounder(x, rest, tint, mm=mm)  # type: ignore[arg-type]
+        tint = tint.reshape(-1, tint.shape[-1])
+    elif mm:
+        x, rest = rounder(x, rest, mm=mm)
     nv, nu = x.shape[:2]
     a, b = np.gradient(x, axis=1), np.gradient(x, axis=0)
     way = np.cross(a, b)
@@ -129,7 +173,7 @@ def sheet(p: Mesh, x: np.ndarray, rest: np.ndarray, mat: str, tint: Tint | np.nd
 def patched(p: Mesh, x: np.ndarray, rest: np.ndarray, mat: str, hue: Callable[[int, int], Tint], thick: float = 0.006) -> None:
     """The same with a colour for each cell, hue(i, j): quilts and granny squares."""
     first = len(p.faces)
-    sheet(p, x, rest, mat, PLAIN, thick)
+    sheet(p, x, rest, mat, PLAIN, thick, mm=0)
     nv, nu = x.shape[:2]
     many = (nv - 1) * (nu - 1)
     for k in range(2 * many):

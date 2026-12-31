@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import itertools
+import math
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 
+import handtools as ht
+import prints
 from car_seen import unseen
 from card import KRAFT, arrows, print_bicycle, trodden
 from lying import crushed, scrap, settle, torn
-from pieces import rolled
+from pieces import mitten, rolled
 from pressed import adorn, cap, case, screw
 from shape import Array, Asset, Fine, both, clay, np, plain, thin
 from things import drift, heap, icicle, line, ridge
@@ -56,7 +61,7 @@ def news_tube() -> Asset:
     def draw(m: Fine, far: bool) -> None:
         n = 6 if far else 24
         m.push(roll=5, pitch=-3)
-        bar(m, (0, 0.05, -0.1), (0, 0.05, 1.0), 0.016, "metal", plain("#5a5c5e", "metal"), far, 6)
+        bar(m, (0, 0.05, -0.1), (0, 0.05, 1.0), 0.016, "metal", plain("#5a5c5e", "metal"), far, 12)
         yellow, dark = plain("#b08a22"), plain("#1c1812")
         m.push((0, 0, 1.06), pitch=2)
         t = np.arange(n + 1) / n * 2 * np.pi
@@ -131,8 +136,8 @@ def trash_bags() -> Asset:
                 f = f[~gone]
             m.add(v, f.tolist(), "plastic", black, smooth=True)
         m.push((0, 0, -sunk))
-        bag(va, fa, 1500)
-        bag(vb, fb, 1450, True)
+        bag(va, fa, 2350)
+        bag(vb, fb, 1900, True)
         for v, n in ((va, 48), (vb, 48)):
             if not far:  # A strip of its own plastic round the neck.
                 neck = v.reshape(-1, n, 3)[27]
@@ -387,14 +392,14 @@ def bus_shelter() -> Asset:
         m.box((-w, -d - 0.02, -0.06), (w, d, 0.03), "planks", (0.45, 0.4, 0.34, 0.4), skip="b")
         m.snow([(-w + 0.05, -d - 0.03, 0.02), (w - 0.05, -d - 0.03, 0.02), (w - 0.05, -0.05, 0.02), (-w + 0.05, -0.05, 0.02)], 0.045, 0.01, 0.5 if far else 0.14, 0.012, 3)
         # The bulb.
-        m.lathe([(0.022, -0.06), (0.022, -0.03), (0.05, -0.025), (0.05, 0.02)], "metal", 5 if far else 10, (bulb[0], bulb[1], bulb[2] + 0.12), plain("#4a4c4c", "metal"))
+        m.lathe([(0.022, -0.06), (0.022, -0.03), (0.05, -0.025), (0.05, 0.02)], "metal", 5 if far else 18, (bulb[0], bulb[1], bulb[2] + 0.12), plain("#4a4c4c", "metal"))
         m.lathe([(0.0, -0.055), (0.024, -0.045), (0.032, -0.02), (0.024, 0.01), (0.014, 0.035), (0.014, 0.06)], "lit", 6 if far else 12, bulb, (1.0, 0.5, 0.16, 0.75))
         if not far:
             for t in np.arange(5) / 5 * 6.283:
                 m.tube([(bulb[0] + 0.045 * np.cos(t), bulb[1] + 0.045 * np.sin(t), bulb[2] + 0.07), (bulb[0] + 0.05 * np.cos(t), bulb[1] + 0.05 * np.sin(t), bulb[2] - 0.03), (bulb[0], bulb[1], bulb[2] - 0.085)], 0.0022, "metal", 3, plain("#5a5c5c", "metal"), caps=False)
             # Lunch box: tin, a handle, a clasp, its flask beside it.
             m.push((0.52, 0.33, 0.455), yaw=-14)
-            slab(m, (-0.11, -0.05, 0.0), (0.11, 0.05, 0.16), 0.014, "car", plain("#a8281f", "car"), far)
+            slab(m, (-0.11, -0.05, 0.0), (0.11, 0.05, 0.16), 0.010, "car", plain("#a8281f", "car"), far)
             m.box((-0.085, -0.0515, 0.02), (0.085, -0.05, 0.14), "paper", plain("#caa93a", "paper"), skip="k")
             m.poly([(0.05 * np.cos(q), -0.053, 0.08 + 0.05 * np.sin(q)) for q in np.arange(12) / 12 * 6.283], "paper", plain("#2c5a8e", "paper"))
             m.poly([(-0.028, -0.0545, 0.05), (0.028, -0.0545, 0.05), (0.0, -0.0545, 0.122)], "paper", plain("#d4cdbc", "paper"))
@@ -402,8 +407,7 @@ def bus_shelter() -> Asset:
             m.pop()
             # The mitten on its nail.
             m.push((-0.62, d - 0.03, 1.34), roll=6)
-            m.tube([(0, 0, 0.0), (0, 0, -0.06), (0, 0, -0.15), (0, 0, -0.19)], [0.03, 0.028, 0.04, 0.015], "wool", 8, plain("#c9a632", "wool"))
-            m.tube([(0.025, 0, -0.08), (0.055, 0, -0.115), (0.06, 0, -0.14)], [0.016, 0.016, 0.007], "wool", 6, plain("#c9a632", "wool"))
+            mitten(m, [(0, 0, 0.0), (0.003, -0.004, -0.10), (0, 0.002, -0.19)], 0.82, plain("#c9a632", "wool"), plain("#a5842a", "wool"), 1, 0.40)
             m.pop()
             # Heights, cut with a knife: three children, some years; the third one's marks stop.
             y = d - 0.0135
@@ -432,11 +436,15 @@ def bus_shelter() -> Asset:
                     stroke([(x, 0.78 + h * 0.75), (x + 0.05, 0.78 + h * 0.5), (x + 0.1, 0.78 + h * 0.6)])
         # The sign on the corner post: yellow, a bus.
         m.push((w + 0.42, -d + 0.02, 0))  # Clear of the roof and what lies on it.
-        bar(m, (0, 0, -0.1), (0, 0, 2.75), 0.02, "metal", plain("#8a8d8e", "metal"), far, 6)
+        bar(m, (0, 0, -0.1), (0, 0, 2.75), 0.02, "metal", plain("#8a8d8e", "metal"), far, 12)
         yellow, black = plain("#c79a1c", "paint"), plain("#151515", "paint")
         r = 0.27
         for y, s in ((-0.026, 1), (-0.022, -1)):
             m.poly([(0, y, 2.5 - r), (r, y, 2.5), (0, y, 2.5 + r), (-r, y, 2.5)][::s], "paint", yellow if s > 0 else plain("#8a8d8e", "paint"))
+        # Its rim throws a lamp back: the bus finds it in the dark.
+        rim = [(0, -1), (1, 0), (0, 1), (-1, 0)]
+        for (x0, z0), (x1, z1) in itertools.pairwise([*rim, rim[0]]):
+            m.poly([(x0 * q, -0.0268, 2.5 + z0 * q) if e == 0 else (x1 * q, -0.0268, 2.5 + z1 * q) for e, q in ((0, r - 0.010), (1, r - 0.010), (1, r - 0.030), (0, r - 0.030))], "cat_eye", plain("#d8a41c"))
         y = -0.0275
         m.poly([(-0.13, y, 2.45), (0.13, y, 2.45), (0.13, y, 2.56), (-0.13, y, 2.56)], "paint", black)
         if not far:
@@ -472,7 +480,7 @@ def noticeboard() -> Asset:
         for s in (-1, 1):
             slab(m, (s * (w + 0.05) - 0.05, -0.05, -0.2), (s * (w + 0.05) + 0.05, 0.05, 2.0), 0.008, "trim", wood, far)
             if not far:
-                m.lathe([(0.05, 2.0), (0.062, 2.015), (0.03, 2.05), (0.045, 2.09), (0.03, 2.13), (0, 2.14)], "trim", 10, (s * (w + 0.05), 0, 0), wood)
+                m.lathe([(0.048, 2.0), (0.058, 2.004), (0.061, 2.013), (0.056, 2.023), (0.038, 2.034), (0.031, 2.046), (0.033, 2.057), (0.042, 2.070), (0.047, 2.087), (0.045, 2.105), (0.036, 2.122), (0.020, 2.134), (0, 2.138)], "trim", 18, (s * (w + 0.05), 0, 0), wood)
             heap(m, (s * (w + 0.05), 0, 2.09 if not far else 2.0), 0.06, 0.06, far, s + 2)
         m.box((-w, -0.035, z0 - 0.02), (w, 0.05, z1 + 0.02), "trim", wood, skip="f")
         for lo, hi in (((-w, z0 - 0.02), (w, z0 + 0.045)), ((-w, z1 - 0.045), (w, z1 + 0.02)), ((-w, z0 + 0.045), (-w + 0.055, z1 - 0.045)), ((w - 0.055, z0 + 0.045), (w, z1 - 0.045))):
@@ -494,14 +502,14 @@ def noticeboard() -> Asset:
             write(m, "E", 0, 0, 0.0, 0.1, "plastic", white, 0.15, 0.62)
             m.pop()
             # Swan-neck lamp.
-            m.tube(clay.smooth([(0, 0.04, z1 + 0.02), (0, 0.04, z1 + 0.2), (0, -0.08, z1 + 0.32), (0, -0.24, z1 + 0.27)], 14), 0.011, "metal", 6, plain("#26282a", "metal"))
+            m.tube(clay.smooth([(0, 0.04, z1 + 0.02), (0, 0.04, z1 + 0.2), (0, -0.08, z1 + 0.32), (0, -0.24, z1 + 0.27)], 18), 0.011, "metal", 10, plain("#26282a", "metal"))
         # A little roof, its snow, the lamp's shade.
         m.box((-w - 0.16, -0.13, z1 + 0.02), (w + 0.16, 0.12, z1 + 0.05), "trim", wood)
         m.snow([(-w - 0.15, -0.12, z1 + 0.05), (w + 0.15, -0.12, z1 + 0.05), (w + 0.15, 0.11, z1 + 0.05), (-w - 0.15, 0.11, z1 + 0.05)], 0.1, 0.02, 0.5 if far else 0.07, 0.012, 3)
         m.push((0, -0.26, z1 + 0.27), pitch=-32)
-        m.lathe([(0.105, -0.065), (0.07, -0.02), (0.03, 0.0), (0.0, 0.004)], "metal", 7 if far else 14, tint=plain("#28453a", "metal"))
-        m.lathe([(0.0, -0.05), (0.095, -0.055)][::-1], "metal", 7 if far else 14, tint=plain("#d8d0bc", "metal"))
-        m.lathe([(0.0, -0.085), (0.022, -0.075), (0.028, -0.05)], "lit", 6 if far else 10, tint=(1.0, 0.5, 0.16, 0.9))
+        m.lathe([(0.105, -0.065), (0.07, -0.02), (0.03, 0.0), (0.0, 0.004)] if far else [(0.108, -0.068), (0.105, -0.063), (0.098, -0.047), (0.084, -0.031), (0.064, -0.017), (0.042, -0.006), (0.022, -0.001), (0.018, 0.010), (0.0, 0.012)], "metal", 7 if far else 24, tint=plain("#28453a", "metal"))
+        m.lathe([(0.0, -0.05), (0.095, -0.055)][::-1], "metal", 7 if far else 24, tint=plain("#d8d0bc", "metal"))
+        m.lathe([(0.0, -0.085), (0.022, -0.075), (0.028, -0.05)], "lit", 6 if far else 14, tint=(1.0, 0.5, 0.16, 0.9))
         m.pop()
         heap(m, (0, -0.24, z1 + 0.28), 0.06, 0.04, far, 6)
         for s in (-1, 1):
@@ -577,7 +585,7 @@ def workshop() -> Asset:
             m.box((-gw, y0, gh + 0.06), (gw, y0 + (2.2 if far else 0.53), gh + 0.1), "paint", plain("#b9b4a4", "paint"))
         if not far:
             for s in (-1, 1):
-                m.tube([(s * (gw + 0.03), 0.12, 0.1), (s * (gw + 0.03), 0.12, gh - 0.2), (s * (gw + 0.03), 0.3, gh + 0.04), (s * (gw + 0.03), 2.6, gh + 0.06)], 0.014, "metal", 4, (0.45, 0.45, 0.46, 0.2))
+                m.tube([(s * (gw + 0.03), 0.12, 0.1), (s * (gw + 0.03), 0.12, gh - 0.2), (s * (gw + 0.03), 0.3, gh + 0.04), (s * (gw + 0.03), 2.6, gh + 0.06)], 0.014, "metal", 8, (0.45, 0.45, 0.46, 0.2))
         # The bench along the back.
         by, bz = deep - 0.62, 0.9
         slab(m, (-1.5, by, bz - 0.05), (1.5, deep - 0.1, bz), 0.008, "planks", (1.0, 0.86, 0.66, 0.3), far)
@@ -586,51 +594,94 @@ def workshop() -> Asset:
                 m.box((x - 0.04, y - 0.04, 0), (x + 0.04, y + 0.04, bz - 0.05), "wood_raw", (0.55, 0.48, 0.38, 0.2), skip="bt")
         m.box((-1.45, by + 0.06, 0.24), (1.45, deep - 0.14, 0.27), "planks", (0.5, 0.42, 0.33, 0.3))
         for x, c, s in ((-1.1, "#7a5a34", 0.3), (-0.6, "#33505e", 0.22), (0.7, "#5e3a26", 0.34), (1.15, "#6a6a64", 0.24)):
-            slab(m, (x - s / 2, by + 0.1, 0.27), (x + s / 2, by + 0.36, 0.27 + s * 0.8), 0.006, "paint", plain(c, "paint"), far)
+            top_, wide, front = 0.27 + s * 0.8, s / 2, by + 0.1
+            slab(m, (x - wide, front, 0.27), (x + wide, by + 0.36, top_ - 0.052), 0.006, "paint", plain(c, "paint"), far)
+            slab(m, (x - wide - 0.003, front - 0.003, top_ - 0.05), (x + wide + 0.003, by + 0.363, top_), 0.009, "paint", plain(c, "paint"), far)
+            if not far:  # a lid with two catches and a handle that has fallen over
+                for e in (-0.6, 0.6):
+                    slab(m, (x + e * wide - 0.011, front - 0.008, top_ - 0.075), (x + e * wide + 0.011, front - 0.001, top_ - 0.03), 0.002, "chrome", (0.42, 0.42, 0.43, 0.1), far)
+                m.tube(clay.smooth([(x - 0.055, by + 0.23, top_ - 0.002), (x - 0.055, by + 0.215, top_ + 0.007), (x - 0.04, by + 0.18, top_ + 0.008), (x + 0.04, by + 0.18, top_ + 0.008), (x + 0.055, by + 0.215, top_ + 0.007), (x + 0.055, by + 0.23, top_ - 0.002)], 15), 0.0045, "metal", 7, (0.35, 0.35, 0.36, 0.1), caps=False)
         # Pegboard, the tools, their painted shadows.
         yb = deep - 0.105
         m.box((-1.05, yb, 1.12), (1.05, yb + 0.012, 1.86), "planks", (0.75, 0.68, 0.54, 0.1), skip="k")
         if not far:
             y = yb - 0.001
-            shade, steel, grip = plain("#3a3026", "paint"), (0.5, 0.5, 0.52, 0.2), (0.66, 0.44, 0.26, 0.1)
+            shade = plain("#3a3026", "paint")
 
-            def hammer(x: float, z: float, real: bool) -> None:
-                if not real:  # The outline of the one that is gone.
-                    m.poly([(x - 0.016, y, z - 0.26), (x + 0.016, y, z - 0.26), (x + 0.016, y, z), (x - 0.016, y, z)], "paint", shade)
-                    m.poly([(x - 0.06, y, z), (x + 0.06, y, z), (x + 0.06, y, z + 0.034), (x - 0.06, y, z + 0.034)], "paint", shade)
-                    return
-                bar(m, (x, y - 0.02, z - 0.26), (x, y - 0.02, z + 0.03), 0.011, "wood_raw", grip, far, 6)
-                m.box((x - 0.055, y - 0.034, z), (x + 0.055, y - 0.006, z + 0.03), "metal", steel)
-            hammer(-0.9, 1.72, True)
-            hammer(-0.72, 1.72, False)
-            for i in range(6):  # Spanners, by size.
-                x, long = -0.52 + 0.075 * i, 0.26 - 0.026 * i
-                m.box((x - 0.007, y - 0.012, 1.74 - long), (x + 0.007, y - 0.005, 1.74), "metal", steel)
-                for z in (1.74 - long, 1.74):
-                    m.lathe([(0.016, -0.004), (0.016, 0.004), (0, 0.004)], "metal", 6, (x, y - 0.012, z), steel)
-            m.poly([(0.05, y - 0.004, 1.62), (0.52, y - 0.004, 1.68), (0.52, y - 0.004, 1.76), (0.05, y - 0.004, 1.72)], "metal", steel)  # Saw.
-            m.box((0.5, y - 0.022, 1.65), (0.6, y - 0.002, 1.8), "wood_raw", grip)
-            for i in range(5):  # Screwdrivers.
-                x = 0.68 + 0.065 * i
-                bar(m, (x, y - 0.015, 1.5), (x, y - 0.015, 1.6), 0.004, "metal", steel, far, 5)
-                bar(m, (x, y - 0.015, 1.6), (x, y - 0.015, 1.69), 0.0115, "plastic", plain(("#a82a20", "#c79a24", "#2c5a8e", "#a82a20", "#1c1c1c")[i]), far, 7)
-            for i in range(9):  # Jars of screws hung by their lids under a shelf.
-                x = -0.88 + 0.115 * i
-                m.lathe([(0.0, 1.215), (0.03, 1.215), (0.034, 1.225), (0.034, 1.285), (0.027, 1.3)], "ice", 8, (x, yb - 0.075, 0), plain("#8d9288", "ice"))
-                m.lathe([(0.03, 1.3), (0.03, 1.318)], "metal", 8, (x, yb - 0.075, 0), plain(("#b0282a", "#c9a23a", "#c8c4b8")[i % 3], "metal"))
-            m.box((-0.95, yb - 0.14, 1.318), (0.12, yb, 1.335), "planks", (0.6, 0.5, 0.38, 0.2))
-            # Vice, tins, a coffee can of brushes, a thermos cup.
-            m.push((-1.1, by + 0.06, bz))
-            slab(m, (-0.05, -0.02, 0.0), (0.05, 0.16, 0.05), 0.006, "metal", plain("#2f4a5a", "metal"), far)
-            for yy in (-0.05, 0.04):
-                slab(m, (-0.06, yy, 0.04), (0.06, yy + 0.045, 0.14), 0.006, "metal", plain("#2f4a5a", "metal"), far)
-            bar(m, (0, -0.14, 0.08), (0, -0.04, 0.08), 0.012, "metal", steel, far, 6)
-            bar(m, (-0.08, -0.135, 0.08), (0.08, -0.135, 0.08), 0.006, "metal", steel, far, 5)
+            def peg(x: float, z: float, out: float) -> None:
+                """In the board, and not in the doorway four metres before it, where they all stood for a while."""
+                m.push((0, y, 0))
+                ht.peg(m, x, z, out)
+                m.pop()
+
+            @contextmanager
+            def hung(x: float, z: float, lean: float = 0.0, out: float = 0.0) -> Iterator[None]:
+                m.push((x, y - out, z), roll=lean)
+                yield
+                m.pop()
+            with hung(-0.9, 1.775, 0.8, 0.004):
+                ht.hammer(m)
+            for dx in (-0.013, 0.013):
+                peg(-0.9 + dx, 1.732, 0.05)
+            with hung(-0.7, 1.775):  # the outline of the one that is gone, and its two pegs
+                ht.shadow(m, ht.HAMMER, shade)
+            for dx in (-0.013, 0.013):
+                peg(-0.7 + dx, 1.732, 0.05)
+            for i in range(6):  # spanners, by size
+                x, long = -0.51 + 0.078 * i, 0.265 - 0.028 * i
+                with hung(x, 1.79, (0.6, -0.9, 0.3, 1.2, -0.4, 0.5)[i], 0.003):
+                    ht.spanner(m, long, 0.0185 - 0.0018 * i)
+                peg(x, 1.79 - (0.0185 - 0.0018 * i) * 0.62, 0.022)
+            with hung(0.545, 1.79, 1.5, 0.003):
+                ht.saw(m, 0.47)
+            peg(0.55, 1.774, 0.04)
+            peg(0.2, 1.758, 0.03)
+            for i, (dye, handle, shaft, cross) in enumerate((("#a82a20", 0.105, 0.13, False), ("#c79a24", 0.1, 0.1, True), ("#2c5a8e", 0.095, 0.085, False), ("#a82a20", 0.085, 0.075, True), ("#1c1c1c", 0.08, 0.055, False))):
+                x = 0.7 + 0.066 * i
+                with hung(x, 1.74, (0.8, -1.1, 0.4, 0.0, -0.7)[i], 0.002):
+                    ht.screwdriver(m, dye, handle, shaft, cross, 1.0 - 0.05 * i)
+                for dx in (-0.0085, 0.0085):  # through two wires, up to the swell of its handle
+                    peg(x + dx, 1.74 - handle * 0.9, 0.028)
+            with hung(0.78, 1.45, -1.0):
+                ht.pliers(m, 0.19)
+            peg(0.78, 1.376, 0.03)
+            with hung(0.9, 1.45, 1.4):
+                ht.pliers(m, 0.17, "#2c5a8e", 0.03)
+            peg(0.9, 1.372, 0.03)
+            with hung(0.32, 1.47, 0.6):
+                ht.square(m)
+            peg(0.44, 1.428, 0.026)
+            for i in range(9):  # jars of screws, hung by their lids under a shelf
+                m.push((-0.88 + 0.115 * i, yb - 0.075 + 0.004 * (i % 2), 1.318), yaw=37 * i)
+                ht.jar(m, 1.0, ("steel", "brass", "rust")[(i * 5 + 1) % 3], ("#b0282a", "#c9a23a", "#c8c4b8")[i % 3], (0.8, 0.45, 0.95, 0.3, 0.7, 0.15, 0.6, 0.85, 0.5)[i], i + 3)
+                m.pop()
+            slab(m, (-0.95, yb - 0.14, 1.318), (0.2, yb, 1.337), 0.003, "planks", (0.6, 0.5, 0.38, 0.2), far)
+            for x in (-0.86, 0.1):  # what carries the shelf
+                m.tube(clay.smooth([(x, yb - 0.002, 1.345 + 0.09), (x, yb - 0.006, 1.342), (x, yb - 0.03, 1.3385), (x, yb - 0.125, 1.3385)], 10), 0.004, "metal", 8, (0.3, 0.3, 0.31, 0.2))
+            m.push((-1.1, by, bz))
+            ht.vice(m)
             m.pop()
-            for x, yy, r, h, c in ((-0.55, by + 0.3, 0.05, 0.13, "#a8281f"), (-0.42, by + 0.36, 0.04, 0.1, "#c8c0aa"), (-0.47, by + 0.2, 0.032, 0.08, "#28507a"), (0.32, by + 0.34, 0.05, 0.14, "#8a8d8e")):
-                m.lathe([(r, 0), (r, h), (r * 0.92, h), (r * 0.9, h - 0.012), (0, h - 0.012)], "metal", 11, (x, yy, bz), plain(c, "metal"))
-            for i in range(5):
-                bar(m, (0.32 + 0.012 * (i - 2), by + 0.34, bz + 0.1), (0.32 + 0.028 * (i - 2), by + 0.33 + 0.01 * (i % 2), bz + 0.27 + 0.02 * (i % 3)), 0.005, "wood_raw", grip, far, 5)
+            for x, yy, r, h, c, turn in ((-0.55, by + 0.32, 0.052, 0.12, "#a8281f", 20), (-0.415, by + 0.38, 0.043, 0.098, "#c8c0aa", 150), (-0.46, by + 0.2, 0.034, 0.075, "#28507a", 80)):
+                m.push((x, yy, bz), yaw=turn)
+                ht.tin(m, r, h, c, handle=(96, 84, None)[(turn // 50) % 3])
+                m.pop()
+            m.push((-0.24, by + 0.17, bz), yaw=-28)  # a pencil and his square of sandpaper
+            m.tube([(-0.075, 0, 0.0036), (0.06, 0, 0.0036)], 0.0036, "paint", 6, plain("#b8862a", "paint"))
+            m.tube([(0.06, 0, 0.0036), (0.071, 0, 0.0036), (0.074, 0, 0.0036)], [0.0036, 0.0011, 0.0002], "oak", 6, (0.7, 0.62, 0.5, 0), caps=False)
+            m.pop()
+            # A coffee can of brushes, handles up as they were washed and put away
+            m.push((0.32, by + 0.34, bz))
+            m.lathe([(0.049, 0), (0.0505, 0.001), (0.0505, 0.004), (0.049, 0.0055), *((0.049 - 0.0009 * (k % 2), 0.03 + 0.008 * k) for k in range(9)), (0.049, 0.132), (0.0505, 0.1335), (0.0505, 0.1365), (0.0488, 0.138), (0.0475, 0.1365), (0.0475, 0.02), (0.0004, 0.018)], "metal", 22, tint=(0.56, 0.55, 0.52, 0))
+            for i in range(6):
+                q = i * 1.05 + 0.3
+                m.push((0.026 * math.cos(q), 0.026 * math.sin(q), 0.105), yaw=math.degrees(q), pitch=0, roll=0)
+                m.push(yaw=(40, -20, 75, 10, -55, 30)[i])
+                m.push(roll=90 + (7, -5, 9, 6, -8, 4)[i], scale=(1.0, 0.8, 0.95, 0.7, 0.85, 0.75)[i])
+                ht.brush(m, (0.036, 0.022, 0.05, 0.015, 0.025, 0.018)[i], ("#c89a5a", "#8a2a24", "#b88a4a", "#2c4a6a", "#c89a5a", "#d0b070")[i], stuck=True)
+                m.pop()
+                m.pop()
+                m.pop()
+            m.pop()
         # The radio, its dial alight, its aerial out.
         m.push((0.82, by + 0.32, bz), yaw=-12)
         slab(m, (-0.17, -0.055, 0.0), (0.17, 0.055, 0.2), 0.014, "plastic", plain("#5a3420"), far)
@@ -639,10 +690,10 @@ def workshop() -> Asset:
         if not far:
             for x in (0.075, 0.125):
                 m.push((x, -0.055, 0.065), pitch=90)
-                m.lathe([(0.019, 0.0), (0.017, 0.014), (0, 0.014)], "plastic", 10, tint=plain("#c8b88a"))
+                m.lathe([(0.0195, 0.0), (0.0192, 0.004), (0.0165, 0.0055), (0.0158, 0.0145), (0.0142, 0.016), (0.0003, 0.0156)], "plastic", 22, tint=plain("#c8b88a"))
                 m.pop()
             m.box((0.098, -0.0605, 0.117), (0.1005, -0.059, 0.163), "paper", plain("#a8201a", "paper"), skip="k")
-            m.tube([(-0.05, 0, 0.2), (-0.054, 0, 0.225), (0.054, 0, 0.225), (0.05, 0, 0.2)], 0.006, "plastic", 5, plain("#2a1810"))
+            m.tube(clay.smooth([(-0.05, 0, 0.198), (-0.052, 0, 0.215), (-0.042, 0, 0.2265), (0.042, 0, 0.2265), (0.052, 0, 0.215), (0.05, 0, 0.198)], 21), 0.0055, "plastic", 9, plain("#2a1810"))
             bar(m, (0.14, 0.03, 0.2), (0.3, 0.05, 0.62), 0.002, "metal", (0.6, 0.6, 0.62, 0), far, 4)
         m.pop()
         # The sled, bottom up on trestles: slats red, one runner red, one bare.
@@ -654,48 +705,104 @@ def workshop() -> Asset:
                     bar(m, (x, y, 0.57), (x + 0.03 * np.sign(x), y + s * 0.2, 0.0), 0.02, "wood_raw", (0.66, 0.54, 0.38, 0.2), far, 5)
         red, bare = plain("#ad241c", "car"), (0.85, 0.68, 0.46, 0.0)
         for x in np.linspace(-0.2, 0.2, 3 if far else 5):
-            slab(m, (x - (0.07 if far else 0.04), -0.6, 0.635), (x + (0.07 if far else 0.04), 0.6, 0.655), 0.004, "car", red, far)
+            if far:
+                slab(m, (x - 0.07, -0.6, 0.635), (x + 0.07, 0.6, 0.655), 0.004, "car", red, far)
+                continue
+            tip = lambda s_, x=x: [(x - 0.04 + 0.04 * (1 - math.cos(t)), 0.045 * math.sin(t) * s_ + s_ * (0.56 - 0.1 * (x / 0.2) ** 2 * (s_ < 0))) for t in np.linspace(0, math.pi, 11)]
+            m.push((0, 0, 0.635), pitch=-90)  # a slat, round at both its ends, screwed down with three pairs
+            ht.plate(m, [(u, -v) for u, v in [*tip(-1), *reversed(tip(1))]], 0.019, "car", red, 0.004, back=True)
+            m.pop()
         for s in (-1, 1):
-            p = [(s * 0.21, 0.62, 0.79), (s * 0.21, 0.2, 0.8), (s * 0.21, -0.45, 0.8), (s * 0.21, -0.66, 0.74), (s * 0.21, -0.74, 0.64)]
-            m.tube(p if far else clay.smooth(p, 14), 0.0175, "car" if s < 0 else "wood_raw", 4 if far else 6, red if s < 0 else bare)
+            p = [(s * 0.21, 0.62, 0.785), (s * 0.21, 0.2, 0.795), (s * 0.21, -0.42, 0.795), (s * 0.21, -0.62, 0.755), (s * 0.21, -0.72, 0.675), (s * 0.21, -0.715, 0.615)]
+            mat, ink = ("car", red) if s < 0 else ("wood_raw", bare)
+            if far:
+                m.tube(p, 0.0175, mat, 4, ink)
+            else:
+                q = clay.smooth(p, 25)
+                d = np.gradient(q, axis=0)
+                d /= np.linalg.norm(d, axis=1, keepdims=True)
+                ht.loft(m, [(c, (0.0125, 0, 0), np.cross(d_, (1, 0, 0)) * 0.0195, 4) for c, d_ in zip(q, d)], mat, ink, 14)
+                m.tube(q[:19] + np.cross(d[:19], (1, 0, 0)) * 0.021 * np.sign(np.cross(d[8], (1, 0, 0))[2]), 0.0045, "metal", 8, (0.5, 0.5, 0.52, 0.1))  # the steel it runs on
             for y in (-0.36, 0.0, 0.36):
-                m.box((s * 0.21 - 0.014, y - 0.02, 0.655), (s * 0.21 + 0.014, y + 0.02, 0.79), "car" if s < 0 else "wood_raw", red if s < 0 else bare, skip="b")
+                m.box((s * 0.21 - 0.014, y - 0.02, 0.655), (s * 0.21 + 0.014, y + 0.02, 0.79), mat, ink, skip="b") if far else ht.loft(m, [((s * 0.21, y, z), (0.0125, 0, 0), (0, w_, 0), 3.5) for z, w_ in ((0.654, 0.03), (0.668, 0.024), (0.7, 0.0175), (0.75, 0.0175), (0.785, 0.024))], mat, ink, 14, caps=False)
         for y in (-0.36, 0.0, 0.36):
-            m.box((-0.2, y - 0.018, 0.655), (0.2, y + 0.018, 0.675), "car", red, skip="b")
+            slab(m, (-0.225, y - 0.018, 0.655), (0.225, y + 0.018, 0.677), 0.003, "car", red, far)
+            for x in () if far else np.linspace(-0.2, 0.2, 5):
+                m.lathe([(0.0055, 0.0), (0.005, 0.0012), (0.0025, 0.0018), (0.0003, 0.0015)], "chrome", 10, (x, y, 0.677), (0.45, 0.4, 0.3, 0))
         m.pop()
         # On an upturned crate: the tin, the brush across it, a drip.
         m.push((0.68, 1.62, 0), yaw=-20)
-        m.box((-0.17, -0.14, 0), (0.17, 0.14, 0.36), "wood_raw", (0.62, 0.5, 0.36, 0.3), skip="b")
+        pine = (0.62, 0.5, 0.36, 0.3)
+        if far:
+            m.box((-0.17, -0.14, 0), (0.17, 0.14, 0.36), "wood_raw", pine, skip="b")
+        else:  # boards with gaps between them, nailed to four posts
+            for x in (-0.15, 0.15):
+                for y in (-0.12, 0.12):
+                    m.box((x - 0.013, y - 0.013, 0), (x + 0.013, y + 0.013, 0.348), "wood_raw", ht.dim(pine, 0.7), skip="b")
+            for k in range(4):
+                tone = ht.dim(pine, (1.0, 0.88, 1.08, 0.94)[k])
+                for s in (-1, 1):
+                    lo, hi = sorted((s * 0.133, s * 0.142))
+                    slab(m, (-0.17, lo, 0.004 + 0.087 * k), (0.17, hi, 0.08 + 0.087 * k), 0.0018, "wood_raw", tone, far)
+                    lo, hi = sorted((s * 0.163, s * 0.172))
+                    slab(m, (lo, -0.133, 0.002 + 0.087 * k), (hi, 0.133, 0.078 + 0.087 * k), 0.0018, "wood_raw", ht.dim(tone, 0.94), far)
+                slab(m, (-0.174, -0.142 + 0.0715 * k, 0.35), (0.174, -0.074 + 0.0715 * k, 0.36), 0.002, "wood_raw", ht.dim(tone, 1.05), far)
         if not far:
-            m.lathe([(0.052, 0.36), (0.052, 0.47), (0.047, 0.47), (0.045, 0.455), (0, 0.455)], "metal", 14, tint=(0.55, 0.55, 0.56, 0.1))
-            m.poly([(0.045 * np.cos(q), 0.045 * np.sin(q), 0.457) for q in np.arange(12) / 12 * 6.283], "car", red)
-            m.box((-0.13, -0.011, 0.471), (-0.02, 0.011, 0.482), "wood_raw", bare)
-            m.box((-0.02, -0.018, 0.47), (0.012, 0.018, 0.484), "metal", (0.6, 0.56, 0.4, 0))
-            m.box((0.012, -0.019, 0.468), (0.062, 0.019, 0.483), "wool", plain("#9a1f18", "wool"))
-            m.poly([(0.09, -0.06, 0.3608), (0.12, -0.055, 0.3608), (0.115, -0.03, 0.3608), (0.085, -0.035, 0.3608)], "car", red)
+            m.push((0, 0, 0.36), yaw=30)
+            ht.tin(m, 0.053, 0.112, "#8a8d8e", red, False, "#8a2a24", 78)
+            m.pop()
+            m.push((0.012, 0.002, 0.4735), yaw=8)
+            ht.brush(m, 0.044, "#c89a5a", wet=red)
+            m.pop()
+            m.push((-0.105, -0.075, 0.3605), yaw=52)  # its lid, face up
+            m.lathe([(0.046, 0.0), (0.0475, 0.0008), (0.0475, 0.0045), (0.043, 0.0052), (0.0425, 0.0018), (0.0004, 0.0016)], "metal", 26, tint=(0.56, 0.56, 0.57, 0))
+            m.poly([(0.026 * math.cos(q) * (1 + 0.2 * math.sin(3 * q)), 0.022 * math.sin(q) * (1 + 0.2 * math.cos(2 * q)), 0.0021) for q in np.linspace(0, 2 * math.pi, 24, endpoint=False)], "car", red)
+            m.pop()
+            for x_, y_, r_ in ((0.1, -0.05, 0.013), (0.118, -0.03, 0.005), (0.083, -0.083, 0.0065)):  # drips
+                m.lathe([(r_, 0.0), (r_ * 0.93, 0.0008), (r_ * 0.6, 0.0014), (0.0003, 0.0015)], "car", 16, (x_, y_, 0.3602), red)
         m.pop()
         # Newspaper under it all; a stool; his cap on it.
-        for x, y, turn in ((-0.35, 1.5, 8), (0.1, 1.95, -14), (-0.2, 2.15, 30)):
-            m.push((x, y, 0.004), yaw=turn)
-            m.box((-0.3, -0.21, 0), (0.3, 0.21, 0.001), "paper", plain("#a8a498", "paper"), skip="b")
+        for k, (x, y, turn) in enumerate(((-0.35, 1.5, 8), (0.1, 1.95, -14), (-0.2, 2.15, 30))):
+            m.push((x, y, 0.004 + 0.003 * k), yaw=turn)
+            wave = lambda u, v, k=k: np.c_[0.3 * (2 * u - 1), 0.21 * (2 * v - 1), 0.0012 + 0.0011 * np.sin(5 * u + 2 * k) * np.sin(4 * v + k) + 0.0045 * np.exp(-(((u - 0.5) / 0.02) ** 2)) + 0.012 * np.clip(u + v - 1.72, 0, 1) ** 1.3]
+            # Two printed pages to a sheet, greyer than the floor they lie on: white paper would leave only its print to be seen.
+            for side in (0, 1):
+                nu, nv = (1, 1) if far else (10, 9)
+                u, v = (q.ravel() for q in np.meshgrid(np.linspace(0, 1, nu + 1), np.linspace(0, 1, nv + 1)))
+                u0, v0, u1, v1 = prints.where("wares", "newspaper", 0.3, 0.42)
+                quads = [(b * (nu + 1) + a_, b * (nu + 1) + a_ + 1, (b + 1) * (nu + 1) + a_ + 1, (b + 1) * (nu + 1) + a_) for b in range(nv) for a_ in range(nu)]
+                m.add(wave((side + u) / 2, v), quads, prints.material("wares", "newspaper"), (0.36, 0.34, 0.29, 0.0), np.c_[u0 + (u1 - u0) * u, v0 + (v1 - v0) * v], smooth=True)
             m.pop()
         m.push((-0.95, 2.7, 0))
-        m.lathe([(0.0, 0.6), (0.155, 0.6), (0.16, 0.615), (0.15, 0.63), (0.0, 0.63)], "oak", 7 if far else 14, tint=(0.5, 0.45, 0.4, 0.3))
+        m.lathe([(0.0, 0.6), (0.15, 0.6), (0.158, 0.606), (0.16, 0.615), (0.157, 0.6245), (0.148, 0.63), (0.12, 0.6285), (0.0, 0.625)], "oak", 7 if far else 36, tint=(0.5, 0.45, 0.4, 0.3))
         for t in np.arange(4) * 1.571 + 0.5:
-            bar(m, (0.1 * np.cos(t), 0.1 * np.sin(t), 0.6), (0.17 * np.cos(t), 0.17 * np.sin(t), 0), 0.014, "oak", (0.5, 0.45, 0.4, 0.3), far, 5)
+            foot = np.array([0.17 * np.cos(t), 0.17 * np.sin(t), 0.0])
+            leg = lambda k, foot=foot: tuple(foot * (1 - k) + np.array([foot[0] / 1.7, foot[1] / 1.7, 0.605]) * k)
+            if far:
+                bar(m, leg(1), leg(0), 0.014, "oak", (0.5, 0.45, 0.4, 0.3), far, 5)
+            else:  # turned: slim at the foot, full where the rung goes in
+                m.tube([leg(k) for k in (0, 0.02, 0.12, 0.3, 0.45, 0.7, 1)], [0.0095, 0.0115, 0.0135, 0.0165, 0.0165, 0.0145, 0.0115], "oak", 14, (0.5, 0.45, 0.4, 0.3))
+                other = np.array([-foot[1], foot[0], 0.0])  # a rung to the next one, two high and two low
+                k = 0.34 if round((t - 0.5) / 1.571) % 2 else 0.42
+                a_, b_ = np.array(leg(k)), other * (1 - k) + np.array([other[0] / 1.7, other[1] / 1.7, 0.605]) * k
+                m.tube([tuple(a_ + (b_ - a_) * e) for e in (0, 0.12, 0.5, 0.88, 1)], [0.0065, 0.008, 0.0105, 0.008, 0.0065], "oak", 10, (0.47, 0.42, 0.37, 0.3), caps=False)
         if not far:
-            m.lathe([(0.1, 0.63), (0.115, 0.66), (0.09, 0.695), (0.0, 0.7)], "wool", 12, tint=plain("#5a5648", "wool"))
-            m.push((0, -0.1, 0.64), pitch=-8)
-            m.lathe([(0.0, 0.004), (0.085, 0.0), (0.0, -0.004)][::-1], "wool", 12, tint=plain("#5a5648", "wool"))
+            m.push((0.004, 0.0, 0.6265), yaw=-24)
+            ht.cap(m)
             m.pop()
         m.pop()
         # The lamp: an enamel shade on a cord.
-        bar(m, (lamp[0], lamp[1], lamp[2] + 0.12), (lamp[0], lamp[1], top(0.1) - 0.05), 0.005, "rubber", plain("#1a1a1a", "rubber"), far, 4)
-        n = 8 if far else 18
-        shade_ = [(0.18, 0.0), (0.13, 0.055), (0.05, 0.09), (0.03, 0.14), (0.0, 0.145)]
+        bar(m, (lamp[0], lamp[1], lamp[2] + 0.12), (lamp[0], lamp[1], top(0.1) - 0.05), 0.004, "rubber", plain("#1a1a1a", "rubber"), far, 9)
+        n = 8 if far else 40
+        shade_ = [(0.18, 0.0), (0.05, 0.09), (0.03, 0.14), (0.0, 0.145)] if far else [(0.18, -0.004), (0.182, 0.0), (0.178, 0.006), (0.16, 0.027), (0.128, 0.052), (0.085, 0.072), (0.052, 0.084), (0.041, 0.096), (0.036, 0.118), (0.031, 0.136), (0.02, 0.144), (0.0, 0.146)]
         m.lathe(shade_, "metal", n, lamp, plain("#2a4a38", "metal"))
-        m.lathe([(r * 0.97, z - 0.002) for r, z in shade_[:3]][::-1], "metal", n, lamp, plain("#d8d4c6", "metal"))
-        m.lathe([(0.0, -0.035), (0.026, -0.02), (0.032, 0.01), (0.018, 0.05)], "lit", 6 if far else 11, lamp, (1.0, 0.5, 0.16, 0.95))
+        m.lathe([(r * 0.97, z - 0.002) for r, z in shade_[: 2 if far else 7]][::-1], "metal", n, lamp, plain("#d8d4c6", "metal"))
+        if far:
+            m.lathe([(0.0, -0.035), (0.026, -0.02), (0.032, 0.01), (0.018, 0.05)], "lit", 6, lamp, (1.0, 0.5, 0.16, 0.95))
+        else:
+            m.push((lamp[0], lamp[1], lamp[2] + 0.076))
+            ht.bulb(m)
+            m.pop()
         # Snow blown in over the sill.
         m.snow([(-gw + 0.02, -0.1, 0.0), (gw - 0.02, -0.1, 0.0), (gw - 0.02, 0.42, 0.0), (-gw + 0.02, 0.42, 0.0)], 0.035, 0.01, 0.7 if far else 0.22, 0.015, 2)
         for s in (-1, 1):

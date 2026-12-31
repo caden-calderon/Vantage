@@ -133,7 +133,7 @@ class Scene:
             q = len(m["pos"])
             lit = np.full((q, 5), np.nan)
             if p.thing >= 0:
-                f = LIGHT / f"things/{p.thing:03d}_{p.asset}.npz"
+                f = LIGHT / f"things/{p.spot}.npz"
                 if f.exists() and part in (z := np.load(f)).files and len(z[part]) > m["corner"].max():
                     lit = z[part][m["corner"]].astype(np.float32)
                 else:

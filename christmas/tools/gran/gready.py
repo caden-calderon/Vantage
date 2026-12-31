@@ -7,6 +7,7 @@ import math
 from collections.abc import Callable, Sequence
 
 import numpy as np
+import plush
 from gbedroom import (
     LINEN,
     WOOD,
@@ -32,7 +33,7 @@ from gcloth import (
     spot,
 )
 from gplan import SIDE, UP, X0
-from gsewing import CLOTHES
+from gsewing import CLOTHES, redo
 from gup import CHIMNEY, DEEP, HATCH, IN, KNEE, ROOMS, under
 from kit import PLAIN, Asset, Mesh, Tint, srgb
 from living import woven
@@ -41,7 +42,6 @@ from small import carton, flatly, ink, write
 from things import (
     at,
     ball,
-    bear,
     books,
     chair,
     dim,
@@ -141,28 +141,20 @@ def made(p: Mesh, cover: Cover, blanket: Tint, seed: int, half: bool = False, ca
     mat, tint, fine = cover
     first = len(p.faces)
     sewn = mat in ("patches", "chain")
-    layer(p, lies, rest * (1 if sewn else fine), "cloth_plain" if sewn else mat, tint, 0.004, edge=0.012, rims="lr")
-    if mat == "patches":
-        rng = np.random.default_rng(seed)
-        pick = rng.integers(0, len(CLOTHES), (nv // 2 + 1, nu // 2 + 1))
-        for j in range(nv):
-            for i in range(nu):
-                k = first + j * nu + i
-                stuff = CLOTHES[int(pick[j // 2, i // 2])]
-                p.mats[k], p.uvs[k] = stuff[0], p.uvs[k] * stuff[2]
-                p.tints[k] = np.tile(np.asarray(dim(stuff[1], 1.0), float), (len(p.tints[k]), 1))
-    if mat == "chain":  # small squares that run aslant over a white ground, crossing
-        for j in range(nv):
-            for i in range(nu):
-                if (i + j) % 6 == 0 or (i - j) % 6 == 0:
-                    k = first + j * nu + i
-                    p.mats[k], p.uvs[k] = "wallpaper_small", p.uvs[k] * 2.0
-                    p.tints[k] = np.tile((0.15, 0.24, 0.42, 0.0) if (i + j) % 6 == 0 else (0.44, 0.17, 0.17, 0.0), (len(p.tints[k]), 1))
-    for v0, v1, hue in stripes:
-        for j in range(nv):
-            if v0 <= (j + 0.5) / nv < v1:
-                for i in range(nu):
-                    p.tints[first + j * nu + i] = np.tile(np.asarray(srgb(hue, mat), float), (4, 1))
+    rng = np.random.default_rng(seed)
+    pick = rng.integers(0, len(CLOTHES), (nv // 2 + 1, nu // 2 + 1))
+    row, col = np.indices((nv, nu))
+    band = np.full(nv, -1)
+    for k, (v0, v1, _) in enumerate(stripes):
+        band[[v0 <= (q + 0.5) / nv < v1 for q in range(nv)]] = k
+    kind = pick[row // 2, col // 2] if mat == "patches" else np.where((row + col) % 6 == 0, 1, np.where((row - col) % 6 == 0, 2, 0)) if mat == "chain" else np.broadcast_to(band[:, None], (nv, nu))
+    for k, (i, j) in enumerate(layer(p, lies, rest * (1 if sewn else fine), "cloth_plain" if sewn else mat, tint, 0.004, edge=0.012, rims="lr", keep=kind), first):
+        if mat == "patches":
+            redo(p, k, CLOTHES[int(kind[j, i])])
+        elif mat == "chain" and kind[j, i]:  # small squares that run aslant over a white ground, crossing
+            redo(p, k, ("wallpaper_small", (0.15, 0.24, 0.42, 0.0) if kind[j, i] == 1 else (0.44, 0.17, 0.17, 0.0), 2.0))
+        elif band[j] >= 0:
+            p.tints[k] = np.tile(np.asarray(srgb(stripes[band[j]][2], mat), float), (len(p.tints[k]), 1))
     # What is turned back, as on her own bed: blanket, over it the sheet
     s = np.r_[x0, x0 + 0.045, np.linspace(x0 + 0.045, x1 - 0.045, 19)[1:-1], x1 - 0.045, x1]
     far = np.minimum(head - fold(s), 0.42)
@@ -203,27 +195,21 @@ def naked(p: Mesh, high: Callable[[float, float], float], seed: int) -> None:
     mid = top.reshape(-1, 3).mean(0)
     z = np.median([high(a, b) for a, b in ((-0.2, -0.26), (0, -0.26), (0.2, -0.26))]) - 0.004
     with at(p, (0.02 - mid[0], -0.29 - mid[1], z), 0):
-        first = len(p.faces)
-        plump(p, 0.6, 0.38, (0.86, 0.84, 0.76, 0), 0.092, 18, 12, None, seed)
-        blue = srgb("#6d7f98", "cloth_plain")
-        for k in range(first, first + 18 * 12):  # the ticking
-            j = (k - first) // 18
-            if j % 2:
-                p.tints[k] = np.tile(np.asarray(blue, float), (len(p.tints[k]), 1))
+        plump(p, 0.6, 0.38, (0.86, 0.84, 0.76, 0), 0.092, 18, 12, None, seed, ticking=srgb("#6d7f98", "cloth_plain"))
         n = 10
         out = outward(top)
-        grow = np.linspace(0.004, 0.010, n) * (1 + 0.5 * np.sin(np.arange(n) * 2.1))
+        grow = np.linspace(0.006, 0.012, n) * (1 + 0.5 * np.sin(np.arange(n) * 2.1))
         case = top[:, 18 - n + 1 :] + out[:, 18 - n + 1 :] * grow[::-1][None, :, None]
         case[:, 0] += (-0.016, 0, 0.006)
         rest = np.stack(np.meshgrid(np.linspace(0, 0.3, n), np.linspace(0, 0.38, 13)), -1)
-        layer(p, case, rest, "cloth_plain", LINEN, 0.0, edge=0.012, rims="lrtb")
         mouth = case[:, 0]
         p.tube(mouth + (0, 0, 0.002), 0.0042, "cloth_plain", 5, dim(LINEN, 0.92))
         # The rest of the case, empty, beyond the end it is drawn over
         k = 5
         tail = np.array([[case[j, -1] + (0.028 * i, 0.004 * math.sin(i * 2 + j), -0.012 * i + 0.006 * math.sin(j * 1.3 + i * 1.7)) for i in range(k)] for j in range(13)])
         tail[..., 2] = np.maximum(tail[..., 2], 0.012)
-        layer(p, tail, np.stack(np.meshgrid(np.linspace(0, 0.13, k), np.linspace(0, 0.38, 13)), -1), "cloth_plain", LINEN, 0.0, edge=0.008, rims="rtb")
+        beyond = np.stack(np.meshgrid(0.3 + np.linspace(0, 0.13, k), np.linspace(0, 0.38, 13)), -1)
+        layer(p, np.concatenate([case, tail[:, 1:]], 1), np.concatenate([rest, beyond[:, 1:]], 1), "cloth_plain", LINEN, 0.0, edge=0.01, rims="lrtb")  # in one piece, or its folds part at the seam
 
 
 def pajamas(p: Mesh, w: float, d: float, cloth: Cover, piping: Tint, new: bool = False) -> None:
@@ -321,9 +307,9 @@ def seat(p: Mesh, name: str) -> None:
         x, rest = lying(lambda u, v: np.c_[g * 0.3 + (u - 0.5) * 0.42 + 0.05 * v, -d - 0.2 + 0.56 * v + 0.05 * u, h + 0.115 + 0.012 * np.sin(u * 11 + v * 4)], 12, 15, bulk(hard), slack=1.05, floor=0.0, wall=-0.02, seconds=1.4, stiff=0.18, rub=0.72, thick=0.01, seed=5)
         dyes = ("#8a4a48", "#c8b48a", "#5f7080", "#c8b48a", "#7a8a62", "#c8b48a") if name == "girls" else ("#3a4a62", "#3a4a62", "#a83830", "#3a4a62", "#c0b08a", "#3a4a62")
         first = len(p.faces)
-        layer(p, x, rest, "wool", srgb(dyes[1], "wool"), 0.0, edge=0.009)
-        for k in range(15 * 12):
-            p.tints[first + k] = np.tile(np.asarray(srgb(dyes[(k // 12) // 2 % 6 if name == "girls" else (k // 12) % 6], "wool"), float), (4, 1))
+        band = np.array([(j // 2 if name == "girls" else j) % 6 for j in range(15)])
+        for k, (_, j) in enumerate(layer(p, x, rest, "wool", srgb(dyes[1], "wool"), 0.0, edge=0.009, keep=np.broadcast_to(band[:, None], (15, 12))), first):
+            p.tints[k] = np.tile(np.asarray(srgb(dyes[band[j]], "wool"), float), (len(p.tints[k]), 1))
         top = h + 0.083
         if name == "girls":
             with at(p, (-0.17, -0.2, top), 24):
@@ -336,7 +322,7 @@ def seat(p: Mesh, name: str) -> None:
         pole(p, -0.49, 0.49, 1.955, -0.055, 0.006)
         for s, k in ((-1, 3), (1, 8)):
             a, b = sorted((s * 0.36, s * 0.475))
-            panel(p, a, b, 0.80, 1.925, dye, y=-0.055, full=2.3, folds=4, deep=0.02, seed=k, rings=0.006, cells=(9, 4))
+            panel(p, a, b, 0.80, 1.925, dye, y=-0.055, sill=0.84, full=2.3, folds=4, deep=0.02, seed=k, rings=0.006, cells=(9, 4))
 
 
 def glasses(p: Mesh) -> None:
@@ -488,9 +474,9 @@ def girls(a: Asset) -> None:
                     u = np.linspace(-0.425, 0.425, 15)
                     top = np.array([[high(q, y0 + e) for q in u] for e in (-0.15, -0.05, 0.05, 0.15)])
                     v = np.stack([np.broadcast_to(u, top.shape), np.repeat(np.array([[-0.15], [-0.05], [0.05], [0.15]]), 15, 1) + y0 + 0.012 * u, top + 0.030], -1)
-                    layer(p, v, np.stack(np.meshgrid(u, np.linspace(0, 0.3, 4)), -1), "wool", srgb("#7a8a62", "wool"), 0.0, edge=0.028)
-                    for e in range(first_, first_ + 14):
-                        p.tints[e] = np.tile(np.asarray(srgb("#c8b48a", "wool"), float), (4, 1))
+                    for k, (_, e) in enumerate(layer(p, v, np.stack(np.meshgrid(u, np.linspace(0, 0.3, 4)), -1), "wool", srgb("#7a8a62", "wool"), 0.0, edge=0.028, keep=np.broadcast_to([[1], [0], [0]], (3, 14))), first_):
+                        if e == 0:
+                            p.tints[k] = np.tile(np.asarray(srgb("#c8b48a", "wool"), float), (len(p.tints[k]), 1))
                     place, w, d, stuff = lay_out(0.10, -1.16, -22, 0.25, 0.29)
                     with place:
                         pajamas(p, w, d, stuff, srgb("#f0e8d8", "cloth_plain"))
@@ -534,12 +520,7 @@ def girls(a: Asset) -> None:
                 with flatly(p, 0.005, 0.005, 0.0806):
                     hang(p, "wares", "puzzle_box", 0.3, 0.18, 0)
             with at(p, (-0.42, -0.1, 0.37), 14, scale=0.72):
-                bear(p, srgb("#a07a4e", "wool"), 1.0)
-                with at(p, (0.03, -0.118, 0.115), 8):  # a new piece of cloth on his belly, in large stitches
-                    p.poly([(-0.028, 0, -0.03), (0.03, 0.001, -0.027), (0.027, 0.003, 0.03), (-0.03, 0.002, 0.026)], "plaid", (0.7, 0.5, 0.45, 0))
-                    for q in range(7):
-                        x, z = (-0.028 + 0.0093 * q, 0.028) if q < 7 else (0, 0)
-                        p.tube([(x, -0.001, z - 0.006), (x + 0.002, -0.002, z + 0.006)], 0.0014, "wool", 3, srgb("#2a2420", "wool"), caps=False)
+                mended(p, plush.bear(p, srgb("#a07a4e", "wool"), worn=0.95, seed=1))
             with at(p, (0.0, -0.115, 0.37), -10):
                 rabbit(p)
             with at(p, (0.42, -0.12, 0.37), 5):
@@ -566,18 +547,26 @@ def tacked(p: Mesh, x: float, y: float, name: str, w: float, h: float, lean: flo
                 p.lathe([(0.0045, 0), (0.0045, 0.002), (0.0004, 0.0032)], "chrome", 8, tint=BRASS)
 
 
+def mended(p: Mesh, skin: plush.Skin, x: float = 0.022, z: float = 0.118, half: float = 0.027) -> None:
+    """A new piece of cloth on his belly, lying on it all over, in large stitches."""
+    lies = lambda u, w, out: np.array([(a, skin.front(a, b)[0] - o, b) for a, b, o in zip(np.ravel(u), np.ravel(w), np.ravel(out))])
+    slant = lambda u, w: (x + half * (u + 0.1 * w), z + half * 1.05 * (w - 0.08 * u))
+    n = 7
+    u, w = np.meshgrid(np.linspace(-1, 1, n), np.linspace(-1, 1, n))
+    lift = 0.0016 * (1 - np.maximum(np.abs(u), np.abs(w)) ** 8) + 0.0004
+    a, b = slant(u, w)
+    p.add(lies(a, b, lift.ravel()), [(j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i) for j in range(n - 1) for i in range(n - 1)], "plaid", (0.7, 0.5, 0.45, 0), np.c_[a.ravel(), b.ravel()] * 2.2 + (0.12, -0.07), smooth=True)
+    for side in range(4):
+        for k in range(6):
+            t = (-0.86 + 0.344 * k) + 0.05 * math.sin(5 * k + side)
+            way = [np.array((t + 0.05, e)) if side % 2 else np.array((e, t)) for e in (0.8, 0.98, 1.16)]
+            ends = np.array([slant(*(q * ((-1, 1)[side // 2]))) for q in way])
+            p.tube(lies(ends[:, 0], ends[:, 1], np.array((0.0016, 0.0024, 0.0002))), 0.0009, "cloth_plain", 5, srgb("#2a2420", "cloth_plain"), caps=False)
+
+
 def rabbit(p: Mesh) -> None:
-    """Knitted, sitting; one ear is of a later wool than the other."""
-    grey, late = srgb("#9a938a", "wool"), srgb("#b89a8a", "wool")
-    p.lathe(rounded([(0.02, 0), (0.052, 0.01), (0.062, 0.05), (0.045, 0.1), (0.028, 0.12), (0.0004, 0.124)], 1), "wool", 10, tint=grey)
-    ball(p, (0.002, -0.008, 0.155), 0.044, "wool", grey, 10, 6, 0.95)
-    for s, dye, bend in ((-1, grey, 0.012), (1, late, 0.05)):
-        p.tube([(s * 0.018, 0, 0.19), (s * 0.026, 0.002, 0.23), (s * (0.03 + bend * 0.5), 0.0, 0.262), (s * (0.032 + bend), -0.012, 0.268 - bend * 0.5)], [0.011, 0.0155, 0.013, 0.006], "wool", 8, dye)
-        p.tube([(s * 0.04, -0.03, 0.09), (s * 0.052, -0.06, 0.06), (s * 0.04, -0.075, 0.045)], [0.015, 0.0155, 0.012], "wool", 8, grey)
-        p.tube([(s * 0.03, -0.03, 0.022), (s * 0.038, -0.075, 0.02), (s * 0.038, -0.1, 0.02)], [0.02, 0.0205, 0.016], "wool", 8, grey)
-        disc_ = srgb("#1a1614" if s < 0 else "#6a4a30", "plastic")
-        ball(p, (s * 0.016, -0.0475, 0.163), 0.0052, "plastic", disc_, 7, 4)
-    p.tube([(-0.006, -0.0525, 0.146), (0, -0.055, 0.142), (0.006, -0.0525, 0.146)], 0.0014, "wool", 4, srgb("#5a3a38", "wool"), caps=False)
+    """Sitting; one ear is of a later cloth than the rest, and one that has never fitted."""
+    plush.rabbit(p, srgb("#9a938a", "wool"), 0.68, worn=0.9, seed=11, late=srgb("#b89a8a", "wool"))
 
 
 def horse(p: Mesh) -> None:

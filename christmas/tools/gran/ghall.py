@@ -175,11 +175,11 @@ def hat(p: Mesh) -> None:
 def umbrellas(p: Mesh) -> None:
     """A stand of pressed brass, flat as an envelope, from when the hall was built; one black umbrella, one stick."""
     w, d, h = 0.085, 0.092, 0.46
-    q = [(w * math.cos(t), -d / 2 + d / 2 * math.sin(t)) for t in np.arange(12) / 12 * 2 * math.pi]
+    q = [(w * math.cos(t), -d / 2 + d / 2 * math.sin(t)) for t in np.arange(20) / 20 * 2 * math.pi]
     rows_ = [(0.0, 0.94), (0.02, 1.0), (h - 0.02, 0.98), (h, 1.04)]
     v = np.array([(x * k, -d / 2 + (y + d / 2) * k, z) for z, k in rows_ for x, y in q])
-    p.add(v, [(j * 12 + i, j * 12 + (i + 1) % 12, j * 12 + 12 + (i + 1) % 12, j * 12 + 12 + i) for j in range(3) for i in range(12)], "metal", dim(BRASS, 0.95), smooth=True)
-    p.add(v[24:], [(i, 12 + i, 12 + (i + 1) % 12, (i + 1) % 12) for i in range(12)], "metal", dim(GILT, 0.3))
+    p.add(v, [(j * 20 + i, j * 20 + (i + 1) % 20, j * 20 + 20 + (i + 1) % 20, j * 20 + 20 + i) for j in range(3) for i in range(20)], "metal", dim(BRASS, 0.95), smooth=True)
+    p.add(v[40:], [(i, 20 + i, 20 + (i + 1) % 20, (i + 1) % 20) for i in range(20)], "metal", dim(GILT, 0.3))
     p.poly([(x * 0.97, -d / 2 + (y + d / 2) * 0.97, h - 0.12) for x, y in q], "rubber")
     dark = srgb("#1d2024", "cloth_plain")
     p.tube([(-0.02, -0.05, 0.2), (-0.035, -0.045, 0.45), (-0.045, -0.04, 0.6)], [0.018, 0.024, 0.012], "cloth_plain", 8, dark, caps=False)

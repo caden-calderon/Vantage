@@ -42,9 +42,9 @@ def tub(a: Asset) -> None:
     p = a.near
     x0, x1, y0, y1 = -4.485, -3.095, 6.375, 7.085
     first = mark(p)
-    o = lambda g, z: flatwise(oblong(x0 + g, y0 + g, x1 - g, y1 - g, [max(r - g, 0.03) for r in (0.15, 0.15, 0.34, 0.34)], 4), z)
-    loops(p, [o(0.19, 0.125), o(0.125, 0.14), o(0.07, 0.205), o(0.036, 0.33), o(0.026, 0.52), o(0.012, 0.553), o(-0.006, 0.562), o(-0.012, 0.576), o(-0.004, 0.59), o(0.014, 0.594)], "enamel", dim(WHITE, 0.98))
-    loops(p, [o(0.014, 0.594), o(0.032, 0.587), o(0.042, 0.565), o(0.052, 0.42), o(0.078, 0.26), o(0.125, 0.19), o(0.2, 0.168)], "enamel", dim(WHITE, 1.04), cap=True)
+    o = lambda g, z: flatwise(oblong(x0 + g, y0 + g, x1 - g, y1 - g, [max(r - g, 0.03) for r in (0.15, 0.15, 0.34, 0.34)], (4, 4, 8, 8)), z)
+    loops(p, [o(0.19, 0.125), o(0.15, 0.13), o(0.116, 0.145), o(0.088, 0.172), o(0.066, 0.212), o(0.036, 0.33), o(0.026, 0.52), o(0.012, 0.553), o(-0.006, 0.562), o(-0.012, 0.576), o(-0.004, 0.59), o(0.014, 0.594)], "enamel", dim(WHITE, 0.98))
+    loops(p, [o(0.014, 0.594), o(0.032, 0.587), o(0.042, 0.565), o(0.052, 0.42), o(0.074, 0.27), o(0.09, 0.224), o(0.116, 0.19), o(0.152, 0.173), o(0.2, 0.168)], "enamel", dim(WHITE, 1.04), cap=True)
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
     age(p, first, lambda x, y, z: 1 - np.outer(0.09 * np.exp(-((x - x1 + 0.22) ** 2 + (y - cy) ** 2) / 0.012) * (z < 0.5) + 0.12 * np.clip(0.2 - z, 0, 0.1) / 0.1 * (z < 0.165), (0.5, 0.9, 2.0)))
     for sx in (-1, 1):
@@ -107,6 +107,9 @@ def basin(a: Asset) -> None:
         w, d, z = 0.285, 0.465, 0.825
         cy, n = -0.275, 40
         q = np.arange(n) / n * 2 * math.pi + math.pi / n
+        for s in (1, -1):  # its two sharp corners, at the wall, get a point each
+            corner = math.atan2(-0.006 - cy, s * w)
+            q[np.argmin(np.abs(q - corner))] = corner
 
         def o(g: float, h: float) -> np.ndarray:
             """The outline drawn in by g, in points that lie evenly round the bowl, so that both run into each other without corners."""
@@ -133,7 +136,7 @@ def basin(a: Asset) -> None:
         age(p, first, lambda x, y, h: 1 - np.outer(0.16 * np.exp(-((x - 0.05) ** 2 / 0.0012 + (y - cy - 0.06) ** 2 / 0.006)) * (h < z - 0.05), (0.5, 0.9, 1.8)))
         turned(p, [(0.026, 0), (0.022, 0.003), (0.0005, 0.0005)], "chrome", 9, (0, cy, z - 0.1345), dim(CHROME, 0.8))
         with at(p, (0, -0.19, 0), scale=(1, 0.86, 1)):
-            turned(p, [(0.135, 0), (0.135, 0.028), (0.118, 0.045), (0.09, 0.075), (0.078, 0.16), (0.074, 0.38), (0.084, 0.58), (0.115, 0.665), (0.13, 0.70)], "enamel", 14, tint=PORCELAIN)
+            turned(p, [(0.135, 0), (0.135, 0.028), (0.118, 0.045), (0.09, 0.075), (0.078, 0.16), (0.074, 0.38), (0.084, 0.58), (0.115, 0.665), (0.13, 0.70)], "enamel", 20, tint=PORCELAIN)
         for s in (-1, 1):
             with at(p, (s * 0.165, -0.075, z), -14 * s):
                 turned(p, [(0.026, 0), (0.022, 0.006), (0.015, 0.014), (0.0145, 0.05), (0.018, 0.054)], "chrome", 10, tint=CHROME)
@@ -214,13 +217,13 @@ def closet(a: Asset) -> None:
     p = a.near
     with on(p, "W", X0, 6.0):
         k = PORCELAIN
-        o = lambda g, z, hw=0.225: flatwise(oblong(-hw + g, -0.205 + g, hw - g, -0.012, (0.035, 0.008, 0.008, 0.035), 2), z)
+        o = lambda g, z, hw=0.225: flatwise(oblong(-hw + g, -0.205 + g, hw - g, -0.012, (0.035, 0.008, 0.008, 0.035), (4, 1, 1, 4)), z)
         loops(p, [o(0.05, 0.395), o(0.018, 0.40), o(0.012, 0.43), o(0, 0.735)], "enamel", k)
         loops(p, [o(-0.004, 0.735), o(-0.012, 0.738), o(-0.012, 0.756), o(-0.004, 0.768), o(0.02, 0.771)], "enamel", dim(k, 1.03), cap=True, first=True)
         with at(p, (-0.155, -0.205, 0.685), pitch=90):
             turned(p, [(0.014, 0), (0.011, 0.012)], "chrome", 8, tint=CHROME)
         rod(p, [(-0.155, -0.219, 0.685), (-0.125, -0.226, 0.681), (-0.085, -0.224, 0.672)], [0.007, 0.006, 0.0085], "chrome", 6, CHROME)
-        n = 16
+        n = 24
         t = np.arange(n) / n * 2 * math.pi
         ring = lambda rx, ry, z, cy, e=2.0: np.c_[np.sign(np.cos(t)) * rx * np.abs(np.cos(t)) ** (2 / e), cy + np.sign(np.sin(t)) * ry * np.abs(np.sin(t)) ** (2 / e), np.full(n, z)]
         loops(p, [ring(0.125, 0.235, 0.0, -0.31, 2.6), ring(0.12, 0.225, 0.03, -0.31, 2.6), ring(0.098, 0.185, 0.07, -0.30), ring(0.10, 0.18, 0.17, -0.31), ring(0.14, 0.20, 0.27, -0.37), ring(0.18, 0.235, 0.35, -0.425), ring(0.186, 0.24, 0.375, -0.43), ring(0.176, 0.23, 0.385, -0.43)], "enamel", k, cap=True)
@@ -338,7 +341,7 @@ def hamper(a: Asset) -> None:
         edge = oblong(-w, -d, w, d, 0.05, 4)
         edge = np.vstack([edge, edge[:1]])
         run = np.r_[0, np.cumsum(np.hypot(*np.diff(edge, axis=0).T))]
-        n, nz = 52, 15  # a stake at every other place
+        n, nz = 40, 11  # a stake at every other place
         even = np.linspace(0, run[-1], n, endpoint=False)
         o = lambda z, k: flatwise(np.c_[np.interp(even, run, edge[:, 0]), np.interp(even, run, edge[:, 1])] * k, z)
         out = np.c_[o(0, 1.03)[:, :2] - o(0, 0.97)[:, :2], np.zeros(n)]

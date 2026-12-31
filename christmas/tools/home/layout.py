@@ -37,7 +37,6 @@ ROOMS: dict[str, Room] = {
     "bath": Room(box(-6.00, Y0, -4.50, 3.25), "tile"),
     "baby": Room(box(X0, 4.40, -6.25, Y1), "carpet"),
     "parents": Room(box(-6.15, 4.40, -2.60, Y1), "carpet"),
-    "coats": Room(box(1.05, 3.50, 1.70, 4.30), "wood"),
     "girl_closet": Room(box(X0, 2.65, -7.55, 3.25), "carpet"),
     "parents_closet": Room(box(-2.50, 4.40, -1.90, 6.20), "carpet"),
 }
@@ -55,7 +54,7 @@ class Hole(NamedTuple):
     z0: float
     z1: float
     kind: str
-    """window, front, door (a leaf hangs in it), cased (none), shut (closed for good, a leaf and nothing behind)"""
+    """window, front and back (they stand open on the snow), door (a leaf hangs in it), cased (none), shut (closed for good, a leaf and nothing behind)"""
     hinge: int = 0
     """-1: at `a`, 1: at `b`"""
     swing: float = 0
@@ -74,7 +73,7 @@ HOLES: dict[str, Hole] = {
     "w_dining": Hole("x", LIP, Y0, 1.90, 3.10, 0.95, 2.05, "window"),
     # Back
     "w_sink": Hole("x", Y1, D - LIP, 1.15, 2.25, 1.05, 2.05, "window"),
-    "back": Hole("x", Y1, D - 0.09, -1.355, -0.445, 0.0, 2.05, "shut", -1),
+    "back": Hole("x", Y1, D - 0.09, -1.355, -0.445, 0.0, 2.05, "back", 1, 97, -1),  # open on the yard: somebody carried two wet sheets out
     "w_parents": Hole("x", Y1, D - LIP, -4.10, -2.90, 1.0, 2.0, "window"),
     "w_baby": Hole("x", Y1, D - LIP, -8.10, -6.90, 1.0, 2.0, "window"),
     # Left gable: the end of the hall
@@ -88,7 +87,7 @@ HOLES: dict[str, Hole] = {
     "bath": Hole("x", 3.25, 3.35, -5.90, -5.10, 0, DOOR, "door", -1, 86, -1),
     "baby": Hole("x", 4.30, 4.40, -7.17, -6.37, 0, DOOR, "door", 1, 84, 1),
     "parents": Hole("x", 4.30, 4.40, -5.46, -4.66, 0, DOOR, "door", 1, 88, 1),
-    "coats": Hole("y", 0.95, 1.05, 3.55, 4.25, 0, DOOR, "door", 1, 88, -1),
+    "coats": Hole("y", 0.95, 1.05, 3.55, 4.25, 0, DOOR, "shut", 1),
     "girl_closet": Hole("x", 2.55, 2.65, -8.65, -7.72, 0, DOOR, "bifold", -1, 78, -1),
     "parents_closet": Hole("y", -2.60, -2.50, 4.55, 6.05, 0, DOOR, "sliding"),
     "furnace": Hole("y", -1.90, -1.80, 6.40, 7.10, 0, DOOR, "shut", 1),
@@ -98,7 +97,7 @@ ENTRY = (-0.70, Y0, 0.95, 1.72)
 """The hard floor inside the front door."""
 
 PATHS: tuple[tuple[Point, ...], ...] = (
-    ((0.0, 0.2), (0.0, 1.8), (-0.15, 4.3), (0.3, 5.4)),
+    ((0.0, 0.2), (0.0, 1.8), (-0.15, 4.3), (0.3, 5.4)), ((-0.15, 4.3), (-0.5, 5.6), (-0.95, 7.3)),
     ((0.0, 1.8), (-1.6, 2.15), (-3.2, 2.2), (-3.9, 3.0), (-4.5, 3.8), (-6.4, 3.83), (-8.2, 3.83)),
     ((-5.5, 3.8), (-5.5, 2.6)), ((-6.64, 3.8), (-6.6, 2.4), (-7.3, 1.6)), ((-6.77, 3.8), (-6.9, 5.4), (-7.6, 6.2)), ((-5.06, 3.8), (-5.0, 4.8), (-3.9, 5.2), (-3.3, 5.8)),
 )

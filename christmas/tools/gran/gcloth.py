@@ -10,6 +10,7 @@ from collections.abc import Callable, Sequence
 import numpy as np
 from drape import KEPT, curtain, fall
 from kit import PLAIN, Mesh, Tint, srgb
+from small import true_folds
 from things import at, dim, puff
 
 BRASS = srgb("#a8823c", "chrome")
@@ -31,26 +32,37 @@ def outward(x: np.ndarray) -> np.ndarray:
     return way / np.maximum(np.linalg.norm(way, axis=-1, keepdims=True), 1e-9)
 
 
-def show(p: Mesh, x: np.ndarray, rest: np.ndarray, mat: str, tint: Tint = PLAIN, hue: Callable[[int, int], Tint] | None = None, thick: float = 0.005, sewn: int = 0, puffed: float = 0.004, back: bool = True, rim: bool = True, lining: Callable[[int, int], Tint] | None = None) -> None:
-    """A fallen sheet in the mesh. back, rim: whether its other side and the edge between the two are made; lining: the colours of the other side, if they are not the same. hue(i, j): a colour for each cell. sewn: stitched through along every so many cells, the wadding standing up between."""
+def show(p: Mesh, x: np.ndarray, rest: np.ndarray, mat: str, tint: Tint = PLAIN, hue: Callable[[int, int], Tint] | None = None, thick: float = 0.005, sewn: int = 0, puffed: float = 0.004, back: bool = True, rim: bool = True, lining: Callable[[int, int], Tint] | None = None, mm: float = 1.2, keep: np.ndarray | None = None) -> list[tuple[int, int]]:
+    """A fallen sheet in the mesh. back, rim: whether its other side and the edge between the two are made; lining: the colours of the other side, if they are not the same. hue(i, j): a colour for each cell. sewn: stitched through along every so many cells, the wadding standing up between. mm: how far off a true fold it may be.
+    keep: something for each cell (rows, columns); where it changes the line stays. Gives for each face of its front the cell (i, j) of x it was cut from."""
     if sewn:
         j, i = np.indices(x.shape[:2])
         x = x + outward(x) * np.where((i % sewn == 0) | (j % sewn == 0), -puffed, puffed)[..., None]
+    was = x, rest
+    tables = [np.array([[c(i, j) for i in range(x.shape[1] - 1)] for j in range(x.shape[0] - 1)], float) for c in (hue, lining) if c] + ([keep] if keep is not None else [])
+    x, rest, ci, cj = true_folds(x, rest, *tables, mm=mm) if mm else (x, rest, np.arange(x.shape[1]), np.arange(x.shape[0]))
     (nv, nu), way, uv = x.shape[:2], outward(x) * thick / 2, rest.reshape(-1, 2)
     each = [(j * nu + i, j * nu + i + 1, (j + 1) * nu + i + 1, (j + 1) * nu + i) for j in range(nv - 1) for i in range(nu - 1)]
     top, low = (x + way).reshape(-1, 3), (x - way).reshape(-1, 3)
     first = len(p.faces)
     p.add(top, each, mat, tint, uv, True)
-    if back:  # split along the same slant as the front: along the other, a twisted cell of the back comes out through it
-        p.add(low, [(f[0], f[3], f[2], f[1]) for f in each], mat, tint, uv, True)
+    if back:  # seen through glass or for a moment where the front turns away: fewer points, on a grid of its own
+        far, uv_, bi, bj = true_folds(*was, *tables, mm=(3.0, 5.0)) if mm else (x, rest, ci[: nu - 1], cj[: nv - 1])
+        m, k_ = far.shape[1], far.shape[0]
+        under = [(j * m + i, (j + 1) * m + i, (j + 1) * m + i + 1, j * m + i + 1) for j in range(k_ - 1) for i in range(m - 1)]
+        start = len(p.faces)
+        p.add((far - outward(far) * thick / 2).reshape(-1, 3), under, mat, tint, uv_.reshape(-1, 2), True)
+        for k in range(len(under)) if hue else ():
+            p.tints[start + k] = np.tile(np.asarray((lining or hue)(int(bi[k % (m - 1)]), int(bj[k // (m - 1)])), float), (4, 1))
     if rim:
         rim_ = [*range(nu), *(j * nu + nu - 1 for j in range(1, nv)), *((nv - 1) * nu + i for i in range(nu - 2, -1, -1)), *(j * nu for j in range(nv - 2, 0, -1))]
         m = len(rim_)
         run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(top[rim_], axis=0), axis=1))]
         p.add(np.vstack([top[rim_], low[rim_]]), [(k, m + k, m + (k + 1) % m, (k + 1) % m) for k in range(m)], mat, hue(0, 0) if hue else tint, np.c_[np.r_[run, run], np.repeat((0, thick), m)], True)
-    for k in range(len(each) * (1 + back) if hue else 0):
-        j, i = divmod(k % len(each), nu - 1)
-        p.tints[first + k] = np.tile(np.asarray((lining if lining and k >= len(each) else hue)(i, j), float), (4, 1))
+    for k in range(len(each) if hue else 0):
+        j, i = divmod(k, nu - 1)
+        p.tints[first + k] = np.tile(np.asarray(hue(int(ci[i]), int(cj[j])), float), (4, 1))
+    return [(int(i), int(j)) for j in cj for i in ci]
 
 
 def spare(x: np.ndarray, rest: np.ndarray, nu: int, nv: int) -> tuple[np.ndarray, np.ndarray]:
@@ -80,9 +92,9 @@ def height(x: np.ndarray, a: float, b: float) -> float:
     return float(np.average(x[..., 2].ravel()[near], weights=1 / (d[near] + 1e-3)))
 
 
-def plump(p: Mesh, w: float, d: float, tint: Tint, fill: float = 0.085, nu: int = 16, nv: int = 11, dent: tuple[float, float, float, float] | None = None, seed: int = 0, mat: str = "cloth_plain", hem: Tint | None = None, seconds: float = 1.5) -> np.ndarray:
+def plump(p: Mesh, w: float, d: float, tint: Tint, fill: float = 0.085, nu: int = 16, nv: int = 11, dent: tuple[float, float, float, float] | None = None, seed: int = 0, mat: str = "cloth_plain", hem: Tint | None = None, seconds: float = 1.5, ticking: Tint | None = None) -> np.ndarray:
     """A pillow: two sheets of w by d sewn together at their rims and blown up to `fill` metres of feathers on the average, less than they could hold, so that they crease. It lies on z 0, middle at the origin.
-    dent: x, y and height of the middle of a head and how round it is (metres). hem: colour of the case's open end, at +x. Gives its upper side, for `height`."""
+    dent: x, y and height of the middle of a head and how round it is (metres). hem: colour of the case's open end, at +x; ticking: of every other stripe along it. Gives its upper side, for `height`."""
     n = (nu + 1) * (nv + 1)
     file = KEPT / f"p{hashlib.sha1(repr((w, d, fill, nu, nv, dent, seed, seconds, 8)).encode()).hexdigest()[:19]}.npy"
     u, v = np.meshgrid(np.linspace(-1, 1, nu + 1), np.linspace(-1, 1, nv + 1))
@@ -140,15 +152,22 @@ def plump(p: Mesh, w: float, d: float, tint: Tint, fill: float = 0.085, nu: int 
         x[:n] += (outward(q) * (0.008 * fold * (1 - u**8) * (1 - v**8))[..., None]).reshape(-1, 3)
         KEPT.mkdir(parents=True, exist_ok=True)
         np.save(file, x.astype(np.float32))
-    outer = lambda i, j: i in (0, nu - 1) or j in (0, nv - 1)  # of its underside only what its rim does not hide
-    faces = [f for g, s in ((grid, 1), (under, -1)) for j in range(nv) for i in range(nu) if s > 0 or outer(i, j) for f in [(g[j, i], g[j, i + 1], g[j + 1, i + 1], g[j + 1, i])[::s]]]
-    used = sorted({int(k) for f in faces for k in f})
-    new = {k: i for i, k in enumerate(used)}
+    i, j = np.meshgrid(np.arange(nu), np.arange(nv))
+    outer = (i == 0) | (i == nu - 1) | (j == 0) | (j == nv - 1)  # of its underside only what its rim does not hide
+    hemmed = (i == nu - 2) & bool(hem)
+    up_, more, ci, cj = true_folds(x[grid], np.concatenate([rest, x[under]], -1), outer, hemmed, *([j % 2] if ticking else []), mm=1.2)
+    k = up_.shape[1]
+    cells_ = [(b * k + a, b * k + a + 1, (b + 1) * k + a + 1, (b + 1) * k + a) for b in range(len(cj)) for a in range(len(ci))]
+    flat = more[..., :2].reshape(-1, 2)
     first = len(p.faces)
-    p.add(x[used], [[new[int(k)] for k in f] for f in faces], mat, tint, np.vstack([rest.reshape(-1, 2)] * 2)[used], smooth=True)
-    for k in range(first, len(p.faces)) if hem else ():
-        if k - first < nu * nv and (k - first) % nu == nu - 2:
-            p.tints[k] = np.tile(np.asarray(hem, float), (4, 1))
+    p.add(up_.reshape(-1, 3), cells_, mat, tint, flat, smooth=True)
+    for c in range(len(cells_)) if hem else ():
+        if ci[c % len(ci)] == nu - 2:
+            p.tints[first + c] = np.tile(np.asarray(hem, float), (4, 1))
+    for c in range(len(cells_)) if ticking else ():
+        if cj[c // len(ci)] % 2:
+            p.tints[first + c] = np.tile(np.asarray(ticking, float), (4, 1))
+    p.add(more[..., 2:].reshape(-1, 3), [f[::-1] for c, f in enumerate(cells_) if outer[cj[c // len(ci)], ci[c % len(ci)]]], mat, tint, flat, smooth=True)
     return x[:n].reshape(nv + 1, nu + 1, 3)
 
 
@@ -181,11 +200,14 @@ def spot(x: np.ndarray, i: np.ndarray, j: np.ndarray) -> np.ndarray:
     return (x[b, a] * (1 - fi) + x[b, a + 1] * fi) * (1 - fj) + (x[b + 1, a] * (1 - fi) + x[b + 1, a + 1] * fi) * fj
 
 
-def layer(p: Mesh, x: np.ndarray, rest: np.ndarray, mat: str, tint: Tint, lift: float = 0.0, seen: Callable[[int, int], bool] = lambda i, j: True, edge: float = 0.006, rims: str = "lrtb") -> None:
-    """One of several cloths that lie on each other: the cells of a sheet that are seen, `lift` over it, and an edge turned down all round (rims: l r its first and last column, b t its first and last row)."""
+def layer(p: Mesh, x: np.ndarray, rest: np.ndarray, mat: str, tint: Tint, lift: float = 0.0, seen: Callable[[int, int], bool] = lambda i, j: True, edge: float = 0.006, rims: str = "lrtb", mm: float = 1.4, keep: np.ndarray | None = None) -> list[tuple[int, int]]:
+    """One of several cloths that lie on each other: the cells of a sheet that are seen, `lift` over it, and an edge turned down all round (rims: l r its first and last column, b t its first and last row).
+    keep and what it gives: as `show`."""
+    shown = np.array([[bool(seen(i, j)) for i in range(x.shape[1] - 1)] for j in range(x.shape[0] - 1)])
+    x, rest, ci, cj = true_folds(x, rest, shown, *([keep] if keep is not None else []), mm=mm)
     (nv, nu), q = x.shape[:2], x + outward(x) * lift
     flat = q.reshape(-1, 3)
-    f = [(j * nu + i, j * nu + i + 1, (j + 1) * nu + i + 1, (j + 1) * nu + i) for j in range(nv - 1) for i in range(nu - 1) if seen(i, j)]
+    f = [(j * nu + i, j * nu + i + 1, (j + 1) * nu + i + 1, (j + 1) * nu + i) for j in range(nv - 1) for i in range(nu - 1) if shown[cj[j], ci[i]]]
     p.add(flat, f, mat, tint, rest.reshape(-1, 2), True)
     low = (q - outward(x) * edge).reshape(-1, 3)
     side = {"b": [*range(nu)], "r": [j * nu + nu - 1 for j in range(nv)], "t": [(nv - 1) * nu + i for i in range(nu)][::-1], "l": [j * nu for j in range(nv)][::-1]}
@@ -194,6 +216,7 @@ def layer(p: Mesh, x: np.ndarray, rest: np.ndarray, mat: str, tint: Tint, lift: 
             m = len(e)
             run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(flat[e], axis=0), axis=1))]
             p.add(np.vstack([flat[e], low[e]]), [(c, m + c, m + c + 1, c + 1) for c in range(m - 1)], mat, dim(tint, 0.86), np.c_[np.r_[run, run], np.repeat((0, edge), m)], True)
+    return [(int(i), int(j)) for j in cj for i in ci if shown[j, i]]
 
 
 # --- What hangs from a hook
@@ -320,22 +343,25 @@ def hung_up(p: Mesh, long: float, half: float, flare: float, mat: str, tint: Tin
 
 # --- Curtains
 def panel(p: Mesh, x0: float, x1: float, z0: float, z1: float, tint: Tint, *, y: float = -0.075, full: float = 2.0, folds: int = 6, deep: float = 0.026, tied: float | None = None, tie_to: float = 0.0, seed: int = 0, lean: float = 0.0, rings: float = 0.0, cells: tuple[int, int] = (22, 11), mat: str = "curtain",
-          cell: float = 0.034, band: Tint | None = None) -> np.ndarray:
+          cell: float = 0.034, band: Tint | None = None, sill: float | None = None, mm: float | tuple[float, float] = (1.3, 3.0)) -> np.ndarray:
     """One side of a pair, hung clear of the wall: y is the plane of its folds, z1 its upper edge, x1 > x0. rings: the radius of a rod it hangs from by a ring to every other fold, its axis at y and as far over the edge as a ring needs. A hem is
-    turned up below, two fingers wide; band: its colour."""
+    turned up below, two fingers wide; band: its colour. sill: how high the stool of its window lies, which keeps the folds off the wall. mm: how far off a true fold it may be; `cells`, how many there once were, says nothing any more."""
     x = curtain(Mesh(), x0, x1, z0, z1, mat, PLAIN, full=full, folds=folds, deep=deep, seed=seed, lean=lean, cell=cell, tied=tied, tie_to=tie_to)
     nv, nu = x.shape[0] - 1, x.shape[1] - 1
     rest = np.stack(np.meshgrid(np.linspace(0, abs(x1 - x0) * full, nu + 1), np.linspace(0, z1 - z0, nv + 1)), -1)
     first = x[0] + (x[1] - x[0]) * min(0.7, 0.055 * nv / (z1 - z0))  # the hem's seam
     x, rest = np.insert(x, 1, first, 0), np.insert(rest, 1, rest[0] + (0, min(0.7 * rest[1, 0, 1], 0.055)), 0)
-    inner, flat = spare(x[1:], rest[1:], *cells)
-    keep = [int(np.argmin(np.abs(rest[0, :, 0] - s))) for s in flat[0, :, 0]]
-    x, rest = np.concatenate([x[:1, keep], inner]) + (0, y, 0), np.concatenate([rest[:1, keep], flat])
-    a, b = x.shape[1], len(p.faces)
-    show(p, x, rest, mat, hue=lambda i, j: (band or dim(tint, 0.9)) if j == 0 else tint, thick=0.003)
-    seam = x[1] + outward(x)[1] * 0.0022
+    x = x + (0, y, 0)
+    if sill is not None:  # 55 mm deep, in both houses: down from there nothing hangs nearer to the wall, above it the cloth comes back little by little
+        near = -0.063 + 0.09 * np.maximum(x[..., 2] - sill - 0.01, 0)
+        x[..., 1] = (x[..., 1] + near - np.hypot(x[..., 1] - near, 0.006)) / 2
+    cut = show(p, x, rest, mat, hue=lambda i, j: (band or dim(tint, 0.9)) if j == 0 else tint, thick=0.003, mm=mm)
+    hem = np.broadcast_to(np.arange(nv + 1)[:, None] == 0, (nv + 1, nu))
+    x, rest, _, cj = true_folds(x, rest, hem, mm=mm)  # as it did
+    a, k = x.shape[1], int(np.argmax(cj > 0))
+    assert len(cut) == (a - 1) * len(cj)
+    seam = x[k] + outward(x)[k] * 0.0022
     p.add(np.vstack([seam - (0, 0, 0.0016), seam + (0, 0, 0.0016)]), [(i, i + 1, a + i + 1, a + i) for i in range(a - 1)], mat, dim(tint, 0.55), smooth=True)
-    assert b < len(p.faces)
     if rings:
         hot = [i for i in range(1, a - 1) if x[-1, i, 1] <= min(x[-1, i - 1, 1], x[-1, i + 1, 1])] or [0, a - 1]
         at_x = sorted({round(float(x[-1, i, 0]), 3) for i in (0, *hot, a - 1)})

@@ -37,6 +37,10 @@ const SWITCH = 3.6;
 export const tallness = (aspect: number, times = 1) => (360 / Math.PI) * Math.atan((Math.tan((ACROSS * Math.PI) / 360) * Math.max(0.75, 1 / aspect)) / times);
 /** Lines the scene is drawn at for the tape. It keeps 480 of them, and less than that of what lies along them: more is thrown away. */
 export const DRAWN = 552;
+/** How near a line must come to a whole number of pixels to be made just that. */
+const NEAR = 0.06;
+/** What a page so many pixels tall is made smaller by, so that lines of whole pixels do not come out more than the tape has: 16:10 screens would ask for 500. */
+export const fitting = (tall: number): number => { const over = tall / (ROWS * 2) / Math.max(1, Math.round(tall / (ROWS * 2))); return over > 1 && over < 1 + NEAR ? 1 / over : 1; };
 
 /** Three numbers from 0 to 1 for any place and time: good integers, or the noise would show stripes. */
 const dice = shader<'vec3'>(`
@@ -231,8 +235,8 @@ fn play(uv: vec2f, whole: vec2f, lens: vec2f, wide: f32, even: texture_2d<f32>, 
   if (p.x <= 0.0 || p.x >= 1.0 || p.y <= 0.0 || p.y >= 1.0) { return vec3f(0.0); }
   // The dark ends of the lines lie beyond the edge of a screen that is all picture.
   p.x = 0.5 + (p.x - 0.5) * (1.0 - 0.016 * wide);
-  // On most pages a line comes close to a whole number of pixels: then it is made just that, or the combing would beat.
-  let near_ = max(1.0, round(tall / ${ROWS * 2}.0)); let fits = abs(tall / ${ROWS * 2}.0 / near_ - 1.0) < 0.06;
+  // On most pages a line comes close to a whole number of pixels: then it is made just that, or the combing would beat. Never more lines than there are, or the first would be drawn out over the top.
+  let near_ = max(1.0, round(tall / ${ROWS * 2}.0)); let over = tall / ${ROWS * 2}.0 / near_; let fits = over > ${1 - NEAR} && over < 1.001;
   let lines = select(${ROWS * 2}.0, tall / near_, fits);
   // Seen as screens show it, each line running a little into the next.
   let l = p.y * lines + ${ROWS * 2}.0 - lines - 0.5; let k = floor(l); let f = l - k; let mixed = smoothstep(0.12, 0.88, f);

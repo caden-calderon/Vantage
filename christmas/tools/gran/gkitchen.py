@@ -13,7 +13,7 @@ from gplan import Y1
 from gwalls import BRASS_C
 from kit import PLAIN, Asset, Mesh, Tint, srgb
 from prints import SHEETS, framed, hang, material, where
-from small import blob, cable, flatly, ink, write
+from small import blob, cable, draped, flatly, ink, write
 from things import at, dim, disc, level, puff, quad, star_points
 from walls import on
 
@@ -104,12 +104,13 @@ def rod(p: Mesh, points: Sequence[Sequence[float]], radius: float | Sequence[flo
     p.tube(points, radius, mat, min(sides, int(np.interp(np.max(radius), (0.0035, 0.0045, 0.0075, 0.012, 0.02), (3, 4, 5, 7, 10)))), tint, caps)
 
 
-def oblong(x0: float, y0: float, x1: float, y1: float, r: float | Sequence[float], n: int = 3) -> np.ndarray:
-    """A rectangle with round corners, counterclockwise from its lower right one, 4 (n + 1) corners. r: one, or for lower right, upper right, upper left, lower left."""
+def oblong(x0: float, y0: float, x1: float, y1: float, r: float | Sequence[float], n: int | Sequence[int] = 3) -> np.ndarray:
+    """A rectangle with round corners, counterclockwise from its lower right one, 4 (n + 1) corners. r and n: one, or for lower right, upper right, upper left, lower left."""
+    ns = [n] * 4 if isinstance(n, int) else list(n)
     rs = [r] * 4 if np.ndim(r) == 0 else list(r)
     out = []
     for k, (cx, cy, sx, sy) in enumerate(((x1, y0, -1, 1), (x1, y1, -1, -1), (x0, y1, 1, -1), (x0, y0, 1, 1))):
-        for t in np.linspace(-math.pi / 2, 0, n + 1) + k * math.pi / 2:
+        for t in np.linspace(-math.pi / 2, 0, ns[k] + 1) + k * math.pi / 2:
             out.append((cx + rs[k] * (sx + math.cos(t)), cy + rs[k] * (sy + math.sin(t))))
     return np.array(out)
 
@@ -135,12 +136,13 @@ def bend(points: Sequence[Sequence[float]], fine: int = 4) -> np.ndarray:
     return 0.5 * (2 * b + (c - a) * f + (2 * a - 5 * b + 4 * c - d) * f**2 + (3 * b - a - 3 * c + d) * f**3)
 
 
-def pillow(p: Mesh, x0: float, z0: float, x1: float, z1: float, y: float, thick: float, r: float | Sequence[float], roll: float, bulge: float, mat: str, tint: Tint, n: int = 3) -> Callable[[float, float], float]:
+def pillow(p: Mesh, x0: float, z0: float, x1: float, z1: float, y: float, thick: float, r: float | Sequence[float], roll: float, bulge: float, mat: str, tint: Tint, n: int | Sequence[int] = 3) -> Callable[[float, float], float]:
     """A door pressed from sheet metal: stands on a front at y, its edges rolled over, its face swelling by `bulge`. Gives fn(x, z), the y of its face there, for what is screwed or stuck to it."""
     rs = [r] * 4 if np.ndim(r) == 0 else list(r)
     out = lambda g, yy: upright(oblong(x0 + g, z0 + g, x1 - g, z1 - g, [max(q - g, 0.0015) for q in rs], n), yy)
     cx, cz, f = (x0 + x1) / 2, (z0 + z1) / 2, y - thick
-    rings = [out(0, y), out(0, f + roll), out(roll * 0.29, f + roll * 0.29), out(roll, f)]
+    arc = np.linspace(0, math.pi / 2, 5 if roll > 0.025 else 3)  # as many as its own roundness asks for
+    rings = [out(0, y), *(out(roll * (1 - math.cos(q)), f + roll * (1 - math.sin(q))) for q in arc)]
     edge = oblong(x0 + roll, z0 + roll, x1 - roll, z1 - roll, [max(q - roll, 0.0015) for q in rs], n) - (cx, cz)
     for s in (0.82, 0.45) if bulge else ():
         rings.append(upright(edge * s + (cx, cz), f - bulge * (1 - s * s)))
@@ -181,11 +183,7 @@ def handle(p: Mesh, x0: float, x1: float, z: float, y: float, off: float = 0.04,
 
 def dyed(p: Mesh, x: np.ndarray, rest: np.ndarray, mat: str, hue: Callable[[int, int], Tint], thick: float) -> None:
     """drape.patched without a back: for cloth that hangs before something."""
-    first, nu = len(p.faces), x.shape[1] - 1
-    cloth(p, x, rest, mat, PLAIN, thick, False)
-    for k in range(first, len(p.faces)):
-        j, i = divmod(k - first, nu)
-        p.tints[k] = np.tile(np.asarray(hue(i, j), float), (len(p.tints[k]), 1))
+    draped(p, x, rest, mat, hue, edge=hue(0, 0), thick=thick)
 
 
 def hung(p: Mesh, half: Sequence[tuple[float, float]], long: float, mat: str, tint: Tint, *, full: float = 1.25, nu: int = 13, nv: int = 14, deep: float = 0.06, off: float = 0.02, held: float = 0.02, seed: int = 0, stiff: float = 0.12,
@@ -231,11 +229,11 @@ def clock_face(p: Mesh, r: float, hour: float, minute: float, rim: tuple[str, Ti
     for i in range(12):
         q = i * math.pi / 6
         c, s, w = math.cos(q), math.sin(q), r * (0.022 if i % 3 else 0.045)
-        p.poly([(a * s + b * c, y, a * c - b * s) for a, b in ((r * 0.8, -w), (r * 0.8, w), (r * 0.92, w), (r * 0.92, -w))][::-1], "plastic", BLACK)
+        p.poly([(a * s + b * c, y, a * c - b * s) for a, b in ((r * 0.8, -w), (r * 0.8, w), (r * 0.92, w), (r * 0.92, -w))], "plastic", BLACK)
     for k, (turn, long, w) in enumerate(((hour / 12 + minute / 720, 0.5, 0.05), (minute / 60, 0.76, 0.034))):
         q = turn * 2 * math.pi
         c, s = math.cos(q), math.sin(q)
-        p.poly([(r * (a * s + b * c), y - 0.001 - 0.001 * k, r * (a * c - b * s)) for a, b in ((-0.14, -w), (-0.14, w), (long, w * 0.4), (long, -w * 0.4))][::-1], "plastic", BLACK)
+        p.poly([(r * (a * s + b * c), y - 0.001 - 0.001 * k, r * (a * c - b * s)) for a, b in ((-0.14, -w), (-0.14, w), (long, w * 0.4), (long, -w * 0.4))], "plastic", BLACK)
     with at(p, (0, y - 0.0021, 0), pitch=90):
         turned(p, [(r * 0.07, 0), (0.0003, 0.0015)], "chrome", 6)
 
@@ -604,10 +602,10 @@ def fridge(a: Asset) -> None:
     with on(p, "S", COLD, FRONT), at(p, (0, -0.045, 0)):  # x runs toward the gable: the lever is on the side of the counter, the hinges are by the wall, a door's thickness off it
         first = mark(p)
         r = (0.03, 0.135, 0.135, 0.03)
-        ring = lambda g, y: upright(oblong(-w + g, 0.05 + g, w - g, h - g, [max(q - g, 0.004) for q in r], 4), y)
+        ring = lambda g, y: upright(oblong(-w + g, 0.05 + g, w - g, h - g, [max(q - g, 0.004) for q in r], (2, 6, 6, 2)), y)
         loops(p, [ring(0.05, 0), ring(0.012, -0.012), ring(0, -0.05), ring(0, -d + 0.02), ring(0.004, -d + 0.008), ring(0.012, -d)], "enamel", WHITE)
         loops(p, [ring(0.012, -d), ring(0.016, -d - 0.012)], "rubber", (0.5, 0.48, 0.44, 0), cap=True)
-        face = pillow(p, -w + 0.002, 0.225, w - 0.002, h - 0.002, -d - 0.01, 0.075, (0.024, 0.133, 0.133, 0.024), 0.034, 0.02, "enamel", WHITE, 4)
+        face = pillow(p, -w + 0.002, 0.225, w - 0.002, h - 0.002, -d - 0.01, 0.075, (0.024, 0.133, 0.133, 0.024), 0.034, 0.02, "enamel", WHITE, (2, 6, 6, 2))
         pillow(p, -w + 0.004, 0.062, w - 0.004, 0.214, -d - 0.01, 0.045, 0.024, 0.02, 0.004, "enamel", WHITE, 2)
         age(p, first, lambda x, y, z: 1 - np.outer(0.09 * np.exp(-(((x + 0.27) / 0.09) ** 2 + ((z - 0.98) / 0.2) ** 2)) + 0.1 * np.clip(0.35 - z, 0, 0.3) / 0.3 + 0.02 * np.sin(x * 8 + 3 * np.sin(z * 5)), (0.6, 1.0, 1.8)))
         for x in (-w + 0.06, w - 0.06):
@@ -830,7 +828,7 @@ def hanging(p: Mesh, x0: float, x1: float, z0: float, z1: float, mat: str, tint:
     nv, nu = x.shape[0] - 1, x.shape[1] - 1
     j = np.unique(np.round(np.linspace(0, nv, rows)).astype(int))
     rest = np.stack(np.meshgrid(np.linspace(0, (x1 - x0) * full, nu + 1), j / nv * (z1 - z0)), -1)
-    cloth(p, x[j], rest, mat, tint, 0.002, False)
+    draped(p, x[j], rest, mat, tint, mm=(1.3, 3.0))
 
 
 def spoon(p: Mesh) -> None:
@@ -1020,9 +1018,9 @@ def across(a: Asset) -> None:
         # On top of the cupboard, where only a grandson reaches: a roaster, a cake tin
         with at(p, (0, 0, 2.2525)):
             with at(p, (-0.3, -0.16, 0), 8, scale=(1.35, 0.9, 1)):
-                turned(p, [(0.1, 0), (0.125, 0.012), (0.13, 0.055), (0.137, 0.057), (0.137, 0.063), (0.125, 0.07), (0.1, 0.1), (0.05, 0.112), (0.0005, 0.114)], "enamel", 13, tint=srgb("#22304a", "enamel"))
+                turned(p, [(0.1, 0), (0.125, 0.012), (0.13, 0.055), (0.137, 0.057), (0.137, 0.063), (0.125, 0.07), (0.1, 0.1), (0.05, 0.112), (0.0005, 0.114)], "enamel", 18, tint=srgb("#22304a", "enamel"))
             with at(p, (0.27, -0.16, 0)):
-                turned(p, [(0.135, 0), (0.135, 0.012), (0.122, 0.014), (0.122, 0.10), (0.108, 0.115), (0.0005, 0.12)], "metal", 13, tint=srgb("#b0aca2", "metal"))
+                turned(p, [(0.135, 0), (0.135, 0.012), (0.122, 0.014), (0.122, 0.10), (0.108, 0.115), (0.0005, 0.12)], "metal", 18, tint=srgb("#b0aca2", "metal"))
 
 
 def cards(p: Mesh) -> None:
@@ -1189,13 +1187,13 @@ def chair(p: Mesh) -> None:
     rod(p, [(-0.182, 0.06, 0.408), (0.182, 0.06, 0.408)], 0.008, "chrome", 5, tube_, caps=False)
     back = bend([(-0.186, 0.12, 0.4), (-0.186, 0.185, 0.47), (-0.184, 0.215, 0.62), (-0.172, 0.245, 0.8), (-0.12, 0.252, 0.852), (0.12, 0.252, 0.852), (0.172, 0.245, 0.8), (0.184, 0.215, 0.62), (0.186, 0.185, 0.47), (0.186, 0.12, 0.4)], 2)
     p.tube(back, 0.0112, "chrome", 9, tube_, caps=False)
-    o = oblong(-1, -1, 1, 1, 0.46, 2)
+    o = oblong(-1, -1, 1, 1, 0.46, 4)
     o = np.c_[o[:, 0] * (0.205 - 0.018 * o[:, 1]), o[:, 1] * 0.2]
     ring = lambda k, z: flatwise(o * k, z)
     loops(p, [ring(0.98, 0.418), ring(1.01, 0.434), ring(0.97, 0.454), ring(0.8, 0.461)], "plastic", [dim(red, 0.6), red, dim(red, 1.05), red], cap=True, first=True)
     rod(p, np.vstack([ring(1.012, 0.4345), ring(1.012, 0.4345)[:1]]), 0.0042, "plastic", 5, dim(red, 0.55), caps=False)  # its welt
     with at(p, (0, 0.226, 0.735), pitch=-8):
-        q = oblong(-0.17, -0.125, 0.17, 0.125, 0.075, 2)
+        q = oblong(-0.17, -0.125, 0.17, 0.125, 0.075, 4)
         sheet_ = lambda k, y: np.c_[q[:, 0] * k, np.full(len(q), y) - 0.02 * (q[:, 0] * k / 0.17) ** 2 * (y < 0), q[:, 1] * k]
         loops(p, [sheet_(1.0, 0.004), sheet_(1.0, -0.01), sheet_(0.88, -0.024), sheet_(0.45, -0.031)], "plastic", [dim(red, 0.8), red, dim(red, 1.06), red], cap=True, first=True)
     dyes = [srgb(c, "wool") for c in ("#6a7c5c", "#c8b890", "#8a4a42", "#c8b890", "#6a7c5c")]
